@@ -33,6 +33,9 @@ const FIXTURES = path.resolve(
 const EXPECTED: unknown = JSON.parse(
   readFileSync(path.join(FIXTURES, 'maven.expected.json'), 'utf8'),
 )
+// Match the packaged CLI budget for cold Maven resolution on CI runners.
+const MAVEN_QUERY_TIMEOUT_MS = 120_000
+
 const CLI =
   process.env['SOCKET_BAZEL_TEST_CLI'] ??
   path.resolve(import.meta.dirname, '../../../../bin/cli.js')
@@ -117,6 +120,7 @@ describe.skipIf(process.env['SOCKET_BAZEL_E2E'] !== '1')(
           cwd: scratch,
           out,
           env: { SOCKET_BAZEL_OUTPUT_ROOT: outputParent },
+          perRepoTimeoutMs: MAVEN_QUERY_TIMEOUT_MS,
           verbose: true,
         })
         expect(result.status).toBe('complete')
@@ -170,6 +174,7 @@ describe.skipIf(process.env['SOCKET_BAZEL_E2E'] !== '1')(
           out: scratch,
           outLayout: 'flat',
           env: { SOCKET_BAZEL_OUTPUT_ROOT: outputParent },
+          perRepoTimeoutMs: MAVEN_QUERY_TIMEOUT_MS,
           verbose: true,
         })
         expect(result.status).toBe('complete')
