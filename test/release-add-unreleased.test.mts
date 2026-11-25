@@ -1,3 +1,10 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it } from 'vitest'
 
 import { parseArgs } from '../scripts/release/add-unreleased.mts'
@@ -24,13 +31,24 @@ const RELEASED = [
   '',
 ].join('\n')
 
-const COANA = /^Updated the Coana CLI to v /u
+const COANA_PREFIX = 'Updated the Coana CLI to v '
 
 function build(...blocks: readonly string[]): string {
   return [PREAMBLE, ...blocks].join('\n')
 }
 
 describe('addUnreleasedEntry', () => {
+  it('names the missing required field for untyped callers', () => {
+    for (const args of [[], [{}], [{ entry: 'A note.' }]]) {
+      expect(() => Reflect.apply(addUnreleasedEntry, undefined, args)).toThrow(
+        'addUnreleasedEntry requires a changelog string.',
+      )
+    }
+    expect(() =>
+      Reflect.apply(addUnreleasedEntry, undefined, [{ changelog: '' }]),
+    ).toThrow('addUnreleasedEntry requires an entry string.')
+  })
+
   it('adds the entry under an existing Changed section', () => {
     const changelog = build(
       ['## [Unreleased]', '', '### Changed', '- Something else.', ''].join(
@@ -120,7 +138,7 @@ describe('addUnreleasedEntry', () => {
     )
   })
 
-  // A bump reruns on every upstream release. Without `replace` the block would
+  // A bump reruns on every upstream release. Without a prefix the block would
   // accumulate one stale bullet per run.
   it('rewrites a matching bullet in place instead of stacking', () => {
     const changelog = build(
@@ -139,13 +157,33 @@ describe('addUnreleasedEntry', () => {
     const updated = addUnreleasedEntry({
       changelog,
       entry: 'Updated the Coana CLI to v `15.10.28`.',
-      replace: COANA,
+      replacePrefix: COANA_PREFIX,
     })
     expect(updated).not.toContain('15.10.26.')
     expect(
       updated.match(/- Updated the Coana CLI to v `15\.10\.28`\./gu),
     ).toHaveLength(1)
     expect(updated).toContain('### Fixed\n- A bug.')
+  })
+
+  it('matches punctuation in the replacement prefix literally', () => {
+    const previousEntry = 'Updated tool [cli] v1.'
+    const entry = 'Updated tool [cli] v2.'
+    const changelog = build(
+      [
+        '## [Unreleased]',
+        '',
+        '### Changed',
+        '- Updated tool c v1.',
+        `- ${previousEntry}`,
+        '',
+      ].join('\n'),
+      RELEASED,
+    )
+
+    const args = parseArgs(['--replace-prefix', 'Updated tool [cli] ', entry])
+    const updated = addUnreleasedEntry({ ...args, changelog })
+    expect(updated).toBe(changelog.replace(previousEntry, entry))
   })
 
   it('only replaces within the named section', () => {
@@ -162,7 +200,7 @@ describe('addUnreleasedEntry', () => {
     const updated = addUnreleasedEntry({
       changelog,
       entry: 'Updated the Coana CLI to v `15.10.28`.',
-      replace: COANA,
+      replacePrefix: COANA_PREFIX,
     })
     expect(updated).toContain(
       '### Fixed\n- Updated the Coana CLI to v `15.10.26`.',
@@ -238,13 +276,13 @@ describe('addUnreleasedEntry', () => {
     const once = addUnreleasedEntry({
       changelog: build(RELEASED),
       entry: 'Updated the Coana CLI to v `15.10.28`.',
-      replace: COANA,
+      replacePrefix: COANA_PREFIX,
     })
     expect(
       addUnreleasedEntry({
         changelog: once,
         entry: 'Updated the Coana CLI to v `15.10.28`.',
-        replace: COANA,
+        replacePrefix: COANA_PREFIX,
       }),
     ).toBe(once)
   })
@@ -254,7 +292,7 @@ describe('addUnreleasedEntry', () => {
     const changelog = addUnreleasedEntry({
       changelog: build(RELEASED),
       entry: 'Updated the Coana CLI to v `15.10.28`.',
-      replace: COANA,
+      replacePrefix: COANA_PREFIX,
     })
     const heading = changelogHeading(
       '1.1.163',
@@ -279,7 +317,7 @@ describe('parseArgs', () => {
     expect(parseArgs(['A note.'])).toEqual({
       entry: 'A note.',
       file: 'CHANGELOG.md',
-      replace: undefined,
+      replacePrefix: undefined,
       section: 'Changed',
     })
   })
@@ -290,15 +328,41 @@ describe('parseArgs', () => {
       'Fixed',
       '--file',
       'docs/CHANGELOG.md',
-      '--replace',
-      '^Updated ',
+      '--replace-prefix',
+      'Updated ',
       'A note.',
     ])
     expect(args.section).toBe('Fixed')
     expect(args.file).toBe('docs/CHANGELOG.md')
-    expect(args.replace?.source).toBe('^Updated ')
-    // Global would carry lastIndex between bullets and skip every other one.
-    expect(args.replace?.global).toBe(false)
+    expect(args.replacePrefix).toBe('Updated ')
+  })
+
+  it('warns for the legacy Coana flag and preserves its literal prefix', () => {
+    const warnings: string[] = []
+    const args = parseArgs(['--replace', `^${COANA_PREFIX}`, 'A note.'], message =>
+      warnings.push(message),
+    )
+    expect(args.replacePrefix).toBe(COANA_PREFIX)
+    expect(warnings).toEqual([
+      '--replace is deprecated. Use --replace-prefix with literal text.',
+    ])
+    expect(parseArgs(['--replace', 'a.*', 'A note.']).replacePrefix).toBe('a.*')
+    expect(parseArgs(['--replace-prefix', '^a', 'A note.']).replacePrefix).toBe('^a')
+  })
+
+  it.each(['', ' ', '^', '^  '])(
+    'rejects an empty legacy prefix %j after removing the anchor',
+    value => {
+      expect(() => parseArgs(['--replace', value, 'A note.'])).toThrow(
+        '--replace needs nonblank text.',
+      )
+    },
+  )
+
+  it('rejects a blank replacement prefix', () => {
+    expect(() => parseArgs(['--replace-prefix', ' ', 'A note.'])).toThrow(
+      /--replace-prefix/u,
+    )
   })
 
   it('tolerates a leading bullet marker on the entry', () => {
@@ -320,5 +384,45 @@ describe('parseArgs', () => {
 
   it('refuses an empty entry', () => {
     expect(() => parseArgs(['   '])).toThrow(/entry is empty/u)
+  })
+})
+
+describe('add-unreleased command', () => {
+  it.each([
+    [
+      '--replace',
+      '^Tool [cli] ',
+      '[add-unreleased] --replace is deprecated. Use --replace-prefix with literal text.',
+    ],
+    ['--replace-prefix', 'Tool [cli] ', ''],
+  ])('updates the matching bullet with %s', (flag, prefix, warning) => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'add-unreleased-'))
+    try {
+      const file = path.join(cwd, 'CHANGELOG.md')
+      const original = build(
+        '## [Unreleased]',
+        '',
+        '### Changed',
+        '- Tool c stays.',
+        '- Tool [cli] old.',
+      )
+      writeFileSync(file, original)
+      const script = fileURLToPath(
+        new URL('../scripts/release/add-unreleased.mts', import.meta.url),
+      )
+      const result = spawnSync(
+        process.execPath,
+        [script, flag, prefix, 'Tool [cli] new.'],
+        { cwd, encoding: 'utf8', timeout: 10_000 },
+      )
+      expect(result.error).toBeUndefined()
+      expect(result.status).toBe(0)
+      expect(result.stderr.trim()).toBe(warning)
+      expect(readFileSync(file, 'utf8')).toBe(
+        original.replace('Tool [cli] old.', 'Tool [cli] new.').trimEnd() + '\n',
+      )
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 })
