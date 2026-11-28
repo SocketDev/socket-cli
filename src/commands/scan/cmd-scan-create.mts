@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
 import { assertValidExcludePaths } from './exclude-paths.mts'
@@ -49,6 +49,7 @@ import { socketDashboardLink } from '../../utils/terminal-link.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { EXCLUDE_PATHS_HINTS } from '../manifest/run-manifest-facts.mts'
 
+import type { BazelScan } from './handle-create-new-scan.mts'
 import type { REPORT_LEVEL } from './types.mts'
 import type { MeowFlags } from '../../flags.mts'
 import type {
@@ -66,6 +67,15 @@ const DEPRECATED_NO_OP_REACH_FLAGS = new Set([
   'reachLazyMode',
 ])
 
+// A Bazel workspace's root holds one of its boundary files (Bazel's
+// "Repositories, workspaces, packages, and targets").
+const BAZEL_WORKSPACE_FILES = [
+  'MODULE.bazel',
+  'REPO.bazel',
+  'WORKSPACE',
+  'WORKSPACE.bazel',
+]
+
 const description = 'Create a new Socket scan and report'
 
 const hidden = false
@@ -77,6 +87,12 @@ const generalFlags: MeowFlags = {
     type: 'boolean',
     description:
       'Run `socket manifest auto` before collecting manifest files, which generates them for ecosystems that need their build tool to resolve dependencies, such as Scala, Gradle, and Kotlin. See `socket manifest auto --help`. For Gradle, sbt, Maven and .NET, --dynamic-sbom-inference generates a Socket facts SBOM per build root instead.',
+  },
+  bazel: {
+    type: 'boolean',
+    hidden: true,
+    description:
+      'Scan only the Bazel targets the patterns after `--` name, as `bazel build` takes them, from the workspace root TARGET, for example `socket scan create . --bazel -- //app/... -//app/legacy/...`. Replaces manifest discovery. Supports JVM targets the workspace compiles, Python, JavaScript, Rust and Go targets, with reachability for JVM, Python and JavaScript targets: the scan fails if the patterns match any other target, such as a `java_import`.',
   },
   branch: {
     type: 'string',
@@ -197,6 +213,23 @@ function hasSocketFactsFileIn(dir: string): boolean {
   } catch {
     return false
   }
+}
+
+// A short flag the command declares, alone or with its value attached by `=`.
+function isShortFlag(arg: string, flags: MeowFlags): boolean {
+  const body = arg.slice(1)
+  return Object.values(flags).some(
+    ({ shortFlag }) =>
+      !!shortFlag && (body === shortFlag || body.startsWith(`${shortFlag}=`)),
+  )
+}
+
+function isBazelWorkspace(dir: string): boolean {
+  // Bazel counts a boundary file only when it is no directory.
+  return BAZEL_WORKSPACE_FILES.some(f => {
+    const file = path.join(dir, f)
+    return existsSync(file) && !statSync(file).isDirectory()
+  })
 }
 
 export const cmdScanCreate = {
@@ -357,6 +390,12 @@ async function run(
 
   const dryRun = !!cli.flags['dryRun']
   const uvMembers = !!cli.flags['uvMembers']
+  const bazelScan = !!cli.flags['bazel']
+  // As Bazel's own command line takes them, after `--`, where a negative
+  // pattern is no flag; the parser appends them to the TARGETs.
+  const dashDash = argv.indexOf('--')
+  const bazelTargets =
+    bazelScan && dashDash !== -1 ? argv.slice(dashDash + 1) : []
 
   let {
     autoManifest,
@@ -388,7 +427,11 @@ async function run(
 
   // Note: This needs meow booleanDefault=undefined.
   if (typeof autoManifest !== 'boolean') {
-    if (sockJson.defaults?.scan?.create?.autoManifest !== undefined) {
+    // A Bazel scan replaces the manifest discovery this default is about.
+    if (
+      !bazelScan &&
+      sockJson.defaults?.scan?.create?.autoManifest !== undefined
+    ) {
       autoManifest = sockJson.defaults.scan.create.autoManifest
       logger.info(
         `Using default --auto-manifest from ${SOCKET_JSON}:`,
@@ -432,7 +475,8 @@ async function run(
   let updatedInput = false
 
   // Accept zero or more paths. Default to cwd() if none given.
-  let targets = cli.input.length ? cli.input : []
+  const input = cli.input.slice(0, cli.input.length - bazelTargets.length)
+  let targets = input
 
   if (!targets.length && !dryRun && interactive) {
     targets = await suggestTarget()
@@ -447,6 +491,15 @@ async function run(
   if (!targets.length && !dryRun) {
     targets = ['.']
   }
+
+  const bazelRoot =
+    bazelScan && targets.length === 1
+      ? path.resolve(cwd, targets[0]!)
+      : undefined
+  const bazel: BazelScan | undefined =
+    bazelRoot && isBazelWorkspace(bazelRoot)
+      ? { root: bazelRoot, targets: bazelTargets }
+      : undefined
 
   // We're going to need an api token to suggest data because those suggestions
   // must come from data we already know. Don't error on missing api token yet.
@@ -496,6 +549,7 @@ async function run(
     !autoManifest &&
     !dynamicSbomInference &&
     !uvMembers &&
+    !bazelScan &&
     !hasFactsFile
   ) {
     logger.info(
@@ -509,7 +563,7 @@ async function run(
     )
     logger.error('```')
     logger.error(
-      `    socket scan create [other flags...] ${orgSlug} ${targets.join(' ')}`,
+      `    socket scan create [other flags...] ${orgSlug} ${targets.join(' ')}${bazelScan ? ` -- ${bazelTargets.join(' ')}` : ''}`,
     )
     logger.error('```')
     logger.error('')
@@ -605,6 +659,48 @@ async function run(
     },
     {
       nook: true,
+      test:
+        !bazelScan || (!autoManifest && !dynamicSbomInference && !uvMembers),
+      message:
+        '--bazel scans the Bazel targets alone and cannot be combined with --auto-manifest, --dynamic-sbom-inference or --uv-members',
+      fail: 'select one source of generated SBOMs',
+    },
+    {
+      nook: true,
+      test: !bazelScan || !!bazelTargets.length,
+      message:
+        '--bazel needs the target patterns to scan after `--`, for example `socket scan create . --bazel -- //app/... -//app/legacy/...`',
+      fail: 'no Bazel target patterns',
+    },
+    {
+      nook: true,
+      // Before `--` the parser reads a pattern as short flags, and drops those
+      // the command does not declare.
+      test:
+        !bazelScan ||
+        !(dashDash === -1 ? argv : argv.slice(0, dashDash)).some(
+          a => /^-[^-\d]/.test(a) && !isShortFlag(a, config.flags),
+        ),
+      message:
+        'A Bazel target pattern before `--` is read as flags: give every pattern after `--`, for example `socket scan create . --bazel -- //app/... -//app/legacy/...`',
+      fail: 'move the patterns after `--`',
+    },
+    {
+      nook: true,
+      test: !bazelScan || !!bazel,
+      message:
+        '--bazel needs exactly one TARGET before `--`, the root of a Bazel workspace: the directory with its MODULE.bazel, REPO.bazel, WORKSPACE or WORKSPACE.bazel file',
+      fail: 'no Bazel workspace root',
+    },
+    {
+      nook: true,
+      test: !bazelScan || !excludePaths.length,
+      message:
+        '--bazel selects what to scan by target pattern: leave targets out with a negative pattern such as `-//app/legacy/...` instead of --exclude-paths',
+      fail: 'drop --exclude-paths',
+    },
+    {
+      nook: true,
       test: !json || !markdown,
       message: 'The json and markdown flags cannot be both set, pick one',
       fail: 'omit one',
@@ -676,6 +772,7 @@ async function run(
 
   await handleCreateNewScan({
     autoManifest: Boolean(autoManifest),
+    bazel,
     branchName: branchName as string,
     commitHash: (commitHash && String(commitHash)) || '',
     commitMessage: (commitMessage && String(commitMessage)) || '',

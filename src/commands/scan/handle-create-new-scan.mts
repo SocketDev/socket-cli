@@ -18,12 +18,13 @@ import constants from '../../constants.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import {
   compressSocketFactsForUpload,
+  isFactsOnlyTypes,
   isReachabilityReportPath,
   snapshotSocketFacts,
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
-import { withTmpDir } from '../../utils/fs.mts'
+import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
@@ -33,6 +34,7 @@ import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { generateAutoManifest } from '../manifest/generate_auto_manifest.mts'
 import {
   createSocketFactsWorkDir,
+  runBazelFacts,
   socketFactsSidecar,
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
@@ -42,6 +44,7 @@ import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
+import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { Remap } from '../../utils/objects.mts'
 import type {
   CommandHints,
@@ -89,8 +92,16 @@ export type GeneratedScanFiles = {
   files: string[]
 }
 
+// In place of manifest discovery: the scan holds these targets' dependencies
+// alone.
+export type BazelScan = {
+  root: string
+  targets: string[]
+}
+
 export type HandleCreateNewScanConfig = {
   autoManifest: boolean
+  bazel?: BazelScan | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -122,9 +133,42 @@ export type HandleCreateNewScanConfig = {
   workspace?: string | undefined
 }
 
+// The ecosystems of Bazel targets Coana analyses for reachability.
+const BAZEL_REACHABLE_TYPES: ReadonlySet<string> = new Set([
+  'maven',
+  'npm',
+  'pypi',
+])
+const isBazelReachable = (type: string): type is PURL_Type =>
+  BAZEL_REACHABLE_TYPES.has(type)
+
+// The ecosystems among the facts' targets that reachability analyses; the
+// others' targets are scanned for their dependencies alone.
+async function bazelReachableTypes(factsPath: string): Promise<PURL_Type[]> {
+  const facts = (await readJson(factsPath)) as {
+    projects?: Array<{ id: string; type: string }>
+  }
+  const reachable = new Set<PURL_Type>()
+  const others: string[] = []
+  for (const { id, type } of facts.projects ?? []) {
+    if (isBazelReachable(type)) {
+      reachable.add(type)
+    } else {
+      others.push(id)
+    }
+  }
+  if (others.length) {
+    logger.warn(
+      `Reachability analysis does not support these Bazel targets yet, so the scan holds their dependencies without it: ${others.join(', ')}`,
+    )
+  }
+  return [...reachable].sort()
+}
+
 async function createNewScan(
   {
     autoManifest,
+    bazel,
     branchName,
     commitHash,
     commitMessage,
@@ -137,7 +181,7 @@ async function createNewScan(
     outputKind,
     pendingHead,
     pullRequest,
-    reach,
+    reach: requestedReach,
     readOnly,
     repoName,
     report,
@@ -172,6 +216,8 @@ async function createNewScan(
 
   let factsOnlyTypes: FactsOnlyTypes | undefined
   let discardedFactsPaths: string[] | undefined
+  // A Bazel scan narrows it to the ecosystems of its targets.
+  let reach = requestedReach
 
   // Coana's reachability run reads what facts generation keeps in the work
   // dir, so it lives until the analysis below is done.
@@ -186,7 +232,39 @@ async function createNewScan(
           )
         : undefined,
     }
-    if (autoManifest || reach.dynamicSbomInference) {
+    let bazelFacts: string[] | undefined
+    if (bazel) {
+      logger.info('Generating Socket facts for the Bazel targets ...')
+      const result = await runBazelFacts({
+        context: factsContext,
+        root: bazel.root,
+        targets: bazel.targets,
+      })
+      // As auto-manifest does, so a --json caller gets the failure too.
+      if (!result) {
+        throw new Error(
+          `Socket facts generation failed for the Bazel targets ${bazel.targets.join(' ')}`,
+        )
+      }
+      // The scan is of the targets alone.
+      bazelFacts = [result.targetPath]
+      if (reach.runReachabilityAnalysis) {
+        const reachable = await bazelReachableTypes(result.targetPath)
+        // Empty reachEcosystems means every ecosystem, so none left analyses
+        // none.
+        const reachEcosystems = reach.reachEcosystems.length
+          ? reach.reachEcosystems.filter(t => reachable.includes(t))
+          : reachable
+        if (isFactsOnlyTypes(reachable)) {
+          factsOnlyTypes = reachable
+        }
+        reach = {
+          ...reach,
+          reachEcosystems,
+          runReachabilityAnalysis: !!reachEcosystems.length,
+        }
+      }
+    } else if (autoManifest || reach.dynamicSbomInference) {
       logger.info('Auto-generating manifest files ...')
       debugFn('notice', 'Manifest auto-generation enabled')
 
@@ -280,6 +358,7 @@ async function createNewScan(
 
     const packagePaths =
       scanFiles ??
+      bazelFacts ??
       (await withoutDiscardedFacts(
         await getPackageFilesForScan(scanTargets, supportedFiles, {
           additionalIgnores: additionalScaIgnores,
