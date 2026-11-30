@@ -37,11 +37,13 @@ export async function handleDiffScan({
 export async function handlePrDiffScan({
   id1,
   id2,
+  onDiffReport,
   orgSlug,
   outputKind,
 }: {
   id1: string
   id2: string
+  onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
   orgSlug: string
   outputKind: OutputKind
 }): Promise<void> {
@@ -52,4 +54,7 @@ export async function handlePrDiffScan({
     outputKind,
     strictBlocking: false,
   })
+  if (result.ok) {
+    await onDiffReport?.(result.data.diff_scan.id)
+  }
 }

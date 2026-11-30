@@ -661,7 +661,8 @@ const LAZY_ENV = () => {
       envAsString(env['SOCKET_CLI_GITHUB_TOKEN']) ||
       // TODO: Remove undocumented legacy environment variable name.
       envAsString(env['SOCKET_SECURITY_GITHUB_PAT']) ||
-      GITHUB_TOKEN,
+      GITHUB_TOKEN ||
+      envAsString(env['GH_TOKEN']),
     // Make the default API token `undefined`.
     SOCKET_CLI_NO_API_TOKEN: envAsBoolean(env['SOCKET_CLI_NO_API_TOKEN']),
     // The absolute location of the npm directory.

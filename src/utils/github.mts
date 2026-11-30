@@ -183,7 +183,7 @@ export function getOctokit(): Octokit {
       auth: SOCKET_CLI_GITHUB_TOKEN,
       baseUrl: constants.ENV.GITHUB_API_URL,
     }
-    debugDir('inspect', { octokitOptions })
+    debugDir('inspect', { baseUrl: octokitOptions.baseUrl })
     _octokit = new Octokit(octokitOptions)
   }
   return _octokit
@@ -264,6 +264,44 @@ export async function prExistForBranch(
     return prs.length > 0
   } catch {}
   return false
+}
+
+export async function upsertPullRequestComment({
+  body,
+  marker,
+  owner,
+  pullRequest,
+  repo,
+}: {
+  body: string
+  marker: string
+  owner: string
+  pullRequest: number
+  repo: string
+}): Promise<void> {
+  const octokit = getOctokit()
+  const comments = await octokit.paginate(octokit.issues.listComments, {
+    issue_number: pullRequest,
+    owner,
+    per_page: 100,
+    repo,
+  })
+  const existing = comments.find(comment => comment.body?.includes(marker))
+  if (existing) {
+    await octokit.issues.updateComment({
+      body,
+      comment_id: existing.id,
+      owner,
+      repo,
+    })
+    return
+  }
+  await octokit.issues.createComment({
+    body,
+    issue_number: pullRequest,
+    owner,
+    repo,
+  })
 }
 
 export async function setGitRemoteGithubRepoUrl(

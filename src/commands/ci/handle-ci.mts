@@ -1,9 +1,11 @@
 import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
+import { publishPullRequestComments } from './publish-pr-comments.mts'
 import { selectBaselineScan } from './select-baseline-scan.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import {
   detectDefaultBranch,
   getRepoName,
@@ -57,6 +59,7 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
   )
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
+  const [owner, repo] = constants.ENV.GITHUB_REPOSITORY.split('/')
   await handleCreateNewScan({
     autoManifest,
     branchName,
@@ -72,6 +75,37 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
     pendingHead: true,
     pullRequest,
     baselineScanId,
+    onDiffReport: async diffScanId => {
+      if (
+        pullRequestContext.provider !== 'github' ||
+        !owner ||
+        !repo ||
+        !constants.ENV.SOCKET_CLI_GITHUB_TOKEN
+      ) {
+        return
+      }
+      try {
+        await publishPullRequestComments({
+          diffScanId,
+          disableOverview: envAsBoolean(
+            process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
+          ),
+          disableSecurity: envAsBoolean(
+            process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
+          ),
+          orgSlug,
+          owner,
+          pullRequest,
+          repo,
+          serverUrl: constants.ENV.GITHUB_SERVER_URL,
+        })
+      } catch (error) {
+        debugFn('warn', 'Could not publish pull request comments', error)
+        process.stderr.write(
+          'Socket could not publish the scan comments. Check the Socket API scopes and GitHub pull request write permission.\n',
+        )
+      }
+    },
     reach: {
       dynamicSbomInference: undefined,
       excludePaths: [],
