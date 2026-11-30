@@ -81,14 +81,15 @@ async function main(): Promise<void> {
     .split('\n')
     .filter(Boolean)
   assertBumpOnly(changed)
-  const manifestVersion = (
-    JSON.parse(readFileSync(path.join(rootPath, 'package.json'), 'utf8')) as {
-      version?: string
-    }
-  ).version
-  if (manifestVersion !== version) {
+  const manifest = JSON.parse(
+    readFileSync(path.join(rootPath, 'package.json'), 'utf8'),
+  ) as { version?: string; socketCliPrereleaseVersion?: string }
+  if (
+    manifest.version !== version &&
+    manifest.socketCliPrereleaseVersion !== version
+  ) {
     throw new Error(
-      `[open-release-pr] package.json says ${manifestVersion}, expected ${version}.\n` +
+      `[open-release-pr] package.json does not record ${version}.\n` +
         '  Fix: re-dispatch with mode release-pr so the patch and the version output agree.',
     )
   }
@@ -119,7 +120,10 @@ async function main(): Promise<void> {
     }
     throw e
   }
-  const pullRequest = await openReleasePullRequest(releaseBranch)
+  const pullRequest = await openReleasePullRequest(
+    releaseBranch,
+    process.env['RELEASE_LANE'],
+  )
   const closed = await closeSupersededReleasePullRequests(releaseBranch)
   if (closed.length) {
     process.stdout.write(

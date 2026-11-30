@@ -6,6 +6,7 @@ import {
 } from '../scripts/release/github-api.mts'
 import { assertBumpOnly } from '../scripts/release/open-release-pr.mts'
 import {
+  closeSupersededReleasePullRequests,
   openReleaseBranch,
   releasePullRequestBody,
 } from '../scripts/release/release-branch.mts'
@@ -162,6 +163,36 @@ describe('closeSupersededPullRequests', () => {
   })
 })
 
+describe('closing superseded lane preparations', () => {
+  it('keeps the open v2-rc PR when refreshing a v1.x release PR', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse([
+          pr(1, 'npm-publish-v1.5.1'),
+          pr(2, 'npm-publish-v1.6.0'),
+          pr(3, 'npm-publish-v2.1.0-rc.0'),
+        ]),
+      )
+      .mockImplementation(async () => jsonResponse({}))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(
+      await closeSupersededReleasePullRequests({
+        branch: 'npm-publish-v1.6.0',
+        created: false,
+        env: {
+          releaseLine: PR_CONFIG.base,
+          repo: PR_CONFIG.repo,
+          token: PR_CONFIG.token,
+        },
+        version: '1.6.0',
+      }),
+    ).toEqual([1])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('releasePullRequestBody', () => {
   it('tells the reviewer how to publish from the release line', () => {
     const body = releasePullRequestBody('v1.x', '1.5.1')
@@ -169,5 +200,15 @@ describe('releasePullRequestBody', () => {
     expect(body).toContain('squash-merge')
     expect(body).toContain('`v1.x`')
     expect(body).toContain('pnpm run approve:npm <stage-id>')
+    expect(body).toContain('`release-lane: paired`')
   })
+
+  it.each(['v1.x', 'v2-rc'])(
+    'tells reviewers to publish on the %s lane',
+    lane => {
+      expect(releasePullRequestBody('v1.x', '1.5.1', lane)).toContain(
+        `\`release-lane: ${lane}\``,
+      )
+    },
+  )
 })

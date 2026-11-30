@@ -102,6 +102,25 @@ function validateStage(
   return { name, version }
 }
 
+export function verifyTaggedReleaseManifest(
+  manifest: {
+    name?: string
+    version?: string
+    socketCliPrereleaseVersion?: string
+  },
+  stage: { name: string; version: string },
+): void {
+  const versionMatches =
+    manifest.version === stage.version ||
+    (stage.version.includes('-') &&
+      manifest.socketCliPrereleaseVersion === stage.version)
+  if (manifest.name !== 'socket' || !versionMatches) {
+    throw new Error(
+      `Tag v${stage.version} does not contain ${stage.name}@${stage.version}.`,
+    )
+  }
+}
+
 export type StageAction = 'wait' | 'approve' | 'finalize' | 'burned'
 
 export function stageActionForStatus(status: unknown): StageAction {
@@ -233,17 +252,12 @@ async function approve(id: string): Promise<void> {
         `GitHub could not read package.json at tag v${stage.version}.`,
       )
     }
-    const repositoryManifest = JSON.parse(
-      Buffer.from(taggedManifest.content, 'base64').toString('utf8'),
-    ) as { name?: string; version?: string }
-    if (
-      repositoryManifest.name !== 'socket' ||
-      repositoryManifest.version !== stage.version
-    ) {
-      throw new Error(
-        `Tag v${stage.version} does not contain ${stage.name}@${stage.version}.`,
-      )
-    }
+    verifyTaggedReleaseManifest(
+      JSON.parse(
+        Buffer.from(taggedManifest.content, 'base64').toString('utf8'),
+      ),
+      stage,
+    )
     if (stage.name === 'socket' && stage.version.includes('-')) {
       await Promise.all(
         releasePackagesForVersion(stage.version)

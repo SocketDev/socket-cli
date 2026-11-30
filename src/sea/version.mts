@@ -85,6 +85,7 @@ export function matchesReleasePolicy(
 export function seaVersionForManifestVersion(
   version: string,
   policy: PrereleaseReleasePolicy,
+  pairedPrerelease?: unknown,
 ): string {
   const configuredMajor = policy.versionHint.split('.')[0]
   const manifestMajor = version.split('.')[0]
@@ -95,6 +96,17 @@ export function seaVersionForManifestVersion(
       )
     }
     return version
+  }
+  if (manifestMajor === '1' && pairedPrerelease !== undefined) {
+    if (
+      typeof pairedPrerelease !== 'string' ||
+      !matchesReleasePolicy(pairedPrerelease, policy)
+    ) {
+      throw new Error(
+        'The paired SEA version does not match the release policy.',
+      )
+    }
+    return pairedPrerelease
   }
   return `${policy.versionHint}-${policy.identifier}.0`
 }
@@ -139,20 +151,17 @@ export function readSeaReleaseConfig(
 /** SEA prereleases use the final release version as their stable hint. */
 export const SEA_RELEASE_POLICY = readSeaReleaseConfig()
 
-const MANIFEST_VERSION = (
-  JSON.parse(
-    readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
-  ) as {
-    version?: unknown
-  }
-).version
+const manifest = JSON.parse(
+  readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
+) as { version?: unknown; socketCliPrereleaseVersion?: unknown }
 
-if (typeof MANIFEST_VERSION !== 'string') {
+if (typeof manifest.version !== 'string') {
   throw new Error('Root package.json must define a version for SEA builds.')
 }
 
 /** Version reported by the standalone SEA build and its npm prerelease. */
 export const SEA_VERSION = seaVersionForManifestVersion(
-  MANIFEST_VERSION,
+  manifest.version,
   SEA_RELEASE_POLICY,
+  manifest.socketCliPrereleaseVersion,
 )

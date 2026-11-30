@@ -107,11 +107,12 @@ export async function openReleaseBranch(
  */
 export async function openReleasePullRequest(
   releaseBranch: ReleaseBranch,
+  lane?: string,
 ): Promise<PullRequest> {
   const { branch, env, version } = releaseBranch
   return await upsertPullRequest({
     base: env.releaseLine,
-    body: releasePullRequestBody(env.releaseLine, version),
+    body: releasePullRequestBody(env.releaseLine, version, lane),
     head: branch,
     repo: env.repo,
     title: `chore(release): ${version}`,
@@ -122,31 +123,32 @@ export async function openReleasePullRequest(
 export function releasePullRequestBody(
   releaseLine: string,
   version: string,
+  lane = version.includes('-') ? 'v2-rc' : 'paired',
 ): string {
   return [
-    `Bumps package.json to ${version} and moves the \`## [Unreleased]\` notes under the ${version} heading.`,
+    `Records ${version} in package.json and moves the \`## [Unreleased]\` notes under the ${version} heading.`,
     '',
     'To release:',
     '',
-    '1. Review the CHANGELOG section and squash-merge this PR.',
-    `2. Dispatch **Publish to npm registry** on \`${releaseLine}\` with \`dry-run: false\`. It tags the merge commit, cuts the GitHub release, and stages all three packages.`,
-    '3. Approve each staged package with `pnpm run approve:npm <stage-id>`.',
+    '1. Review the release versions and CHANGELOG sections, then squash-merge this PR.',
+    `2. Dispatch **Publish to npm registry** on \`${releaseLine}\` with \`release-lane: ${lane}\` and \`dry-run: false\`. It reserves the prepared versions and stages their npm packages.`,
+    '3. Approve each package with `pnpm run approve:npm <stage-id>`. Approve the RC launcher after its platform packages. GitHub releases are finalized after the packages for each version become public.',
     '',
-    `If ${releaseLine} moves before this merges, re-dispatch with \`mode: release-pr\` to rebuild the bump on the new tip.`,
+    `If ${releaseLine} moves before this merges, re-dispatch with \`mode: release-pr\` and the same lane to rebuild the bump on the new tip.`,
   ].join('\n')
 }
 
 /**
- * Close the release PRs for other versions, which a re-dispatch that derives a
+ * Close release PRs for other versions of this major, which a dispatch that derives a
  * different version leaves behind.
  */
 export async function closeSupersededReleasePullRequests(
   releaseBranch: ReleaseBranch,
 ): Promise<number[]> {
-  const { branch, env } = releaseBranch
+  const { branch, env, version } = releaseBranch
   return await closeSupersededPullRequests({
     base: env.releaseLine,
-    headPrefix: releaseBranchName(''),
+    headPrefix: releaseBranchName(version.split('.')[0] + '.'),
     keepHead: branch,
     repo: env.repo,
     token: env.token,

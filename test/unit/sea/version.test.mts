@@ -35,18 +35,40 @@ afterEach(async () => {
 })
 
 describe('release policy', () => {
+  const policy = {
+    mode: 'prerelease-only' as const,
+    versionHint: '2.1.0',
+    identifier: 'rc',
+    distTag: 'rc-2.1.0',
+  }
+
   it('uses the release-prepared prerelease version for SEA builds', () => {
-    const policy = {
-      mode: 'prerelease-only' as const,
-      versionHint: '2.1.0',
-      identifier: 'rc',
-      distTag: 'rc-2.1.0',
-    }
     expect(seaVersionForManifestVersion('1.14.1', policy)).toBe('2.1.0-rc.0')
     expect(seaVersionForManifestVersion('2.1.0-rc.17', policy)).toBe(
       '2.1.0-rc.17',
     )
   })
+
+  it('uses the paired RC from a stable release manifest', () => {
+    expect(seaVersionForManifestVersion('1.18.1', policy, '2.1.0-rc.8')).toBe(
+      '2.1.0-rc.8',
+    )
+  })
+
+  it('prefers the package version on a standalone RC', () => {
+    expect(
+      seaVersionForManifestVersion('2.1.0-rc.9', policy, '2.1.0-rc.8'),
+    ).toBe('2.1.0-rc.9')
+  })
+
+  it.each(['2.1.0', '2.2.0-rc.1', '2.1.0-beta.1', 8])(
+    'rejects an invalid paired RC version: %s',
+    version => {
+      expect(() =>
+        seaVersionForManifestVersion('1.18.1', policy, version),
+      ).toThrow('The paired SEA version does not match the release policy.')
+    },
+  )
 
   it.each(['2.1.0', '2.1.0-beta.1', '2.2.0-rc.1'])(
     'rejects a package version outside the prerelease policy: %s',

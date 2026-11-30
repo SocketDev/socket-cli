@@ -27,7 +27,7 @@ async function readReleaseGit(
 
 /**
  * Map each tagged version that is not reachable from HEAD to the first-parent
- * commit that set package.json to it. A squash merge lands a release bump
+ * commit that recorded the version in package.json. A squash merge lands a release bump
  * under a new SHA, which leaves the tag on a commit outside the release line.
  */
 async function findSquashLandedReleases(
@@ -47,7 +47,7 @@ async function findSquashLandedReleases(
       '--first-parent',
       '--format=%H',
       '-G',
-      '"version":',
+      '"(version|socketCliPrereleaseVersion)":',
       'HEAD',
       '--',
       'package.json',
@@ -58,13 +58,33 @@ async function findSquashLandedReleases(
   for (const sha of shas) {
     // eslint-disable-next-line no-await-in-loop
     const manifest = await readReleaseGit(cwd, ['show', `${sha}:package.json`])
-    const version = (JSON.parse(manifest) as { version?: string }).version
-    const tag = version ? wanted.get(version) : undefined
-    if (tag && !landed.has(tag)) {
-      landed.set(tag, sha)
-      if (landed.size === wanted.size) {
-        break
+    const { socketCliPrereleaseVersion, version } = JSON.parse(manifest) as {
+      version?: string
+      socketCliPrereleaseVersion?: string
+    }
+    const versionTag = version ? wanted.get(version) : undefined
+    if (versionTag && !landed.has(versionTag)) {
+      landed.set(versionTag, sha)
+    }
+    const nativeTag = socketCliPrereleaseVersion
+      ? wanted.get(socketCliPrereleaseVersion)
+      : undefined
+    if (nativeTag && !landed.has(nativeTag)) {
+      // A later stable-only bump may still record the previous RC.
+      // eslint-disable-next-line no-await-in-loop
+      const parentManifest = await readReleaseGit(cwd, [
+        'show',
+        `${sha}^:package.json`,
+      ]).catch(() => '{}')
+      const parent = JSON.parse(parentManifest) as {
+        socketCliPrereleaseVersion?: string
       }
+      if (parent.socketCliPrereleaseVersion !== socketCliPrereleaseVersion) {
+        landed.set(nativeTag, sha)
+      }
+    }
+    if (landed.size === wanted.size) {
+      break
     }
   }
   return landed
