@@ -49,7 +49,8 @@ describe('self-update terminal notice screenshot', () => {
     await captureNoticeAtWidth(120, 'wide')
     await captureNoticeAtWidth(80, 'standard')
     await captureNoticeAtWidth(32, 'wrapped')
-  }, 30_000)
+    // The first raster capture loads the font inventory on Windows.
+  }, 60_000)
 
   it('captures a stable command line when the notice is suppressed', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '1')

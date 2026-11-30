@@ -35,7 +35,8 @@ describe('optimizeSvg', () => {
     } finally {
       await rasterizer.dispose?.()
     }
-  }, 30_000)
+    // Allow the first rasterization to load the font inventory on Windows.
+  }, 60_000)
 
   it('preserves animation timing, frame classes, and embedded font CSS', () => {
     const source = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">

@@ -2,8 +2,6 @@ import { EventEmitter } from 'node:events'
 import { existsSync, promises as fs, rmSync } from 'node:fs'
 import path from 'node:path'
 
-import colors from 'yoctocolors-cjs'
-
 import constants, { FLAG_HELP, NPM, PNPM, YARN } from '../../constants.mts'
 import { runCdxgen as runEmbeddedCdxgen } from '../../sea/adapters/cdxgen.mts'
 import {
@@ -13,7 +11,6 @@ import {
 import { assertEmbeddedToolAvailable, isSea } from '../../sea/runtime.mts'
 import { spawnCdxgenDlx, spawnSynpDlx } from '../../utils/dlx.mts'
 import { findUp } from '../../utils/fs.mts'
-import { logger } from '../../utils/logger.mts'
 import { isYarnBerry } from '../../utils/yarn-version.mts'
 
 import type { ShadowBinResult } from '../../shadow/npm/bin.mts'
@@ -410,14 +407,6 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
         // This removes the temporary package-lock.json we created for cdxgen.
         rmSync(`./${PACKAGE_LOCK_JSON}`)
       } catch {}
-    }
-
-    const outputPath = argvMutable['output'] as string
-    if (outputPath) {
-      const fullOutputPath = path.join(process.cwd(), outputPath)
-      if (existsSync(fullOutputPath)) {
-        logger.log(colors.cyanBright(`${outputPath} created!`))
-      }
     }
   })
 
