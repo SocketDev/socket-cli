@@ -51,14 +51,18 @@ interface PackageJsonShape {
   name?: string | undefined
   repository?: { url?: string | undefined } | string | undefined
   version?: string | undefined
+  socketCliPrereleaseVersion?: string | undefined
 }
 
 function log(message: string): void {
   process.stdout.write(`[prepare] ${message}\n`)
 }
 
-function readPackageJson(): { parsed: PackageJsonShape; raw: string } {
-  const raw = readFileSync(path.join(rootPath, 'package.json'), 'utf8')
+function readPackageJson(root: string): {
+  parsed: PackageJsonShape
+  raw: string
+} {
+  const raw = readFileSync(path.join(root, 'package.json'), 'utf8')
   return { parsed: JSON.parse(raw) as PackageJsonShape, raw }
 }
 
@@ -85,6 +89,22 @@ export function writeManifestVersion(raw: string, version: string): string {
   )
 }
 
+export function writePairedPrerelease(raw: string, version: string): string {
+  const field = `"socketCliPrereleaseVersion": "${version}"`
+  const existing = /"socketCliPrereleaseVersion":\s*"[^"]*"/u
+  if (existing.test(raw)) {
+    return raw.replace(existing, field)
+  }
+  return raw.replace(
+    VERSION_FIELD_PATTERN,
+    (match, _pre, _post, offset: number) => {
+      const prefix = raw.slice(raw.lastIndexOf('\n', offset) + 1, offset)
+      const separator = /^\s+$/u.test(prefix) ? `\n${prefix}` : ''
+      return `${match},${separator}${field}`
+    },
+  )
+}
+
 function emitOutputs(outputs: Record<string, string>): void {
   const outputPath = process.env['GITHUB_OUTPUT']
   if (!outputPath) {
@@ -107,9 +127,25 @@ function parseArgs(argv: readonly string[]): {
   return { dryRun, releaseAs }
 }
 
-async function main(): Promise<void> {
-  const { dryRun, releaseAs } = parseArgs(process.argv.slice(2))
-  const releaseMajorValue = process.env['SOCKET_CLI_RELEASE_MAJOR']
+async function main(
+  argv = process.argv.slice(2),
+  root = rootPath,
+): Promise<void> {
+  const { dryRun, releaseAs } = parseArgs(argv)
+  const releaseLane = process.env['SOCKET_CLI_RELEASE_LANE']
+  if (
+    releaseLane &&
+    releaseLane !== 'paired' &&
+    releaseLane !== 'v1.x' &&
+    releaseLane !== 'v2-rc'
+  ) {
+    throw new Error(`Unknown release lane: ${releaseLane}.`)
+  }
+  const releaseMajorValue = releaseLane
+    ? releaseLane === 'v2-rc'
+      ? '2'
+      : '1'
+    : process.env['SOCKET_CLI_RELEASE_MAJOR']
   const releaseMajor = releaseMajorValue
     ? Number.parseInt(releaseMajorValue, 10)
     : undefined
@@ -124,8 +160,11 @@ async function main(): Promise<void> {
       `SOCKET_CLI_RELEASE_MAJOR must be a positive integer; received ${releaseMajorValue}`,
     )
   }
-  const manifest = readPackageJson()
-  const releasePolicy = readReleasePolicy(rootPath)
+  const manifest = readPackageJson(root)
+  const releasePolicy = readReleasePolicy(root)
+  if (releaseLane === 'v2-rc' && releasePolicy.mode !== 'prerelease-only') {
+    throw new Error('The v2-rc lane requires a prerelease-only policy.')
+  }
   const manifestVersion = manifest.parsed.version ?? '0.0.0'
   const selectedReleaseMajor =
     releaseMajor ?? Number(manifestVersion.split('.')[0])
@@ -134,6 +173,13 @@ async function main(): Promise<void> {
     selectedReleaseMajor === Number(releasePolicy.versionHint.split('.')[0])
       ? releasePolicy
       : undefined
+  const pairedTrack =
+    selectedReleaseMajor === 1 &&
+    releaseLane !== 'v1.x' &&
+    releasePolicy.mode === 'prerelease-only'
+      ? releasePolicy
+      : undefined
+  const nativeTrack = prereleaseTrack ?? pairedTrack
   const [publishedVersion, publishedVersions, taggedPrereleases] =
     await Promise.all([
       manifest.parsed.name
@@ -142,11 +188,11 @@ async function main(): Promise<void> {
       manifest.parsed.name
         ? readPublishedVersions(manifest.parsed.name)
         : Promise.resolve([]),
-      prereleaseTrack
+      nativeTrack
         ? readTaggedPrereleaseVersions(
-            rootPath,
-            prereleaseTrack.versionHint,
-            prereleaseTrack.identifier,
+            root,
+            nativeTrack.versionHint,
+            nativeTrack.identifier,
           )
         : Promise.resolve([]),
     ])
@@ -174,7 +220,7 @@ async function main(): Promise<void> {
     )
   }
   const history = await readReleaseHistory(
-    rootPath,
+    root,
     manifestVersion,
     releaseMajor,
     changelogBaseline,
@@ -185,7 +231,7 @@ async function main(): Promise<void> {
       `${history.reservedVersions.length} reserved tag(s); ` +
       `manifest ${manifestVersion}; release major ${releaseMajor ?? 'from manifest'}.`,
   )
-  const commitsRaw = await readReleaseCommits(rootPath, history.anchorRef)
+  const commitsRaw = await readReleaseCommits(root, history.anchorRef)
   const commits = parseConventionalCommits(commitsRaw)
   const stableDerived = deriveNextVersion({
     commits,
@@ -201,6 +247,7 @@ async function main(): Promise<void> {
         ...stableDerived,
         version: nextPrereleaseVersion(prereleaseTrack, [
           manifestVersion,
+          manifest.parsed.socketCliPrereleaseVersion ?? '',
           ...publishedVersions,
           ...taggedPrereleases,
         ]),
@@ -222,12 +269,9 @@ async function main(): Promise<void> {
       ? manifest.parsed.repository
       : manifest.parsed.repository?.url,
   )
-  const heading = changelogHeading(
-    derived.version,
-    new Date().toISOString().slice(0, 10),
-    repoUrl,
-  )
-  const changelogPath = path.join(rootPath, 'CHANGELOG.md')
+  const date = new Date().toISOString().slice(0, 10)
+  const heading = changelogHeading(derived.version, date, repoUrl)
+  const changelogPath = path.join(root, 'CHANGELOG.md')
   const promoted = promoteChangelog({
     changelog: readFileSync(changelogPath, 'utf8'),
     derivedSection: generateChangelogSection({ commits, heading }),
@@ -235,20 +279,51 @@ async function main(): Promise<void> {
   })
   log(`changelog section taken from the ${promoted.source} entries.`)
 
+  const pairedVersion = pairedTrack
+    ? nextPrereleaseVersion(pairedTrack, [
+        manifestVersion,
+        manifest.parsed.socketCliPrereleaseVersion ?? '',
+        ...publishedVersions,
+        ...taggedPrereleases,
+      ])
+    : undefined
+  let pairedSection: string | undefined
+  let changelog = promoted.changelog
+  let rawManifest =
+    prereleaseTrack &&
+    manifestVersion.startsWith('1.') &&
+    !manifestVersion.includes('-')
+      ? writePairedPrerelease(manifest.raw, derived.version)
+      : writeManifestVersion(manifest.raw, derived.version)
+  if (pairedVersion) {
+    const nativeHeading = changelogHeading(pairedVersion, date, repoUrl)
+    pairedSection = nativeHeading + promoted.section.slice(heading.length)
+    changelog = promoteChangelog({
+      changelog,
+      derivedSection: pairedSection,
+      heading: nativeHeading,
+    }).changelog
+    rawManifest = writePairedPrerelease(rawManifest, pairedVersion)
+    log(`paired native prerelease ${pairedVersion}.`)
+  }
+
+  const outputs = {
+    version: derived.version,
+    ...(pairedVersion ? { 'paired-version': pairedVersion } : {}),
+  }
   if (dryRun) {
     log(`dry run — would release ${derived.version}. Nothing written.`)
-    process.stdout.write(`${promoted.section}\n`)
-    emitOutputs({ version: derived.version })
+    process.stdout.write(
+      [promoted.section, pairedSection].filter(Boolean).join('\n\n') + '\n',
+    )
+    emitOutputs(outputs)
     return
   }
 
-  writeFileSync(
-    path.join(rootPath, 'package.json'),
-    writeManifestVersion(manifest.raw, derived.version),
-  )
-  writeFileSync(changelogPath, promoted.changelog)
+  writeFileSync(path.join(root, 'package.json'), rawManifest)
+  writeFileSync(changelogPath, changelog)
   log(`wrote ${derived.version} to package.json and CHANGELOG.md.`)
-  emitOutputs({ version: derived.version })
+  emitOutputs(outputs)
 }
 
 const SCRIPT_META: ScriptMeta = {
@@ -261,8 +336,8 @@ const SCRIPT_META: ScriptMeta = {
   --release-as major|minor|patch  force the bump level instead of deriving it
                                   from the conventional commits
 
-  SOCKET_CLI_RELEASE_MAJOR        select a release major when it differs from
-                                  the root package version
+  SOCKET_CLI_RELEASE_LANE         select paired, v1.x, or v2-rc
+  SOCKET_CLI_RELEASE_MAJOR        legacy major selector
 
   The publish-npm workflow runs this in its release-pr mode. It only edits
   the working tree, so a local run is safe to inspect and discard.`,
@@ -271,3 +346,5 @@ const SCRIPT_META: ScriptMeta = {
 if (isMainModule(import.meta.url)) {
   runMain(main, SCRIPT_META)
 }
+
+export { main as prepareRelease }

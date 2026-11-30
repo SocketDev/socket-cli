@@ -85,7 +85,8 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           MANIFEST_NAME="$(node -p "require('./package.json').name")"
           MANIFEST_VERSION="$(node -p "require('./package.json').version")"
-          if [ "$MANIFEST_NAME" != socket ] || [ "$VERSION" != "$MANIFEST_VERSION" ]; then
+          PAIRED_VERSION="$(node -p "require('./package.json').socketCliPrereleaseVersion ?? ''")"
+          if [[ "$MANIFEST_NAME" != socket || ( "$VERSION" != "$MANIFEST_VERSION" && ( "$VERSION" != *-* || "$VERSION" != "$PAIRED_VERSION" ) ) ]]; then
             echo "Tag $TAG does not contain socket@$VERSION." >&2
             exit 1
           fi

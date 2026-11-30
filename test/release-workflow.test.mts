@@ -1,5 +1,12 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -28,6 +35,7 @@ interface ReleaseJob {
 interface ReleaseWorkflow {
   concurrency: { group: string; 'cancel-in-progress': boolean }
   jobs: {
+    rehearse: ReleaseJob
     prepare: ReleaseJob
     'release-pr': ReleaseJob
     verify: {
@@ -39,6 +47,7 @@ interface ReleaseWorkflow {
     }
     publish: {
       environment: string
+      env: Record<string, string>
       if: string
       permissions: Record<string, string>
       steps: ReleaseStep[]
@@ -59,6 +68,10 @@ const githubReleaseWorkflow = parse(
     'utf8',
   ),
 ) as { jobs: { release: { steps: ReleaseStep[] } } }
+
+function releaseTarballName(name: string, version: string): string {
+  return `${name.replace(/^@/u, '').replace('/', '-')}-${version}.tgz`
+}
 
 describe('v1 release workflow contract', () => {
   it('mints the release App token only in the job that installs nothing', () => {
@@ -89,6 +102,7 @@ describe('v1 release workflow contract', () => {
     expect(scripts.join('\n')).not.toMatch(/promote\.mts|git push/)
     expect(Object.keys(workflow.jobs).sort()).toEqual([
       'native-packages',
+      'paired-build-failure',
       'prepare',
       'publish',
       'rehearse',
@@ -138,7 +152,7 @@ describe('v1 release workflow contract', () => {
     expect(stage?.run).toContain('verify-release.mts" stage-output')
     expect(stage?.run).toContain('pnpm run approve:npm <stage-id>')
     const tag = workflow.jobs.publish.steps.find(
-      step => step.name === 'Reserve release tag once',
+      step => step.name === 'Reserve release tags once',
     )
     expect(tag?.run).toContain('already reserved')
     expect(tag?.run).toContain('Recover its stage ID')
@@ -148,6 +162,105 @@ describe('v1 release workflow contract', () => {
       ),
     ).toBe(false)
   })
+
+  it('validates tag support and explicit dist-tags during rehearsal', () => {
+    const steps = workflow.jobs.rehearse.steps
+    expect(steps.map(step => step.name)).toEqual([
+      'Install verified release toolchain',
+      'Require pnpm stage publish support for --tag',
+      'Download verified tarballs',
+      'Require explicit npm dist-tags',
+    ])
+    const result = spawnSync(
+      process.execPath,
+      ['.github/scripts/verify-release.mts', 'dist-tags'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          RELEASE_LANE: 'paired',
+          VERSION: '1.6.0',
+          NATIVE_VERSION: '',
+          NPM_DIST_TAG: 'latest',
+          NATIVE_DIST_TAG: '',
+        },
+      },
+    )
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain(
+      'Release versions do not match release-lane: paired',
+    )
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'reserves both tags atomically',
+    () => {
+      const directory = mkdtempSync(path.join(tmpdir(), 'npm-tag-reservation-'))
+      const remote = path.join(directory, 'fixture.git')
+      const source = path.join(directory, 'source')
+      const git = (cwd: string, args: string[]) =>
+        execFileSync('git', args, {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }).trim()
+      try {
+        mkdirSync(source)
+        git(directory, ['init', '--bare', remote])
+        git(source, ['init'])
+        git(source, [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.test',
+          '-c',
+          'commit.gpgSign=false',
+          'commit',
+          '--allow-empty',
+          '-m',
+          'fixture',
+        ])
+        git(source, ['push', remote, 'HEAD:refs/heads/main'])
+        const sha = git(source, ['rev-parse', 'HEAD'])
+        const hook = path.join(remote, 'hooks', 'update')
+        writeFileSync(hook, '#!/bin/sh\n[ "$1" != refs/tags/v2.1.0-rc.0 ]\n', {
+          mode: 0o755,
+        })
+        const step = workflow.jobs.publish.steps.find(
+          step => step.name === 'Reserve release tags once',
+        )
+        const run = () =>
+          spawnSync(
+            'bash',
+            ['-c', 'gh() { echo "HTTP 404" >&2; return 1; }\n' + step!.run],
+            {
+              encoding: 'utf8',
+              env: {
+                ...process.env,
+                GITHUB_SERVER_URL: directory,
+                GH_TOKEN: 'fixture',
+                NATIVE_VERSION: '2.1.0-rc.0',
+                PUBLISHED_SHA: sha,
+                REPO: 'fixture.git',
+                RUNNER_TEMP: directory,
+                VERSION: '1.6.0',
+              },
+            },
+          )
+        expect(run().status).not.toBe(0)
+        expect(git(remote, ['tag', '--list'])).toBe('')
+        rmSync(hook)
+        const result = run()
+        expect(result.status, result.stderr).toBe(0)
+        expect(git(remote, ['tag', '--list']).split('\n')).toEqual([
+          'v1.6.0',
+          'v2.1.0-rc.0',
+        ])
+      } finally {
+        rmSync(directory, { force: true, recursive: true })
+      }
+    },
+  )
 
   it('parses npm stage JSON after pnpm progress output', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'npm-stage-output-'))
@@ -189,9 +302,204 @@ describe('v1 release workflow contract', () => {
     const stage = workflow.jobs.publish.steps.find(
       step => step.name === 'Stage release packages',
     )
-    expect(stage?.env?.VERSION).toBe('${{ needs.verify.outputs.version }}')
+    expect(workflow.jobs.publish.env).toMatchObject({
+      VERSION: '${{ needs.verify.outputs.version }}',
+      NATIVE_VERSION: '${{ needs.verify.outputs.native-version }}',
+    })
     expect(stage?.run).toContain('verify-release.mts" tarball-count')
     expect(stage?.run).not.toContain('NPM_PRERELEASE_RELEASE')
+  })
+
+  it.each([
+    { route: 'paired', includeStable: true, includeNative: true },
+    { route: 'v1.x', includeStable: true, includeNative: false },
+    { route: 'v2-rc', includeStable: false, includeNative: true },
+    {
+      route: 'v2-rc with no dist-tag',
+      includeStable: false,
+      includeNative: true,
+      nativeTag: '',
+      error: 'requires the explicit npm dist-tag rc-2.1.0',
+    },
+    {
+      route: 'paired with latest on its RC',
+      includeStable: true,
+      includeNative: true,
+      nativeTag: 'latest',
+      error: 'requires the explicit npm dist-tag rc-2.1.0',
+    },
+    {
+      route: 'v2-rc with a different dist-tag',
+      includeStable: false,
+      includeNative: true,
+      nativeTag: 'rc-2.2.0',
+      error: 'requires the explicit npm dist-tag rc-2.1.0',
+    },
+    {
+      route: 'v1.x with no dist-tag',
+      includeStable: true,
+      includeNative: false,
+      stableTag: '',
+      error: 'requires the explicit npm dist-tag latest',
+    },
+    {
+      route: 'RC version misrouted as stable',
+      includeStable: true,
+      includeNative: false,
+      stableVersion: '2.1.0-rc.0',
+      error: 'Invalid stable v1.x release version',
+    },
+  ])(
+    'stages only packages with valid explicit dist-tags for $route',
+    ({
+      error,
+      includeNative,
+      includeStable,
+      nativeTag,
+      stableTag,
+      stableVersion,
+    }) => {
+      const stage = workflow.jobs.publish.steps.find(
+        step => step.name === 'Stage release packages',
+      )!
+      const directory = mkdtempSync(path.join(tmpdir(), 'paired-npm-stage-'))
+      const stable = '1.19.0'
+      const native = '2.1.0-rc.0'
+      const targets = [
+        'darwin-arm64',
+        'linux-arm64',
+        'linux-x64',
+        'win32-arm64',
+        'win32-x64',
+      ]
+      const nativePackages = [
+        ...targets.map(target => `@socketsecurity/socket-cli-${target}`),
+        'socket',
+      ]
+      const stablePackages = [
+        'socket',
+        '@socketsecurity/cli',
+        '@socketsecurity/cli-with-sentry',
+      ]
+      const log = path.join(directory, 'staged.log')
+      const summary = path.join(directory, 'summary.md')
+      try {
+        for (const [track, version, packages] of [
+          ['native', native, nativePackages],
+          ['stable', stable, stablePackages],
+        ] as const) {
+          const dist = path.join(directory, 'dist', track)
+          mkdirSync(dist, { recursive: true })
+          for (const name of packages) {
+            writeFileSync(
+              path.join(dist, releaseTarballName(name, version)),
+              '',
+            )
+          }
+        }
+        const firstPackage = nativePackages[0]!
+        writeFileSync(
+          path.join(directory, 'first-native-packages'),
+          firstPackage,
+        )
+        writeFileSync(
+          path.join(directory, 'verify-release.mts'),
+          readFileSync(
+            new URL('../.github/scripts/verify-release.mts', import.meta.url),
+          ),
+        )
+        writeFileSync(
+          path.join(directory, 'pnpm'),
+          '#!/bin/sh\nexec node "$(dirname "$0")/fake-stage.cjs" "$@"\n',
+          { mode: 0o700 },
+        )
+        writeFileSync(
+          path.join(directory, 'fake-stage.cjs'),
+          `
+const { appendFileSync } = require('node:fs')
+const { basename } = require('node:path')
+const [, , command, action, tarball, ...flags] = process.argv
+if (command !== 'stage' || action !== 'publish') process.exit(1)
+const filename = basename(tarball)
+const [, slug, version] = /^(.+?)-(\\d+\\.\\d+\\.\\d+(?:-rc\\.\\d+)?)\\.tgz$/.exec(filename)
+const name = slug.replace(/^socketsecurity-/, '@socketsecurity/')
+const tag = flags[flags.indexOf('--tag') + 1]
+const usesFirstStageToken = process.env.NODE_AUTH_TOKEN === 'fixture-token'
+if (usesFirstStageToken !== (name === process.env.FIRST_PLATFORM_PACKAGE)) process.exit(2)
+appendFileSync(process.env.STAGE_LOG, name + '@' + version + ' ' + tag + '\\n')
+console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-4123-8123-123456789abc' } }))
+`,
+        )
+        const result = spawnSync('bash', ['-c', stage.run!], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: directory + path.delimiter + process.env['PATH'],
+            STAGE_LOG: log,
+            RUNNER_TEMP: directory,
+            GITHUB_STEP_SUMMARY: summary,
+            FIRST_STAGE_TOKEN: 'fixture-token',
+            FIRST_PLATFORM_PACKAGE: firstPackage,
+            NODE_AUTH_TOKEN: '',
+            VERSION: includeStable ? (stableVersion ?? stable) : '',
+            NATIVE_VERSION: includeNative ? native : '',
+            NPM_DIST_TAG: stableTag ?? 'latest',
+            NATIVE_DIST_TAG: nativeTag ?? 'rc-2.1.0',
+          },
+        })
+        if (error) {
+          expect(result.status).not.toBe(0)
+          expect(result.stderr).toContain(error)
+          expect(existsSync(log)).toBe(false)
+          return
+        }
+        expect(result.status, result.stderr).toBe(0)
+        const expected = [
+          ...(includeNative
+            ? nativePackages.map(name => `${name}@${native} rc-2.1.0`)
+            : []),
+          ...(includeStable
+            ? stablePackages.map(name => `${name}@${stable} latest`)
+            : []),
+        ]
+        expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(expected)
+        expect(readFileSync(summary, 'utf8').trim().split('\n')).toHaveLength(
+          expected.length,
+        )
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it('fails before release reservation if the staging tool lacks --tag support', () => {
+    const steps = workflow.jobs.publish.steps
+    const support = steps.findIndex(
+      step => step.name === 'Require pnpm stage publish support for --tag',
+    )
+    const tags = steps.findIndex(
+      step => step.name === 'Require explicit npm dist-tags',
+    )
+    const reserve = steps.findIndex(
+      step => step.name === 'Reserve release tags once',
+    )
+    expect(support).toBeGreaterThanOrEqual(0)
+    expect(tags).toBeGreaterThan(support)
+    expect(reserve).toBeGreaterThan(tags)
+
+    const script =
+      'pnpm() { printf "%s\\n" "$STAGE_HELP"; }\n' + steps[support]!.run
+    const run = (help: string) =>
+      spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, STAGE_HELP: help },
+      })
+    expect(run('  --tag <TAG>').status).toBe(0)
+    const result = run('  --access <ACCESS>')
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain(
+      'pnpm stage publish must support an explicit --tag',
+    )
   })
 
   it('checks signed default-branch tags and npm availability before finalization', () => {
@@ -240,15 +548,13 @@ describe('v1 release workflow contract', () => {
     const prepareStep = workflow.jobs.prepare.steps.find(
       step => step.name === 'Prepare version and changelog',
     )
-    expect(prepareStep?.env?.SOCKET_CLI_RELEASE_MAJOR).toBe(
-      '${{ inputs.release-major }}',
+    expect(prepareStep?.env?.SOCKET_CLI_RELEASE_LANE).toBe(
+      '${{ env.RELEASE_LANE }}',
     )
     const stable = verifySteps.find(
       step => step.name === 'Build, pack, and smoke test stable packages',
     )
-    expect(stable?.if).toBe(
-      "${{ !contains(steps.release-meta.outputs.version, '-') }}",
-    )
+    expect(stable?.if).toBe("steps.release-meta.outputs.version != ''")
     expect(stable?.run?.match(/^pack .+$/gmu)).toEqual([
       'pack socket',
       'pack @socketsecurity/cli INLINED_SOCKET_CLI_LEGACY_BUILD=1',
@@ -282,9 +588,10 @@ describe('v1 release workflow contract', () => {
       isStableV1 ? 'latest' : SEA_RELEASE_POLICY.distTag,
     )
     expect(manifest.publishConfig?.tag).toBe(releasePolicy.distTag)
-    expect(workflow.on.workflow_dispatch.inputs['release-major']?.default).toBe(
-      '1',
-    )
+    expect(workflow.on.workflow_dispatch.inputs['release-lane']).toMatchObject({
+      default: 'paired',
+      options: ['paired', 'v1.x', 'v2-rc'],
+    })
   })
 
   it('uses the migrated trusted publisher environment', () => {
@@ -304,7 +611,7 @@ describe('v1 release workflow contract', () => {
     expect(workflow.jobs.verify.permissions['id-token']).toBeUndefined()
     expect(workflow.on.workflow_dispatch.inputs['dry-run']?.default).toBe(true)
     expect(workflow.jobs.publish.if).toBe(
-      "${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (!contains(needs.verify.outputs.version, '-') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
+      "${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
     )
   })
 
@@ -333,8 +640,11 @@ describe('v1 release workflow contract', () => {
     const preflight = workflow.jobs.verify.steps.find(
       step => step.name === 'Refuse an already-published version',
     )
-    expect(preflight?.run).toBe(
-      'pnpm run release:preflight --version "$VERSION"',
+    expect(preflight?.run).toContain(
+      'for version in "$VERSION" "$NATIVE_VERSION"',
+    )
+    expect(preflight?.run).toContain(
+      'pnpm run release:preflight --version "$version"',
     )
   })
 })

@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 
 import {
   readReleaseCommits,
@@ -52,11 +53,17 @@ function createReleaseRepository() {
     subject: string,
     version: string,
     parent?: string,
+    socketCliPrereleaseVersion?: string,
   ): string {
     const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], {
       cwd,
       encoding: 'utf8',
-      input: `{\n  "name": "fixture",\n  "version": "${version}"\n}\n`,
+      input:
+        JSON.stringify(
+          { name: 'fixture', version, socketCliPrereleaseVersion },
+          null,
+          2,
+        ) + '\n',
     }).trim()
     const manifestTree = execFileSync('git', ['mktree'], {
       cwd,
@@ -202,6 +209,46 @@ describe('release history and version reservations', () => {
     ).toMatchObject({ base: '1.4.2', level: 'patch', version: '1.4.3' })
   })
 
+  it('retains stable changes when a later RC bump carries the squash-landed stable version', async () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const base = commitManifest('initial v1.x', '1.18.0')
+    const tagged = commitManifest('prepare stable release', '1.18.1', base)
+    const landed = commitManifest(
+      'prepare stable release (#123)',
+      '1.18.1',
+      base,
+    )
+    const feature = commitManifest(
+      'feat(cli): add report export',
+      '1.18.1',
+      landed,
+    )
+    const rc = commitManifest(
+      'chore(release): 2.1.0-rc.0',
+      '1.18.1',
+      feature,
+      '2.1.0-rc.0',
+    )
+    git(['tag', 'v1.18.1', tagged])
+    git(['update-ref', 'refs/heads/fixture-release', rc])
+
+    const history = await readReleaseHistory(cwd, '1.18.1', 1, '1.18.1')
+    expect(history.anchorRef).toBe(landed)
+    const commits = parseConventionalCommits(
+      await readReleaseCommits(cwd, history.anchorRef),
+    )
+    expect(commits.map(commit => commit.hash)).toContain(feature)
+    expect(
+      deriveNextVersion({
+        commits,
+        manifestVersion: '1.18.1',
+        publishedVersion: '1.18.1',
+        reservedVersions: history.reservedVersions,
+        tagVersions: history.tagVersions,
+      }),
+    ).toMatchObject({ level: 'minor', version: '1.19.0' })
+  })
+
   it('uses the complete history for an untagged release line', async () => {
     const repository = createReleaseRepository()
     const head = repository.commit('feat(cli): add initial command')
@@ -270,5 +317,166 @@ describe('release history and version reservations', () => {
     await expect(
       readReleaseHistory(repository.cwd, '1.2.3', 1, '1.2.2'),
     ).rejects.toThrow('Published release 1.2.2 has no matching git tag')
+  })
+})
+
+const publishWorkflow = parse(
+  readFileSync(
+    new URL('../.github/workflows/publish-npm.yml', import.meta.url),
+    'utf8',
+  ),
+) as { jobs: { verify: { steps: Array<{ name?: string; run?: string }> } } }
+const checkoutRelease = publishWorkflow.jobs.verify.steps.find(
+  step => step.name === 'Check out the release commit',
+)!.run!
+
+function selectLane(cwd: string, lane: string) {
+  const output = path.join(cwd, 'release-output')
+  execFileSync('bash', ['-c', checkoutRelease], {
+    cwd,
+    env: { ...process.env, GITHUB_OUTPUT: output, RELEASE_LANE: lane },
+    stdio: 'pipe',
+  })
+  return readFileSync(output, 'utf8').trimEnd().split(/\r?\n/u)
+}
+
+describe('selecting a publish lane from merged release history', () => {
+  it.each([
+    {
+      lane: 'paired',
+      expectedVersion: '1.18.1',
+      expectedNative: '2.1.0-rc.0',
+      expectedCommit: 'paired',
+    },
+    {
+      lane: 'v1.x',
+      expectedVersion: '1.18.2',
+      expectedNative: '',
+      expectedCommit: 'stable',
+    },
+    {
+      lane: 'v2-rc',
+      expectedVersion: '',
+      expectedNative: '2.1.0-rc.1',
+      expectedCommit: 'native',
+    },
+  ])(
+    'selects the newest preparation for $lane',
+    ({ expectedCommit, expectedNative, expectedVersion, lane }) => {
+      const { commitManifest, cwd, git } = createReleaseRepository()
+      const base = commitManifest('initial v1.x', '1.18.0')
+      const paired = commitManifest(
+        'prepare paired release',
+        '1.18.1',
+        base,
+        '2.1.0-rc.0',
+      )
+      const stable = commitManifest(
+        'prepare v1.x only',
+        '1.18.2',
+        paired,
+        '2.1.0-rc.0',
+      )
+      const native = commitManifest(
+        'prepare v2-rc only',
+        '1.18.2',
+        stable,
+        '2.1.0-rc.1',
+      )
+      const head = commitManifest(
+        'follow-up change',
+        '1.18.2',
+        native,
+        '2.1.0-rc.1',
+      )
+      const commits = { paired, stable, native } as const
+      git(['update-ref', 'refs/heads/fixture-release', head])
+
+      expect(selectLane(cwd, lane)).toEqual([
+        `version=${expectedVersion}`,
+        `native-version=${expectedNative}`,
+      ])
+      expect(git(['rev-parse', 'HEAD'])).toBe(
+        commits[expectedCommit as keyof typeof commits],
+      )
+    },
+  )
+
+  it('allows an independent publish from a paired preparation', () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const base = commitManifest('initial v1.x', '1.18.0')
+    const paired = commitManifest(
+      'prepare both versions',
+      '1.18.1',
+      base,
+      '2.1.0-rc.0',
+    )
+    git(['update-ref', 'refs/heads/fixture-release', paired])
+
+    expect(selectLane(cwd, 'v2-rc')).toEqual([
+      'version=',
+      'native-version=2.1.0-rc.0',
+    ])
+    expect(git(['rev-parse', 'HEAD'])).toBe(paired)
+  })
+
+  it('can stage an older RC preparation whose version is the root manifest version', () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const base = commitManifest('initial v1.x', '1.18.0')
+    const legacy = commitManifest('prepare legacy RC', '2.1.0-rc.4', base)
+    const stable = commitManifest('prepare v1.x only', '1.18.1', legacy)
+    git(['update-ref', 'refs/heads/fixture-release', stable])
+
+    expect(selectLane(cwd, 'v2-rc')).toEqual([
+      'version=',
+      'native-version=2.1.0-rc.4',
+    ])
+    expect(git(['rev-parse', 'HEAD'])).toBe(legacy)
+  })
+
+  it('rejects a paired publish when the two versions came from separate commits', () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const base = commitManifest('initial v1.x', '1.18.0')
+    const stable = commitManifest('prepare v1.x only', '1.18.1', base)
+    const native = commitManifest(
+      'prepare v2-rc only',
+      '1.18.1',
+      stable,
+      '2.1.0-rc.0',
+    )
+    git(['update-ref', 'refs/heads/fixture-release', native])
+
+    expect(() => selectLane(cwd, 'paired')).toThrow(
+      'No merged release preparation for paired',
+    )
+    expect(git(['rev-parse', 'HEAD'])).toBe(native)
+  })
+
+  it('anchors a superseded RC tag to the commit that introduced it', async () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const base = commitManifest('initial v1.x', '1.18.0')
+    const tagged = commitManifest(
+      'prepare v2-rc only',
+      '1.18.0',
+      base,
+      '2.1.0-rc.1',
+    )
+    const landed = commitManifest(
+      'prepare v2-rc only (#123)',
+      '1.18.0',
+      base,
+      '2.1.0-rc.1',
+    )
+    const newer = commitManifest(
+      'prepare v1.x only',
+      '1.18.1',
+      landed,
+      '2.1.0-rc.1',
+    )
+    git(['tag', 'v2.1.0-rc.1', tagged])
+    git(['update-ref', 'refs/heads/fixture-release', newer])
+
+    const history = await readReleaseHistory(cwd, '1.18.1', 2, '2.1.0-rc.1')
+    expect(history.anchorRef).toBe(landed)
   })
 })

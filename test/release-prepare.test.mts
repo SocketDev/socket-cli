@@ -1,6 +1,31 @@
-import { describe, expect, it } from 'vitest'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
-import { writeManifestVersion } from '../scripts/release/prepare.mts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  readReleaseCommits,
+  readReleaseHistory,
+  readTaggedPrereleaseVersions,
+} from '../scripts/release/history.mts'
+import {
+  prepareRelease,
+  writeManifestVersion,
+  writePairedPrerelease,
+} from '../scripts/release/prepare.mts'
+
+vi.mock('../scripts/release/history.mts', () => ({
+  readReleaseCommits: vi.fn(),
+  readReleaseHistory: vi.fn(),
+  readTaggedPrereleaseVersions: vi.fn(),
+}))
 
 describe('writeManifestVersion', () => {
   it('rewrites the top-level version field, leaving everything else byte-for-byte', () => {
@@ -60,5 +85,185 @@ describe('writeManifestVersion', () => {
     expect(() => writeManifestVersion(raw, '1.1.160')).toThrow(
       /could not rewrite the package\.json version field/,
     )
+  })
+})
+
+describe('writePairedPrerelease', () => {
+  it.each([
+    '{"name":"socket","version":"1.19.0","private":false}',
+    '{\n  "name": "socket",\n  "version": "1.19.0",\n  "private": false\n}\n',
+  ])(
+    'sets and updates the RC without changing the stable manifest version',
+    raw => {
+      const initial = writePairedPrerelease(raw, '2.1.0-rc.0')
+      expect(JSON.parse(initial)).toEqual({
+        ...JSON.parse(raw),
+        socketCliPrereleaseVersion: '2.1.0-rc.0',
+      })
+      expect(writePairedPrerelease(initial, '2.1.0-rc.1')).toBe(
+        initial.replace('2.1.0-rc.0', '2.1.0-rc.1'),
+      )
+    },
+  )
+})
+
+const stable = '1.18.0'
+const stableNext = '1.18.1'
+const originalChangelog =
+  '# Changelog\n\n## [Unreleased]\n\n### Fixed\n- Handle a missing executable.\n'
+
+function registryVersions(versions: readonly string[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        'dist-tags': { latest: stable },
+        versions: Object.fromEntries(versions.map(version => [version, {}])),
+      }),
+    ),
+  )
+}
+
+describe('prepareRelease', () => {
+  let root: string
+  let manifestPath: string
+  let changelogPath: string
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), 'socket-release-prepare-'))
+    manifestPath = path.join(root, 'package.json')
+    changelogPath = path.join(root, 'CHANGELOG.md')
+    mkdirSync(path.join(root, '.config'))
+    writeFileSync(
+      path.join(root, '.config', 'release.json'),
+      JSON.stringify({
+        mode: 'prerelease-only',
+        versionHint: '2.1.0',
+        identifier: 'rc',
+        distTag: 'rc-2.1.0',
+      }),
+    )
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ name: 'socket', version: stable }),
+    )
+    writeFileSync(changelogPath, originalChangelog)
+
+    registryVersions([stable, '2.1.0'])
+    vi.mocked(readReleaseHistory).mockResolvedValue({
+      anchorRef: `v${stable}`,
+      reservedVersions: [`v${stable}`],
+      tagVersions: [`v${stable}`],
+    })
+    vi.mocked(readReleaseCommits).mockResolvedValue('')
+    vi.mocked(readTaggedPrereleaseVersions).mockReset().mockResolvedValue([])
+    vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'paired')
+    vi.stubEnv('SOCKET_CLI_RELEASE_MAJOR', undefined)
+    vi.stubEnv('GITHUB_OUTPUT', undefined)
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('prepares stable and the first native RC in the same manifest and changelog', async () => {
+    await prepareRelease([], root)
+
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
+      name: 'socket',
+      version: stableNext,
+      socketCliPrereleaseVersion: '2.1.0-rc.0',
+    })
+    const sections = readFileSync(changelogPath, 'utf8').split(/^## /mu)
+    for (const version of [stableNext, '2.1.0-rc.0']) {
+      expect(
+        sections.find(section => section.startsWith(`[${version}]`)),
+      ).toContain('- Handle a missing executable.')
+    }
+    expect(sections.some(section => section.startsWith('[Unreleased]'))).toBe(
+      false,
+    )
+  })
+
+  it.each([
+    { published: '2.1.0-rc.7', reserved: '2.1.0-rc.5', prepared: '2.1.0-rc.6' },
+    { published: '2.1.0-rc.5', reserved: '2.1.0-rc.7', prepared: '2.1.0-rc.6' },
+    { published: '2.1.0-rc.5', reserved: '2.1.0-rc.6', prepared: '2.1.0-rc.7' },
+  ])(
+    'increments past RCs already published, reserved, or prepared ($published, $reserved, $prepared)',
+    async ({ prepared, published, reserved }) => {
+      registryVersions([stable, published])
+      vi.mocked(readTaggedPrereleaseVersions).mockResolvedValue([reserved])
+      writeFileSync(
+        manifestPath,
+        JSON.stringify({
+          name: 'socket',
+          version: stable,
+          socketCliPrereleaseVersion: prepared,
+        }),
+      )
+
+      await prepareRelease([], root)
+
+      expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toMatchObject({
+        version: stableNext,
+        socketCliPrereleaseVersion: '2.1.0-rc.8',
+      })
+    },
+  )
+
+  it('reports both versions in a dry run without writing either file', async () => {
+    const originalManifest = readFileSync(manifestPath, 'utf8')
+
+    await prepareRelease(['--dry-run'], root)
+
+    expect(process.stdout.write).toHaveBeenCalledWith(
+      expect.stringMatching(/## \[1\.18\.1\][\s\S]*## \[2\.1\.0-rc\.0\]/u),
+    )
+    expect(readFileSync(manifestPath, 'utf8')).toBe(originalManifest)
+    expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
+  })
+
+  it('prepares v1.x by itself without advancing a pending RC', async () => {
+    vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'v1.x')
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        name: 'socket',
+        version: stable,
+        socketCliPrereleaseVersion: '2.1.0-rc.4',
+      }),
+    )
+
+    await prepareRelease([], root)
+
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
+      name: 'socket',
+      version: stableNext,
+      socketCliPrereleaseVersion: '2.1.0-rc.4',
+    })
+    expect(readTaggedPrereleaseVersions).not.toHaveBeenCalled()
+    const changelog = readFileSync(changelogPath, 'utf8')
+    expect(changelog).toContain(`## [${stableNext}]`)
+    expect(changelog).not.toContain('## [2.1.0-rc.')
+  })
+
+  it('prepares v2-rc by itself while preserving the v1.x manifest version', async () => {
+    vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'v2-rc')
+
+    await prepareRelease([], root)
+
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
+      name: 'socket',
+      version: stable,
+      socketCliPrereleaseVersion: '2.1.0-rc.0',
+    })
+    const changelog = readFileSync(changelogPath, 'utf8')
+    expect(changelog).toContain('## [2.1.0-rc.0]')
+    expect(changelog).not.toContain(`## [${stableNext}]`)
   })
 })

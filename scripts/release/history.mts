@@ -27,8 +27,8 @@ async function readReleaseGit(
 
 /**
  * Map each tagged version that is not reachable from HEAD to the first-parent
- * commit that set package.json to it. A squash merge lands a release bump
- * under a new SHA, which leaves the tag on a commit outside the release line.
+ * commit that introduced the version in package.json. A squash merge can leave
+ * the tag on the original bump commit outside the release line.
  */
 async function findSquashLandedReleases(
   cwd: string,
@@ -47,7 +47,7 @@ async function findSquashLandedReleases(
       '--first-parent',
       '--format=%H',
       '-G',
-      '"version":',
+      '"(version|socketCliPrereleaseVersion)":',
       'HEAD',
       '--',
       'package.json',
@@ -55,16 +55,35 @@ async function findSquashLandedReleases(
   )
     .split('\n')
     .filter(Boolean)
+  const versionFields = ['version', 'socketCliPrereleaseVersion'] as const
+  type ReleaseManifest = Partial<Record<(typeof versionFields)[number], string>>
   for (const sha of shas) {
     // eslint-disable-next-line no-await-in-loop
     const manifest = await readReleaseGit(cwd, ['show', `${sha}:package.json`])
-    const version = (JSON.parse(manifest) as { version?: string }).version
-    const tag = version ? wanted.get(version) : undefined
-    if (tag && !landed.has(tag)) {
-      landed.set(tag, sha)
-      if (landed.size === wanted.size) {
-        break
+    const current = JSON.parse(manifest) as ReleaseManifest
+    const candidates = versionFields.flatMap(field => {
+      const version = current[field]
+      const tag = version ? wanted.get(version) : undefined
+      return tag && !landed.has(tag) ? [{ field, tag }] : []
+    })
+    if (!candidates.length) {
+      continue
+    }
+
+    // Each lane can carry a version introduced by an earlier commit.
+    // eslint-disable-next-line no-await-in-loop
+    const parentManifest = await readReleaseGit(cwd, [
+      'show',
+      `${sha}^:package.json`,
+    ]).catch(() => '{}')
+    const parent = JSON.parse(parentManifest) as ReleaseManifest
+    for (const { field, tag } of candidates) {
+      if (parent[field] !== current[field]) {
+        landed.set(tag, sha)
       }
+    }
+    if (landed.size === wanted.size) {
+      break
     }
   }
   return landed
