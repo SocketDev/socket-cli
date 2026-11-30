@@ -73,6 +73,14 @@ function releaseTarballName(name: string, version: string): string {
   return `${name.replace(/^@/u, '').replace('/', '-')}-${version}.tgz`
 }
 
+function git(cwd: string, args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
+}
+
 describe('v1 release workflow contract', () => {
   it('mints the release App token only in the job that installs nothing', () => {
     const mintingJobs = Object.entries(workflow.jobs)
@@ -198,12 +206,6 @@ describe('v1 release workflow contract', () => {
       const directory = mkdtempSync(path.join(tmpdir(), 'npm-tag-reservation-'))
       const remote = path.join(directory, 'fixture.git')
       const source = path.join(directory, 'source')
-      const git = (cwd: string, args: string[]) =>
-        execFileSync('git', args, {
-          cwd,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        }).trim()
       try {
         mkdirSync(source)
         git(directory, ['init', '--bare', remote])
