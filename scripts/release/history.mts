@@ -27,8 +27,8 @@ async function readReleaseGit(
 
 /**
  * Map each tagged version that is not reachable from HEAD to the first-parent
- * commit that recorded the version in package.json. A squash merge lands a release bump
- * under a new SHA, which leaves the tag on a commit outside the release line.
+ * commit that introduced the version in package.json. A squash merge can leave
+ * the tag on the original bump commit outside the release line.
  */
 async function findSquashLandedReleases(
   cwd: string,
@@ -55,32 +55,31 @@ async function findSquashLandedReleases(
   )
     .split('\n')
     .filter(Boolean)
+  const versionFields = ['version', 'socketCliPrereleaseVersion'] as const
+  type ReleaseManifest = Partial<Record<(typeof versionFields)[number], string>>
   for (const sha of shas) {
     // eslint-disable-next-line no-await-in-loop
     const manifest = await readReleaseGit(cwd, ['show', `${sha}:package.json`])
-    const { socketCliPrereleaseVersion, version } = JSON.parse(manifest) as {
-      version?: string
-      socketCliPrereleaseVersion?: string
+    const current = JSON.parse(manifest) as ReleaseManifest
+    const candidates = versionFields.flatMap(field => {
+      const version = current[field]
+      const tag = version ? wanted.get(version) : undefined
+      return tag && !landed.has(tag) ? [{ field, tag }] : []
+    })
+    if (!candidates.length) {
+      continue
     }
-    const versionTag = version ? wanted.get(version) : undefined
-    if (versionTag && !landed.has(versionTag)) {
-      landed.set(versionTag, sha)
-    }
-    const nativeTag = socketCliPrereleaseVersion
-      ? wanted.get(socketCliPrereleaseVersion)
-      : undefined
-    if (nativeTag && !landed.has(nativeTag)) {
-      // A later stable-only bump may still record the previous RC.
-      // eslint-disable-next-line no-await-in-loop
-      const parentManifest = await readReleaseGit(cwd, [
-        'show',
-        `${sha}^:package.json`,
-      ]).catch(() => '{}')
-      const parent = JSON.parse(parentManifest) as {
-        socketCliPrereleaseVersion?: string
-      }
-      if (parent.socketCliPrereleaseVersion !== socketCliPrereleaseVersion) {
-        landed.set(nativeTag, sha)
+
+    // Each lane can carry a version introduced by an earlier commit.
+    // eslint-disable-next-line no-await-in-loop
+    const parentManifest = await readReleaseGit(cwd, [
+      'show',
+      `${sha}^:package.json`,
+    ]).catch(() => '{}')
+    const parent = JSON.parse(parentManifest) as ReleaseManifest
+    for (const { field, tag } of candidates) {
+      if (parent[field] !== current[field]) {
+        landed.set(tag, sha)
       }
     }
     if (landed.size === wanted.size) {

@@ -209,6 +209,46 @@ describe('release history and version reservations', () => {
     ).toMatchObject({ base: '1.4.2', level: 'patch', version: '1.4.3' })
   })
 
+  it('retains stable changes when a later RC bump carries the squash-landed stable version', async () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const base = commitManifest('initial v1.x', '1.18.0')
+    const tagged = commitManifest('prepare stable release', '1.18.1', base)
+    const landed = commitManifest(
+      'prepare stable release (#123)',
+      '1.18.1',
+      base,
+    )
+    const feature = commitManifest(
+      'feat(cli): add report export',
+      '1.18.1',
+      landed,
+    )
+    const rc = commitManifest(
+      'chore(release): 2.1.0-rc.0',
+      '1.18.1',
+      feature,
+      '2.1.0-rc.0',
+    )
+    git(['tag', 'v1.18.1', tagged])
+    git(['update-ref', 'refs/heads/fixture-release', rc])
+
+    const history = await readReleaseHistory(cwd, '1.18.1', 1, '1.18.1')
+    expect(history.anchorRef).toBe(landed)
+    const commits = parseConventionalCommits(
+      await readReleaseCommits(cwd, history.anchorRef),
+    )
+    expect(commits.map(commit => commit.hash)).toContain(feature)
+    expect(
+      deriveNextVersion({
+        commits,
+        manifestVersion: '1.18.1',
+        publishedVersion: '1.18.1',
+        reservedVersions: history.reservedVersions,
+        tagVersions: history.tagVersions,
+      }),
+    ).toMatchObject({ level: 'minor', version: '1.19.0' })
+  })
+
   it('uses the complete history for an untagged release line', async () => {
     const repository = createReleaseRepository()
     const head = repository.commit('feat(cli): add initial command')
