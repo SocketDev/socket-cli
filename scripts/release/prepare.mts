@@ -127,7 +127,7 @@ function parseArgs(argv: readonly string[]): {
   return { dryRun, releaseAs }
 }
 
-export async function prepareRelease(
+async function main(
   argv = process.argv.slice(2),
   root = rootPath,
 ): Promise<void> {
@@ -341,5 +341,7 @@ const SCRIPT_META: ScriptMeta = {
 }
 
 if (isMainModule(import.meta.url)) {
-  runMain(prepareRelease, SCRIPT_META)
+  runMain(main, SCRIPT_META)
 }
+
+export { main as prepareRelease }
