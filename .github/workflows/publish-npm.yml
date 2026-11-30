@@ -12,7 +12,7 @@ name: Publish to npm registry
 #      package.json + CHANGELOG.md. With dry-run=true (the default) it only
 #      prints the versions. With dry-run=false the `release-pr` job commits the
 #      release files via the release App onto `npm-publish-v<X.Y.Z>` and opens a
-#      `chore(release): X.Y.Z` PR into this branch.
+#      `chore(release)` PR naming the prepared versions into this branch.
 #   3. A human reviews and squash-merges the release PR. v1.x is protected, so
 #      that PR is the only way a version bump reaches it.
 #   4. Dispatch with mode=publish. A dry run builds, packs, and smoke-tests
@@ -70,7 +70,7 @@ on:
           - v1.x
           - v2-rc
       release-major:
-        description: 'Legacy selector. If release-lane is paired, 2 selects v2-rc.'
+        description: 'Legacy selector. 1 now defaults to paired. Use release-lane: v1.x for stable only. 2 selects v2-rc when the lane is paired.'
         required: false
         default: '1'
         type: choice
@@ -268,7 +268,10 @@ jobs:
             version=$(node --input-type=module -e 'import { SEA_VERSION } from "./src/sea/version.mts"; console.log(SEA_VERSION)')
           fi
           if [[ -n "$version" ]]; then
-            [[ "$version" == *-* ]]
+            if [[ "$version" != *-* ]]; then
+              echo "::error::The native release lane requires a prerelease version; got $version." >&2
+              exit 1
+            fi
             node scripts/release/validate-npm-policy.mts "$version"
             echo "version=$version" >> "$GITHUB_OUTPUT"
           fi
@@ -303,9 +306,12 @@ jobs:
           VERSION: ${{ steps.release-meta.outputs.version }}
           SOCKET_CLI_DEBUG: ${{ inputs.debug }}
         run: |
+          set -euo pipefail
           node .github/scripts/pin-readme-assets.mjs
 
           mkdir -p "$RUNNER_TEMP/dist"
+          jq 'del(.socketCliPrereleaseVersion)' package.json > "$RUNNER_TEMP/stable-package.json"
+          mv "$RUNNER_TEMP/stable-package.json" package.json
           pack() {
             local package=$1
             shift
@@ -468,6 +474,7 @@ jobs:
           done
           bash scripts/setup/release-tools.sh
 
+      - *verify-stage-tag
       - &collect-release
         name: Download verified tarballs
         shell: bash
@@ -493,6 +500,26 @@ jobs:
               node "$RUNNER_TEMP/download-release-artifacts.mts"
           fi
 
+      - &require-dist-tags
+        name: Require explicit npm dist-tags
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
+          NPM_DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
+          NATIVE_DIST_TAG: ${{ needs.verify.outputs.native-dist-tag }}
+        run: node "$RUNNER_TEMP/verify-release.mts" dist-tags
+
+  paired-build-failure:
+    name: Explain paired release build failure
+    needs: [verify, native-packages]
+    if: ${{ !cancelled() && inputs.mode == 'publish' && inputs.release-lane == 'paired' && inputs.release-major != '2' && (needs.verify.result == 'failure' || needs.native-packages.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Point to the stable-only lane
+        run: |
+          echo "::notice::The paired release did not stage any packages. To publish stable independently, rerun with release-lane: v1.x."
+
   # Minimal-surface publish. This job binds the publish-npm environment and
   # mints the OIDC token, so it runs as little as possible: no repository
   # checkout, no dependency install, no build. It downloads the verified
@@ -510,7 +537,7 @@ jobs:
 
     permissions:
       actions: read
-      # `contents: write` creates the v<version> tag via gh api. The token
+      # `contents: write` reserves the v<version> tags with an atomic push. The token
       # lives only in the steps that need it, and no checkout ever writes it
       # into a `.git/config`.
       contents: write
@@ -527,8 +554,7 @@ jobs:
       - *verify-stage-tag
       - *collect-release
 
-      - name: Require explicit npm dist-tags
-        run: node "$RUNNER_TEMP/verify-release.mts" dist-tags
+      - *require-dist-tags
 
       - name: Check first-release authentication
         if: needs.verify.outputs.native-version != ''
@@ -564,10 +590,23 @@ jobs:
               exit 1
             fi
           done
+          scratch=$(mktemp -d "$RUNNER_TEMP/release-tags.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          git init -q --bare "$scratch"
+          remote="$GITHUB_SERVER_URL/$REPO"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git -C "$scratch" fetch --no-tags --depth=1 "$remote" "$PUBLISHED_SHA"
+          refspecs=()
+          leases=()
           for version in "${versions[@]}"; do
-            gh api "repos/$REPO/git/refs" -X POST -f "ref=refs/tags/v$version" -f "sha=$PUBLISHED_SHA"
-            echo "Created tag v$version at $PUBLISHED_SHA"
+            ref="refs/tags/v$version"
+            refspecs+=("$PUBLISHED_SHA:$ref")
+            leases+=("--force-with-lease=$ref:")
           done
+          git -C "$scratch" push --atomic "${leases[@]}" "$remote" "${refspecs[@]}"
 
       # STAGED uploads: the tarball and its provenance land in npm's staging
       # area and NOTHING is public until a human approves each stage by ID
@@ -647,6 +686,7 @@ jobs:
     outputs:
       patch: ${{ steps.patch.outputs.patch }}
       version: ${{ steps.bump.outputs.version }}
+      paired-version: ${{ steps.bump.outputs.paired-version }}
 
     steps:
       - *checkout-full-history
@@ -713,4 +753,5 @@ jobs:
         env:
           RELEASE_APP_TOKEN: ${{ steps.release-app.outputs.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          PAIRED_VERSION: ${{ needs.prepare.outputs.paired-version }}
         run: node scripts/release/open-release-pr.mts --version "$VERSION"

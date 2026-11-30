@@ -35,6 +35,7 @@ interface ReleaseJob {
 interface ReleaseWorkflow {
   concurrency: { group: string; 'cancel-in-progress': boolean }
   jobs: {
+    rehearse: ReleaseJob
     prepare: ReleaseJob
     'release-pr': ReleaseJob
     verify: {
@@ -101,6 +102,7 @@ describe('v1 release workflow contract', () => {
     expect(scripts.join('\n')).not.toMatch(/promote\.mts|git push/)
     expect(Object.keys(workflow.jobs).sort()).toEqual([
       'native-packages',
+      'paired-build-failure',
       'prepare',
       'publish',
       'rehearse',
@@ -160,6 +162,105 @@ describe('v1 release workflow contract', () => {
       ),
     ).toBe(false)
   })
+
+  it('validates tag support and explicit dist-tags during rehearsal', () => {
+    const steps = workflow.jobs.rehearse.steps
+    expect(steps.map(step => step.name)).toEqual([
+      'Install verified release toolchain',
+      'Require pnpm stage publish support for --tag',
+      'Download verified tarballs',
+      'Require explicit npm dist-tags',
+    ])
+    const result = spawnSync(
+      process.execPath,
+      ['.github/scripts/verify-release.mts', 'dist-tags'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          RELEASE_LANE: 'paired',
+          VERSION: '1.6.0',
+          NATIVE_VERSION: '',
+          NPM_DIST_TAG: 'latest',
+          NATIVE_DIST_TAG: '',
+        },
+      },
+    )
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain(
+      'Release versions do not match release-lane: paired',
+    )
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'reserves both tags atomically',
+    () => {
+      const directory = mkdtempSync(path.join(tmpdir(), 'npm-tag-reservation-'))
+      const remote = path.join(directory, 'fixture.git')
+      const source = path.join(directory, 'source')
+      const git = (cwd: string, args: string[]) =>
+        execFileSync('git', args, {
+          cwd,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }).trim()
+      try {
+        mkdirSync(source)
+        git(directory, ['init', '--bare', remote])
+        git(source, ['init'])
+        git(source, [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.test',
+          '-c',
+          'commit.gpgSign=false',
+          'commit',
+          '--allow-empty',
+          '-m',
+          'fixture',
+        ])
+        git(source, ['push', remote, 'HEAD:refs/heads/main'])
+        const sha = git(source, ['rev-parse', 'HEAD'])
+        const hook = path.join(remote, 'hooks', 'update')
+        writeFileSync(hook, '#!/bin/sh\n[ "$1" != refs/tags/v2.1.0-rc.0 ]\n', {
+          mode: 0o755,
+        })
+        const step = workflow.jobs.publish.steps.find(
+          step => step.name === 'Reserve release tags once',
+        )
+        const run = () =>
+          spawnSync(
+            'bash',
+            ['-c', 'gh() { echo "HTTP 404" >&2; return 1; }\n' + step!.run],
+            {
+              encoding: 'utf8',
+              env: {
+                ...process.env,
+                GITHUB_SERVER_URL: directory,
+                GH_TOKEN: 'fixture',
+                NATIVE_VERSION: '2.1.0-rc.0',
+                PUBLISHED_SHA: sha,
+                REPO: 'fixture.git',
+                RUNNER_TEMP: directory,
+                VERSION: '1.6.0',
+              },
+            },
+          )
+        expect(run().status).not.toBe(0)
+        expect(git(remote, ['tag', '--list'])).toBe('')
+        rmSync(hook)
+        const result = run()
+        expect(result.status, result.stderr).toBe(0)
+        expect(git(remote, ['tag', '--list']).split('\n')).toEqual([
+          'v1.6.0',
+          'v2.1.0-rc.0',
+        ])
+      } finally {
+        rmSync(directory, { force: true, recursive: true })
+      }
+    },
+  )
 
   it('parses npm stage JSON after pnpm progress output', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'npm-stage-output-'))

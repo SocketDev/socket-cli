@@ -307,7 +307,10 @@ async function main(
     log(`paired native prerelease ${pairedVersion}.`)
   }
 
-  const outputs = { version: derived.version }
+  const outputs = {
+    version: derived.version,
+    ...(pairedVersion ? { 'paired-version': pairedVersion } : {}),
+  }
   if (dryRun) {
     log(`dry run — would release ${derived.version}. Nothing written.`)
     process.stdout.write(

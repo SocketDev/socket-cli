@@ -164,6 +164,45 @@ describe('closeSupersededPullRequests', () => {
 })
 
 describe('closing superseded lane preparations', () => {
+  it.each([
+    ['paired', '1.6.0', [1, 2, 3]],
+    ['v2-rc', '2.1.0-rc.1', [2, 3]],
+  ] as const)(
+    'closes overlapping preparations for %s',
+    async (lane, version, expected) => {
+      const open = [
+        pr(1, 'npm-publish-v1.5.1'),
+        {
+          ...pr(2, 'npm-publish-v1.5.2'),
+          body: releasePullRequestBody('v1.x', '1.5.2', 'paired', '2.1.0-rc.0'),
+        },
+        pr(3, 'npm-publish-v2.1.0-rc.0'),
+        pr(4, 'npm-publish-v3.0.0-rc.0'),
+      ]
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(open))
+        .mockImplementation(async () => jsonResponse({}))
+      vi.stubGlobal('fetch', fetchMock)
+
+      expect(
+        await closeSupersededReleasePullRequests(
+          {
+            branch: `npm-publish-v${version}`,
+            created: false,
+            env: {
+              releaseLine: PR_CONFIG.base,
+              repo: PR_CONFIG.repo,
+              token: PR_CONFIG.token,
+            },
+            version,
+          },
+          lane,
+        ),
+      ).toEqual(expected)
+    },
+  )
+
   it('keeps the open v2-rc PR when refreshing a v1.x release PR', async () => {
     const fetchMock = vi
       .fn()

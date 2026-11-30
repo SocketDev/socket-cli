@@ -108,25 +108,31 @@ export async function openReleaseBranch(
 export async function openReleasePullRequest(
   releaseBranch: ReleaseBranch,
   lane?: string,
+  pairedVersion?: string,
 ): Promise<PullRequest> {
   const { branch, env, version } = releaseBranch
   return await upsertPullRequest({
     base: env.releaseLine,
-    body: releasePullRequestBody(env.releaseLine, version, lane),
+    body: releasePullRequestBody(env.releaseLine, version, lane, pairedVersion),
     head: branch,
     repo: env.repo,
-    title: `chore(release): ${version}`,
+    title: `chore(release): ${releaseVersionLabel(version, pairedVersion)}`,
     token: env.token,
   })
+}
+
+function releaseVersionLabel(version: string, pairedVersion?: string): string {
+  return pairedVersion ? `${version} and ${pairedVersion}` : version
 }
 
 export function releasePullRequestBody(
   releaseLine: string,
   version: string,
   lane = version.includes('-') ? 'v2-rc' : 'paired',
+  pairedVersion?: string,
 ): string {
   return [
-    `Records ${version} in package.json and moves the \`## [Unreleased]\` notes under the ${version} heading.`,
+    `Records ${releaseVersionLabel(version, pairedVersion)} in package.json and CHANGELOG.md.`,
     '',
     'To release:',
     '',
@@ -139,16 +145,25 @@ export function releasePullRequestBody(
 }
 
 /**
- * Close release PRs for other versions of this major, which a dispatch that derives a
- * different version leaves behind.
+ * Close other preparations that write either selected version field.
  */
 export async function closeSupersededReleasePullRequests(
   releaseBranch: ReleaseBranch,
+  lane = releaseBranch.version.includes('-') ? 'v2-rc' : 'v1.x',
 ): Promise<number[]> {
-  const { branch, env, version } = releaseBranch
+  const { branch, env } = releaseBranch
   return await closeSupersededPullRequests({
     base: env.releaseLine,
-    headPrefix: releaseBranchName(version.split('.')[0] + '.'),
+    headPrefix: releaseBranchName(''),
+    matches: (head, body) => {
+      if (/^npm-publish-v1\.\d+\.\d+$/u.test(head)) {
+        return lane !== 'v2-rc' || body.includes('`release-lane: paired`')
+      }
+      if (/^npm-publish-v2\.\d+\.\d+-[\w.-]+$/u.test(head)) {
+        return lane !== 'v1.x'
+      }
+      return false
+    },
     keepHead: branch,
     repo: env.repo,
     token: env.token,

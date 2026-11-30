@@ -55,6 +55,14 @@ switch (command) {
     if (!VERSION && !NATIVE_VERSION) {
       throw new Error('No release versions were selected for npm staging.')
     }
+    const lane = process.env['RELEASE_LANE']
+    if (
+      (lane === 'paired' && (!VERSION || !NATIVE_VERSION)) ||
+      (lane === 'v1.x' && (!VERSION || NATIVE_VERSION)) ||
+      (lane === 'v2-rc' && (VERSION || !NATIVE_VERSION))
+    ) {
+      throw new Error(`Release versions do not match release-lane: ${lane}.`)
+    }
     if (VERSION) {
       if (!/^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(VERSION)) {
         throw new Error(`Invalid stable v1.x release version: ${VERSION}.`)
@@ -127,7 +135,10 @@ switch (command) {
     )
     if (missing.length && required('BOOTSTRAP_AVAILABLE') !== 'true') {
       throw new Error(
-        `Set NPM_FIRST_STAGE_TOKEN to stage ${missing.join(', ')}.`,
+        `Set NPM_FIRST_STAGE_TOKEN to stage ${missing.join(', ')}.` +
+          (process.env['RELEASE_LANE'] === 'paired'
+            ? ' To publish stable independently, rerun with release-lane: v1.x.'
+            : ''),
       )
     }
     break

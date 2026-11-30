@@ -94,6 +94,20 @@ async function main(): Promise<void> {
     )
   }
 
+  const lane = process.env['RELEASE_LANE']
+  const pairedVersion = process.env['PAIRED_VERSION'] || undefined
+  if (
+    (lane === 'paired' && !pairedVersion) ||
+    (pairedVersion &&
+      (lane !== 'paired' ||
+        manifest.version !== version ||
+        manifest.socketCliPrereleaseVersion !== pairedVersion))
+  ) {
+    throw new Error(
+      '[open-release-pr] the paired version output must match the prepared manifest.',
+    )
+  }
+
   const env = resolveReleaseEnv()
   const parentSha = (await git(['rev-parse', 'HEAD'])).trim()
   const baseTreeSha = (await git(['rev-parse', 'HEAD^{tree}'])).trim()
@@ -122,9 +136,10 @@ async function main(): Promise<void> {
   }
   const pullRequest = await openReleasePullRequest(
     releaseBranch,
-    process.env['RELEASE_LANE'],
+    lane,
+    pairedVersion,
   )
-  const closed = await closeSupersededReleasePullRequests(releaseBranch)
+  const closed = await closeSupersededReleasePullRequests(releaseBranch, lane)
   if (closed.length) {
     process.stdout.write(
       `[open-release-pr] closed superseded release PRs: ${closed.map(n => `#${n}`).join(', ')}\n`,
@@ -138,7 +153,7 @@ async function main(): Promise<void> {
   if (summaryPath) {
     appendFileSync(
       summaryPath,
-      `Release PR for ${version}: ${pullRequest.html_url}\n`,
+      `Release PR for ${version}${pairedVersion ? ` and ${pairedVersion}` : ''}: ${pullRequest.html_url}\n`,
     )
   }
 }
