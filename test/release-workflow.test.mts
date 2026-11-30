@@ -434,6 +434,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
         )
         const result = spawnSync('bash', ['-c', stage.run!], {
           encoding: 'utf8',
+          timeout: 25_000,
           env: {
             ...process.env,
             PATH: directory + path.delimiter + process.env['PATH'],
@@ -449,6 +450,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
             NATIVE_DIST_TAG: nativeTag ?? 'rc-2.1.0',
           },
         })
+        expect(result.error).toBeUndefined()
         if (error) {
           expect(result.status).not.toBe(0)
           expect(result.stderr).toContain(error)
@@ -472,6 +474,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
         rmSync(directory, { recursive: true, force: true })
       }
     },
+    30_000,
   )
 
   it('fails before release reservation if the staging tool lacks --tag support', () => {

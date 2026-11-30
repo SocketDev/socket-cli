@@ -13,6 +13,11 @@ on:
         required: false
         default: false
 
+# Stop superseded PR runs before they reach the expensive matrices.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 cache-mode: read
@@ -60,9 +65,7 @@ jobs:
         run: pnpm install --loglevel error
 
       - name: Lint
-        run: |
-          pnpm run check:actions
-          pnpm check:lint
+        run: pnpm run check:ci
 
   typecheck:
     name: 🔍 Type Check
@@ -103,9 +106,10 @@ jobs:
         run: pnpm install --loglevel error
 
       - name: Type check
-        run: pnpm check:tsc
+        run: pnpm run check:tsc
 
   test:
+    needs: [lint, typecheck]
     name: 🧪 Tests • ${{ matrix.os }} • Node ${{ matrix.node-version }} • ${{ matrix.shell }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -134,7 +138,8 @@ jobs:
             shell: pwsh
             timeout: 90
     steps:
-      - name: Checkout source
+      - &test-checkout
+        name: Checkout source
         shell: bash
         env:
           CHECKOUT_REF: ${{ github.sha }}
@@ -160,7 +165,8 @@ jobs:
           NODE_VERSION: ${{ matrix.node-version }}
         run: node scripts/setup/node.mts --version "$NODE_VERSION"
 
-      - name: Install Node.js • Windows
+      - &test-windows-node
+        name: Install Node.js • Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -196,11 +202,13 @@ jobs:
           Expand-Archive $archivePath $tools
           (Join-Path $tools "node-v$nodeVersion-win-x64") | Add-Content $env:GITHUB_PATH
 
-      - name: Install pinned package managers
+      - &test-package-managers
+        name: Install pinned package managers
         shell: bash
         run: bash scripts/setup/release-tools.sh --keep-node
 
-      - name: Set up Socket Firewall
+      - &test-socket-firewall
+        name: Set up Socket Firewall
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,13 +220,41 @@ jobs:
         shell: bash
         run: pnpm install --loglevel error
 
-      - name: Install dependencies • PowerShell
+      - &test-pwsh-dependencies
+        name: Install dependencies • PowerShell
         if: matrix.shell == 'pwsh'
         shell: pwsh
         run: pnpm install --loglevel error
 
+      - name: Run full unit and integration suite • Bash
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: pnpm run test:ci
+
+      - name: Run full unit and integration suite • PowerShell
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: pnpm run test:ci
+
+  # Run Bazel alongside the native matrix after the regular suite passes.
+  bazel-windows:
+    name: Windows Bazel Maven manifests
+    needs: test
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        node-version: [24]
+        shell: [pwsh]
+    steps:
+      - *test-checkout
+      - *test-windows-node
+      - *test-package-managers
+      - *test-socket-firewall
+      - *test-pwsh-dependencies
+
       - name: Install Bazel test tools
-        if: matrix.os == 'windows-2022' && matrix.shell == 'pwsh'
         shell: pwsh
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'bazel-tools'
@@ -243,7 +279,6 @@ jobs:
           New-Item -ItemType Directory -Force 'C:/sb' | Out-Null
 
       - name: Record Bazel test tool versions
-        if: matrix.os == 'windows-2022' && matrix.shell == 'pwsh'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -254,18 +289,11 @@ jobs:
           java -version
           Write-Output "PowerShell $($PSVersionTable.PSVersion)"
 
-      - name: Run full unit and integration suite • Bash
-        if: matrix.shell == 'bash'
-        shell: bash
-        run: pnpm test-ci
-
-      - name: Run full unit and integration suite • PowerShell
-        if: matrix.shell == 'pwsh'
+      - name: Build the packaged CLI
         shell: pwsh
-        run: pnpm test-ci
+        run: pnpm run build:dist:src
 
       - name: Install the packaged CLI
-        if: matrix.os == 'windows-2022' && matrix.shell == 'pwsh'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -278,7 +306,6 @@ jobs:
           "SOCKET_BAZEL_TEST_CLI=$installation/node_modules/socket/bin/cli.js" | Add-Content $env:GITHUB_ENV
 
       - name: Verify Bazel Maven manifests
-        if: matrix.os == 'windows-2022' && matrix.shell == 'pwsh'
         shell: pwsh
         env:
           SOCKET_BAZEL_E2E: '1'
@@ -288,6 +315,7 @@ jobs:
           pnpm exec vitest run --config .config/vitest.e2e.config.mts src/commands/manifest/bazel/bazel-native.e2e.test.mts
 
   native-cli-pr:
+    needs: test
     name: Native CLI tests • Cache read-only • No Apple signing
     if: github.event_name == 'pull_request' && github.base_ref == 'v1.x'
     runs-on: ${{ matrix.os }}
@@ -296,7 +324,7 @@ jobs:
       group: native-cli-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ matrix.target }}
       cancel-in-progress: true
     strategy: &native_strategy
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: ubuntu-24.04
@@ -374,7 +402,7 @@ jobs:
       - name: Build and check the native executable
         env:
           NODE_OPTIONS: ${{ matrix.target == 'darwin-arm64' && '--max-old-space-size=4096' || '' }}
-        run: pnpm build:sea
+        run: pnpm run build:sea
 
       - name: Save pinned SEA download cache
         if: success() && steps.sea-download-cache.outputs.cache-hit != 'true' && github.repository == 'SocketDev/socket-cli' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))
@@ -398,20 +426,10 @@ jobs:
           export SOCKET_CLI_NATIVE_TEST_ARTIFACTS
           rm -rf "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
           mkdir -p "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
-          if pnpm test:sea test/native/commands/cli.native.test.mts test/native/commands/cli-behavior.native.test.mts test/native/commands/tui.native.test.mts; then result=0; else result=$?; fi
-          if [[ $result == 0 ]]; then status=passed; else status=failed; fi
-          export TEST_STATUS="$status" TEST_EXIT_CODE="$result" TEST_PLATFORM="$RUNNER_OS/$RUNNER_ARCH"
-          node -e 'const fs=require("node:fs"); let receipt={}; try { receipt=JSON.parse(fs.readFileSync(process.env.SOCKET_CLI_NATIVE_TEST_ARTIFACTS+"/signing-receipt.json","utf8")); } catch {} process.stdout.write(JSON.stringify({status:process.env.TEST_STATUS,exitCode:Number(process.env.TEST_EXIT_CODE),platform:process.env.TEST_PLATFORM,sourceCommit:process.env.GITHUB_SHA||"unknown",signingMode:receipt.mode||"unknown",sourceSha256:receipt.sourceSha256,binarySha256:receipt.stagedSha256})+"\n")' > "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS/test-result.json"
-          exit "$result"
-
-      - name: Generate self-contained report
-        if: always()
-        shell: bash
-        env:
-          SOCKET_CLI_NATIVE_TEST_ARTIFACTS: build/native-test-artifacts/${{ matrix.target }}
-        run: node scripts/test/terminal-report.mts --artifacts "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS" --output "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS/index.html"
+          pnpm run test:sea test/native/commands/cli.native.test.mts test/native/commands/cli-behavior.native.test.mts test/native/commands/tui.native.test.mts
 
   native-cli-writer:
+    needs: test
     name: Native CLI tests • Cache writes • Apple signing available
     cache-mode: write
     if: github.repository == 'SocketDev/socket-cli' && ((github.event_name == 'push' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))))

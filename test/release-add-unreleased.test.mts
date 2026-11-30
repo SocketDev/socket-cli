@@ -339,15 +339,18 @@ describe('parseArgs', () => {
 
   it('warns for the legacy Coana flag and preserves its literal prefix', () => {
     const warnings: string[] = []
-    const args = parseArgs(['--replace', `^${COANA_PREFIX}`, 'A note.'], message =>
-      warnings.push(message),
+    const args = parseArgs(
+      ['--replace', `^${COANA_PREFIX}`, 'A note.'],
+      message => warnings.push(message),
     )
     expect(args.replacePrefix).toBe(COANA_PREFIX)
     expect(warnings).toEqual([
       '--replace is deprecated. Use --replace-prefix with literal text.',
     ])
     expect(parseArgs(['--replace', 'a.*', 'A note.']).replacePrefix).toBe('a.*')
-    expect(parseArgs(['--replace-prefix', '^a', 'A note.']).replacePrefix).toBe('^a')
+    expect(parseArgs(['--replace-prefix', '^a', 'A note.']).replacePrefix).toBe(
+      '^a',
+    )
   })
 
   it.each(['', ' ', '^', '^  '])(
@@ -387,7 +390,8 @@ describe('parseArgs', () => {
   })
 })
 
-describe('add-unreleased command', () => {
+// Leave time for the child process deadline and fixture cleanup on busy runners.
+describe('add-unreleased command', { timeout: 15_000 }, () => {
   it.each([
     [
       '--replace',

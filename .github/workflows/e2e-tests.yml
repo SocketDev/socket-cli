@@ -5,6 +5,10 @@ on:
     branches: [v1.x]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -68,4 +72,4 @@ jobs:
       - name: Run e2e tests
         env:
           SOCKET_CLI_API_TOKEN: ${{ secrets.SOCKET_API_TOKEN_FOR_CLI_AND_SFW }} # zizmor: ignore[secrets-outside-env]
-        run: pnpm run e2e-tests
+        run: pnpm run test:e2e
