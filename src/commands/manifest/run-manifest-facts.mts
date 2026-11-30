@@ -39,6 +39,10 @@ export type CommandHints = Pick<BuildOptionHints, 'excludePathsFlag' | 'flags'>
 // The first Coana release with `generate-socket-facts`.
 const SOCKET_FACTS_MIN_COANA_VERSION = '15.15.4'
 
+// The first Coana release whose `generate-socket-facts` takes
+// `--disable-dependency-downloads`.
+const OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION = '15.15.8'
+
 export const DSI_SETUP_COMMAND =
   'socket manifest setup --dynamic-sbom-inference'
 
@@ -207,7 +211,9 @@ async function runGenerateSocketFacts<T>(
       context.orgSlug,
       {
         coanaVersion: context.coanaVersion,
-        minimumVersion: SOCKET_FACTS_MIN_COANA_VERSION,
+        minimumVersion: context.disableDependencyDownloads
+          ? OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION
+          : SOCKET_FACTS_MIN_COANA_VERSION,
         // Redirect Coana's logs to stderr to keep the command's stdout
         // machine-readable.
         stdio: ['inherit', 2, 'inherit'],

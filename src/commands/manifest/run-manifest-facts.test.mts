@@ -504,9 +504,12 @@ describe('listBuildProjects', () => {
     })
   })
 
-  it.each([true, false])(
-    'lists and generates with --disable-dependency-downloads only when its context disables downloads (%s)',
-    async disableDependencyDownloads => {
+  it.for([
+    { disableDependencyDownloads: true, minimumVersion: '15.15.8' },
+    { disableDependencyDownloads: false, minimumVersion: '15.15.4' },
+  ])(
+    'lists and generates with --disable-dependency-downloads and Coana $minimumVersion only when its context disables downloads ($disableDependencyDownloads)',
+    async ({ disableDependencyDownloads, minimumVersion }) => {
       coanaAnswers({ projects: [], status: 'listed' })
       await listBuildProjects({
         ...listArgs,
@@ -529,6 +532,9 @@ describe('listBuildProjects', () => {
         expect(args.includes('--disable-dependency-downloads')).toBe(
           disableDependencyDownloads,
         )
+      }
+      for (const { 2: options } of vi.mocked(spawnCoana).mock.calls) {
+        expect(options?.minimumVersion).toBe(minimumVersion)
       }
       expect(calls).toHaveLength(2)
     },
