@@ -27,6 +27,9 @@ jobs:
     name: 🧹 Lint Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
     steps:
       - name: Checkout source
         shell: bash
@@ -67,10 +70,21 @@ jobs:
       - name: Lint
         run: pnpm run check:ci
 
+      - &cancel_workflow_on_failure
+        name: Cancel remaining CI jobs after failure
+        if: ${{ failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   typecheck:
     name: 🔍 Type Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
     steps:
       - name: Checkout source
         shell: bash
@@ -108,11 +122,16 @@ jobs:
       - name: Type check
         run: pnpm run check:tsc
 
+      - *cancel_workflow_on_failure
+
   test:
     needs: [lint, typecheck]
     name: ${{ matrix.suite == 'e2e' && format('e2e-tests ({0}, {1})', matrix.node-version == 26 && '26.13.0' || matrix.node-version, matrix.os) || format('🧪 Tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.suite == 'e2e' && 20 || matrix.timeout }}
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: true
       matrix:
@@ -262,12 +281,16 @@ jobs:
           SOCKET_CLI_API_TOKEN: ${{ secrets.SOCKET_API_TOKEN_FOR_CLI_AND_SFW }} # zizmor: ignore[secrets-outside-env]
         run: pnpm run test:e2e --bail=1
 
-  # Run Bazel alongside the native matrix after both test suites pass.
+      - *cancel_workflow_on_failure
+
   bazel-windows:
     name: Windows Bazel Maven manifests
     needs: test
     runs-on: windows-2022
     timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: true
       matrix:
@@ -340,12 +363,17 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm exec vitest run --config .config/vitest.e2e.config.mts src/commands/manifest/bazel/bazel-native.e2e.test.mts
 
+      - *cancel_workflow_on_failure
+
   native-cli-pr:
     needs: test
     name: Native CLI tests • Cache read-only • No Apple signing
     if: github.event_name == 'pull_request' && github.base_ref == 'v1.x'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      actions: write
+      contents: read
     concurrency: &native_concurrency
       group: native-cli-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ matrix.target }}
       cancel-in-progress: true
@@ -454,6 +482,8 @@ jobs:
           mkdir -p "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
           pnpm run test:sea test/native/commands/cli.native.test.mts test/native/commands/cli-behavior.native.test.mts test/native/commands/tui.native.test.mts
 
+      - *cancel_workflow_on_failure
+
   native-cli-writer:
     needs: test
     name: Native CLI tests • Cache writes • Apple signing available
@@ -461,6 +491,9 @@ jobs:
     if: github.repository == 'SocketDev/socket-cli' && ((github.event_name == 'push' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      actions: write
+      contents: read
     concurrency: *native_concurrency
     strategy: *native_strategy
     steps: *native_steps

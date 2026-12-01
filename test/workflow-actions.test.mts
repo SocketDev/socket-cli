@@ -224,21 +224,33 @@ describe('CI scheduling', () => {
     }
   })
 
-  it('runs native and Bazel jobs only after the combined test matrix passes', () => {
+  it('cancels active jobs after the first CI failure', () => {
+    expect(ci.permissions.actions).toBeUndefined()
+    expect(ci.jobs.typecheck.needs).toBeUndefined()
     expect(ci.jobs.test.needs).toEqual(['lint', 'typecheck'])
+    expect(ci.jobs['bazel-windows'].needs).toBe('test')
+    for (const name of ['native-cli-pr', 'native-cli-writer']) {
+      expect(ci.jobs[name].needs).toBe('test')
+    }
     for (const name of [
+      'lint',
+      'typecheck',
+      'test',
+      'bazel-windows',
       'native-cli-pr',
       'native-cli-writer',
-      'bazel-windows',
     ]) {
-      expect(ci.jobs[name].needs).toBe('test')
-      expect(ci.jobs[name].if ?? '').not.toMatch(/always\(|!cancelled\(/u)
+      expect(ci.jobs[name].permissions).toEqual({
+        actions: 'write',
+        contents: 'read',
+      })
+      expect(ci.jobs[name].steps).toContainEqual(
+        expect.objectContaining({
+          name: 'Cancel remaining CI jobs after failure',
+          if: "${{ failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}",
+          run: 'gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"',
+        }),
+      )
     }
-    expect(ci.jobs.test.steps).not.toContainEqual(
-      expect.objectContaining({ name: 'Verify Bazel Maven manifests' }),
-    )
-    expect(ci.jobs['bazel-windows'].steps).toContainEqual(
-      expect.objectContaining({ name: 'Verify Bazel Maven manifests' }),
-    )
   })
 })

@@ -43,7 +43,8 @@ describe('socket scan github', async () => {
             --github-api-url    Base URL of the GitHub API (default: https://api.github.com)
             --github-token      Required GitHub token for authentication.
                                 May set environment variable GITHUB_TOKEN or SOCKET_CLI_GITHUB_TOKEN instead.
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions, defaulting them to cancel/no.
+            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
+                                defaulting them to cancel/no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
