@@ -110,30 +110,42 @@ jobs:
 
   test:
     needs: [lint, typecheck]
-    name: 🧪 Tests • ${{ matrix.os }} • Node ${{ matrix.node-version }} • ${{ matrix.shell }}
+    name: ${{ matrix.suite == 'e2e' && format('e2e-tests ({0}, {1})', matrix.node-version == 26 && '26.13.0' || matrix.node-version, matrix.os) || format('🧪 Tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: ${{ matrix.suite == 'e2e' && 20 || matrix.timeout }}
     strategy:
       fail-fast: true
       matrix:
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["regular", "e2e"]' || '["regular"]') }}
+        lane: [linux-22, linux-24, linux-26, windows-bash, windows-pwsh]
+        exclude:
+          - suite: e2e
+            lane: windows-bash
+          - suite: e2e
+            lane: windows-pwsh
         include:
-          - os: ubuntu-latest
+          - lane: linux-22
+            os: ubuntu-latest
             node-version: 22
             shell: bash
             timeout: 15
-          - os: ubuntu-latest
+          - lane: linux-24
+            os: ubuntu-latest
             node-version: 24
             shell: bash
             timeout: 15
-          - os: ubuntu-latest
+          - lane: linux-26
+            os: ubuntu-latest
             node-version: 26
             shell: bash
             timeout: 15
-          - os: windows-2022
+          - lane: windows-bash
+            os: windows-2022
             node-version: 24
             shell: bash
             timeout: 90
-          - os: windows-2022
+          - lane: windows-pwsh
+            os: windows-2022
             node-version: 24
             shell: pwsh
             timeout: 90
@@ -162,7 +174,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          NODE_VERSION: ${{ matrix.node-version }}
+          NODE_VERSION: ${{ matrix.suite == 'e2e' && matrix.node-version == 26 && '26.13.0' || matrix.node-version }}
         run: node scripts/setup/node.mts --version "$NODE_VERSION"
 
       - &test-windows-node
@@ -207,6 +219,10 @@ jobs:
         shell: bash
         run: bash scripts/setup/release-tools.sh --keep-node
 
+      - name: Install uv
+        if: matrix.suite == 'e2e'
+        run: pnpm run ci:setup-uv
+
       - &test-socket-firewall
         name: Set up Socket Firewall
         shell: bash
@@ -227,16 +243,26 @@ jobs:
         run: pnpm install --loglevel error
 
       - name: Run full unit and integration suite • Bash
-        if: matrix.shell == 'bash'
+        if: matrix.suite == 'regular' && matrix.shell == 'bash'
         shell: bash
         run: pnpm run test:ci
 
       - name: Run full unit and integration suite • PowerShell
-        if: matrix.shell == 'pwsh'
+        if: matrix.suite == 'regular' && matrix.shell == 'pwsh'
         shell: pwsh
         run: pnpm run test:ci
 
-  # Run Bazel alongside the native matrix after the regular suite passes.
+      - name: Build for E2E tests
+        if: matrix.suite == 'e2e'
+        run: pnpm run build
+
+      - name: Run E2E tests
+        if: matrix.suite == 'e2e'
+        env:
+          SOCKET_CLI_API_TOKEN: ${{ secrets.SOCKET_API_TOKEN_FOR_CLI_AND_SFW }} # zizmor: ignore[secrets-outside-env]
+        run: pnpm run test:e2e --bail=1
+
+  # Run Bazel alongside the native matrix after both test suites pass.
   bazel-windows:
     name: Windows Bazel Maven manifests
     needs: test
