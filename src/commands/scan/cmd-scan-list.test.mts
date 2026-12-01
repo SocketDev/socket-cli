@@ -35,7 +35,8 @@ describe('socket scan list', async () => {
             --branch            Filter to show only scans with this branch name
             --direction         Direction option (\`desc\` or \`asc\`) - Default is \`desc\`
             --from-time         From time - as a unix timestamp
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions, defaulting them to cancel/no.
+            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
+                                defaulting them to cancel/no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config

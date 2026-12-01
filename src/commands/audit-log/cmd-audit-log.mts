@@ -50,7 +50,7 @@ async function run(
         type: 'boolean',
         default: true,
         description:
-          'Allow for interactive elements, asking for input.\nUse --no-interactive to prevent any input questions, defaulting them to cancel/no.',
+          'Allow for interactive elements, asking for input.\nUse --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
       },
       org: {
         type: 'string',
