@@ -180,16 +180,35 @@ describe('CI scheduling', () => {
     }
   })
 
-  it('cancels superseded PR workflows without cancelling protected pushes', () => {
-    for (const workflow of [ci, e2e]) {
-      expect(workflow.concurrency['cancel-in-progress']).toBe(
-        "${{ github.event_name == 'pull_request' }}",
-      )
-      expect(workflow.concurrency.group).toContain(
-        'github.event.pull_request.number',
-      )
-      expect(workflow.concurrency.group).toContain('github.run_id')
-    }
+  it('cancels superseded PR runs without cancelling protected pushes', () => {
+    expect(ci.concurrency['cancel-in-progress']).toBe(
+      "${{ github.event_name == 'pull_request' }}",
+    )
+    expect(ci.concurrency.group).toContain('github.event.pull_request.number')
+    expect(ci.concurrency.group).toContain('github.run_id')
+  })
+
+  it('runs E2E and regular tests in one fail-fast PR matrix', () => {
+    const { matrix } = ci.jobs.test.strategy
+    expect(matrix.suite).toContain(`'["regular", "e2e"]'`)
+    expect(matrix.suite).toContain("github.event_name == 'pull_request'")
+    expect(matrix.exclude).toEqual([
+      { suite: 'e2e', lane: 'windows-bash' },
+      { suite: 'e2e', lane: 'windows-pwsh' },
+    ])
+    expect(ci.jobs.test.steps).toContainEqual(
+      expect.objectContaining({
+        if: "matrix.suite == 'e2e'",
+        run: 'pnpm run test:e2e --bail=1',
+      }),
+    )
+    expect(ci.jobs.test.steps).toContainEqual(
+      expect.objectContaining({
+        if: "matrix.suite == 'regular' && matrix.shell == 'bash'",
+        run: 'pnpm run test:ci',
+      }),
+    )
+    expect(e2e.on).toEqual({ workflow_dispatch: null })
   })
 
   it('enables fail-fast on every CI and E2E matrix', () => {
@@ -205,7 +224,7 @@ describe('CI scheduling', () => {
     }
   })
 
-  it('runs native and Bazel jobs only after the regular matrix passes', () => {
+  it('runs native and Bazel jobs only after the combined test matrix passes', () => {
     expect(ci.jobs.test.needs).toEqual(['lint', 'typecheck'])
     for (const name of [
       'native-cli-pr',

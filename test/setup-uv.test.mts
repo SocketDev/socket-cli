@@ -248,17 +248,20 @@ describe('verified uv installation', () => {
   })
 })
 
-it('installs uv after Node and before SFW shims through its registered script', async () => {
+it.each([
+  ['ci.yml', 'test'],
+  ['e2e-tests.yml', 'e2e-tests'],
+])('installs uv after Node and before SFW in %s', async (filename, job) => {
   const workflow = parse(
     await readFile(
-      new URL('../.github/workflows/e2e-tests.yml', import.meta.url),
+      new URL(`../.github/workflows/${filename}`, import.meta.url),
       'utf8',
     ),
   ) as {
     jobs: Record<string, { steps: Array<{ name?: string; run?: string }> }>
   }
-  const steps = workflow.jobs['e2e-tests']!.steps
-  const node = steps.findIndex(step => step.name === 'Install Node.js')
+  const steps = workflow.jobs[job]!.steps
+  const node = steps.findIndex(step => step.name?.startsWith('Install Node.js'))
   const uv = steps.findIndex(step => step.name === 'Install uv')
   const shims = steps.findIndex(step => step.name === 'Set up Socket Firewall')
   expect(node).toBeGreaterThanOrEqual(0)
