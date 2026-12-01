@@ -8,6 +8,7 @@ import constants, { COANA_CLI_VERSION } from '../../constants.mts'
 import { handleApiCall } from '../../utils/api.mts'
 import { spawnCoana } from '../../utils/coana/release.mts'
 import {
+  DISABLE_DEPENDENCY_DOWNLOADS_FLAG,
   extractTier1ReachabilityScanId,
   isReachabilityReportPath,
   useOnlySocketFactsArtifactsFlags,
@@ -237,7 +238,7 @@ export async function performReachabilityAnalysis(
       ? ['--disable-analytics-sharing']
       : []),
     ...(reachabilityOptions.reachDisableDependencyDownloads
-      ? ['--disable-dependency-downloads']
+      ? [DISABLE_DEPENDENCY_DOWNLOADS_FLAG]
       : []),
     ...(reachabilityOptions.reachDisableExternalToolChecks
       ? ['--disable-external-tool-checks']

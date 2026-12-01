@@ -62,6 +62,8 @@ async function runScanReach(
     dynamicResult = await runDynamicSbomInference({
       context: {
         coanaVersion: reachabilityOptions.reachVersion,
+        disableDependencyDownloads:
+          reachabilityOptions.reachDisableDependencyDownloads,
         orgSlug,
         workDir: dsi.workDir,
       },

@@ -178,6 +178,7 @@ async function createNewScan(
   await withTmpDir('socket-auto-manifest-', async manifestTmpDir => {
     const factsContext: SocketFactsContext = {
       coanaVersion: reach.reachVersion,
+      disableDependencyDownloads: reach.reachDisableDependencyDownloads,
       orgSlug,
       workDir: reach.runReachabilityAnalysis
         ? await createSocketFactsWorkDir(

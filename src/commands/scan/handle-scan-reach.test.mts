@@ -379,6 +379,7 @@ describe('handleScanReach', () => {
       expect(mockRunDynamicSbomInference).toHaveBeenCalledWith({
         context: {
           coanaVersion: baseReachabilityOptions.reachVersion,
+          disableDependencyDownloads: false,
           orgSlug: 'fakeOrg',
           // A caller-owned dir that outlives the analysis reading it.
           workDir: {
@@ -407,6 +408,29 @@ describe('handleScanReach', () => {
           socketFactsSidecar: [entry],
           // The reachability target stays the user's own, never a facts file.
           target: '/repo',
+        }),
+      )
+    })
+
+    it('generates facts without downloads when the analysis disables them', async () => {
+      await handleScanReach({
+        cwd: '/repo',
+        interactive: false,
+        orgSlug: 'fakeOrg',
+        outputKind: 'text',
+        outputPath: '',
+        reachabilityOptions: {
+          ...baseReachabilityOptions,
+          reachDisableDependencyDownloads: true,
+        },
+        targets: ['/repo'],
+      })
+
+      expect(mockRunDynamicSbomInference).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: expect.objectContaining({
+            disableDependencyDownloads: true,
+          }),
         }),
       )
     })
