@@ -265,7 +265,7 @@ describe('terminal animation recorder', () => {
       }),
     ).rejects.toThrow('Checkpoint sequence mismatch')
     // The first resvg use may load the bundled font inventory on Windows.
-  }, 30_000)
+  }, 60_000)
 
   it('rejects a real raster pixel change', async () => {
     const rasterizer = await selectRasterizer('resvg')

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -352,13 +353,8 @@ Only one npm project is supported in this standalone build. Other cdxgen modes a
       process.exitCode = 128 + (os.constants.signals[result.signal] ?? 1)
     } else {
       process.exitCode = typeof result.code === 'number' ? result.code : 1
-      if (
-        result.code === 0 &&
-        typeof yargv.output === 'string' &&
-        yargv.output !== '-' &&
-        existsSync(path.resolve(process.cwd(), yargv.output))
-      ) {
-        logger.log(colors.cyanBright(`${yargv.output} created!`))
+      if (result.code === 0) {
+        await reportOutput(yargv.output)
       }
     }
     return
@@ -368,11 +364,43 @@ Only one npm project is supported in this standalone build. Other cdxgen modes a
   spawnPromise.process.on('exit', (code, signalName) => {
     if (signalName) {
       process.kill(process.pid, signalName)
-    } else if (typeof code === 'number') {
+    } else if (code) {
       // eslint-disable-next-line n/no-process-exit
       process.exit(code)
     }
   })
 
   await spawnPromise
+  process.exitCode = 0
+
+  if (!yargv.help && !yargv.version && !yargv.server) {
+    await reportOutput(yargv.output)
+  }
+}
+
+async function reportOutput(output: unknown): Promise<void> {
+  if (typeof output !== 'string' || !output || output === '-') {
+    return
+  }
+  const outputPath = path.resolve(output)
+  if (!existsSync(outputPath)) {
+    return
+  }
+
+  logger.log(colors.cyanBright(`${output} created!`))
+
+  let bom: { components?: unknown } | null
+  try {
+    bom = JSON.parse(await readFile(outputPath, 'utf8'))
+  } catch {
+    return
+  }
+  if (Array.isArray(bom?.components) && bom.components.length === 0) {
+    const fix = isSea()
+      ? 'Check whether the project lockfile lists the expected dependencies, then rerun.'
+      : 'Fix any dependency errors shown by cdxgen, then rerun.\n  In CI, pass --fail-on-error to stop on dependency extraction errors.'
+    logger.warn(
+      `Empty SBOM in ${JSON.stringify(output)}. The "components" array has 0 entries.\n  ${fix}`,
+    )
+  }
 }

@@ -41,7 +41,7 @@ const filenames = [
   'socketsecurity-cli-with-sentry-1.2.3.tgz',
 ]
 
-function downloadFixture(names = filenames) {
+function downloadFixture(names = filenames, artifact = 'npm-release-tarballs') {
   const root = mkdtempSync(path.join(os.tmpdir(), 'release-download-'))
   directories.push(root)
   const source = path.join(root, 'source')
@@ -67,7 +67,7 @@ function downloadFixture(names = filenames) {
     metadata,
     JSON.stringify({
       workflow_run: { id: 123 },
-      name: 'npm-release-tarballs-1',
+      name: artifact + '-1',
       expired: false,
     }),
   )
@@ -135,7 +135,7 @@ describe('verified release artifact download', () => {
     () => {
       const version = '2.1.0-rc.0'
       const launcher = `socket-${version}.tgz`
-      const fixture = downloadFixture([launcher])
+      const fixture = downloadFixture([launcher], 'npm-native-launcher')
       const artifacts = JSON.parse(fixture.env.ARTIFACT_FIXTURES)
       const receipts: Record<string, string> = {}
       const expected = [launcher]
@@ -168,6 +168,7 @@ describe('verified release artifact download', () => {
         env: {
           ...fixture.env,
           VERSION: version,
+          ROOT_ARTIFACT: 'npm-native-launcher',
           ARTIFACT_FIXTURES: JSON.stringify(artifacts),
           NATIVE_RECEIPTS: JSON.stringify(receipts),
         },

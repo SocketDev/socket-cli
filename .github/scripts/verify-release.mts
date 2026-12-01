@@ -50,6 +50,44 @@ switch (command) {
   case 'stage-output':
     recordStage()
     break
+  case 'dist-tags': {
+    const { VERSION, NATIVE_VERSION, NPM_DIST_TAG, NATIVE_DIST_TAG } = process.env
+    if (!VERSION && !NATIVE_VERSION) {
+      throw new Error('No release versions were selected for npm staging.')
+    }
+    const lane = process.env['RELEASE_LANE']
+    if (
+      (lane === 'paired' && (!VERSION || !NATIVE_VERSION)) ||
+      (lane === 'v1.x' && (!VERSION || NATIVE_VERSION)) ||
+      (lane === 'v2-rc' && (VERSION || !NATIVE_VERSION))
+    ) {
+      throw new Error(`Release versions do not match release-lane: ${lane}.`)
+    }
+    if (VERSION) {
+      if (!/^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(VERSION)) {
+        throw new Error(`Invalid stable v1.x release version: ${VERSION}.`)
+      }
+      if (NPM_DIST_TAG !== 'latest') {
+        throw new Error(
+          `Stable release ${VERSION} requires the explicit npm dist-tag latest.`,
+        )
+      }
+    }
+    if (NATIVE_VERSION) {
+      const prerelease =
+        /^(\d+\.\d+\.\d+)-([A-Za-z][A-Za-z0-9-]*)\.(?:0|[1-9]\d*)$/u.exec(NATIVE_VERSION)
+      if (!prerelease) {
+        throw new Error(`Invalid native prerelease version: ${NATIVE_VERSION}.`)
+      }
+      const expected = `${prerelease[2]}-${prerelease[1]}`
+      if (NATIVE_DIST_TAG !== expected) {
+        throw new Error(
+          `Native prerelease ${NATIVE_VERSION} requires the explicit npm dist-tag ${expected}.`,
+        )
+      }
+    }
+    break
+  }
   case 'tarball-count': {
     const expected = required('VERSION').includes('-') ? 6 : 3
     if (Number(args[0]) !== expected) {
@@ -97,7 +135,10 @@ switch (command) {
     )
     if (missing.length && required('BOOTSTRAP_AVAILABLE') !== 'true') {
       throw new Error(
-        `Set NPM_FIRST_STAGE_TOKEN to stage ${missing.join(', ')}.`,
+        `Set NPM_FIRST_STAGE_TOKEN to stage ${missing.join(', ')}.` +
+          (process.env['RELEASE_LANE'] === 'paired'
+            ? ' To publish stable independently, rerun with release-lane: v1.x.'
+            : ''),
       )
     }
     break

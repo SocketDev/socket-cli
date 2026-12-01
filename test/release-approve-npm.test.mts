@@ -4,6 +4,7 @@ import {
   pnpmStageInvocation,
   stageActionForStatus,
   validateStage,
+  verifyTaggedReleaseManifest,
 } from '../scripts/release/approve-npm.mts'
 import { releasePackagesForVersion } from '../scripts/release/packages.mts'
 
@@ -68,6 +69,46 @@ describe('npm stage approval', () => {
         )
       }
     }
+  })
+
+  it('matches an RC stage to the prerelease version recorded by the tagged manifest', () => {
+    const stage = { name: 'socket', version: '2.1.0-rc.2' }
+    expect(() =>
+      verifyTaggedReleaseManifest(
+        { name: 'socket', version: stage.version },
+        stage,
+      ),
+    ).not.toThrow()
+    expect(() =>
+      verifyTaggedReleaseManifest(
+        {
+          name: 'socket',
+          version: '1.18.1',
+          socketCliPrereleaseVersion: stage.version,
+        },
+        stage,
+      ),
+    ).not.toThrow()
+    expect(() =>
+      verifyTaggedReleaseManifest(
+        {
+          name: 'socket',
+          version: '1.18.1',
+          socketCliPrereleaseVersion: '2.1.0-rc.1',
+        },
+        stage,
+      ),
+    ).toThrow('Tag v2.1.0-rc.2 does not contain socket@2.1.0-rc.2')
+    expect(() =>
+      verifyTaggedReleaseManifest(
+        {
+          name: 'socket',
+          version: '1.18.1',
+          socketCliPrereleaseVersion: '1.18.0',
+        },
+        { name: 'socket', version: '1.18.0' },
+      ),
+    ).toThrow('Tag v1.18.0 does not contain socket@1.18.0')
   })
 
   it('maps npm states to safe retry, approval, finalization, and burn actions', () => {

@@ -1,25 +1,25 @@
 name: Publish to npm registry
 
 # Release process for v1.x and the configured Socket prerelease. Stable v1.x
-# publishes all three packages; the 2.1.0-rc track stages the native launcher and five platform packages.
+# prepares both versions and stages three stable packages, the native launcher,
+# and five platform packages.
 #
 #   1. Between releases nobody touches the version. package.json keeps the
 #      last released number and user-facing notes accrue under the
 #      CHANGELOG's `## [Unreleased]` section as they land.
 #   2. Dispatch with mode=release-pr. The `prepare` job runs
-#      scripts/release/prepare.mts to pick the next version and rewrite
+#      scripts/release/prepare.mts to pick the next versions and rewrite
 #      package.json + CHANGELOG.md. With dry-run=true (the default) it only
-#      prints the version. With dry-run=false the `release-pr` job commits the
-#      pair via the release App onto `npm-publish-v<X.Y.Z>` and opens a
-#      `chore(release): X.Y.Z` PR into this branch.
+#      prints the versions. With dry-run=false the `release-pr` job commits the
+#      release files via the release App onto `npm-publish-v<X.Y.Z>` and opens a
+#      `chore(release)` PR naming the prepared versions into this branch.
 #   3. A human reviews and squash-merges the release PR. v1.x is protected, so
 #      that PR is the only way a version bump reaches it.
 #   4. Dispatch with mode=publish. A dry run builds, packs, and smoke-tests
 #      HEAD and creates nothing. With dry-run=false the `verify` job checks out
-#      the newest commit that changed package.json's version (the merged
-#      release PR) and builds that. Stable v1.x owns `latest`; the prerelease
+#      the latest merged version bump for the selected lane and builds that. Stable v1.x owns `latest`; the prerelease
 #      uses the tag declared by `.config/release.json`.
-#   5. `publish` reserves the v<X.Y.Z> tag, then STAGES the exact tarballs
+#   5. `publish` reserves the release tags, then STAGES the exact tarballs
 #      `verify` packed. It never creates a GitHub release.
 #   6. A human approves each stage by ID with `pnpm run approve:npm <id>`.
 #      That command checks the full package set is public, then dispatches
@@ -60,8 +60,17 @@ on:
         required: false
         default: ''
         type: string
+      release-lane:
+        description: 'Choose paired for both releases, v1.x for stable only, or v2-rc for the native RC only.'
+        required: false
+        default: paired
+        type: choice
+        options:
+          - paired
+          - v1.x
+          - v2-rc
       release-major:
-        description: 'Select the release line for a release PR or publish dry run. Choose 2 to exercise native RC packaging.'
+        description: 'Legacy selector. 1 now defaults to paired. Use release-lane: v1.x for stable only. 2 selects v2-rc when the lane is paired.'
         required: false
         default: '1'
         type: choice
@@ -76,6 +85,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  RELEASE_LANE: ${{ inputs.release-lane != 'paired' && inputs.release-lane || (inputs.release-major == '2' && 'v2-rc' || 'paired') }}
 
 concurrency:
   group: npm-publish-${{ github.repository }}-${{ github.ref }}
@@ -101,6 +113,9 @@ jobs:
       sha: ${{ steps.release-meta.outputs.sha }}
       version: ${{ steps.release-meta.outputs.version }}
       dist-tag: ${{ steps.release-meta.outputs.dist-tag }}
+      native-version: ${{ steps.native-meta.outputs.version }}
+      native-dist-tag: ${{ steps.native-meta.outputs.dist-tag }}
+      native-receipt: ${{ steps.upload-native.outputs.artifact-id }}:${{ steps.upload-native.outputs.artifact-digest }}
 
     steps:
       # npm trusted publishing authorizes on repository + workflow filename +
@@ -131,25 +146,50 @@ jobs:
           git fetch --tags origin "$CHECKOUT_REF" '+refs/heads/*:refs/remotes/origin/*'
           git checkout -q --detach FETCH_HEAD
 
-      # A real publish ships the newest first-parent commit that changed
-      # package.json's version, i.e. the merged release PR. Commits merged after
-      # it wait for the next release, and a version nobody reviewed in a release
-      # PR never ships. A dry run packs HEAD as it is.
+      # Only a version introduced at this commit can be staged from it. In
+      # particular, a stable-only bump can carry an earlier RC in the manifest.
       - name: Check out the release commit
+        id: release-source
         if: ${{ inputs.dry-run == false }}
         run: |
           set -euo pipefail
-          for COMMIT in $(git rev-list --first-parent --max-count=500 HEAD -- package.json); do
-            VERSION=$(git show "$COMMIT:package.json" | jq -r .version)
-            PREVIOUS=$(git show "$COMMIT^:package.json" 2>/dev/null | jq -r .version || true)
-            if [ "$VERSION" != "$PREVIOUS" ]; then
-              git checkout -q --detach "$COMMIT"
-              echo "Releasing $VERSION from $(git log -1 --format='%h %s')."
-              exit 0
+          stable_pattern='^1\.[0-9]+\.[0-9]+$'
+          native_pattern='^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$'
+          for commit in $(git rev-list --first-parent --max-count=500 HEAD -- package.json); do
+            manifest=$(git show "$commit:package.json")
+            parent=$(git show "$commit^:package.json" 2>/dev/null || echo '{}')
+            version=$(jq -r '.version // empty' <<< "$manifest")
+            previous=$(jq -r '.version // empty' <<< "$parent")
+            stable=''
+            native=''
+            if [[ "$version" != "$previous" && "$version" =~ $stable_pattern ]]; then
+              stable=$version
             fi
+            if [[ "$version" =~ $native_pattern ]]; then
+              if [[ "$version" != "$previous" ]]; then
+                native=$version
+              fi
+            else
+              paired=$(jq -r '.socketCliPrereleaseVersion // empty' <<< "$manifest")
+              previous_paired=$(jq -r '.socketCliPrereleaseVersion // empty' <<< "$parent")
+              if [[ "$paired" != "$previous_paired" && "$paired" =~ $native_pattern ]]; then
+                native=$paired
+              fi
+            fi
+
+            case "$RELEASE_LANE" in
+              paired) [[ -n "$stable" && -n "$native" ]] || continue ;;
+              v1.x) [[ -n "$stable" ]] || continue; native='' ;;
+              v2-rc) [[ -n "$native" ]] || continue; stable='' ;;
+              *) echo "::error::Unknown release lane $RELEASE_LANE." >&2; exit 1 ;;
+            esac
+
+            git checkout -q --detach "$commit"
+            printf 'version=%s\nnative-version=%s\n' "$stable" "$native" >> "$GITHUB_OUTPUT"
+            echo "Releasing ${stable:+socket@$stable } ${native:+socket@$native }from $(git log -1 --format='%h %s')."
+            exit 0
           done
-          echo "::error::No commit on this branch changed the package.json version." >&2
-          echo "::error::Fix: dispatch with mode=release-pr, merge that PR, then dispatch mode=publish." >&2
+          echo "::error::No merged release preparation for $RELEASE_LANE. Dispatch mode=release-pr for that lane and merge the PR before publishing." >&2
           exit 1
 
       - name: Verify the release commit before staging
@@ -167,16 +207,20 @@ jobs:
         shell: bash
         run: bash scripts/setup/release-tools.sh
 
-      # Prove the pinned pnpm owns `stage` BEFORE anything else runs — from a
-      # neutral cwd so the packageManager delegation cannot swap it out. Runs
-      # on dry runs too, so the weekly validation catches a broken stage
-      # toolchain without burning a version.
-      - name: Verify the stage command resolves
+      # Run from a neutral cwd so packageManager delegation cannot replace
+      # the pinned tool. Check the publish subcommand's tag support explicitly.
+      - &verify-stage-tag
+        name: Require pnpm stage publish support for --tag
         working-directory: ${{ runner.temp }}
+        shell: bash
         run: |
+          set -euo pipefail
           pnpm --version
-          pnpm stage --help > /dev/null
-          echo "pnpm stage resolves via the pinned binary."
+          stage_help=$(pnpm stage publish --help)
+          if ! grep -Eq '^[[:space:]]*--tag([[:space:]=]|$)' <<< "$stage_help"; then
+            echo "::error::pnpm stage publish must support an explicit --tag. Release stopped." >&2
+            exit 1
+          fi
 
       - &setup-firewall
         name: Set up Socket Firewall
@@ -194,15 +238,43 @@ jobs:
       - name: Resolve release metadata
         id: release-meta
         env:
-          PREVIEW_NATIVE: ${{ inputs.dry-run && inputs.release-major == '2' }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          SOURCE_VERSION: ${{ steps.release-source.outputs.version }}
         run: |
-          version=$(node -p "require('./package.json').version")
-          if [[ "$PREVIEW_NATIVE" == true ]]; then
+          set -euo pipefail
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          version=$SOURCE_VERSION
+          if [[ "$DRY_RUN" == true && "$RELEASE_LANE" != v2-rc ]]; then
+            version=$(node -p "require('./package.json').version")
+            if [[ "$version" != 1.* || "$version" == *-* ]]; then
+              echo "::error::A stable rehearsal requires a v1.x manifest." >&2
+              exit 1
+            fi
+          fi
+          if [[ -n "$version" ]]; then
+            node scripts/release/validate-npm-policy.mts "$version"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve native release metadata
+        id: native-meta
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+          SOURCE_VERSION: ${{ steps.release-source.outputs.native-version }}
+        run: |
+          set -euo pipefail
+          version=$SOURCE_VERSION
+          if [[ "$DRY_RUN" == true && "$RELEASE_LANE" != v1.x ]]; then
             version=$(node --input-type=module -e 'import { SEA_VERSION } from "./src/sea/version.mts"; console.log(SEA_VERSION)')
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          node scripts/release/validate-npm-policy.mts "$version"
+          if [[ -n "$version" ]]; then
+            if [[ "$version" != *-* ]]; then
+              echo "::error::The native release lane requires a prerelease version; got $version." >&2
+              exit 1
+            fi
+            node scripts/release/validate-npm-policy.mts "$version"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Restrict latest releases to v1.x
         if: ${{ inputs.dry-run == false && steps.release-meta.outputs.dist-tag == 'latest' }}
@@ -215,21 +287,31 @@ jobs:
         if: ${{ inputs.dry-run == false }}
         env:
           VERSION: ${{ steps.release-meta.outputs.version }}
-        run: pnpm run release:preflight --version "$VERSION"
+          NATIVE_VERSION: ${{ steps.native-meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          for version in "$VERSION" "$NATIVE_VERSION"; do
+            if [[ -n "$version" ]]; then
+              pnpm run release:preflight --version "$version"
+            fi
+          done
 
       - name: Pack native launcher
-        if: contains(steps.release-meta.outputs.version, '-')
-        run: pnpm pack:native root --out "$RUNNER_TEMP/dist"
+        if: steps.native-meta.outputs.version != ''
+        run: pnpm pack:native root --out "$RUNNER_TEMP/launcher"
 
       - name: Build, pack, and smoke test stable packages
-        if: ${{ !contains(steps.release-meta.outputs.version, '-') }}
+        if: steps.release-meta.outputs.version != ''
         env:
           VERSION: ${{ steps.release-meta.outputs.version }}
           SOCKET_CLI_DEBUG: ${{ inputs.debug }}
         run: |
+          set -euo pipefail
           node .github/scripts/pin-readme-assets.mjs
 
           mkdir -p "$RUNNER_TEMP/dist"
+          jq 'del(.socketCliPrereleaseVersion)' package.json > "$RUNNER_TEMP/stable-package.json"
+          mv "$RUNNER_TEMP/stable-package.json" package.json
           pack() {
             local package=$1
             shift
@@ -243,6 +325,7 @@ jobs:
           git restore -- package.json
 
       - name: Upload verified tarballs
+        if: steps.release-meta.outputs.version != ''
         id: upload
         uses: ./.github/actions/repo/upload-artifact
         with:
@@ -250,6 +333,7 @@ jobs:
           path: ${{ runner.temp }}/dist
 
       - name: Verify artifact transfer
+        if: steps.release-meta.outputs.version != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -258,9 +342,17 @@ jobs:
           DIST_DIRECTORY: ${{ runner.temp }}/download-check
         run: node .github/scripts/download-release-artifacts.mts
 
+      - name: Upload verified launcher
+        if: steps.native-meta.outputs.version != ''
+        id: upload-native
+        uses: ./.github/actions/repo/upload-artifact
+        with:
+          name: npm-native-launcher-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/launcher
+
   native-packages:
     needs: verify
-    if: contains(needs.verify.outputs.version, '-') && (inputs.dry-run || github.ref == 'refs/heads/v1.x')
+    if: needs.verify.outputs.native-version != '' && (inputs.dry-run || github.ref == 'refs/heads/v1.x')
     permissions:
       contents: read
       actions: read
@@ -309,8 +401,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          ROOT_RECEIPT: ${{ needs.verify.outputs.receipt }}
-          VERSION: ${{ needs.verify.outputs.version }}
+          ROOT_RECEIPT: ${{ needs.verify.outputs.native-receipt }}
+          VERSION: ${{ needs.verify.outputs.native-version }}
+          ROOT_ARTIFACT: npm-native-launcher
           DIST_DIRECTORY: ${{ runner.temp }}/launcher
         run: node .github/scripts/download-release-artifacts.mts
 
@@ -334,7 +427,7 @@ jobs:
       - name: Exercise the installed native CLI
         shell: bash
         env:
-          VERSION: ${{ needs.verify.outputs.version }}
+          VERSION: ${{ needs.verify.outputs.native-version }}
           TARGET: ${{ matrix.target }}
         run: |
           PKG=socket node .github/scripts/smoke-test-tarball.mts
@@ -357,7 +450,7 @@ jobs:
   rehearse:
     name: Verify staging inputs (dry run)
     needs: [verify, native-packages]
-    if: ${{ !cancelled() && inputs.dry-run && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (!contains(needs.verify.outputs.version, '-') && needs.native-packages.result == 'skipped')) }}
+    if: ${{ !cancelled() && inputs.dry-run && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -381,21 +474,51 @@ jobs:
           done
           bash scripts/setup/release-tools.sh
 
+      - *verify-stage-tag
       - &collect-release
         name: Download verified tarballs
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           ROOT_RECEIPT: ${{ needs.verify.outputs.receipt }}
-          NATIVE_RECEIPTS: ${{ needs.native-packages.result == 'skipped' && '{}' || toJSON(needs.native-packages.outputs) }}
+          NATIVE_RECEIPTS: ${{ toJSON(needs.native-packages.outputs) }}
           VERSION: ${{ needs.verify.outputs.version }}
-          DIST_DIRECTORY: ${{ runner.temp }}/dist
+          NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
+          NATIVE_ROOT_RECEIPT: ${{ needs.verify.outputs.native-receipt }}
         run: |
           set -euo pipefail
           # Run the verifier from the workflow revision in the checkout-free staging job.
           gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/download-release-artifacts.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/download-release-artifacts.mts"
           gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/verify-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/verify-release.mts"
-          node "$RUNNER_TEMP/download-release-artifacts.mts"
+          if [[ -n "$VERSION" ]]; then
+            env -u NATIVE_RECEIPTS DIST_DIRECTORY="$RUNNER_TEMP/dist/stable" \
+              node "$RUNNER_TEMP/download-release-artifacts.mts"
+          fi
+          if [[ -n "$NATIVE_VERSION" ]]; then
+            VERSION="$NATIVE_VERSION" ROOT_RECEIPT="$NATIVE_ROOT_RECEIPT" \
+              ROOT_ARTIFACT=npm-native-launcher DIST_DIRECTORY="$RUNNER_TEMP/dist/native" \
+              node "$RUNNER_TEMP/download-release-artifacts.mts"
+          fi
+
+      - &require-dist-tags
+        name: Require explicit npm dist-tags
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
+          NPM_DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
+          NATIVE_DIST_TAG: ${{ needs.verify.outputs.native-dist-tag }}
+        run: node "$RUNNER_TEMP/verify-release.mts" dist-tags
+
+  paired-build-failure:
+    name: Explain paired release build failure
+    needs: [verify, native-packages]
+    if: ${{ !cancelled() && inputs.mode == 'publish' && inputs.release-lane == 'paired' && inputs.release-major != '2' && (needs.verify.result == 'failure' || needs.native-packages.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Point to the stable-only lane
+        run: |
+          echo "::notice::The paired release did not stage any packages. To publish stable independently, rerun with release-lane: v1.x."
 
   # Minimal-surface publish. This job binds the publish-npm environment and
   # mints the OIDC token, so it runs as little as possible: no repository
@@ -404,7 +527,7 @@ jobs:
   publish:
     name: Mark and stage
     needs: [verify, native-packages]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (!contains(needs.verify.outputs.version, '-') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
     runs-on: ubuntu-latest
     # npm's trusted-publisher config pins this GitHub environment name (npm TP
     # is PER-PACKAGE, not per-branch: the socket / @socketsecurity/cli /
@@ -414,54 +537,76 @@ jobs:
 
     permissions:
       actions: read
-      # `contents: write` creates the v<version> tag via gh api. The token
+      # `contents: write` reserves the v<version> tags with an atomic push. The token
       # lives only in the steps that need it, and no checkout ever writes it
       # into a `.git/config`.
       contents: write
       id-token: write # npm trusted publishing via OIDC
 
     env:
-      TAG: v${{ needs.verify.outputs.version }}
       VERSION: ${{ needs.verify.outputs.version }}
+      NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
+      NPM_DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
+      NATIVE_DIST_TAG: ${{ needs.verify.outputs.native-dist-tag }}
 
     steps:
       - *checkout-free-release-tools
+      - *verify-stage-tag
       - *collect-release
 
+      - *require-dist-tags
+
       - name: Check first-release authentication
-        if: contains(needs.verify.outputs.version, '-')
+        if: needs.verify.outputs.native-version != ''
         shell: bash
         env:
           BOOTSTRAP_AVAILABLE: ${{ secrets.NPM_FIRST_STAGE_TOKEN != '' }}
         run: |
           node "$RUNNER_TEMP/verify-release.mts" first-release
 
-      - name: Reserve release tag once
+      - name: Reserve release tags once
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISHED_SHA: ${{ needs.verify.outputs.sha }}
           REPO: ${{ github.repository }}
         run: |
-          # gh api exits non-zero on 404 (tag absent) and writes the error
-          # body to stdout, so branch on the exit code — never on whether
-          # stdout is empty.
-          if EXISTING_JSON=$(gh api "repos/$REPO/git/ref/tags/$TAG" 2>/dev/null); then
-            # The ref's object is either a commit (lightweight tag) or a tag
-            # object (annotated/signed). Dereference an annotated tag before
-            # comparing.
-            REF_TYPE=$(echo "$EXISTING_JSON" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).object.type")
-            REF_OBJECT_SHA=$(echo "$EXISTING_JSON" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).object.sha")
-            if [ "$REF_TYPE" = "tag" ]; then
-              EXISTING_SHA=$(gh api "repos/$REPO/git/tags/$REF_OBJECT_SHA" --jq '.object.sha')
-            else
-              EXISTING_SHA="$REF_OBJECT_SHA"
+          set -euo pipefail
+          versions=()
+          for version in "$VERSION" "$NATIVE_VERSION"; do
+            if [[ -n "$version" ]]; then
+              versions+=("$version")
             fi
-            echo "::error::Tag $TAG is already reserved at $EXISTING_SHA (requested SHA: $PUBLISHED_SHA)." >&2
-            echo "::error::Do not stage this version again. Recover its stage ID from workflow logs/npm, or keep the tag and prepare the next version." >&2
-            exit 1
-          fi
-          gh api "repos/$REPO/git/refs" -X POST -f "ref=refs/tags/$TAG" -f "sha=$PUBLISHED_SHA"
-          echo "Created tag $TAG at $PUBLISHED_SHA"
+          done
+          # Check every candidate before reserving either one. The workflow
+          # serializes dispatches on v1.x.
+          for version in "${versions[@]}"; do
+            tag="v$version"
+            if gh api "repos/$REPO/git/ref/tags/$tag" > /dev/null 2> "$RUNNER_TEMP/tag-lookup.err"; then
+              echo "::error::Tag $tag is already reserved. Recover its stage ID from workflow logs/npm, or keep the tag and prepare the next version." >&2
+              exit 1
+            fi
+            if ! grep -q 'HTTP 404' "$RUNNER_TEMP/tag-lookup.err"; then
+              cat "$RUNNER_TEMP/tag-lookup.err" >&2
+              exit 1
+            fi
+          done
+          scratch=$(mktemp -d "$RUNNER_TEMP/release-tags.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          git init -q --bare "$scratch"
+          remote="$GITHUB_SERVER_URL/$REPO"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git -C "$scratch" fetch --no-tags --depth=1 "$remote" "$PUBLISHED_SHA"
+          refspecs=()
+          leases=()
+          for version in "${versions[@]}"; do
+            ref="refs/tags/v$version"
+            refspecs+=("$PUBLISHED_SHA:$ref")
+            leases+=("--force-with-lease=$ref:")
+          done
+          git -C "$scratch" push --atomic "${leases[@]}" "$remote" "${refspecs[@]}"
 
       # STAGED uploads: the tarball and its provenance land in npm's staging
       # area and NOTHING is public until a human approves each stage by ID
@@ -477,43 +622,55 @@ jobs:
       - name: Stage release packages
         working-directory: ${{ runner.temp }}
         env:
-          FIRST_STAGE_TOKEN: ${{ contains(needs.verify.outputs.version, '-') && secrets.NPM_FIRST_STAGE_TOKEN || '' }}
-          NPM_DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
-          VERSION: ${{ needs.verify.outputs.version }}
+          FIRST_STAGE_TOKEN: ${{ needs.verify.outputs.native-version != '' && secrets.NPM_FIRST_STAGE_TOKEN || '' }}
         run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/verify-release.mts" dist-tags
           first_stage_token=$FIRST_STAGE_TOKEN
           unset FIRST_STAGE_TOKEN
           shopt -s nullglob
-          TARBALLS=("$RUNNER_TEMP"/dist/*.tgz)
-          EXPECTED=$(node "$RUNNER_TEMP/verify-release.mts" tarball-count "${#TARBALLS[@]}")
           SUMMARY="$RUNNER_TEMP/npm-stage-summary.md"
           : > "$SUMMARY"
-          # Stage platform packages first. The root launcher is approved last.
-          if [[ "$VERSION" == *-* ]]; then
-            TARBALLS=("$RUNNER_TEMP"/dist/socketsecurity-socket-cli-*.tgz "$RUNNER_TEMP/dist/socket-$VERSION.tgz")
-          fi
           umask 077
           authfile=$(mktemp "$RUNNER_TEMP/npm-first-stage.XXXXXX")
           trap 'rm -f "$authfile"' EXIT
+          # shellcheck disable=SC2016 # npm expands the token when it reads this file.
           printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$authfile"
-          for tarball in "${TARBALLS[@]}"; do
-            filename=$(basename "$tarball")
-            echo "Staging $filename"
-            (
-              if [[ "$filename" == socketsecurity-socket-cli-* ]]; then
-                slug=${filename%-$VERSION.tgz}
-                name="@socketsecurity/${slug#socketsecurity-}"
-                if grep -Fxq "$name" "$RUNNER_TEMP/first-native-packages"; then
-                  export NODE_AUTH_TOKEN="$first_stage_token" NPM_CONFIG_USERCONFIG="$authfile"
+
+          stage() {
+            local version=$1 dist_tag=$2
+            shift 2
+            local tarball filename slug name
+            VERSION="$version" node "$RUNNER_TEMP/verify-release.mts" tarball-count "$#" > /dev/null
+            for tarball in "$@"; do
+              filename=$(basename "$tarball")
+              echo "Staging $filename for $dist_tag"
+              (
+                if [[ "$filename" == socketsecurity-socket-cli-* ]]; then
+                  slug=${filename%-"$version".tgz}
+                  name="@socketsecurity/${slug#socketsecurity-}"
+                  if grep -Fxq "$name" "$RUNNER_TEMP/first-native-packages"; then
+                    export NODE_AUTH_TOKEN="$first_stage_token" NPM_CONFIG_USERCONFIG="$authfile"
+                  fi
                 fi
-              fi
-              pnpm stage publish "$tarball" \
-                --provenance --access public --tag "$NPM_DIST_TAG" --json
-            ) > "$RUNNER_TEMP/npm-stage.json"
-            node "$RUNNER_TEMP/verify-release.mts" stage-output "$RUNNER_TEMP/npm-stage.json" "$SUMMARY" "$tarball"
-            tail -n 1 "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
-          done
-          echo "Staged $EXPECTED package(s). Approve each ID locally with: pnpm run approve:npm <stage-id>"
+                pnpm stage publish "$tarball" \
+                  --provenance --access public --tag "$dist_tag" --json
+              ) > "$RUNNER_TEMP/npm-stage.json"
+              node "$RUNNER_TEMP/verify-release.mts" stage-output "$RUNNER_TEMP/npm-stage.json" "$SUMMARY" "$tarball"
+              tail -n 1 "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
+            done
+          }
+
+          if [[ -n "$NATIVE_VERSION" ]]; then
+            # Stage platform packages first. The launcher is approved last among the RC packages.
+            stage "$NATIVE_VERSION" "$NATIVE_DIST_TAG" \
+              "$RUNNER_TEMP"/dist/native/socketsecurity-socket-cli-*.tgz \
+              "$RUNNER_TEMP/dist/native/socket-$NATIVE_VERSION.tgz"
+          fi
+          if [[ -n "$VERSION" ]]; then
+            stage "$VERSION" "$NPM_DIST_TAG" "$RUNNER_TEMP"/dist/stable/*.tgz
+          fi
+          echo "Approve each staged package with: pnpm run approve:npm <stage-id>"
 
   # Prepare the next version and changelog. This job runs the installed
   # toolchain without write credentials and changes only package.json and
@@ -529,6 +686,7 @@ jobs:
     outputs:
       patch: ${{ steps.patch.outputs.patch }}
       version: ${{ steps.bump.outputs.version }}
+      paired-version: ${{ steps.bump.outputs.paired-version }}
 
     steps:
       - *checkout-full-history
@@ -540,7 +698,7 @@ jobs:
         id: bump
         env:
           RELEASE_AS: ${{ inputs.release-as }}
-          SOCKET_CLI_RELEASE_MAJOR: ${{ inputs.release-major }}
+          SOCKET_CLI_RELEASE_LANE: ${{ env.RELEASE_LANE }}
         run: |
           node scripts/release/prepare.mts \
             ${RELEASE_AS:+--release-as "$RELEASE_AS"} \
@@ -595,4 +753,5 @@ jobs:
         env:
           RELEASE_APP_TOKEN: ${{ steps.release-app.outputs.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          PAIRED_VERSION: ${{ needs.prepare.outputs.paired-version }}
         run: node scripts/release/open-release-pr.mts --version "$VERSION"

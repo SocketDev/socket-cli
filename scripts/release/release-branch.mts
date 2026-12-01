@@ -107,46 +107,63 @@ export async function openReleaseBranch(
  */
 export async function openReleasePullRequest(
   releaseBranch: ReleaseBranch,
+  lane?: string,
+  pairedVersion?: string,
 ): Promise<PullRequest> {
   const { branch, env, version } = releaseBranch
   return await upsertPullRequest({
     base: env.releaseLine,
-    body: releasePullRequestBody(env.releaseLine, version),
+    body: releasePullRequestBody(env.releaseLine, version, lane, pairedVersion),
     head: branch,
     repo: env.repo,
-    title: `chore(release): ${version}`,
+    title: `chore(release): ${releaseVersionLabel(version, pairedVersion)}`,
     token: env.token,
   })
+}
+
+function releaseVersionLabel(version: string, pairedVersion?: string): string {
+  return pairedVersion ? `${version} and ${pairedVersion}` : version
 }
 
 export function releasePullRequestBody(
   releaseLine: string,
   version: string,
+  lane = version.includes('-') ? 'v2-rc' : 'paired',
+  pairedVersion?: string,
 ): string {
   return [
-    `Bumps package.json to ${version} and moves the \`## [Unreleased]\` notes under the ${version} heading.`,
+    `Records ${releaseVersionLabel(version, pairedVersion)} in package.json and CHANGELOG.md.`,
     '',
     'To release:',
     '',
-    '1. Review the CHANGELOG section and squash-merge this PR.',
-    `2. Dispatch **Publish to npm registry** on \`${releaseLine}\` with \`dry-run: false\`. It tags the merge commit, cuts the GitHub release, and stages all three packages.`,
-    '3. Approve each staged package with `pnpm run approve:npm <stage-id>`.',
+    '1. Review the release versions and CHANGELOG sections, then squash-merge this PR.',
+    `2. Dispatch **Publish to npm registry** on \`${releaseLine}\` with \`release-lane: ${lane}\` and \`dry-run: false\`. It reserves the prepared versions and stages their npm packages.`,
+    '3. Approve each package with `pnpm run approve:npm <stage-id>`. Approve the RC launcher after its platform packages. GitHub releases are finalized after the packages for each version become public.',
     '',
-    `If ${releaseLine} moves before this merges, re-dispatch with \`mode: release-pr\` to rebuild the bump on the new tip.`,
+    `If ${releaseLine} moves before this merges, re-dispatch with \`mode: release-pr\` and the same lane to rebuild the bump on the new tip.`,
   ].join('\n')
 }
 
 /**
- * Close the release PRs for other versions, which a re-dispatch that derives a
- * different version leaves behind.
+ * Close other preparations that write either selected version field.
  */
 export async function closeSupersededReleasePullRequests(
   releaseBranch: ReleaseBranch,
+  lane = releaseBranch.version.includes('-') ? 'v2-rc' : 'v1.x',
 ): Promise<number[]> {
   const { branch, env } = releaseBranch
   return await closeSupersededPullRequests({
     base: env.releaseLine,
     headPrefix: releaseBranchName(''),
+    matches: (head, body) => {
+      if (/^npm-publish-v1\.\d+\.\d+$/u.test(head)) {
+        return lane !== 'v2-rc' || body.includes('`release-lane: paired`')
+      }
+      if (/^npm-publish-v2\.\d+\.\d+-[\w.-]+$/u.test(head)) {
+        return lane !== 'v1.x'
+      }
+      return false
+    },
     keepHead: branch,
     repo: env.repo,
     token: env.token,

@@ -294,6 +294,7 @@ export interface ClosePullRequestsConfig {
   readonly base: string
   // Head branches starting with this prefix are closed.
   readonly headPrefix: string
+  readonly matches?: ((head: string, body: string) => boolean) | undefined
   // Head branch to keep open.
   readonly keepHead: string
   readonly repo: string
@@ -302,7 +303,8 @@ export interface ClosePullRequestsConfig {
 
 /**
  * Close the open same-repository PRs into `base` whose head branch starts with
- * `headPrefix`, except `keepHead`, and delete their branches. Returns the
+ * `headPrefix` and match the optional filter, except `keepHead`. Delete their
+ * branches and return the
  * closed PR numbers.
  */
 export async function closeSupersededPullRequests(
@@ -316,6 +318,7 @@ export async function closeSupersededPullRequests(
   })
   const open = await githubRequest<
     Array<{
+      body: string | null
       head: { ref: string; repo: { full_name: string } | null }
       number: number
     }>
@@ -329,7 +332,8 @@ export async function closeSupersededPullRequests(
     pr =>
       pr.head.repo?.full_name === cfg.repo &&
       pr.head.ref.startsWith(cfg.headPrefix) &&
-      pr.head.ref !== cfg.keepHead,
+      pr.head.ref !== cfg.keepHead &&
+      (cfg.matches?.(pr.head.ref, pr.body ?? '') ?? true),
   )
   for (let i = 0, { length } = superseded; i < length; i += 1) {
     const pr = superseded[i]!

@@ -66,5 +66,6 @@ try {
     }
   }
 } finally {
-  rmSync(consumer, { recursive: true, force: true })
+  // Windows can briefly keep handles open after the installed CLI exits.
+  rmSync(consumer, { recursive: true, force: true, maxRetries: 10 })
 }

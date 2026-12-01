@@ -81,15 +81,30 @@ async function main(): Promise<void> {
     .split('\n')
     .filter(Boolean)
   assertBumpOnly(changed)
-  const manifestVersion = (
-    JSON.parse(readFileSync(path.join(rootPath, 'package.json'), 'utf8')) as {
-      version?: string
-    }
-  ).version
-  if (manifestVersion !== version) {
+  const manifest = JSON.parse(
+    readFileSync(path.join(rootPath, 'package.json'), 'utf8'),
+  ) as { version?: string; socketCliPrereleaseVersion?: string }
+  if (
+    manifest.version !== version &&
+    manifest.socketCliPrereleaseVersion !== version
+  ) {
     throw new Error(
-      `[open-release-pr] package.json says ${manifestVersion}, expected ${version}.\n` +
+      `[open-release-pr] package.json does not record ${version}.\n` +
         '  Fix: re-dispatch with mode release-pr so the patch and the version output agree.',
+    )
+  }
+
+  const lane = process.env['RELEASE_LANE']
+  const pairedVersion = process.env['PAIRED_VERSION'] || undefined
+  if (
+    (lane === 'paired' && !pairedVersion) ||
+    (pairedVersion &&
+      (lane !== 'paired' ||
+        manifest.version !== version ||
+        manifest.socketCliPrereleaseVersion !== pairedVersion))
+  ) {
+    throw new Error(
+      '[open-release-pr] the paired version output must match the prepared manifest.',
     )
   }
 
@@ -119,8 +134,12 @@ async function main(): Promise<void> {
     }
     throw e
   }
-  const pullRequest = await openReleasePullRequest(releaseBranch)
-  const closed = await closeSupersededReleasePullRequests(releaseBranch)
+  const pullRequest = await openReleasePullRequest(
+    releaseBranch,
+    lane,
+    pairedVersion,
+  )
+  const closed = await closeSupersededReleasePullRequests(releaseBranch, lane)
   if (closed.length) {
     process.stdout.write(
       `[open-release-pr] closed superseded release PRs: ${closed.map(n => `#${n}`).join(', ')}\n`,
@@ -134,7 +153,7 @@ async function main(): Promise<void> {
   if (summaryPath) {
     appendFileSync(
       summaryPath,
-      `Release PR for ${version}: ${pullRequest.html_url}\n`,
+      `Release PR for ${version}${pairedVersion ? ` and ${pairedVersion}` : ''}: ${pullRequest.html_url}\n`,
     )
   }
 }
