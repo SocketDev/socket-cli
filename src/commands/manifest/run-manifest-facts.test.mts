@@ -504,30 +504,20 @@ describe('listBuildProjects', () => {
     })
   })
 
-  it.for([
-    { disableDependencyDownloads: true, minimumVersion: '15.15.8' },
-    { disableDependencyDownloads: false, minimumVersion: '15.15.4' },
-  ])(
-    'lists and generates with --disable-dependency-downloads and Coana $minimumVersion only when its context disables downloads ($disableDependencyDownloads)',
-    async ({ disableDependencyDownloads, minimumVersion }) => {
+  it.for([true, false])(
+    'lists and generates offline on Coana 15.15.8 only when its context disables downloads (%s)',
+    async disableDependencyDownloads => {
+      const context = { disableDependencyDownloads }
+      const minimumVersion = disableDependencyDownloads ? '15.15.8' : '15.15.4'
       coanaAnswers({ projects: [], status: 'listed' })
-      await listBuildProjects({
-        ...listArgs,
-        context: { disableDependencyDownloads },
-        cwd,
-      })
+      await listBuildProjects({ ...listArgs, context, cwd })
       coanaAnswers({
         factsPath: '/r/f',
         projects: [],
         status: 'generated',
         targetPath: '/r/f',
       })
-      await runManifestFacts({
-        ...baseArgs,
-        context: { disableDependencyDownloads },
-        cwd,
-        staged: true,
-      })
+      await runManifestFacts({ ...baseArgs, context, cwd, staged: true })
       for (const { args } of calls) {
         expect(args.includes('--disable-dependency-downloads')).toBe(
           disableDependencyDownloads,

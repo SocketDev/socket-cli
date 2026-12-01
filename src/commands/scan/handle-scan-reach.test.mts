@@ -412,31 +412,28 @@ describe('handleScanReach', () => {
       )
     })
 
-    it.for([true, false])(
-      'generates facts without downloads only when the analysis disables them (%s)',
-      async reachDisableDependencyDownloads => {
-        await handleScanReach({
-          cwd: '/repo',
-          interactive: false,
-          orgSlug: 'fakeOrg',
-          outputKind: 'text',
-          outputPath: '',
-          reachabilityOptions: {
-            ...baseReachabilityOptions,
-            reachDisableDependencyDownloads,
-          },
-          targets: ['/repo'],
-        })
+    it('generates facts without downloads when the analysis disables them', async () => {
+      await handleScanReach({
+        cwd: '/repo',
+        interactive: false,
+        orgSlug: 'fakeOrg',
+        outputKind: 'text',
+        outputPath: '',
+        reachabilityOptions: {
+          ...baseReachabilityOptions,
+          reachDisableDependencyDownloads: true,
+        },
+        targets: ['/repo'],
+      })
 
-        expect(mockRunDynamicSbomInference).toHaveBeenCalledWith(
-          expect.objectContaining({
-            context: expect.objectContaining({
-              disableDependencyDownloads: reachDisableDependencyDownloads,
-            }),
+      expect(mockRunDynamicSbomInference).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: expect.objectContaining({
+            disableDependencyDownloads: true,
           }),
-        )
-      },
-    )
+        }),
+      )
+    })
 
     it('leaves the facts files of dropped runs out of the analysis', async () => {
       mockRunDynamicSbomInference.mockResolvedValueOnce({

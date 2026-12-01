@@ -9,6 +9,7 @@ import {
 import { SOCKET_JSON } from '../../constants.mts'
 import { isSea } from '../../sea/runtime.mts'
 import { spawnCoana } from '../../utils/coana/release.mts'
+import { DISABLE_DEPENDENCY_DOWNLOADS_FLAG } from '../../utils/coana.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
@@ -92,8 +93,6 @@ type SocketFactsPurpose = 'upload' | 'fix' | 'reachability'
 export type SocketFactsContext = {
   // The Coana that reads `workDir` must be the one that wrote it.
   coanaVersion?: string | undefined
-  // Resolve from the build tools' own caches only, as the reachability run
-  // that reads the facts analyses only what is installed.
   disableDependencyDownloads?: boolean | undefined
   orgSlug?: string | undefined
   workDir?: SocketFactsWorkDir | undefined
@@ -192,6 +191,7 @@ async function runGenerateSocketFacts<T>(
   flags: string[],
   context: SocketFactsContext,
 ): Promise<{ message?: string | undefined; result: T | undefined }> {
+  const offline = !!context.disableDependencyDownloads
   return await withTmpDir('socket-facts-request-', async tmpDir => {
     const requestFile = path.join(tmpDir, 'request.json')
     const resultFile = path.join(tmpDir, 'result.json')
@@ -204,14 +204,12 @@ async function runGenerateSocketFacts<T>(
         '--output-file',
         resultFile,
         ...flags,
-        ...(context.disableDependencyDownloads
-          ? ['--disable-dependency-downloads']
-          : []),
+        ...(offline ? [DISABLE_DEPENDENCY_DOWNLOADS_FLAG] : []),
       ],
       context.orgSlug,
       {
         coanaVersion: context.coanaVersion,
-        minimumVersion: context.disableDependencyDownloads
+        minimumVersion: offline
           ? OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION
           : SOCKET_FACTS_MIN_COANA_VERSION,
         // Redirect Coana's logs to stderr to keep the command's stdout
