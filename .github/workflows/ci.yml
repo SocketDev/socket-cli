@@ -253,13 +253,13 @@ jobs:
       - name: Install dependencies • Bash
         if: matrix.shell == 'bash'
         shell: bash
-        run: pnpm install --loglevel error
+        run: pnpm install --loglevel error ${{ runner.os == 'Windows' && '--config.enable-global-virtual-store=false' || '' }}
 
       - &test-pwsh-dependencies
         name: Install dependencies • PowerShell
         if: matrix.shell == 'pwsh'
         shell: pwsh
-        run: pnpm install --loglevel error
+        run: pnpm install --loglevel error --config.enable-global-virtual-store=false
 
       - name: Run full unit and integration suite • Bash
         if: matrix.suite == 'regular' && matrix.shell == 'bash'

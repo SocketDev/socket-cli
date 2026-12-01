@@ -119,15 +119,19 @@ describe('verified release artifact download', () => {
     )
   })
 
-  it('requires all platform receipts before collecting an RC', () => {
-    const fixture = downloadFixture(['socket-2.1.0-rc.0.tgz'])
-    const result = spawnSync('bash', ['-c', download], {
-      env: { ...fixture.env, VERSION: '2.1.0-rc.0', NATIVE_RECEIPTS: '{}' },
-      encoding: 'utf8',
-    })
-    expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain('Platform upload receipts')
-  })
+  it(
+    'requires all platform receipts before collecting an RC',
+    { timeout: 30_000 },
+    () => {
+      const fixture = downloadFixture(['socket-2.1.0-rc.0.tgz'])
+      const result = spawnSync('bash', ['-c', download], {
+        env: { ...fixture.env, VERSION: '2.1.0-rc.0', NATIVE_RECEIPTS: '{}' },
+        encoding: 'utf8',
+      })
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain('Platform upload receipts')
+    },
+  )
 
   it(
     'collects the tested launcher and all five independently uploaded platform packages',

@@ -4,6 +4,7 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import constants from '../../constants.mts'
+import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
@@ -27,10 +28,7 @@ export async function outputDiffScan(
   },
 ): Promise<void> {
   if (!result.ok) {
-    process.exitCode = result.code ?? 1
-  }
-
-  if (!result.ok) {
+    setCiExitCode('api', result.code ?? 1)
     if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
       return
@@ -51,16 +49,16 @@ export async function outputDiffScan(
       artifact.alerts?.some(alert => alert.action === 'error'),
     )
   ) {
-    process.exitCode = 1
+    setCiExitCode('blocking')
   }
 
-  if (strictBlocking) {
-    const unchangedBlocking = (diffScan.artifacts.unchanged ?? []).filter(
-      artifact => artifact.alerts?.some(alert => alert.action === 'error'),
+  if (
+    strictBlocking &&
+    diffScan.artifacts.unchanged?.some(artifact =>
+      artifact.alerts?.some(alert => alert.action === 'error'),
     )
-    if (unchangedBlocking.length > 0) {
-      process.exitCode = 1
-    }
+  ) {
+    setCiExitCode('blocking')
   }
 
   const dashboardUrl = diffScan.html_url

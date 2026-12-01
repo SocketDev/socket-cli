@@ -99,7 +99,7 @@
     "test:integration": "node scripts/test/integration.mts",
     "test:integration:ci": "pnpm run test:integration --use-built-dist --bail=1",
     "test:prepare": "dotenvx -q run -f .env.test -- pnpm run test:prepare:build",
-    "test:prepare:build": "pnpm run build && del-cli 'test/**/node_modules'",
+    "test:prepare:build": "pnpm run build:dist:src && del-cli 'test/**/node_modules'",
     "test:sea": "node scripts/test/native.mts",
     "test:unit": "dotenvx -q run -f .env.test -- vitest run --config .config/vitest.config.mts",
     "test:unit:ci": "pnpm run test:unit --bail=1",
