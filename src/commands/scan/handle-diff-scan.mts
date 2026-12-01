@@ -33,3 +33,23 @@ export async function handleDiffScan({
     strictBlocking,
   })
 }
+
+export async function handlePrDiffScan({
+  id1,
+  id2,
+  orgSlug,
+  outputKind,
+}: {
+  id1: string
+  id2: string
+  orgSlug: string
+  outputKind: OutputKind
+}): Promise<void> {
+  const result = await fetchDiffScan({ id1, id2, orgSlug })
+  await outputDiffScan(result, {
+    depth: 2,
+    file: '',
+    outputKind,
+    strictBlocking: false,
+  })
+}

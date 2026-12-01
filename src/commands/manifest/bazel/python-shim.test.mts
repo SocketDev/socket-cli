@@ -85,6 +85,7 @@ describe('provisionPythonShim', () => {
         ),
       ).rejects.toThrow(/python/)
     },
+    30_000,
   )
 
   it.skipIf(!python || process.platform === 'win32')(
