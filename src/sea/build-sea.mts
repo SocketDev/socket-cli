@@ -954,12 +954,38 @@ async function main(): Promise<void> {
       })(),
       stageNodeRuntime(stage, target[0], node),
       stageUv(stage, target[0], target[1]),
+      // Rollup only writes dist and external while native payloads are staged.
+      run(
+        'pnpm',
+        [
+          'exec',
+          'dotenvx',
+          '-q',
+          'run',
+          '-f',
+          '.env.local',
+          '--',
+          'rollup',
+          '-c',
+          '.config/rollup.dist.config.mjs',
+        ],
+        {
+          SOCKET_SEA_BUILD: 'true',
+          SOCKET_SEA_DIST_DIR: stageDist,
+          SOCKET_SEA_EXTERNAL_DIR: stageExternal,
+          INLINED_SOCKET_CLI_VERSION: SEA_VERSION,
+          INLINED_SOCKET_CLI_LEGACY_BUILD: 'false',
+          INLINED_SOCKET_CLI_SENTRY_BUILD: 'false',
+          INLINED_SOCKET_CLI_PUBLISHED_BUILD: 'true',
+        },
+      ),
     ] as const
     const prepLabels = [
       'socket-patch payload',
       'cdxgen and synp payloads',
       'Node runtime',
       'uv payload',
+      'CLI bundle',
     ] as const
     const prepResults = await Promise.allSettled(prepTasks)
     const prepErrors = prepResults.flatMap((result, index) => {
@@ -1008,30 +1034,6 @@ async function main(): Promise<void> {
       )
     }
 
-    await run(
-      'pnpm',
-      [
-        'exec',
-        'dotenvx',
-        '-q',
-        'run',
-        '-f',
-        '.env.local',
-        '--',
-        'rollup',
-        '-c',
-        '.config/rollup.dist.config.mjs',
-      ],
-      {
-        SOCKET_SEA_BUILD: 'true',
-        SOCKET_SEA_DIST_DIR: stageDist,
-        SOCKET_SEA_EXTERNAL_DIR: stageExternal,
-        INLINED_SOCKET_CLI_VERSION: SEA_VERSION,
-        INLINED_SOCKET_CLI_LEGACY_BUILD: 'false',
-        INLINED_SOCKET_CLI_SENTRY_BUILD: 'false',
-        INLINED_SOCKET_CLI_PUBLISHED_BUILD: 'true',
-      },
-    )
     const synpLockIntegrity = findLockedPackageIntegrity(
       await fs.readFile(path.join(REPOSITORY_ROOT, 'pnpm-lock.yaml'), 'utf8'),
       synpPayload.packageName,

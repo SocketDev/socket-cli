@@ -201,7 +201,7 @@ async function main(): Promise<number> {
     process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] = artifactsDir
     process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH'] = receiptPath
     if (build) {
-      runPnpm(['build:sea'], sanitizeNativeEnvironment(process.env))
+      runPnpm(['run', 'build:sea'], sanitizeNativeEnvironment(process.env))
     }
 
     // Snapshot the verified artifact into this run's private stage so another
@@ -356,10 +356,10 @@ function sanitizeNativeEnvironment(
 const SCRIPT_META: ScriptMeta = {
   describe: 'runs integration tests against the host-native Socket SEA binary',
   help: `Usage: pnpm run test:sea [vitest options]
-       pnpm build:sea && pnpm test:sea [vitest options]
+       pnpm run build:sea && pnpm run test:sea [vitest options]
 
   The native lane requires a matching build/sea/socket-<platform>-<arch> binary
-  and manifest. Build it first with pnpm build:sea. Native test
+  and manifest. Build it first with pnpm run build:sea. Native test
   package-manager caches are isolated and test files run serially.
 
   Pass Vitest options after the script name to filter test files or tests.`,

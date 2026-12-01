@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -153,5 +154,72 @@ runs:
 
   it('enforces the policy for every repository workflow and local action', () => {
     expect(checkWorkflowActions('.github')).toEqual([])
+  })
+})
+
+describe('CI scheduling', () => {
+  const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
+  const e2e = parse(readFileSync('.github/workflows/e2e-tests.yml', 'utf8'))
+
+  it('uses registered pnpm scripts and keeps their names sorted', () => {
+    const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const scriptNames = Object.keys(scripts)
+    expect(scriptNames).toEqual([...scriptNames].sort())
+
+    const workflowCommands = [ci, e2e].flatMap(workflow =>
+      Object.values<{ steps: Array<{ run?: string }> }>(workflow.jobs).flatMap(
+        job => job.steps.map(step => step.run ?? ''),
+      ),
+    )
+    for (const command of [...workflowCommands, ...Object.values(scripts)]) {
+      for (const [, scriptName] of command.matchAll(/\bpnpm run ([\w:-]+)/gu)) {
+        expect(Object.hasOwn(scripts, scriptName!), command).toBe(true)
+      }
+    }
+  })
+
+  it('cancels superseded PR workflows without cancelling protected pushes', () => {
+    for (const workflow of [ci, e2e]) {
+      expect(workflow.concurrency['cancel-in-progress']).toBe(
+        "${{ github.event_name == 'pull_request' }}",
+      )
+      expect(workflow.concurrency.group).toContain(
+        'github.event.pull_request.number',
+      )
+      expect(workflow.concurrency.group).toContain('github.run_id')
+    }
+  })
+
+  it('enables fail-fast on every CI and E2E matrix', () => {
+    for (const workflow of [ci, e2e]) {
+      const jobs = Object.values<{
+        strategy?: { matrix?: unknown; 'fail-fast'?: boolean }
+      }>(workflow.jobs)
+      for (const { strategy } of jobs) {
+        if (strategy?.matrix) {
+          expect(strategy['fail-fast']).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('runs native and Bazel jobs only after the regular matrix passes', () => {
+    expect(ci.jobs.test.needs).toEqual(['lint', 'typecheck'])
+    for (const name of [
+      'native-cli-pr',
+      'native-cli-writer',
+      'bazel-windows',
+    ]) {
+      expect(ci.jobs[name].needs).toBe('test')
+      expect(ci.jobs[name].if ?? '').not.toMatch(/always\(|!cancelled\(/u)
+    }
+    expect(ci.jobs.test.steps).not.toContainEqual(
+      expect.objectContaining({ name: 'Verify Bazel Maven manifests' }),
+    )
+    expect(ci.jobs['bazel-windows'].steps).toContainEqual(
+      expect.objectContaining({ name: 'Verify Bazel Maven manifests' }),
+    )
   })
 })
