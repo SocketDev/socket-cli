@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  PR_OVERVIEW_COMMENT_MARKER,
+  PR_SECURITY_COMMENT_MARKER,
+  publishPullRequestComments,
+} from './publish-pr-comments.mts'
+import { queryApiSafeJson } from '../../utils/api.mts'
+import { upsertPullRequestComment } from '../../utils/github.mts'
+
+vi.mock('../../utils/api.mts', () => ({
+  queryApiSafeJson: vi.fn(),
+}))
+
+vi.mock('../../utils/github.mts', () => ({
+  upsertPullRequestComment: vi.fn(),
+}))
+
+const config = {
+  disableOverview: false,
+  disableSecurity: false,
+  diffScanId: 'diff-id',
+  orgSlug: 'example',
+  owner: 'SocketDev',
+  pullRequest: 42,
+  repo: 'socket-cli',
+  serverUrl: 'https://github.com',
+}
+
+describe('publishPullRequestComments', () => {
+  const rendered = {
+    overview: 'Dependency summary',
+    alerts: 'Security findings',
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(queryApiSafeJson).mockResolvedValue({
+      ok: true,
+      data: { diff_scan: { comments: rendered } },
+    })
+  })
+
+  it('publishes separate marked overview and security comments', async () => {
+    await publishPullRequestComments(config)
+    const [route] = vi.mocked(queryApiSafeJson).mock.calls[0]!
+    const url = new URL(route, 'https://api.socket.dev/v0/')
+    expect(url.pathname).toBe('/v0/orgs/example/diff-scans/diff-id/comments')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      platform: 'github',
+      pull_request_url: 'https://github.com/SocketDev/socket-cli/pull/42',
+      bot_commands: 'false',
+    })
+    expect(upsertPullRequestComment).toHaveBeenNthCalledWith(1, {
+      body: `${PR_OVERVIEW_COMMENT_MARKER}\nDependency summary`,
+      marker: PR_OVERVIEW_COMMENT_MARKER,
+      owner: 'SocketDev',
+      pullRequest: 42,
+      repo: 'socket-cli',
+    })
+    expect(upsertPullRequestComment).toHaveBeenNthCalledWith(2, {
+      body: `${PR_SECURITY_COMMENT_MARKER}\nSecurity findings`,
+      marker: PR_SECURITY_COMMENT_MARKER,
+      owner: 'SocketDev',
+      pullRequest: 42,
+      repo: 'socket-cli',
+    })
+  })
+
+  it('suppresses each comment type independently', async () => {
+    await publishPullRequestComments({
+      ...config,
+      disableOverview: true,
+    })
+    expect(upsertPullRequestComment).toHaveBeenCalledTimes(1)
+    expect(upsertPullRequestComment).toHaveBeenCalledWith(
+      expect.objectContaining({ marker: PR_SECURITY_COMMENT_MARKER }),
+    )
+  })
+
+  it('skips empty comments from the API', async () => {
+    vi.mocked(queryApiSafeJson).mockResolvedValue({
+      ok: true,
+      data: { diff_scan: { comments: { overview: '', alerts: '' } } },
+    })
+    await publishPullRequestComments(config)
+    expect(upsertPullRequestComment).not.toHaveBeenCalled()
+  })
+
+  it('skips the API request when both comments are disabled', async () => {
+    await publishPullRequestComments({
+      ...config,
+      disableOverview: true,
+      disableSecurity: true,
+    })
+    expect(queryApiSafeJson).not.toHaveBeenCalled()
+  })
+})

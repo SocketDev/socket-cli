@@ -93,6 +93,7 @@ export type GeneratedScanFiles = {
 export type HandleCreateNewScanConfig = {
   autoManifest: boolean
   baselineScanId?: string | undefined
+  onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -136,6 +137,7 @@ async function createNewScan(
     defaultBranch,
     hints = { flags: new Set() },
     interactive,
+    onDiffReport,
     orgSlug,
     outputKind,
     pendingHead,
@@ -482,6 +484,7 @@ async function createNewScan(
           await handlePrDiffScan({
             id1: baselineScanId,
             id2: scanId,
+            onDiffReport,
             orgSlug,
             outputKind,
           })

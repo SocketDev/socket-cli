@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 
@@ -89,4 +92,129 @@ describe('detectCiPullRequestContext', () => {
       provider: undefined,
     })
   })
+})
+
+it('uses GH_TOKEN to publish the finished CI report and update comments on rerun', async () => {
+  const comments: Array<{ id: number; body: string }> = []
+  const writes: string[] = []
+  const server = createServer(async (request, response) => {
+    response.setHeader('content-type', 'application/json')
+    const list = '/repos/example/project/issues/42/comments'
+    if (request.url?.split('?')[0] === list && request.method === 'GET') {
+      response.end(JSON.stringify(comments))
+      return
+    }
+    const chunks: Buffer[] = []
+    for await (const chunk of request) {
+      chunks.push(chunk)
+    }
+    const { body } = JSON.parse(Buffer.concat(chunks).toString())
+    if (request.method === 'POST' && request.url?.split('?')[0] === list) {
+      comments.push({ id: comments.length + 1, body })
+    } else if (request.method === 'PATCH') {
+      const comment = comments.find(
+        item =>
+          request.url === `/repos/example/project/issues/comments/${item.id}`,
+      )
+      if (comment) {
+        comment.body = body
+      }
+    }
+    writes.push(request.method ?? '')
+    response.end('{}')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected a TCP address')
+    }
+    vi.stubEnv('GITHUB_API_URL', `http://127.0.0.1:${address.port}`)
+    vi.stubEnv('SOCKET_CLI_GITHUB_TOKEN', '')
+    vi.stubEnv('SOCKET_SECURITY_GITHUB_PAT', '')
+    vi.stubEnv('GITHUB_TOKEN', '')
+    vi.stubEnv('GH_TOKEN', 'synthetic')
+    vi.stubEnv('GITHUB_BASE_REF', 'main')
+    vi.stubEnv('GITHUB_BASE_SHA', 'base-sha')
+    vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com')
+    vi.stubEnv('GITHUB_REF', 'refs/pull/42/merge')
+    vi.stubEnv('GITHUB_REPOSITORY', 'example/project')
+    vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', '')
+    vi.stubEnv('SOCKET_CLI_DISABLE_SECURITY_COMMENT', '')
+    vi.resetModules()
+    vi.doMock('./fetch-default-org-slug.mts', () => ({
+      getDefaultOrgSlug: async () => ({ ok: true, data: 'example' }),
+    }))
+    vi.doMock('./select-baseline-scan.mts', () => ({
+      selectBaselineScan: async () => ({ ok: true, data: { id: 'base' } }),
+    }))
+    const fetchComments = vi.fn(async () => ({
+      ok: true,
+      data: {
+        diff_scan: {
+          comments: { overview: 'API overview', alerts: 'API alerts' },
+        },
+      },
+    }))
+    vi.doMock('../../utils/api.mts', async importOriginal => ({
+      ...(await importOriginal<typeof import('../../utils/api.mts')>()),
+      queryApiSafeJson: fetchComments,
+    }))
+    vi.doMock('../scan/fetch-diff-scan.mts', () => ({
+      fetchDiffScan: async () => ({
+        ok: true,
+        data: {
+          diff_scan: {
+            id: 'diff-id',
+            before_full_scan: { id: 'base' },
+            after_full_scan: { id: 'test-scan' },
+            artifacts: { added: [], updated: [], replaced: [] },
+            html_url: null,
+          },
+        },
+      }),
+    }))
+    vi.doMock('../scan/handle-scan-report.mts', () => ({
+      handleScanReport: async () => {},
+    }))
+    vi.doMock('../scan/fetch-supported-scan-file-names.mts', () => ({
+      fetchSupportedScanFileNames: async () => ({ ok: true, data: {} }),
+    }))
+    vi.doMock('../../utils/path-resolve.mts', () => ({
+      getPackageFilesForScan: async () => ['package.json'],
+    }))
+    vi.doMock('../scan/fetch-create-org-full-scan.mts', () => ({
+      fetchCreateOrgFullScan: async () => ({
+        ok: true,
+        data: { id: 'test-scan' },
+      }),
+    }))
+    const { handleCi } = await import('./handle-ci.mts')
+    await handleCi(false)
+    expect(comments.map(c => c.body)).toEqual([
+      expect.stringContaining('API overview'),
+      expect.stringContaining('API alerts'),
+    ])
+    await handleCi(false)
+    vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', 'true')
+    await handleCi(false)
+    vi.stubEnv('GITHUB_REF', 'refs/heads/main')
+    await handleCi(false)
+    expect(fetchComments).toHaveBeenCalledTimes(3)
+    expect(writes).toEqual(['POST', 'POST', 'PATCH', 'PATCH', 'PATCH'])
+    expect(comments).toHaveLength(2)
+  } finally {
+    vi.unstubAllEnvs()
+    vi.doUnmock('./fetch-default-org-slug.mts')
+    vi.doUnmock('./select-baseline-scan.mts')
+    vi.doUnmock('../../utils/api.mts')
+    vi.doUnmock('../scan/fetch-diff-scan.mts')
+    vi.doUnmock('../scan/handle-scan-report.mts')
+    vi.doUnmock('../scan/fetch-supported-scan-file-names.mts')
+    vi.doUnmock('../../utils/path-resolve.mts')
+    vi.doUnmock('../scan/fetch-create-org-full-scan.mts')
+    vi.resetModules()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
 })
