@@ -79,7 +79,7 @@ export const reachabilityFlags: MeowFlags = {
     type: 'boolean',
     default: false,
     description:
-      'Continue reachability analysis when errors occur (timeouts, OOM, parse errors, etc.), falling back to precomputed reachability results. By default, the CLI halts on analysis errors. With --reach-incomplete-analysis-as-error, an analysis that stops early with partial results counts as an error too.',
+      'Continue reachability analysis when errors occur (timeouts, OOM, parse errors, etc.), falling back to precomputed reachability results. By default, the CLI halts on analysis errors. With --reach-incomplete-analysis-as-error, an unreachable verdict from an analysis that stopped early is an error too.',
   },
   reachContinueOnInstallErrors: {
     type: 'boolean',
@@ -164,7 +164,7 @@ export const reachabilityFlags: MeowFlags = {
     type: 'boolean',
     default: false,
     description:
-      'Report a vulnerability as an analysis error instead of unreachable when its analysis stopped early (e.g. at --reach-analysis-timeout or --reach-analysis-memory-limit) without finding a reachable path. Analysis errors halt the scan unless --reach-continue-on-analysis-errors is set.',
+      'An analysis that stops early (e.g. at --reach-analysis-timeout or --reach-analysis-memory-limit) can report a vulnerability unreachable because it found no path before it stopped. Report such a vulnerability as an analysis error instead. Analysis errors halt the scan unless --reach-continue-on-analysis-errors is set.',
   },
   reachLazyMode: {
     type: 'boolean',
