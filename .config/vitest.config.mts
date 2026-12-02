@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url'
 
-import { defineConfig } from 'vitest/config'
+import type { UserConfig } from 'vitest/config'
 
 import { resolveSnapshotPath } from './snapshot-path.mts'
 
-export default defineConfig({
+export default {
   root: fileURLToPath(new URL('../', import.meta.url)),
   resolve: {
     preserveSymlinks: false,
@@ -59,4 +59,4 @@ export default defineConfig({
       ],
     },
   },
-})
+} satisfies UserConfig
