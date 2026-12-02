@@ -6,6 +6,39 @@ export const PR_OVERVIEW_COMMENT_MARKER =
 export const PR_SECURITY_COMMENT_MARKER =
   '<!-- socket-security-comment-actions -->'
 
+export async function fetchRenderedPullRequestComments({
+  diffScanId,
+  orgSlug,
+  platform,
+  pullRequestUrl,
+}: {
+  diffScanId: string
+  orgSlug: string
+  platform: 'github' | 'gitlab'
+  pullRequestUrl: string
+}): Promise<{ overview: string; alerts: string }> {
+  const query = new URLSearchParams({
+    platform,
+    pull_request_url: pullRequestUrl,
+    bot_commands: 'false',
+  })
+  // SDK 4.3.0 does not expose this operation yet.
+  const result = await queryApiSafeJson<{
+    diff_scan?: { comments: { overview: string; alerts: string } }
+  }>(
+    `orgs/${encodeURIComponent(orgSlug)}/diff-scans/${encodeURIComponent(diffScanId)}/comments?${query}`,
+    'pull request comments',
+  )
+  if (!result.ok) {
+    throw new Error(result.cause || result.message)
+  }
+  const comments = result.data.diff_scan?.comments
+  if (!comments) {
+    throw new Error('Socket did not return rendered pull request comments')
+  }
+  return comments
+}
+
 export async function publishPullRequestComments({
   diffScanId,
   disableOverview,
@@ -32,25 +65,12 @@ export async function publishPullRequestComments({
     `/${owner}/${repo}/pull/${pullRequest}`,
     serverUrl,
   )
-  const query = new URLSearchParams({
+  const comments = await fetchRenderedPullRequestComments({
+    diffScanId,
+    orgSlug,
     platform: 'github',
-    pull_request_url: pullRequestUrl.href,
-    bot_commands: 'false',
+    pullRequestUrl: pullRequestUrl.href,
   })
-  // SDK 4.3.0 does not expose this operation yet.
-  const result = await queryApiSafeJson<{
-    diff_scan?: { comments: { overview: string; alerts: string } }
-  }>(
-    `orgs/${encodeURIComponent(orgSlug)}/diff-scans/${encodeURIComponent(diffScanId)}/comments?${query}`,
-    'pull request comments',
-  )
-  if (!result.ok) {
-    throw new Error(result.cause || result.message)
-  }
-  const comments = result.data.diff_scan?.comments
-  if (!comments) {
-    throw new Error('Socket did not return rendered pull request comments')
-  }
 
   if (!disableOverview && comments.overview.trim()) {
     await upsertPullRequestComment({

@@ -1,11 +1,13 @@
 import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
+import { publishGitLabMergeRequestNotes } from './publish-gitlab-mr-notes.mts'
 import { publishPullRequestComments } from './publish-pr-comments.mts'
 import { selectBaselineScan } from './select-baseline-scan.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { envAsBoolean } from '../../utils/env.mts'
+import { errorMessage } from '../../utils/errors.mts'
 import {
   detectDefaultBranch,
   getRepoName,
@@ -76,6 +78,45 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
     pullRequest,
     baselineScanId,
     onDiffReport: async diffScanId => {
+      if (
+        pullRequestContext.provider === 'gitlab' &&
+        envAsBoolean(process.env['SOCKET_CLI_ENABLE_GITLAB_MR_NOTES'])
+      ) {
+        // GitLab publication is opt-in because a managed Socket integration may
+        // already own these notes. Use GitLab's target project ID for fork MRs.
+        const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+        const projectUrl = process.env['CI_MERGE_REQUEST_PROJECT_URL']
+        const serverUrl = process.env['CI_SERVER_URL']
+        if (!projectId || !projectUrl || !serverUrl) {
+          console.error(
+            'Socket could not publish GitLab merge request notes: missing target project metadata. Check CI_MERGE_REQUEST_PROJECT_ID, CI_MERGE_REQUEST_PROJECT_URL, and CI_SERVER_URL.',
+          )
+          return
+        }
+        try {
+          await publishGitLabMergeRequestNotes({
+            diffScanId,
+            disableOverview: envAsBoolean(
+              process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
+            ),
+            disableSecurity: envAsBoolean(
+              process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
+            ),
+            orgSlug,
+            mergeRequestIid: pullRequest,
+            projectId,
+            projectUrl,
+            serverUrl,
+          })
+        } catch (error) {
+          debugFn('warn', 'Could not publish GitLab merge request notes', error)
+          console.error(
+            'Socket could not publish GitLab merge request notes:',
+            errorMessage(error),
+          )
+        }
+        return
+      }
       if (
         pullRequestContext.provider !== 'github' ||
         !owner ||

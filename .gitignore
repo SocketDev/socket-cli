@@ -879,6 +879,9 @@
 !/src/utils/github-errors.mts
 !/src/utils/github-errors.test.mts
 !/src/utils/github.mts
+!/src/utils/gitlab.mts
+!/src/commands/ci/publish-gitlab-mr-notes.mts
+!/src/commands/ci/publish-gitlab-mr-notes.test.mts
 !/src/commands/ci/publish-pr-comments.mts
 !/src/commands/ci/publish-pr-comments.test.mts
 !/src/utils/glob-content-dedup.test.mts
