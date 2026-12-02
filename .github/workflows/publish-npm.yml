@@ -694,7 +694,7 @@ jobs:
       - *setup-firewall
       - *install-dependencies
 
-      - name: Prepare version and changelog
+      - name: Prepare release metadata
         id: bump
         env:
           RELEASE_AS: ${{ inputs.release-as }}

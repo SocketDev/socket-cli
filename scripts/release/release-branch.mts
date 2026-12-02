@@ -16,6 +16,15 @@ import {
 
 import type { PullRequest } from './github-api.mts'
 
+export type ReleaseLane = 'paired' | 'v1.x' | 'v2-rc'
+
+export function requireReleaseLane(value: string | undefined): ReleaseLane {
+  if (value === 'paired' || value === 'v1.x' || value === 'v2-rc') {
+    return value
+  }
+  throw new Error(`Unknown release lane: ${value ?? '(missing)'}.`)
+}
+
 export interface ReleaseEnv {
   // The branch the release PR targets, i.e. the dispatch branch.
   readonly releaseLine: string
@@ -107,7 +116,7 @@ export async function openReleaseBranch(
  */
 export async function openReleasePullRequest(
   releaseBranch: ReleaseBranch,
-  lane?: string,
+  lane: ReleaseLane,
   pairedVersion?: string,
 ): Promise<PullRequest> {
   const { branch, env, version } = releaseBranch
@@ -128,15 +137,19 @@ function releaseVersionLabel(version: string, pairedVersion?: string): string {
 export function releasePullRequestBody(
   releaseLine: string,
   version: string,
-  lane = version.includes('-') ? 'v2-rc' : 'paired',
+  lane: ReleaseLane,
   pairedVersion?: string,
 ): string {
+  const stable = lane !== 'v2-rc'
   return [
-    `Records ${releaseVersionLabel(version, pairedVersion)} in package.json and CHANGELOG.md.`,
+    `Records ${releaseVersionLabel(version, pairedVersion)} in package.json.` +
+      (stable ? ' Updates CHANGELOG.md for the stable version.' : ''),
     '',
     'To release:',
     '',
-    '1. Review the release versions and CHANGELOG sections, then squash-merge this PR.',
+    stable
+      ? '1. Review the release versions and stable changelog, then squash-merge this PR.'
+      : '1. Review the RC version, then squash-merge this PR.',
     `2. Dispatch **Publish to npm registry** on \`${releaseLine}\` with \`release-lane: ${lane}\` and \`dry-run: false\`. It reserves the prepared versions and stages their npm packages.`,
     '3. Approve each package with `pnpm run approve:npm <stage-id>`. Approve the RC launcher after its platform packages. GitHub releases are finalized after the packages for each version become public.',
     '',
@@ -149,7 +162,7 @@ export function releasePullRequestBody(
  */
 export async function closeSupersededReleasePullRequests(
   releaseBranch: ReleaseBranch,
-  lane = releaseBranch.version.includes('-') ? 'v2-rc' : 'v1.x',
+  lane: ReleaseLane,
 ): Promise<number[]> {
   const { branch, env } = releaseBranch
   return await closeSupersededPullRequests({

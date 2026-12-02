@@ -4,11 +4,18 @@ import {
   closeSupersededPullRequests,
   upsertPullRequest,
 } from '../scripts/release/github-api.mts'
-import { assertBumpOnly } from '../scripts/release/open-release-pr.mts'
+import {
+  assertBumpOnly,
+  bumpFiles,
+  git,
+  main,
+  readFlag,
+} from '../scripts/release/open-release-pr.mts'
 import {
   closeSupersededReleasePullRequests,
   openReleaseBranch,
   releasePullRequestBody,
+  requireReleaseLane,
 } from '../scripts/release/release-branch.mts'
 
 const PR_CONFIG = {
@@ -27,11 +34,58 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+describe('release lane', () => {
+  it.each(['v1.x', 'paired'] as const)(
+    'includes the stable changelog in %s',
+    lane => {
+      expect(bumpFiles(requireReleaseLane(lane))).toEqual([
+        'CHANGELOG.md',
+        'package.json',
+      ])
+    },
+  )
+
+  it('expects only the manifest in v2-rc', () => {
+    expect(bumpFiles(requireReleaseLane('v2-rc'))).toEqual(['package.json'])
+  })
+
+  it.each([undefined, '', 'preview', 'v2-rc-extra'])(
+    'rejects invalid lane %s',
+    lane => {
+      expect(() => requireReleaseLane(lane)).toThrow(/Unknown release lane/)
+    },
+  )
+
+  it('rejects an invalid dispatch before opening a PR', async () => {
+    vi.stubEnv('RELEASE_LANE', 'preview')
+    await expect(main(['--version', '2.1.0-rc.0'])).rejects.toThrow(
+      'Unknown release lane: preview.',
+    )
+  })
+
+  it('reports a missing version flag', async () => {
+    await expect(main([])).rejects.toThrow('--version is required')
+  })
+
+  it('reads a populated flag and ignores a following flag', () => {
+    expect(readFlag(['--version', '2.1.0-rc.0'], 'version')).toBe('2.1.0-rc.0')
+    expect(readFlag(['--version', '--other'], 'version')).toBeUndefined()
+    expect(readFlag([], 'version')).toBeUndefined()
+  })
+
+  it('runs Git from the repository root', async () => {
+    expect((await git(['rev-parse', '--show-prefix'])).trim()).toBe('')
+  })
 })
 
 describe('assertBumpOnly', () => {
   it('accepts exactly the changelog and the manifest in any order', () => {
-    expect(() => assertBumpOnly(['package.json', 'CHANGELOG.md'])).not.toThrow()
+    expect(() =>
+      assertBumpOnly(['package.json', 'CHANGELOG.md'], 'paired'),
+    ).not.toThrow()
   })
 
   it.each([
@@ -40,7 +94,14 @@ describe('assertBumpOnly', () => {
     [['CHANGELOG.md', 'package.json', 'scripts/release/prepare.mts']],
     [['CHANGELOG.md', 'pnpm-lock.yaml']],
   ])('refuses %j', files => {
-    expect(() => assertBumpOnly(files)).toThrow(/exactly CHANGELOG.md/)
+    expect(() => assertBumpOnly(files, 'v1.x')).toThrow(/exactly CHANGELOG.md/)
+  })
+
+  it('permits only the manifest for a prerelease', () => {
+    expect(() => assertBumpOnly(['package.json'], 'v2-rc')).not.toThrow()
+    expect(() =>
+      assertBumpOnly(['CHANGELOG.md', 'package.json'], 'v2-rc'),
+    ).toThrow(/exactly package.json/)
   })
 })
 
@@ -217,16 +278,19 @@ describe('closing superseded lane preparations', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     expect(
-      await closeSupersededReleasePullRequests({
-        branch: 'npm-publish-v1.6.0',
-        created: false,
-        env: {
-          releaseLine: PR_CONFIG.base,
-          repo: PR_CONFIG.repo,
-          token: PR_CONFIG.token,
+      await closeSupersededReleasePullRequests(
+        {
+          branch: 'npm-publish-v1.6.0',
+          created: false,
+          env: {
+            releaseLine: PR_CONFIG.base,
+            repo: PR_CONFIG.repo,
+            token: PR_CONFIG.token,
+          },
+          version: '1.6.0',
         },
-        version: '1.6.0',
-      }),
+        'v1.x',
+      ),
     ).toEqual([1])
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
@@ -234,7 +298,7 @@ describe('closing superseded lane preparations', () => {
 
 describe('releasePullRequestBody', () => {
   it('tells the reviewer how to publish from the release line', () => {
-    const body = releasePullRequestBody('v1.x', '1.5.1')
+    const body = releasePullRequestBody('v1.x', '1.5.1', 'paired')
     expect(body).toContain('1.5.1')
     expect(body).toContain('squash-merge')
     expect(body).toContain('`v1.x`')
@@ -242,12 +306,17 @@ describe('releasePullRequestBody', () => {
     expect(body).toContain('`release-lane: paired`')
   })
 
-  it.each(['v1.x', 'v2-rc'])(
+  it.each(['v1.x', 'v2-rc'] as const)(
     'tells reviewers to publish on the %s lane',
     lane => {
-      expect(releasePullRequestBody('v1.x', '1.5.1', lane)).toContain(
-        `\`release-lane: ${lane}\``,
-      )
+      const version = lane === 'v2-rc' ? '2.1.0-rc.0' : '1.5.1'
+      const body = releasePullRequestBody('v1.x', version, lane)
+      expect(body).toContain(`\`release-lane: ${lane}\``)
+      if (lane === 'v2-rc') {
+        expect(body).not.toContain('CHANGELOG.md')
+      } else {
+        expect(body).toContain('CHANGELOG.md')
+      }
     },
   )
 })

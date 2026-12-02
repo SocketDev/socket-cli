@@ -110,18 +110,20 @@ jobs:
           gh release view "${TAG}" --json databaseId --jq '.databaseId' > "$RUNNER_TEMP/release-id" 2>/dev/null || true
           RELEASE_ID="$(cat "$RUNNER_TEMP/release-id" 2>/dev/null || true)"
           if [[ ! "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
-            awk -v version="$VERSION" 'index($0, "## [" version "]") == 1 { found=1; print; next } found && /^## / { exit } found { print }' \
-              "$GITHUB_WORKSPACE/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
-            if [ ! -s "$RUNNER_TEMP/release-notes.md" ]; then
-              echo "CHANGELOG.md has no section for $VERSION." >&2
-              exit 1
+            if [ "$IS_PRERELEASE" = true ]; then
+              RELEASE_FLAGS=(--prerelease --notes "")
+            else
+              awk -v version="$VERSION" 'index($0, "## [" version "]") == 1 { found=1; print; next } found && /^## / { exit } found { print }' \
+                "$GITHUB_WORKSPACE/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
+              if [ ! -s "$RUNNER_TEMP/release-notes.md" ]; then
+                echo "CHANGELOG.md has no section for $VERSION." >&2
+                exit 1
+              fi
+              RELEASE_FLAGS=(--notes-file "$RUNNER_TEMP/release-notes.md")
             fi
-            RELEASE_FLAGS=()
-            if [ "$IS_PRERELEASE" = true ]; then RELEASE_FLAGS+=(--prerelease); fi
             gh release create "$TAG" \
               --title "$TAG" \
               --verify-tag \
-              --notes-file "$RUNNER_TEMP/release-notes.md" \
               --draft \
               "${RELEASE_FLAGS[@]}"
             RELEASE_ID="$(gh release view "${TAG}" --json databaseId --jq '.databaseId')"
