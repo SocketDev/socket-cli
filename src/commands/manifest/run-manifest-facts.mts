@@ -1,6 +1,7 @@
 import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
 
+import { resolveBazelBinary } from './bazel/bin-detect.mts'
 import {
   buildRootPath,
   looksLikeSbtBuild,
@@ -57,6 +58,12 @@ const REACH_CONTINUE_ON_INSTALL_ERRORS_FLAG =
 export const EXCLUDE_PATHS_HINTS: CommandHints = {
   excludePathsFlag: EXCLUDE_PATHS_FLAG,
   flags: new Set(),
+}
+
+// Auto-manifest scans read every build option from the root socket.json.
+export const AUTO_MANIFEST_HINTS: Omit<BuildOptionHints, keyof CommandHints> = {
+  setupCommand: 'socket manifest setup',
+  socketJson: SOCKET_JSON,
 }
 
 // The single-build manifest commands take every option as a flag.
@@ -126,6 +133,8 @@ type SocketFactsRequest = {
     includeConfigs?: string | undefined
     javaHome?: string | undefined
     reachability?: ReachabilitySettings | undefined
+    // Bazel only: the target patterns to resolve.
+    targets?: string[] | undefined
     verbose: boolean
   }
   excludeBase: string
@@ -137,7 +146,7 @@ type SocketFactsRequest = {
     flags: BuildOption[]
   }
   root: BuildRoot
-  tool: BuildTool
+  tool: BuildTool | 'bazel'
 }
 
 const SOCKET_FACTS_REQUEST_CONTRACT = 1
@@ -258,29 +267,14 @@ export type SocketFactsRunOptions = SocketFactsRequestOptions & {
 // Standalone JVM builds require SOCKET_CLI_*_PATH because the CLI ships without
 // JVM tooling.
 function toSocketFactsRequest(
-  {
-    bin,
-    buildOpts,
-    cwd,
-    ecosystem,
-    entryFile,
-    excludeBase,
-    excludeConfigs,
-    excludePaths,
-    hints = FLAG_HINTS,
-    ignoreUnresolved = false,
-    includeConfigs,
-    javaHome,
-    reachability,
-    verbose = false,
-  }: SocketFactsRequestOptions,
+  { bin, ecosystem, ...options }: SocketFactsRequestOptions,
   context: SocketFactsContext,
 ): CResult<SocketFactsRequest> {
   let resolvedBin: string
   try {
     resolvedBin = resolveBuildToolBin(
       ecosystem,
-      cwd,
+      options.cwd,
       bin || undefined,
       ecosystem !== 'dotnet' && isSea(),
     )
@@ -293,33 +287,68 @@ function toSocketFactsRequest(
   }
   return {
     ok: true,
-    data: {
-      contract: SOCKET_FACTS_REQUEST_CONTRACT,
-      config: {
-        bin: resolvedBin,
-        buildOpts,
-        ...(excludeConfigs ? { excludeConfigs } : {}),
-        ignoreUnresolved,
-        ...(includeConfigs ? { includeConfigs } : {}),
-        ...(javaHome && ecosystem !== 'dotnet' ? { javaHome } : {}),
-        ...(reachability ? { reachability } : {}),
-        verbose,
-      },
-      excludeBase: path.resolve(excludeBase ?? cwd),
-      ...(excludePaths?.length ? { excludePaths } : {}),
-      hints: {
-        ...hints,
-        ...(purposeOf(context) === 'reachability'
-          ? {
-              continueOnInstallErrorsFlag:
-                REACH_CONTINUE_ON_INSTALL_ERRORS_FLAG,
-            }
-          : {}),
-        flags: [...hints.flags].sort(),
-      },
-      root: { dir: path.resolve(cwd), ...(entryFile ? { entryFile } : {}) },
-      tool: ecosystem,
+    data: socketFactsRequest(
+      { ...options, bin: resolvedBin, tool: ecosystem },
+      context,
+    ),
+  }
+}
+
+function socketFactsRequest(
+  {
+    bin,
+    buildOpts,
+    cwd,
+    entryFile,
+    excludeBase,
+    excludeConfigs,
+    excludePaths,
+    hints = FLAG_HINTS,
+    ignoreUnresolved = false,
+    includeConfigs,
+    javaHome,
+    reachability,
+    targets,
+    tool,
+    verbose = false,
+  }: Omit<SocketFactsRequestOptions, 'bin' | 'ecosystem'> & {
+    bin: string
+    targets?: string[] | undefined
+    tool: SocketFactsRequest['tool']
+  },
+  context: SocketFactsContext,
+): SocketFactsRequest {
+  return {
+    contract: SOCKET_FACTS_REQUEST_CONTRACT,
+    config: {
+      bin,
+      buildOpts,
+      ...(excludeConfigs ? { excludeConfigs } : {}),
+      ignoreUnresolved,
+      ...(includeConfigs ? { includeConfigs } : {}),
+      ...(javaHome && tool !== 'dotnet' ? { javaHome } : {}),
+      ...(reachability ? { reachability } : {}),
+      ...(targets ? { targets } : {}),
+      verbose,
     },
+    excludeBase: path.resolve(excludeBase ?? cwd),
+    ...(excludePaths?.length ? { excludePaths } : {}),
+    hints: requestHints(hints, context),
+    root: { dir: path.resolve(cwd), ...(entryFile ? { entryFile } : {}) },
+    tool,
+  }
+}
+
+function requestHints(
+  hints: BuildOptionHints,
+  context: SocketFactsContext,
+): SocketFactsRequest['hints'] {
+  return {
+    ...hints,
+    ...(purposeOf(context) === 'reachability'
+      ? { continueOnInstallErrorsFlag: REACH_CONTINUE_ON_INSTALL_ERRORS_FLAG }
+      : {}),
+    flags: [...hints.flags].sort(),
   }
 }
 
@@ -411,32 +440,16 @@ export async function listBuildProjects({
 
 // Failures set a nonzero exit code. Coana reports build failures.
 // A staged run leaves its facts in the work directory for keepFacts to place.
-export async function runManifestFacts({
-  context = {},
-  staged = false,
-  ...options
-}: SocketFactsRunOptions & {
-  staged?: boolean | undefined
-}): Promise<RunManifestFactsOutcome> {
-  const { cwd, ecosystem, entryFile } = options
-  if (ecosystem === 'sbt' && !looksLikeSbtBuild(cwd)) {
-    process.exitCode = 1
-    logger.fail(
-      `No sbt build found at \`${cwd}\` (expected a build.sbt file or a project directory).`,
-    )
-    return null
-  }
-
-  const request = toSocketFactsRequest(options, context)
-  if (!request.ok) {
-    process.exitCode = 1
-    logger.fail(`${request.message}: ${request.cause}`)
-    return null
-  }
-
+async function runSocketFactsRequest(
+  request: SocketFactsRequest,
+  // Names the build in a failure Coana could not report.
+  build: string,
+  context: SocketFactsContext,
+  staged: boolean,
+): Promise<RunManifestFactsOutcome> {
   const { workDir } = context
   const { message, result } = await runGenerateSocketFacts<SocketFactsResult>(
-    request.data,
+    request,
     [
       '--purpose',
       purposeOf(context),
@@ -449,7 +462,7 @@ export async function runManifestFacts({
     process.exitCode = 1
     if (!result) {
       logger.fail(
-        `Could not generate Socket facts for the ${ecosystem} project at \`${buildRootPath({ dir: cwd, entryFile })}\`${message ? `: ${message}` : '.'}`,
+        `Could not generate Socket facts for ${build}${message ? `: ${message}` : '.'}`,
       )
     }
     return null
@@ -474,6 +487,88 @@ export async function runManifestFacts({
     await keepFacts(workDir, facts)
   }
   return facts
+}
+
+export async function runManifestFacts({
+  context = {},
+  staged = false,
+  ...options
+}: SocketFactsRunOptions & {
+  staged?: boolean | undefined
+}): Promise<RunManifestFactsOutcome> {
+  const { cwd, ecosystem, entryFile } = options
+  if (ecosystem === 'sbt' && !looksLikeSbtBuild(cwd)) {
+    process.exitCode = 1
+    logger.fail(
+      `No sbt build found at \`${cwd}\` (expected a build.sbt file or a project directory).`,
+    )
+    return null
+  }
+
+  const request = toSocketFactsRequest(options, context)
+  if (!request.ok) {
+    process.exitCode = 1
+    logger.fail(`${request.message}: ${request.cause}`)
+    return null
+  }
+  return await runSocketFactsRequest(
+    request.data,
+    `the ${ecosystem} project at \`${buildRootPath({ dir: cwd, entryFile })}\``,
+    context,
+    staged,
+  )
+}
+
+// For reachability the targets are compiled, as Bazel makes their jars only
+// when it builds them.
+export async function runBazelFacts({
+  context = {},
+  root,
+  targets,
+}: {
+  context?: SocketFactsContext | undefined
+  root: string
+  targets: string[]
+}): Promise<RunManifestFactsOutcome> {
+  let bin: string
+  try {
+    // `--bazel` selects a Bazel scan here, naming no binary.
+    bin = await resolveBazelBinary(undefined, process.env, root, null)
+  } catch (e) {
+    process.exitCode = 1
+    logger.fail(getErrorMessageOr(e, 'Could not find Bazel'))
+    return null
+  }
+  const dir = path.resolve(root)
+  const result = await runSocketFactsRequest(
+    socketFactsRequest(
+      {
+        bin,
+        buildOpts: [],
+        cwd: dir,
+        // Scan create takes none of the build options as flags, and no path is
+        // excluded.
+        hints: { ...AUTO_MANIFEST_HINTS, flags: new Set() },
+        ...(purposeOf(context) === 'reachability'
+          ? { reachability: { build: 'compile' } }
+          : {}),
+        targets,
+        tool: 'bazel',
+      },
+      context,
+    ),
+    `the Bazel targets ${targets.join(' ')} at \`${dir}\``,
+    context,
+    false,
+  )
+  if (result === undefined) {
+    process.exitCode = 1
+    logger.fail(
+      `Coana found no projects or dependencies in the Bazel targets ${targets.join(' ')}.`,
+    )
+    return null
+  }
+  return result
 }
 
 // What `--socket-facts-sidecar` reads for the kept build roots.
