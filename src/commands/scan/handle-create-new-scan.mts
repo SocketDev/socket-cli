@@ -102,8 +102,8 @@ export type BazelScan = {
 
 export type HandleCreateNewScanConfig = {
   autoManifest: boolean
-  bazel?: BazelScan | undefined
   baselineScanId?: string | undefined
+  bazel?: BazelScan | undefined
   onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
   branchName: string
   commitHash: string
@@ -171,8 +171,8 @@ async function bazelReachableTypes(factsPath: string): Promise<PURL_Type[]> {
 async function createNewScan(
   {
     autoManifest,
-    bazel,
     baselineScanId,
+    bazel,
     branchName,
     commitHash,
     commitMessage,
