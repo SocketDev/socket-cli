@@ -71,6 +71,7 @@ function checkFactsForCoana(
 // facts are only uploaded. Undefined when no build root was found, so the
 // flag can be passed to every repository.
 export async function runDynamicSbomInference({
+  buildTimeout,
   context,
   cwd,
   excludePaths,
@@ -84,6 +85,7 @@ export async function runDynamicSbomInference({
   hints: CommandHints
 }): Promise<DynamicSbomInferenceResult | undefined> {
   const outcomes = await generateRecursiveManifests({
+    buildTimeout,
     context,
     cwd,
     excludePaths,

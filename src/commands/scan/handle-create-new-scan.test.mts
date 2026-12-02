@@ -14,6 +14,7 @@ import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { handleCreateNewScan } from './handle-create-new-scan.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import {
+  BUILD_TIMEOUT,
   makeDynamicSbomInference,
   makeReachabilityOptions,
 } from '../../../test/reachability-options.mts'
@@ -451,13 +452,17 @@ describe('handleCreateNewScan excludePaths', () => {
 
     const config = createConfig({ autoManifest: true, targets: ['/repo'] })
     config.reach.dynamicSbomInference = makeDynamicSbomInference({
+      buildTimeout: BUILD_TIMEOUT,
       purlTypes: ['nuget'],
     })
 
     await handleCreateNewScan(config)
 
     expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
-      expect.objectContaining({ purlTypes: ['nuget'] }),
+      expect.objectContaining({
+        buildTimeout: BUILD_TIMEOUT,
+        purlTypes: ['nuget'],
+      }),
     )
     expect(mockGenerateAutoManifest).toHaveBeenCalledWith(
       expect.objectContaining({ detected: { count: 0, dotnet: false } }),

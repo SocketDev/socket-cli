@@ -11,6 +11,11 @@ import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagListOutput } from '../../utils/output-formatting.mts'
 import { assertValidExcludePaths } from '../scan/exclude-paths.mts'
+import {
+  MANIFEST_BUILD_TIMEOUT_KEY,
+  buildTimeoutFlags,
+  parseBuildTimeout,
+} from '../scan/reachability-flags.mts'
 
 import type {
   CliCommandConfig,
@@ -26,6 +31,7 @@ const config: CliCommandConfig = {
     ...commonFlags,
     ...outputFlags,
     ...excludePathsFlag,
+    ...buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY),
     ignoreUnresolved: {
       type: 'boolean',
       description:
@@ -131,6 +137,7 @@ async function run(
 
   const excludePaths = cmdFlagValueToArray(cli.flags['excludePaths'])
   assertValidExcludePaths(excludePaths)
+  const buildTimeout = parseBuildTimeout(cli.flags, MANIFEST_BUILD_TIMEOUT_KEY)
 
   if (dryRun) {
     logger.log(constants.DRY_RUN_BAILING_NOW)
@@ -138,6 +145,7 @@ async function run(
   }
 
   await handleManifestDynamicSbomInference({
+    buildTimeout,
     cwd,
     excludePaths,
     ignoreUnresolved,
