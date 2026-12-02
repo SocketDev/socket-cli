@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Updated the Coana CLI to v `15.15.9`.
+
 ### Fixed
 - With `--reach-disable-dependency-downloads`, `--dynamic-sbom-inference` scans no longer let Gradle, Maven, sbt or .NET download dependencies while generating Socket facts.
 
