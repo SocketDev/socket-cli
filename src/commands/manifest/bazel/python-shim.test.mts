@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process'
 import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  realpathSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -19,6 +21,7 @@ import {
 import { provisionPythonShim } from './python-shim.mts'
 import { isSea } from '../../../sea/runtime.mts'
 
+vi.mock('node:child_process', { spy: true })
 vi.mock('../../../sea/runtime.mts', () => ({ isSea: vi.fn() }))
 
 const python = await findBazelExecutable(
@@ -58,6 +61,30 @@ describe('provisionPythonShim', () => {
     ).rejects.toThrow(/did not run as Python 3/)
   })
 
+  it('reports an interpreter probe timeout separately from a non-Python binary', async () => {
+    const executable = path.join(
+      cwd,
+      process.platform === 'win32' ? 'python.exe' : 'python',
+    )
+    copyFileSync(process.execPath, executable)
+    const probe = vi.mocked(execFileSync)
+    probe.mockImplementationOnce(() => {
+      throw Object.assign(new Error('spawn timed out'), { code: 'ETIMEDOUT' })
+    })
+
+    const timeoutMs = process.platform === 'win32' ? 30_000 : 10_000
+    await expect(
+      provisionPythonShim(getBazelEnvironment({ PATH: cwd }), cwd),
+    ).rejects.toThrow(
+      `Python 3 did not respond within ${timeoutMs / 1000} seconds`,
+    )
+    expect(probe).toHaveBeenLastCalledWith(
+      realpathSync(executable),
+      expect.any(Array),
+      expect.objectContaining({ timeout: timeoutMs }),
+    )
+  })
+
   it.skipIf(!python)(
     'checks a working interpreter in the supplied environment',
     async () => {
@@ -85,7 +112,7 @@ describe('provisionPythonShim', () => {
         ),
       ).rejects.toThrow(/python/)
     },
-    30_000,
+    45_000,
   )
 
   it.skipIf(!python || process.platform === 'win32')(
