@@ -21,29 +21,51 @@ import type { FactsOnlyTypes } from '../../utils/coana.mts'
 export const DYNAMIC_SBOM_INFERENCE_DESCRIPTION =
   'For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root.'
 
-// Not in reachabilityFlags: it applies to a `scan create` without --reach too.
-export const dynamicSbomInferenceEcosystemsFlags: MeowFlags = {
+// Not in reachabilityFlags: they apply to a `scan create` without --reach too.
+export const dynamicSbomInferenceFlags: MeowFlags = {
   dynamicSbomInferenceEcosystems: {
     type: 'string',
     isMultiple: true,
     description: `With --dynamic-sbom-inference: generate Socket facts only for these ecosystems, as either a comma separated value or as multiple flags; the others keep their manifest files as they are. Supported: ${joinAnd(FACTS_PURL_TYPES.map(t => `${t} (${joinAnd(buildToolLabelsFor([t]))})`))}. Defaults to all of them.`,
   },
+  dynamicSbomInferenceIgnoreUnresolved: {
+    type: 'boolean',
+    description:
+      "With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting.",
+  },
+}
+
+export type DynamicSbomInference = {
+  // Unset leaves it to each build's socket.json.
+  ignoreUnresolved: boolean | undefined
+  purlTypes: FactsOnlyTypes
 }
 
 export function parseDynamicSbomInferenceFlags(flags: {
   [flag: string]: unknown
-}): FactsOnlyTypes | undefined {
+}): DynamicSbomInference | undefined {
   const raw = cmdFlagValueToArray(flags['dynamicSbomInferenceEcosystems'])
+  const ignoreUnresolved = flags['dynamicSbomInferenceIgnoreUnresolved'] as
+    | boolean
+    | undefined
   if (!flags['dynamicSbomInference']) {
     if (raw.length) {
       throw new InputError(
         '--dynamic-sbom-inference-ecosystems requires --dynamic-sbom-inference',
       )
     }
+    if (ignoreUnresolved !== undefined) {
+      throw new InputError(
+        '--dynamic-sbom-inference-ignore-unresolved requires --dynamic-sbom-inference',
+      )
+    }
     return undefined
   }
   const selected = parseEcosystemChoices(raw, FACTS_PURL_TYPES)
-  return isFactsOnlyTypes(selected) ? selected : FACTS_PURL_TYPES
+  return {
+    ignoreUnresolved,
+    purlTypes: isFactsOnlyTypes(selected) ? selected : FACTS_PURL_TYPES,
+  }
 }
 
 export const reachabilityFlags: MeowFlags = {

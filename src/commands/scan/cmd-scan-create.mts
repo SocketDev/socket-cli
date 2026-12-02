@@ -11,7 +11,7 @@ import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { resolveReachAdvisories } from './reach-advisories.mts'
 import {
   DYNAMIC_SBOM_INFERENCE_DESCRIPTION,
-  dynamicSbomInferenceEcosystemsFlags,
+  dynamicSbomInferenceFlags,
   excludePathsFlag,
   parseDynamicSbomInferenceFlags,
   reachabilityFlags,
@@ -20,10 +20,10 @@ import {
   isOmittedReachValue,
   reachMemoryLimitToMb,
 } from './reachability-units.mts'
+import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
 import { suggestOrgSlug } from './suggest-org-slug.mts'
 import { suggestTarget } from './suggest_target.mts'
 import { validateReachabilityTarget } from './validate-reachability-target.mts'
-import { warnSocketJsonOnlyFlags } from './warn-socket-json-only-flags.mts'
 import constants, { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -134,7 +134,7 @@ const generalFlags: MeowFlags = {
     default: false,
     description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} Combine with --reach to split the reachability analysis per project/module.`,
   },
-  ...dynamicSbomInferenceEcosystemsFlags,
+  ...dynamicSbomInferenceFlags,
   interactive: {
     type: 'boolean',
     default: true,
@@ -388,7 +388,7 @@ async function run(
 
   const dynamicSbomInference = parseDynamicSbomInferenceFlags(cli.flags)
 
-  warnSocketJsonOnlyFlags(cli.flags, `${parentName} ${CMD_NAME}`)
+  rejectManifestOnlyFlags(cli.flags, `${parentName} ${CMD_NAME}`)
 
   const dryRun = !!cli.flags['dryRun']
   const uvMembers = !!cli.flags['uvMembers']

@@ -19,6 +19,7 @@ import { setupSdk } from '../../utils/sdk.mts'
 import { socketDevLink } from '../../utils/terminal-link.mts'
 import { fetchOrganization } from '../organization/fetch-organization-list.mts'
 
+import type { DynamicSbomInference } from './reachability-flags.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
@@ -27,8 +28,8 @@ import type { SocketFactsSidecarEntry } from '../manifest/run-manifest-facts.mts
 import type { StdioOptions } from 'node:child_process'
 
 export type ReachabilityOptions = {
-  // The ecosystems to generate Socket facts for; undefined when off.
-  dynamicSbomInference: FactsOnlyTypes | undefined
+  // Undefined when off.
+  dynamicSbomInference: DynamicSbomInference | undefined
   excludePaths: string[]
   // GHSA IDs. Empty means all advisories.
   reachAdvisories: string[]

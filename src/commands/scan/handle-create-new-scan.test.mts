@@ -13,7 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { handleCreateNewScan } from './handle-create-new-scan.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
-import { makeReachabilityOptions } from '../../../test/reachability-options.mts'
+import {
+  makeDynamicSbomInference,
+  makeReachabilityOptions,
+} from '../../../test/reachability-options.mts'
 import { logger } from '../../utils/logger.mts'
 
 import type { HandleCreateNewScanConfig } from './handle-create-new-scan.mts'
@@ -354,7 +357,7 @@ describe('handleCreateNewScan excludePaths', () => {
     ])
 
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['maven', 'nuget']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
 
     await handleCreateNewScan(config)
 
@@ -400,7 +403,7 @@ describe('handleCreateNewScan excludePaths', () => {
       ...createConfig({ autoManifest: true, targets: ['/repo'] }),
       hints,
     }
-    config.reach.dynamicSbomInference = ['maven', 'nuget']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
 
     await handleCreateNewScan(config)
 
@@ -447,7 +450,9 @@ describe('handleCreateNewScan excludePaths', () => {
     ])
 
     const config = createConfig({ autoManifest: true, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['nuget']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference({
+      purlTypes: ['nuget'],
+    })
 
     await handleCreateNewScan(config)
 
@@ -471,7 +476,7 @@ describe('handleCreateNewScan excludePaths', () => {
     ])
 
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['maven', 'nuget']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
 
     await expect(handleCreateNewScan(config)).rejects.toThrow(
       /one or more independent build roots failed/i,
@@ -497,7 +502,7 @@ describe('handleCreateNewScan excludePaths', () => {
     mockGenerateRecursiveManifests.mockResolvedValueOnce(outcomes)
 
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['maven', 'nuget']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
 
     await handleCreateNewScan(config)
 
@@ -527,7 +532,7 @@ describe('handleCreateNewScan excludePaths', () => {
     )
 
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['maven', 'nuget']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
     config.reach.runReachabilityAnalysis = true
 
     await handleCreateNewScan(config)
@@ -556,7 +561,9 @@ describe('handleCreateNewScan excludePaths', () => {
       },
     ])
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['maven']
+    config.reach.dynamicSbomInference = makeDynamicSbomInference({
+      purlTypes: ['maven'],
+    })
     config.reach.runReachabilityAnalysis = true
     config.reach.reachDisableDependencyDownloads = true
 

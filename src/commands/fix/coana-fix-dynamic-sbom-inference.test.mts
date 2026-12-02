@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { coanaFix } from './coana-fix.mts'
+import { makeDynamicSbomInference } from '../../../test/reachability-options.mts'
 import { logger } from '../../utils/logger.mts'
 
 import type { FixConfig } from './types.mts'
@@ -101,7 +102,7 @@ describe('socket fix --dynamic-sbom-inference', () => {
     debug: false,
     disableExternalToolChecks: false,
     disableMajorUpdates: false,
-    dynamicSbomInference: ['maven'],
+    dynamicSbomInference: makeDynamicSbomInference({ purlTypes: ['maven'] }),
     ecosystems: [],
     exclude: [],
     excludePaths: [],

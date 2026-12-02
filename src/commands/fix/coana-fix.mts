@@ -60,9 +60,9 @@ import { withoutDiscardedFacts } from '../scan/run-dynamic-sbom-inference.mts'
 import type { GeneratedSocketFacts } from './generated-socket-facts.mts'
 import type { FixConfig } from './types.mts'
 import type { CResult } from '../../types.mts'
-import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { Spinner } from '../../utils/spinner.mts'
+import type { DynamicSbomInference } from '../scan/reachability-flags.mts'
 
 type DiscoverGhsaIdsOptions = {
   coanaVersion?: string | undefined
@@ -283,18 +283,18 @@ function formatNotAppliedFixes(notApplied: NotAppliedFix[]): string {
 }
 
 type GeneratedSocketFactsSlot = {
+  dynamicSbomInference: DynamicSbomInference
   generated?: GeneratedSocketFacts | undefined
-  purlTypes: FactsOnlyTypes
   tmpDir: string
 }
 
 export async function coanaFix(fixConfig: FixConfig): Promise<CoanaFixResult> {
-  const purlTypes = fixConfig.dynamicSbomInference
-  if (!purlTypes) {
+  const { dynamicSbomInference } = fixConfig
+  if (!dynamicSbomInference) {
     return await coanaFixWithFacts(fixConfig, undefined)
   }
   return await withTmpDir('socket-fix-facts-', async tmpDir => {
-    const slot: GeneratedSocketFactsSlot = { purlTypes, tmpDir }
+    const slot: GeneratedSocketFactsSlot = { dynamicSbomInference, tmpDir }
     try {
       return await coanaFixWithFacts(fixConfig, slot)
     } finally {
@@ -403,7 +403,7 @@ async function coanaFixWithFacts(
       existingPaths: scanFilepaths.filter(isSocketFactsFile),
       findFactsPaths: async () =>
         (await findScanFilepaths()).filter(isSocketFactsFile),
-      purlTypes: factsSlot.purlTypes,
+      ...factsSlot.dynamicSbomInference,
       tmpDir: factsSlot.tmpDir,
     })
     factsSlot.generated = generated
