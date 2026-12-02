@@ -78,11 +78,10 @@ describe('provisionPythonShim', () => {
     ).rejects.toThrow(
       `Python 3 did not respond within ${timeoutMs / 1000} seconds`,
     )
-    expect(probe).toHaveBeenLastCalledWith(
-      realpathSync(executable),
-      expect.any(Array),
-      expect.objectContaining({ timeout: timeoutMs }),
-    )
+    const [command, args, options] = probe.mock.lastCall ?? []
+    expect(command && path.relative(realpathSync(executable), command)).toBe('')
+    expect(args).toEqual(['-c', 'import sys\nprint(sys.version_info.major)'])
+    expect(options).toMatchObject({ timeout: timeoutMs })
   })
 
   it.skipIf(!python)(
