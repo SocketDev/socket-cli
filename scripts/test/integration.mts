@@ -101,7 +101,8 @@ async function isolateCaches(stageDir: string): Promise<void> {
 }
 
 async function main(): Promise<number> {
-  const vitestArgs = process.argv.slice(2)
+  const useBuiltDist = process.argv[2] === '--use-built-dist'
+  const vitestArgs = process.argv.slice(useBuiltDist ? 3 : 2)
   const stageDir = await fs.mkdtemp(
     path.join(os.tmpdir(), 'socket-integration-test-'),
   )
@@ -110,9 +111,9 @@ async function main(): Promise<number> {
   ) as Record<(typeof ISOLATED_ENV_KEYS)[number], string | undefined>
 
   try {
-    // The package matrix leaves a legacy package's dist behind; integration
-    // coverage must always exercise the current root package build.
-    runPnpm(['build:dist'])
+    if (!useBuiltDist) {
+      runPnpm(['run', 'build:dist'])
+    }
     await isolateCaches(stageDir)
     runPnpm([
       'exec',
@@ -145,10 +146,12 @@ async function main(): Promise<number> {
 const SCRIPT_META: ScriptMeta = {
   describe:
     'builds the root distribution and runs serialized CLI integration tests',
-  help: `Usage: pnpm run integration-tests [vitest options]
+  help: `Usage: pnpm run test:integration [--use-built-dist] [vitest options]
 
   Builds the root Socket package first, then runs process-level integration
   tests serially with isolated npm, pnpm, and Socket configuration caches.
+
+  --use-built-dist  reuse the root package built by the current CI job
 
   Pass Vitest options after the script name to filter tests.`,
 }

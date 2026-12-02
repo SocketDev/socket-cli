@@ -11,7 +11,6 @@ import constants, {
   FLAG_PIN,
   FLAG_PROD,
   PACKAGE_JSON,
-  PNPM,
   PNPM_LOCK_YAML,
   PNPM_WORKSPACE_YAML,
 } from '../../../src/constants.mts'
@@ -35,16 +34,19 @@ async function prepareFixture() {
   // pnpm 10 exercises the pre-11 package.json override format.
   const toolDir = path.resolve(testPath, '../scripts/test/tools/pnpm10')
   const tool = await readPackageJson(path.join(toolDir, PACKAGE_JSON))
+  const pnpmCliPath = path.join(toolDir, 'node_modules/pnpm/bin/pnpm.cjs')
   const binPath = path.join(toolDir, 'node_modules/.bin')
   const env = {
     ...process.env,
     CI: '1',
     PATH: [binPath, process.env.PATH].join(path.delimiter),
   }
-  const options = { cwd, env, shell: process.platform === 'win32' }
-  const { stdout } = await spawn(PNPM, ['--version'], options)
+  const options = { cwd, env }
+  const runPnpm = (args: readonly string[]) =>
+    spawn(process.execPath, [pnpmCliPath, ...args], options)
+  const { stdout } = await runPnpm(['--version'])
   expect(stdout.trim()).toBe(tool.devDependencies?.pnpm)
-  await spawn(PNPM, ['install', '--no-frozen-lockfile'], options)
+  await runPnpm(['install', '--no-frozen-lockfile'])
   return { cwd, env }
 }
 

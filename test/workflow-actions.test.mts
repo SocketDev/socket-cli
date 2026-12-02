@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -153,5 +154,103 @@ runs:
 
   it('enforces the policy for every repository workflow and local action', () => {
     expect(checkWorkflowActions('.github')).toEqual([])
+  })
+})
+
+describe('CI scheduling', () => {
+  const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
+  const e2e = parse(readFileSync('.github/workflows/e2e-tests.yml', 'utf8'))
+
+  it('uses registered pnpm scripts and keeps their names sorted', () => {
+    const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const scriptNames = Object.keys(scripts)
+    expect(scriptNames).toEqual([...scriptNames].sort())
+
+    const workflowCommands = [ci, e2e].flatMap(workflow =>
+      Object.values<{ steps: Array<{ run?: string }> }>(workflow.jobs).flatMap(
+        job => job.steps.map(step => step.run ?? ''),
+      ),
+    )
+    for (const command of [...workflowCommands, ...Object.values(scripts)]) {
+      for (const [, scriptName] of command.matchAll(/\bpnpm run ([\w:-]+)/gu)) {
+        expect(Object.hasOwn(scripts, scriptName!), command).toBe(true)
+      }
+    }
+  })
+
+  it('cancels superseded PR runs without cancelling protected pushes', () => {
+    expect(ci.concurrency['cancel-in-progress']).toBe(
+      "${{ github.event_name == 'pull_request' }}",
+    )
+    expect(ci.concurrency.group).toContain('github.event.pull_request.number')
+    expect(ci.concurrency.group).toContain('github.run_id')
+  })
+
+  it('runs E2E and regular tests in one fail-fast PR matrix', () => {
+    const { matrix } = ci.jobs.test.strategy
+    expect(matrix.suite).toContain(`'["regular", "e2e"]'`)
+    expect(matrix.suite).toContain("github.event_name == 'pull_request'")
+    expect(matrix.exclude).toEqual([
+      { suite: 'e2e', lane: 'windows-bash' },
+      { suite: 'e2e', lane: 'windows-pwsh' },
+    ])
+    expect(ci.jobs.test.steps).toContainEqual(
+      expect.objectContaining({
+        if: "matrix.suite == 'e2e'",
+        run: 'pnpm run test:e2e --bail=1',
+      }),
+    )
+    expect(ci.jobs.test.steps).toContainEqual(
+      expect.objectContaining({
+        if: "matrix.suite == 'regular' && matrix.shell == 'bash'",
+        run: 'pnpm run test:ci',
+      }),
+    )
+    expect(e2e.on).toEqual({ workflow_dispatch: null })
+  })
+
+  it('enables fail-fast on every CI and E2E matrix', () => {
+    for (const workflow of [ci, e2e]) {
+      const jobs = Object.values<{
+        strategy?: { matrix?: unknown; 'fail-fast'?: boolean }
+      }>(workflow.jobs)
+      for (const { strategy } of jobs) {
+        if (strategy?.matrix) {
+          expect(strategy['fail-fast']).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('cancels active jobs after the first CI failure', () => {
+    expect(ci.permissions.actions).toBeUndefined()
+    expect(ci.jobs.typecheck.needs).toBeUndefined()
+    expect(ci.jobs.test.needs).toEqual(['lint', 'typecheck'])
+    expect(ci.jobs['bazel-windows'].needs).toBe('test')
+    for (const name of ['native-cli-pr', 'native-cli-writer']) {
+      expect(ci.jobs[name].needs).toBe('test')
+    }
+    for (const name of [
+      'lint',
+      'typecheck',
+      'test',
+      'bazel-windows',
+      'native-cli-pr',
+      'native-cli-writer',
+    ]) {
+      expect(ci.jobs[name].permissions).toEqual({
+        actions: 'write',
+        contents: 'read',
+      })
+      expect(ci.jobs[name].steps).toContainEqual(
+        expect.objectContaining({
+          name: 'Cancel remaining CI jobs after failure',
+          if: "${{ failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}",
+          run: 'gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"',
+        }),
+      )
+    }
   })
 })

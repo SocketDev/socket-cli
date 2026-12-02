@@ -7,6 +7,7 @@ import { applyFullExcludePaths } from './exclude-paths.mts'
 import { fetchCreateOrgFullScan } from './fetch-create-org-full-scan.mts'
 import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.mts'
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
+import { handlePrDiffScan } from './handle-diff-scan.mts'
 import { handleScanReport } from './handle-scan-report.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
@@ -102,6 +103,8 @@ export type BazelScan = {
 export type HandleCreateNewScanConfig = {
   autoManifest: boolean
   bazel?: BazelScan | undefined
+  baselineScanId?: string | undefined
+  onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -169,6 +172,7 @@ async function createNewScan(
   {
     autoManifest,
     bazel,
+    baselineScanId,
     branchName,
     commitHash,
     commitMessage,
@@ -177,6 +181,7 @@ async function createNewScan(
     defaultBranch,
     hints = { flags: new Set() },
     interactive,
+    onDiffReport,
     orgSlug,
     outputKind,
     pendingHead,
@@ -224,6 +229,7 @@ async function createNewScan(
   await withTmpDir('socket-auto-manifest-', async manifestTmpDir => {
     const factsContext: SocketFactsContext = {
       coanaVersion: reach.reachVersion,
+      disableDependencyDownloads: reach.reachDisableDependencyDownloads,
       orgSlug,
       workDir: reach.runReachabilityAnalysis
         ? await createSocketFactsWorkDir(
@@ -553,16 +559,26 @@ async function createNewScan(
 
     if (report && fullScanCResult.ok) {
       if (scanId) {
-        await handleScanReport({
-          filepath: '-',
-          fold: constants.FOLD_SETTING_VERSION,
-          includeLicensePolicy: true,
-          orgSlug,
-          outputKind,
-          reportLevel,
-          scanId,
-          short: false,
-        })
+        if (baselineScanId) {
+          await handlePrDiffScan({
+            id1: baselineScanId,
+            id2: scanId,
+            onDiffReport,
+            orgSlug,
+            outputKind,
+          })
+        } else {
+          await handleScanReport({
+            filepath: '-',
+            fold: constants.FOLD_SETTING_VERSION,
+            includeLicensePolicy: true,
+            orgSlug,
+            outputKind,
+            reportLevel,
+            scanId,
+            short: false,
+          })
+        }
       } else {
         await outputCreateNewScan(
           {

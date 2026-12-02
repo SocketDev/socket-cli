@@ -1,10 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
 import { createTerminal, selectRasterizer } from '@termless/core'
 import { createXtermBackend } from '@termless/xtermjs'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   assertSamePixels,
@@ -19,6 +19,7 @@ import {
   isVisiblyOccupied,
   renderCaptured,
 } from '../../../lib/termless/animation.mts'
+import { optimizeSvg } from '../../../lib/termless/svgo.mts'
 
 import type { AnimationFrame } from '@termless/core'
 
@@ -266,6 +267,55 @@ describe('terminal animation recorder', () => {
     ).rejects.toThrow('Checkpoint sequence mismatch')
     // The first resvg use may load the bundled font inventory on Windows.
   }, 60_000)
+
+  it('writes only failure SVGs for CI snapshot comparisons', async () => {
+    const scratchDir = await mkdtemp(path.join(os.tmpdir(), 'termless-ci-'))
+    const terminal = createTerminal({
+      backend: createXtermBackend(),
+      cols: 20,
+      rows: 8,
+    })
+    vi.stubEnv('GITHUB_ACTIONS', 'true')
+    vi.stubEnv('SOCKET_CLI_NATIVE_TEST_UPDATE_SNAPSHOTS', 'false')
+    onTestFinished(async () => {
+      vi.unstubAllEnvs()
+      await terminal.close()
+      await rm(scratchDir, { recursive: true, force: true })
+    })
+    terminal.feed('captured')
+    const checkpoint = await captureCheckpoint(terminal, 'screen')
+    const actual = optimizeSvg(checkpoint.svg)
+    const recording = { checkpoints: [checkpoint] }
+    const baseline = path.join(scratchDir, 'animation.ci-fixture.svg')
+    const options = {
+      flow: 'ci-fixture',
+      snapshotsDir: scratchDir,
+      artifactsDir: path.join(scratchDir, 'artifacts'),
+      expectedSequence: ['screen'],
+    }
+    await writeFile(baseline, actual)
+    await expectTerminalAnimation(recording, options)
+    await expect(readdir(options.artifactsDir)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+
+    const expected = colorSvg('#ff0000')
+    await writeFile(baseline, expected)
+    await expect(expectTerminalAnimation(recording, options)).rejects.toThrow(
+      'Terminal screenshot pixels differ',
+    )
+    const flow = path.join(options.artifactsDir, options.flow)
+    expect((await readdir(flow)).sort()).toEqual([
+      'screen.expected.svg',
+      'screen.svg',
+    ])
+    await expect(readFile(path.join(flow, 'screen.svg'), 'utf8')).resolves.toBe(
+      actual,
+    )
+    await expect(
+      readFile(path.join(flow, 'screen.expected.svg'), 'utf8'),
+    ).resolves.toBe(expected)
+  }, 30_000)
 
   it('rejects a real raster pixel change', async () => {
     const rasterizer = await selectRasterizer('resvg')

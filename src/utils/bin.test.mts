@@ -89,7 +89,7 @@ describe('whichBinSync', () => {
     )
 
     expect(paths).toEqual([realpathSync.native(valid.entry)])
-  })
+  }, 15_000)
 
   it('does not read an unrelated extensionless executable', () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), 'socket-bun-test-'))

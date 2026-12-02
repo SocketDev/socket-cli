@@ -16,8 +16,14 @@ dist-tag. Never publish an RC as `latest` or promote this track to stable.
 
 The `release-pr` workflow derives the next patch or minor version for v1.x
 unless `release-as` is required for a breaking release. A dry run prints the
-proposed versions and changelog. Set `dry-run=false` when the user asks to
-create the release preparation PR.
+proposed versions and the stable changelog, when selected. Set `dry-run=false`
+when the user asks to create the release preparation PR.
+
+Keep changelog entries for stable releases. An RC-only preparation updates
+`socketCliPrereleaseVersion` in `package.json` and leaves `CHANGELOG.md`
+untouched. A paired preparation adds a changelog section for the stable
+version only. GitHub finalizes native RCs with a version tag and no release
+notes.
 
 After merging, dispatch `mode=publish` with the same `release-lane` on
 `v1.x`. Publishing selects the latest merged preparation for that lane.

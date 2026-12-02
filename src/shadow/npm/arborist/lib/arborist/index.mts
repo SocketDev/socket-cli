@@ -1,6 +1,3 @@
-// @ts-ignore
-import UntypedArborist from '@npmcli/arborist/lib/arborist/index.js'
-
 import constants, { NODE_MODULES, NPX } from '../../../../../constants.mts'
 import { findUp } from '../../../../../utils/fs.mts'
 import { logger } from '../../../../../utils/logger.mts'
@@ -15,6 +12,13 @@ import type {
   ArboristReifyOptions,
   NodeClass,
 } from '../../types.mts'
+import { getNpmRequire } from '../../../../../utils/npm-paths.mts'
+
+// npm ships its own Arborist version. The shadowed npm process must inherit
+// that implementation so the tree classes and lockfile semantics agree.
+const UntypedArborist = getNpmRequire()(
+  '@npmcli/arborist/lib/arborist/index.js',
+)
 
 const {
   kInternalsSymbol,

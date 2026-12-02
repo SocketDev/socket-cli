@@ -31,7 +31,8 @@ describe('socket scan report', async () => {
 
           Options
             --fold              Fold reported alerts to some degree (default 'none')
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions, defaulting them to cancel/no.
+            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
+                                defaulting them to cancel/no.
             --json              Output as JSON
             --license           Also report the license policy status. Default: false
             --markdown          Output as Markdown

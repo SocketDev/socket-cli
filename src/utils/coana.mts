@@ -35,6 +35,9 @@ export type FactsOnlyTypes = readonly [PURL_Type, ...PURL_Type[]]
 
 const { DOT_SOCKET_DOT_FACTS_JSON } = constants
 
+export const DISABLE_DEPENDENCY_DOWNLOADS_FLAG =
+  '--disable-dependency-downloads'
+
 export type CompressedScanPaths = {
   paths: string[]
   cleanup: () => Promise<void>

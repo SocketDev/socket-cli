@@ -4,16 +4,14 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import constants from '../../constants.mts'
+import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { fileLink } from '../../utils/terminal-link.mts'
 
+import type { DiffScanData } from './fetch-diff-scan.mts'
 import type { CResult, OutputKind } from '../../types.mts'
-import type { SocketSdkData } from '@socketsecurity/sdk'
-
-type DiffScanData = SocketSdkData<'GetOrgDiffScan'>
-type CompletedDiffScan = Extract<DiffScanData, { before: { id: string } }>
 
 export async function outputDiffScan(
   result: CResult<DiffScanData>,
@@ -30,10 +28,7 @@ export async function outputDiffScan(
   },
 ): Promise<void> {
   if (!result.ok) {
-    process.exitCode = result.code ?? 1
-  }
-
-  if (!result.ok) {
+    setCiExitCode('api', result.code ?? 1)
     if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
       return
@@ -42,40 +37,31 @@ export async function outputDiffScan(
     return
   }
 
-  if (!('before' in result.data)) {
-    if (outputKind === 'json' || file) {
-      await handleJson(result, file, '')
-    } else {
-      logger.info(
-        `Diff scan ${result.data.id} is ${result.data.status}. Run this command again when it completes.`,
-      )
-    }
-    return
-  }
+  const diffScan = result.data.diff_scan
 
   const changedArtifacts = [
-    ...result.data.artifacts.added,
-    ...result.data.artifacts.updated,
-    ...result.data.artifacts.replaced,
+    ...diffScan.artifacts.added,
+    ...diffScan.artifacts.updated,
+    ...diffScan.artifacts.replaced,
   ]
   if (
     changedArtifacts.some(artifact =>
       artifact.alerts?.some(alert => alert.action === 'error'),
     )
   ) {
-    process.exitCode = 1
+    setCiExitCode('blocking')
   }
 
-  if (strictBlocking) {
-    const unchangedBlocking = (result.data.artifacts.unchanged ?? []).filter(
-      artifact => artifact.alerts?.some(alert => alert.action === 'error'),
+  if (
+    strictBlocking &&
+    diffScan.artifacts.unchanged?.some(artifact =>
+      artifact.alerts?.some(alert => alert.action === 'error'),
     )
-    if (unchangedBlocking.length > 0) {
-      process.exitCode = 1
-    }
+  ) {
+    setCiExitCode('blocking')
   }
 
-  const dashboardUrl = result.data.diff_report_url
+  const dashboardUrl = diffScan.html_url
   const dashboardMessage = dashboardUrl
     ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(dashboardUrl)}`
     : ''
@@ -137,74 +123,74 @@ async function handleJson(
   }
 }
 
-async function handleMarkdown(data: CompletedDiffScan) {
+async function handleMarkdown(data: DiffScanData) {
   const SOCKET_SBOM_URL_PREFIX = `${constants.SOCKET_WEBSITE_URL}/dashboard/org/SocketDev/sbom/`
+  const diffScan = data.diff_scan
+  const beforeScan = diffScan.before_full_scan
+  const afterScan = diffScan.after_full_scan
 
   logger.log('# Scan diff result')
   logger.log('')
   logger.log('This Socket.dev report shows the changes between two scans:')
-  logger.log(
-    `- [${data.before.id}](${SOCKET_SBOM_URL_PREFIX}${data.before.id})`,
-  )
-  logger.log(`- [${data.after.id}](${SOCKET_SBOM_URL_PREFIX}${data.after.id})`)
+  logger.log(`- [${beforeScan.id}](${SOCKET_SBOM_URL_PREFIX}${beforeScan.id})`)
+  logger.log(`- [${afterScan.id}](${SOCKET_SBOM_URL_PREFIX}${afterScan.id})`)
   logger.log('')
   logger.log(
-    `You can [view this report in your dashboard](${data.diff_report_url})`,
+    `You can [view this report in your dashboard](${diffScan.html_url})`,
   )
   logger.log('')
   logger.log('## Changes')
   logger.log('')
-  logger.log(`- directDependenciesChanged: ${data.directDependenciesChanged}`)
-  logger.log(`- Added packages: ${data.artifacts.added.length}`)
+  logger.log(`- Added packages: ${diffScan.artifacts.added.length}`)
 
-  if (data.artifacts.added.length > 0) {
-    data.artifacts.added
+  if (diffScan.artifacts.added.length > 0) {
+    diffScan.artifacts.added
       .slice(0, 10)
-      .forEach((artifact: (typeof data.artifacts.added)[number]) => {
+      .forEach((artifact: (typeof diffScan.artifacts.added)[number]) => {
         logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
-    if (data.artifacts.added.length > 10) {
-      logger.log(`  ... and ${data.artifacts.added.length - 10} more`)
+    if (diffScan.artifacts.added.length > 10) {
+      logger.log(`  ... and ${diffScan.artifacts.added.length - 10} more`)
     }
   }
 
-  logger.log(`- Removed packages: ${data.artifacts.removed.length}`)
-  if (data.artifacts.removed.length > 0) {
-    data.artifacts.removed
+  logger.log(`- Removed packages: ${diffScan.artifacts.removed.length}`)
+  if (diffScan.artifacts.removed.length > 0) {
+    diffScan.artifacts.removed
       .slice(0, 10)
-      .forEach((artifact: (typeof data.artifacts.removed)[number]) => {
+      .forEach((artifact: (typeof diffScan.artifacts.removed)[number]) => {
         logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
-    if (data.artifacts.removed.length > 10) {
-      logger.log(`  ... and ${data.artifacts.removed.length - 10} more`)
+    if (diffScan.artifacts.removed.length > 10) {
+      logger.log(`  ... and ${diffScan.artifacts.removed.length - 10} more`)
     }
   }
 
-  logger.log(`- Replaced packages: ${data.artifacts.replaced.length}`)
-  if (data.artifacts.replaced.length > 0) {
-    data.artifacts.replaced
+  logger.log(`- Replaced packages: ${diffScan.artifacts.replaced.length}`)
+  if (diffScan.artifacts.replaced.length > 0) {
+    diffScan.artifacts.replaced
       .slice(0, 10)
-      .forEach((artifact: (typeof data.artifacts.replaced)[number]) => {
+      .forEach((artifact: (typeof diffScan.artifacts.replaced)[number]) => {
         logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
-    if (data.artifacts.replaced.length > 10) {
-      logger.log(`  ... and ${data.artifacts.replaced.length - 10} more`)
+    if (diffScan.artifacts.replaced.length > 10) {
+      logger.log(`  ... and ${diffScan.artifacts.replaced.length - 10} more`)
     }
   }
 
-  logger.log(`- Updated packages: ${data.artifacts.updated.length}`)
-  if (data.artifacts.updated.length > 0) {
-    data.artifacts.updated
+  logger.log(`- Updated packages: ${diffScan.artifacts.updated.length}`)
+  if (diffScan.artifacts.updated.length > 0) {
+    diffScan.artifacts.updated
       .slice(0, 10)
-      .forEach((artifact: (typeof data.artifacts.updated)[number]) => {
+      .forEach((artifact: (typeof diffScan.artifacts.updated)[number]) => {
         logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
-    if (data.artifacts.updated.length > 10) {
-      logger.log(`  ... and ${data.artifacts.updated.length - 10} more`)
+    if (diffScan.artifacts.updated.length > 10) {
+      logger.log(`  ... and ${diffScan.artifacts.updated.length - 10} more`)
     }
   }
 
-  const unchanged = data.artifacts.unchanged ?? []
+  const unchanged = diffScan.artifacts.unchanged ?? []
   logger.log(`- Unchanged packages: ${unchanged.length}`)
   if (unchanged.length > 0) {
     const firstUpToTen = unchanged.slice(0, 10)
@@ -217,13 +203,13 @@ async function handleMarkdown(data: CompletedDiffScan) {
   }
 
   logger.log('')
-  logger.log(`## Scan ${data.before.id}`)
+  logger.log(`## Scan ${beforeScan.id}`)
   logger.log('')
   logger.log(
     'This Scan was considered to be the "base" / "from" / "before" Scan.',
   )
   logger.log('')
-  for (const { 0: key, 1: value } of Object.entries(data.before)) {
+  for (const { 0: key, 1: value } of Object.entries(beforeScan)) {
     if (key === 'pull_request' && !value) {
       continue
     }
@@ -236,11 +222,11 @@ async function handleMarkdown(data: CompletedDiffScan) {
   }
 
   logger.log('')
-  logger.log(`## Scan ${data.after.id}`)
+  logger.log(`## Scan ${afterScan.id}`)
   logger.log('')
   logger.log('This Scan was considered to be the "head" / "to" / "after" Scan.')
   logger.log('')
-  for (const { 0: key, 1: value } of Object.entries(data.after)) {
+  for (const { 0: key, 1: value } of Object.entries(afterScan)) {
     if (key === 'pull_request' && !value) {
       continue
     }

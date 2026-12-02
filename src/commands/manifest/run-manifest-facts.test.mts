@@ -504,6 +504,32 @@ describe('listBuildProjects', () => {
     })
   })
 
+  it.for([true, false])(
+    'lists and generates offline on Coana 15.15.8 only when its context disables downloads (%s)',
+    async disableDependencyDownloads => {
+      const context = { disableDependencyDownloads }
+      const minimumVersion = disableDependencyDownloads ? '15.15.8' : '15.15.4'
+      coanaAnswers({ projects: [], status: 'listed' })
+      await listBuildProjects({ ...listArgs, context, cwd })
+      coanaAnswers({
+        factsPath: '/r/f',
+        projects: [],
+        status: 'generated',
+        targetPath: '/r/f',
+      })
+      await runManifestFacts({ ...baseArgs, context, cwd, staged: true })
+      for (const { args } of calls) {
+        expect(args.includes('--disable-dependency-downloads')).toBe(
+          disableDependencyDownloads,
+        )
+      }
+      for (const { 2: options } of vi.mocked(spawnCoana).mock.calls) {
+        expect(options?.minimumVersion).toBe(minimumVersion)
+      }
+      expect(calls).toHaveLength(2)
+    },
+  )
+
   it('lists with the Coana version and org of its context', async () => {
     coanaAnswers({ projects: [], status: 'listed' })
     await listBuildProjects({

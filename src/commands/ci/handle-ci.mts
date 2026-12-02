@@ -1,8 +1,11 @@
+import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
+import { publishPullRequestComments } from './publish-pr-comments.mts'
+import { selectBaselineScan } from './select-baseline-scan.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
-import { envAsString } from '../../utils/env.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import {
   detectDefaultBranch,
   getRepoName,
@@ -11,19 +14,6 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
-
-/**
- * Derive the pull request number from the CI environment. GitHub Actions
- * pull_request events check out `refs/pull/<n>/merge`, so the number is
- * recoverable from GITHUB_REF; returns 0 outside a PR run (the API omits
- * `pull_request` for falsy values).
- */
-export function detectCiPullRequestNumber(): number {
-  const match = /^refs\/pull\/(\d+)\//.exec(
-    envAsString(process.env['GITHUB_REF']),
-  )
-  return match ? Number(match[1]) : 0
-}
 
 export async function handleCi(autoManifest: boolean): Promise<void> {
   debugFn('notice', 'Starting CI scan')
@@ -40,9 +30,28 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
   }
 
   const orgSlug = orgSlugCResult.data
+  const pullRequestContext = await detectCiPullRequestContext()
+  const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
   const branchName = (await gitBranch(cwd)) || (await detectDefaultBranch(cwd))
   const repoName = await getRepoName(cwd)
+  let baselineScanId: string | undefined
+
+  if (pullRequest) {
+    const baselineCResult = await selectBaselineScan({
+      branch: pullRequestContext.baseBranch ?? '',
+      commitHash: pullRequestContext.baseCommitHash ?? '',
+      orgSlug,
+      repo: repoName,
+    })
+    if (!baselineCResult.ok) {
+      process.exitCode = baselineCResult.code ?? 1
+      logger.log(serializeResultJson(baselineCResult))
+      return
+    }
+    baselineScanId = baselineCResult.data.id
+    debugFn('notice', `Selected PR baseline scan ${baselineScanId}`)
+  }
 
   debugFn(
     'notice',
@@ -50,6 +59,7 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
   )
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
+  const [owner, repo] = constants.ENV.GITHUB_REPOSITORY.split('/')
   await handleCreateNewScan({
     autoManifest,
     branchName,
@@ -63,7 +73,39 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
     outputKind: 'json',
     // When 'pendingHead' is true, it requires 'branchName' set and 'tmp' false.
     pendingHead: true,
-    pullRequest: detectCiPullRequestNumber(),
+    pullRequest,
+    baselineScanId,
+    onDiffReport: async diffScanId => {
+      if (
+        pullRequestContext.provider !== 'github' ||
+        !owner ||
+        !repo ||
+        !constants.ENV.SOCKET_CLI_GITHUB_TOKEN
+      ) {
+        return
+      }
+      try {
+        await publishPullRequestComments({
+          diffScanId,
+          disableOverview: envAsBoolean(
+            process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
+          ),
+          disableSecurity: envAsBoolean(
+            process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
+          ),
+          orgSlug,
+          owner,
+          pullRequest,
+          repo,
+          serverUrl: constants.ENV.GITHUB_SERVER_URL,
+        })
+      } catch (error) {
+        debugFn('warn', 'Could not publish pull request comments', error)
+        process.stderr.write(
+          'Socket could not publish the scan comments. Check the Socket API scopes and GitHub pull request write permission.\n',
+        )
+      }
+    },
     reach: {
       dynamicSbomInference: undefined,
       excludePaths: [],

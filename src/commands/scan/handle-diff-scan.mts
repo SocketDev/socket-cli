@@ -33,3 +33,28 @@ export async function handleDiffScan({
     strictBlocking,
   })
 }
+
+export async function handlePrDiffScan({
+  id1,
+  id2,
+  onDiffReport,
+  orgSlug,
+  outputKind,
+}: {
+  id1: string
+  id2: string
+  onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
+  orgSlug: string
+  outputKind: OutputKind
+}): Promise<void> {
+  const result = await fetchDiffScan({ id1, id2, orgSlug })
+  await outputDiffScan(result, {
+    depth: 2,
+    file: '',
+    outputKind,
+    strictBlocking: false,
+  })
+  if (result.ok) {
+    await onDiffReport?.(result.data.diff_scan.id)
+  }
+}

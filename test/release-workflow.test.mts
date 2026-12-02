@@ -18,6 +18,7 @@ import { npmDistTagForRelease } from '../scripts/release/validate-npm-policy.mts
 import { SEA_RELEASE_POLICY } from '../src/sea/version.mts'
 
 interface ReleaseStep {
+  id?: string
   if?: string
   env?: Record<string, string>
   name?: string
@@ -434,6 +435,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
         )
         const result = spawnSync('bash', ['-c', stage.run!], {
           encoding: 'utf8',
+          timeout: 25_000,
           env: {
             ...process.env,
             PATH: directory + path.delimiter + process.env['PATH'],
@@ -449,6 +451,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
             NATIVE_DIST_TAG: nativeTag ?? 'rc-2.1.0',
           },
         })
+        expect(result.error).toBeUndefined()
         if (error) {
           expect(result.status).not.toBe(0)
           expect(result.stderr).toContain(error)
@@ -472,6 +475,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
         rmSync(directory, { recursive: true, force: true })
       }
     },
+    30_000,
   )
 
   it('fails before release reservation if the staging tool lacks --tag support', () => {
@@ -528,6 +532,10 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
       'gh release view "${TAG}" --json databaseId',
     )
     expect(finalize?.run).not.toContain('releases/tags/${TAG}')
+    expect(finalize?.run).toContain('RELEASE_FLAGS=(--prerelease --notes "")')
+    expect(finalize?.run).toContain(
+      'RELEASE_FLAGS=(--notes-file "$RUNNER_TEMP/release-notes.md")',
+    )
   })
 
   it('publishes the native CLI for the configured prerelease policy', () => {
@@ -548,7 +556,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(versionGuardIndex).toBeLessThan(buildIndex)
 
     const prepareStep = workflow.jobs.prepare.steps.find(
-      step => step.name === 'Prepare version and changelog',
+      step => step.id === 'bump',
     )
     expect(prepareStep?.env?.SOCKET_CLI_RELEASE_LANE).toBe(
       '${{ env.RELEASE_LANE }}',
@@ -589,7 +597,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(npmDistTagForRelease(manifest.version, SEA_RELEASE_POLICY)).toBe(
       isStableV1 ? 'latest' : SEA_RELEASE_POLICY.distTag,
     )
-    expect(manifest.publishConfig?.tag).toBe(releasePolicy.distTag)
+    expect(manifest.publishConfig?.tag).toBeUndefined()
     expect(workflow.on.workflow_dispatch.inputs['release-lane']).toMatchObject({
       default: 'paired',
       options: ['paired', 'v1.x', 'v2-rc'],

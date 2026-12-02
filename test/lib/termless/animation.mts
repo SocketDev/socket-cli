@@ -296,49 +296,44 @@ export async function expectTerminalAnimation(
     throw new Error('Each checkpoint needs a finite positive duration')
   }
   const flowDir = path.join(options.artifactsDir, options.flow)
-  await mkdir(flowDir, { recursive: true })
   const checkpoints = recording.checkpoints.map(checkpoint => ({
     ...checkpoint,
     svg: optimizeSvg(checkpoint.svg),
   }))
-  const rasterizer = await selectRasterizer('resvg')
-  const animationFrames: AnimationFrame[] = []
-  try {
-    for (const checkpoint of checkpoints) {
-      animationFrames.push({
-        svg: checkpoint.svg,
-        duration: durations[names.indexOf(checkpoint.name)]!,
-      })
-    }
+  const writeCheckpoints = async () => {
+    await mkdir(flowDir, { recursive: true })
     await Promise.all(
-      checkpoints.map(async checkpoint => {
-        const png = await rasterizer.toPng(checkpoint.svg, 1)
-        await Promise.all([
-          writeFile(
-            path.join(flowDir, `${checkpoint.name}.svg`),
-            checkpoint.svg,
-          ),
-          writeFile(path.join(flowDir, `${checkpoint.name}.png`), png),
-        ])
-      }),
+      checkpoints.map(checkpoint =>
+        writeFile(path.join(flowDir, `${checkpoint.name}.svg`), checkpoint.svg),
+      ),
     )
-    if (animationFrames.length > 1) {
+  }
+  const capturePassingSnapshots = process.env['GITHUB_ACTIONS'] !== 'true'
+  if (capturePassingSnapshots) {
+    await writeCheckpoints()
+    if (checkpoints.length > 1) {
       await writeFile(
         path.join(flowDir, 'animation.svg'),
-        createTermlessAnimationSvg(animationFrames),
+        createTermlessAnimationSvg(
+          checkpoints.map((checkpoint, index) => ({
+            svg: checkpoint.svg,
+            duration: durations[index]!,
+          })),
+        ),
       )
     }
     await writeFile(
       path.join(flowDir, 'sequence.json'),
       JSON.stringify({ checkpoints: names, durations }, null, 2) + '\n',
     )
-  } finally {
-    await rasterizer.dispose?.()
   }
   if (
     names.length !== options.expectedSequence.length ||
     names.some((name, index) => name !== options.expectedSequence[index])
   ) {
+    if (!capturePassingSnapshots) {
+      await writeCheckpoints()
+    }
     throw new Error(
       `Checkpoint sequence mismatch: expected ${options.expectedSequence.join(', ')}, received ${names.join(', ')}`,
     )
@@ -360,10 +355,7 @@ export async function expectTerminalAnimation(
           options.snapshotsDir,
           `${owner}.${options.flow}${checkpoints.length > 1 ? `.${checkpoint.name}` : ''}.svg`,
         )
-        const actualSvg = await readFile(
-          path.join(flowDir, `${checkpoint.name}.svg`),
-          'utf8',
-        )
+        const actualSvg = checkpoint.svg
         if (baselineRasterizer) {
           let expectedSvg: string
           try {
@@ -377,28 +369,43 @@ export async function expectTerminalAnimation(
             )
           }
           try {
-            await assertSamePixels(baselineRasterizer, expectedSvg, actualSvg)
+            // Identical SVGs render identically, so skip rasterizing them.
+            if (expectedSvg !== actualSvg) {
+              await assertSamePixels(
+                baselineRasterizer,
+                expectedSvg,
+                actualSvg,
+              ).catch(error => {
+                const message =
+                  error instanceof Error ? error.message : String(error)
+                throw new Error(
+                  `${message}\nRun pnpm run snapshots:termless:refresh and commit the updated snapshot.`,
+                  { cause: error },
+                )
+              })
+            }
+            // Linux is the canonical tracked SVG snapshot platform.
+            if (process.platform === 'linux') {
+              assertSnapshotSvg(expectedSvg, actualSvg, svgPath)
+            }
           } catch (error) {
+            await mkdir(flowDir, { recursive: true })
             await writeFile(
-              path.join(flowDir, `${checkpoint.name}.expected.png`),
-              await baselineRasterizer.toPng(expectedSvg, 1),
+              path.join(flowDir, `${checkpoint.name}.expected.svg`),
+              expectedSvg,
             )
-            const message =
-              error instanceof Error ? error.message : String(error)
-            throw new Error(
-              `${message}\nRun pnpm run snapshots:termless:refresh and commit the updated snapshot.`,
-            )
-          }
-          // Termless serializes equivalent SVG differently on some operating
-          // systems; Linux is the canonical tracked SVG snapshot platform.
-          if (process.platform === 'linux') {
-            assertSnapshotSvg(expectedSvg, actualSvg, svgPath)
+            throw error
           }
         } else {
           await expect(actualSvg).toMatchFileSnapshot(svgPath)
         }
       }),
     )
+  } catch (error) {
+    if (!capturePassingSnapshots) {
+      await writeCheckpoints()
+    }
+    throw error
   } finally {
     await baselineRasterizer?.dispose?.()
   }

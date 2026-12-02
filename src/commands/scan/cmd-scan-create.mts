@@ -139,7 +139,7 @@ const generalFlags: MeowFlags = {
     type: 'boolean',
     default: true,
     description:
-      'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions, defaulting them to cancel/no.',
+      'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
   },
   pullRequest: {
     type: 'number',
