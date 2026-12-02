@@ -15,8 +15,8 @@ import {
   buildToolLabelsFor,
 } from '../manifest/scripts/build-tool.mts'
 
+import type { DynamicSbomInference } from './reachability-flags.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
-import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { RecursiveManifestOutcome } from '../manifest/generate-recursive-manifests.mts'
 import type {
   CommandHints,
@@ -75,19 +75,20 @@ export async function runDynamicSbomInference({
   cwd,
   excludePaths,
   hints,
+  ignoreUnresolved,
   purlTypes,
-}: {
+}: DynamicSbomInference & {
   context: SocketFactsContext
   cwd: string
   excludePaths: string[]
   hints: CommandHints
-  purlTypes: readonly PURL_Type[]
 }): Promise<DynamicSbomInferenceResult> {
   const outcomes = await generateRecursiveManifests({
     context,
     cwd,
     excludePaths,
     hints,
+    ignoreUnresolved,
     purlTypes,
     verbose: false,
   })

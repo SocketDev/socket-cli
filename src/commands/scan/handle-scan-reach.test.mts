@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { handleScanReach } from './handle-scan-reach.mts'
-import { makeReachabilityOptions } from '../../../test/reachability-options.mts'
+import {
+  makeDynamicSbomInference,
+  makeReachabilityOptions,
+} from '../../../test/reachability-options.mts'
 import { EXCLUDE_PATHS_HINTS } from '../manifest/run-manifest-facts.mts'
 
 const {
@@ -344,7 +347,7 @@ describe('handleScanReach', () => {
   describe('dynamic SBOM inference', () => {
     const baseReachabilityOptions = {
       ...makeReachabilityOptions(),
-      dynamicSbomInference: ['maven', 'nuget'],
+      dynamicSbomInference: makeDynamicSbomInference(),
       excludePaths: ['vendor/**'],
     }
 
@@ -391,7 +394,7 @@ describe('handleScanReach', () => {
         cwd: '/repo',
         excludePaths: ['vendor/**'],
         hints: EXCLUDE_PATHS_HINTS,
-        purlTypes: ['maven', 'nuget'],
+        ...makeDynamicSbomInference(),
       })
       expect(mockGetPackageFilesForScan).toHaveBeenCalledWith(
         [

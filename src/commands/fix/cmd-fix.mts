@@ -33,7 +33,7 @@ import { getDefaultOrgSlug } from '../ci/fetch-default-org-slug.mts'
 import { assertValidExcludePaths } from '../scan/exclude-paths.mts'
 import {
   DYNAMIC_SBOM_INFERENCE_DESCRIPTION,
-  dynamicSbomInferenceEcosystemsFlags,
+  dynamicSbomInferenceFlags,
   parseDynamicSbomInferenceFlags,
 } from '../scan/reachability-flags.mts'
 
@@ -191,7 +191,7 @@ Available styles:
     default: false,
     description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} Fixes are then attributed to the projects/modules that actually resolve each vulnerable dependency. The generated files are removed afterwards.`,
   },
-  ...dynamicSbomInferenceEcosystemsFlags,
+  ...dynamicSbomInferenceFlags,
   ecosystems: {
     type: 'string',
     default: [],

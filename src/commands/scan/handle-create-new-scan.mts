@@ -284,7 +284,7 @@ async function createNewScan(
           cwd,
           excludePaths: reach.excludePaths,
           hints,
-          purlTypes: reach.dynamicSbomInference,
+          ...reach.dynamicSbomInference,
         })
         scanTargets = Array.from(
           new Set([...scanTargets, ...dynamicResult.factsPaths]),
@@ -301,7 +301,9 @@ async function createNewScan(
         if (reach.dynamicSbomInference) {
           // Already generated recursively above; resolving cwd's own build
           // root a second time would race on the same facts file.
-          for (const tool of buildToolsFor(reach.dynamicSbomInference)) {
+          for (const tool of buildToolsFor(
+            reach.dynamicSbomInference.purlTypes,
+          )) {
             detected[tool] = false
           }
         }

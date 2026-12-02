@@ -21,7 +21,10 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
-import { makeReachabilityOptions } from '../../../test/reachability-options.mts'
+import {
+  makeDynamicSbomInference,
+  makeReachabilityOptions,
+} from '../../../test/reachability-options.mts'
 
 import type {
   ReachabilityAnalysisOptions,
@@ -407,7 +410,7 @@ describe('performReachabilityAnalysis --use-only-socket-facts-artifacts gating',
 
   it('writes no sidecar without facts-only types or sidecar entries', async () => {
     const args = await coanaArgsFor(scanCwd, {
-      dynamicSbomInference: ['maven', 'nuget'],
+      dynamicSbomInference: makeDynamicSbomInference(),
     })
     expect(args).not.toContain('--socket-facts-sidecar')
   })

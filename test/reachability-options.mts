@@ -1,4 +1,16 @@
 import type { ReachabilityOptions } from '../src/commands/scan/perform-reachability-analysis.mts'
+import type { DynamicSbomInference } from '../src/commands/scan/reachability-flags.mts'
+
+// --dynamic-sbom-inference for every ecosystem, with only what a test sets.
+export function makeDynamicSbomInference(
+  overrides: Partial<DynamicSbomInference> = {},
+): DynamicSbomInference {
+  return {
+    ignoreUnresolved: undefined,
+    purlTypes: ['maven', 'nuget'],
+    ...overrides,
+  }
+}
 
 // Mirrors the CLI flag defaults, so a test spreads this and sets only what it
 // exercises.

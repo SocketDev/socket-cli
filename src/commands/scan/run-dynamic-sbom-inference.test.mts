@@ -8,8 +8,9 @@ import {
   runDynamicSbomInference,
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
+import { makeDynamicSbomInference } from '../../../test/reachability-options.mts'
 
-import type { PURL_Type } from '../../utils/ecosystem.mts'
+import type { FactsOnlyTypes } from '../../utils/coana.mts'
 
 const { mockGenerateRecursiveManifests, mockInfo, mockWarn } = vi.hoisted(
   () => ({
@@ -46,13 +47,14 @@ type Purpose = 'fix' | 'reachability' | 'upload'
 
 function run(
   purpose: Purpose,
-  purlTypes: readonly PURL_Type[] = ['maven', 'nuget'],
+  purlTypes: FactsOnlyTypes = ['maven', 'nuget'],
+  ignoreUnresolved?: boolean | undefined,
 ) {
   return runDynamicSbomInference({
     context: { ...context, workDir: workDirFor(purpose) },
     cwd: '/repo',
     excludePaths: ['vendor/**'],
-    purlTypes,
+    ...makeDynamicSbomInference({ ignoreUnresolved, purlTypes }),
   })
 }
 
@@ -72,9 +74,22 @@ describe('runDynamicSbomInference', () => {
         context: { ...context, workDir: workDirFor(purpose) },
         cwd: '/repo',
         excludePaths: ['vendor/**'],
-        purlTypes: ['maven', 'nuget'],
+        ...makeDynamicSbomInference(),
         verbose: false,
       })
+    },
+  )
+
+  it.for([true, false])(
+    'passes --dynamic-sbom-inference-ignore-unresolved (%s) on to every build',
+    async ignoreUnresolved => {
+      mockGenerateRecursiveManifests.mockResolvedValueOnce([generated])
+
+      await run('upload', undefined, ignoreUnresolved)
+
+      expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+        expect.objectContaining({ ignoreUnresolved }),
+      )
     },
   )
 
@@ -106,7 +121,7 @@ describe('runDynamicSbomInference', () => {
     ])
   })
 
-  it.for<{ message: string; purlTypes?: PURL_Type[] }>([
+  it.for<{ message: string; purlTypes?: FactsOnlyTypes }>([
     { message: 'No .NET, Gradle, Maven, or sbt build root was found' },
     { message: 'No .NET build root was found', purlTypes: ['nuget'] },
   ])(
@@ -127,7 +142,7 @@ describe('runDynamicSbomInference', () => {
     error: RegExp
     name: string
     outcomes: object[]
-    purlTypes?: PURL_Type[]
+    purlTypes?: FactsOnlyTypes
   }>([
     {
       name: 'a discovered build root failed to generate facts',

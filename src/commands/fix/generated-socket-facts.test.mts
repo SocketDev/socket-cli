@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { generateSocketFactsForFix } from './generated-socket-facts.mts'
+import { makeDynamicSbomInference } from '../../../test/reachability-options.mts'
 
 const mockRunDynamicSbomInference = vi.hoisted(() => vi.fn())
 
@@ -38,7 +39,7 @@ describe('generateSocketFactsForFix', () => {
       cwd,
       excludePaths: [],
       findFactsPaths: async () => [existing, fresh].filter(p => existsSync(p)),
-      purlTypes: ['maven'],
+      ...makeDynamicSbomInference({ purlTypes: ['maven'] }),
       tmpDir,
     })
   }
@@ -104,7 +105,7 @@ describe('generateSocketFactsForFix', () => {
             purpose: 'fix',
           },
         },
-        purlTypes: ['maven'],
+        ...makeDynamicSbomInference({ purlTypes: ['maven'] }),
       }),
     )
     expect(factsOnlyTypes).toEqual(['maven', 'nuget'])
