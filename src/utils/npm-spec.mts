@@ -22,6 +22,7 @@
  */
 
 import npmPackageArg from 'npm-package-arg'
+import type { AliasResult } from 'npm-package-arg'
 
 import { NPM } from '../constants.mts'
 import { createPurlObject } from './purl.mts'
@@ -98,38 +99,37 @@ export function safeParseNpmSpec(
     }
   }
 
-  // Extract name and version from parsed spec.
-  const name = parsed.name || pkgSpec
+  // npm aliases carry the target package in subSpec. Use it for PURLs and
+  // version extraction so the alias label does not become the package name.
+  const spec =
+    parsed.type === 'alias' ? (parsed as AliasResult).subSpec : parsed
+  const name = spec.name || pkgSpec
   let version: string | undefined
 
   // Handle different spec types from npm-package-arg.
-  if (
-    parsed.type === 'tag' ||
-    parsed.type === 'version' ||
-    parsed.type === 'range'
-  ) {
+  if (spec.type === 'tag' || spec.type === 'version' || spec.type === 'range') {
     // For npm registry packages:
     // - type 'tag': latest, beta, etc.
     // - type 'version': exact version like 1.0.0
     // - type 'range': version range like ^1.0.0, ~1.0.0, or * for bare names
     // Don't include '*' as a version - it means "any version".
-    if (parsed.fetchSpec && parsed.fetchSpec !== '*') {
-      version = parsed.fetchSpec
+    if (spec.fetchSpec && spec.fetchSpec !== '*') {
+      version = spec.fetchSpec
     } else if (
-      parsed.rawSpec &&
-      parsed.rawSpec !== '*' &&
-      parsed.rawSpec !== parsed.name
+      spec.rawSpec &&
+      spec.rawSpec !== '*' &&
+      spec.rawSpec !== spec.name
     ) {
-      version = parsed.rawSpec
+      version = spec.rawSpec
     }
   } else if (
-    parsed.type === 'git' ||
-    parsed.type === 'remote' ||
-    parsed.type === 'file'
+    spec.type === 'git' ||
+    spec.type === 'remote' ||
+    spec.type === 'file'
   ) {
     // For non-registry specs, use rawSpec if different from name.
-    if (parsed.rawSpec && parsed.rawSpec !== parsed.name) {
-      version = parsed.rawSpec
+    if (spec.rawSpec && spec.rawSpec !== spec.name) {
+      version = spec.rawSpec
     }
   }
 
