@@ -126,14 +126,34 @@ describe('socket scan create', async () => {
     },
   )
 
+  it(
+    'rejects a Bazel workspace root outside the working directory',
+    { timeout: 30_000 },
+    async () => {
+      const result = await spawnSocketCli(binCliPath, [
+        ...bazelBaseArgs.map(a =>
+          a === bazelFixture ? path.join(bazelFixture, 'app') : a,
+        ),
+        '--bazel',
+        '..',
+        '--',
+        '//app/...',
+      ])
+      expect(result.code).not.toBe(0)
+      expect(result.stdout + result.stderr).toContain(
+        'a Bazel workspace root inside the working directory',
+      )
+    },
+  )
+
   it.each([
     {
       args: ['--bazel', 'app', '--', '//app/...'],
-      error: 'the root of a Bazel workspace',
+      error: 'a Bazel workspace root inside the working directory',
     },
     {
       args: ['--bazel', '//app/...', '.', '--', '//lib/...'],
-      error: 'the root of a Bazel workspace',
+      error: 'a Bazel workspace root inside the working directory',
     },
     {
       args: ['--bazel', '--auto-manifest', '.', '--', '//app/...'],

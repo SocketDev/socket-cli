@@ -496,10 +496,13 @@ async function run(
     bazelScan && targets.length === 1
       ? path.resolve(cwd, targets[0]!)
       : undefined
-  const bazel: BazelScan | undefined =
-    bazelRoot && isBazelWorkspace(bazelRoot)
-      ? { root: bazelRoot, targets: bazelTargets }
-      : undefined
+  const isValidBazelRoot =
+    bazelRoot !== undefined &&
+    isBazelWorkspace(bazelRoot) &&
+    (await validateReachabilityTarget(targets, cwd)).isInsideCwd
+  const bazel: BazelScan | undefined = isValidBazelRoot
+    ? { root: bazelRoot, targets: bazelTargets }
+    : undefined
 
   // We're going to need an api token to suggest data because those suggestions
   // must come from data we already know. Don't error on missing api token yet.
@@ -563,7 +566,7 @@ async function run(
     )
     logger.error('```')
     logger.error(
-      `    socket scan create [other flags...] ${orgSlug} ${targets.join(' ')}${bazelScan ? ` -- ${bazelTargets.join(' ')}` : ''}`,
+      `    socket scan create [other flags...] --org=${orgSlug}${bazelScan ? ' --bazel' : ''} ${targets.join(' ')}${bazelScan ? ` -- ${bazelTargets.join(' ')}` : ''}`,
     )
     logger.error('```')
     logger.error('')
@@ -689,8 +692,8 @@ async function run(
       nook: true,
       test: !bazelScan || !!bazel,
       message:
-        '--bazel needs exactly one TARGET before `--`, the root of a Bazel workspace: the directory with its MODULE.bazel, REPO.bazel, WORKSPACE or WORKSPACE.bazel file',
-      fail: 'no Bazel workspace root',
+        '--bazel needs exactly one TARGET before `--`: a Bazel workspace root inside the working directory. Use --cwd to select a workspace outside it.',
+      fail: 'provide a Bazel workspace root inside the working directory',
     },
     {
       nook: true,

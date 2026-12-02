@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- `socket manifest bazel` takes Bazel from `SOCKET_CLI_BAZEL_PATH` ahead of `--bazel`, in every build.
+- `socket manifest bazel` gives `SOCKET_CLI_BAZEL_PATH` precedence over `--bazel`.
 
 ## [1.18.1](https://github.com/SocketDev/socket-cli/releases/tag/v1.18.1) - 2026-11-30
 
