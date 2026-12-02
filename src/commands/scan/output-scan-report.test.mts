@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -262,6 +266,89 @@ describe('output-scan-report', () => {
       )
 
       expect(process.exitCode).toBe(42)
+    })
+
+    it('writes GitLab output to nested custom paths without changing policy exit behavior', async () => {
+      const previousExitCode = process.exitCode
+      const tempDir = await mkdtemp(join(tmpdir(), 'socket-gitlab-report-'))
+      mockGenerateReport.mockReturnValue({
+        ok: true,
+        data: getUnhealthyReport(),
+      })
+
+      try {
+        await outputScanReport(
+          {
+            ok: true,
+            data: { scan: [] },
+          } as any,
+          {
+            orgSlug: 'test-org',
+            scanId: 'test-scan',
+            includeLicensePolicy: false,
+            outputKind: 'json',
+            filepath: '-',
+            fold: 'none',
+            reportLevel: 'error',
+            short: false,
+            enableGitlabSecurity: true,
+            gitlabSecurityFile: join(
+              tempDir,
+              'nested',
+              'reports',
+              'gl-report.json',
+            ),
+          },
+        )
+
+        const report = JSON.parse(
+          await readFile(
+            join(tempDir, 'nested', 'reports', 'gl-report.json'),
+            'utf8',
+          ),
+        ) as { version: string; vulnerabilities: unknown[] }
+        expect(report.version).toBe('15.0.0')
+        expect(report.vulnerabilities).toEqual([])
+        expect(process.exitCode).toBe(1)
+      } finally {
+        process.exitCode = previousExitCode
+        await rm(tempDir, { recursive: true, force: true })
+      }
+    })
+
+    it('rejects equivalent Socket and GitLab output paths before writing either report', async () => {
+      const previousExitCode = process.exitCode
+      const tempDir = await mkdtemp(join(tmpdir(), 'socket-gitlab-collision-'))
+      const gitlabPath = join(tempDir, 'report.json')
+      const socketPath = join(tempDir, 'nested', '..', 'report.json')
+
+      try {
+        await outputScanReport(
+          {
+            ok: true,
+            data: { scan: [] },
+          } as any,
+          {
+            orgSlug: 'test-org',
+            scanId: 'test-scan',
+            includeLicensePolicy: false,
+            outputKind: 'json',
+            filepath: socketPath,
+            fold: 'none',
+            reportLevel: 'error',
+            short: false,
+            enableGitlabSecurity: true,
+            gitlabSecurityFile: gitlabPath,
+          },
+        )
+
+        await expect(readFile(gitlabPath, 'utf8')).rejects.toThrow()
+        expect(mockGenerateReport).not.toHaveBeenCalled()
+        expect(process.exitCode).toBe(1)
+      } finally {
+        process.exitCode = previousExitCode
+        await rm(tempDir, { recursive: true, force: true })
+      }
     })
   })
 })

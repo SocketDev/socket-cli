@@ -80,6 +80,8 @@
 !/src/commands/raw-npx/
 !/src/commands/repository/
 !/src/commands/scan/
+!/src/commands/scan/gitlab-dependency-report.mts
+!/src/commands/scan/gitlab-dependency-report.test.mts
 !/src/commands/threat-feed/
 !/src/commands/uninstall/
 !/src/commands/wrapper/

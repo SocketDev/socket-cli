@@ -13,11 +13,15 @@ export type HandleScanReportConfig = {
   fold: FOLD_SETTING
   reportLevel: REPORT_LEVEL
   short: boolean
+  enableGitlabSecurity?: boolean
+  gitlabSecurityFile?: string
 }
 
 export async function handleScanReport({
+  enableGitlabSecurity,
   filepath,
   fold,
+  gitlabSecurityFile,
   includeLicensePolicy,
   orgSlug,
   outputKind,
@@ -38,5 +42,8 @@ export async function handleScanReport({
     outputKind,
     reportLevel,
     short,
+    enableGitlabSecurity: enableGitlabSecurity ?? false,
+    gitlabSecurityFile:
+      gitlabSecurityFile ?? 'gl-dependency-scanning-report.json',
   })
 }

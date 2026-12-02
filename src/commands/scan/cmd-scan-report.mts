@@ -49,6 +49,16 @@ async function run(
         default: constants.FOLD_SETTING_NONE,
         description: `Fold reported alerts to some degree (default '${constants.FOLD_SETTING_NONE}')`,
       },
+      enableGitlabSecurity: {
+        type: 'boolean',
+        default: false,
+        description: 'Write a GitLab Dependency Scanning report',
+      },
+      gitlabSecurityFile: {
+        type: 'string',
+        default: 'gl-dependency-scanning-report.json',
+        description: 'Output path for the GitLab Dependency Scanning report',
+      },
       interactive: {
         type: 'boolean',
         default: true,
@@ -124,7 +134,13 @@ async function run(
     parentName,
   })
 
-  const { json, markdown, org: orgFlag } = cli.flags
+  const {
+    enableGitlabSecurity,
+    gitlabSecurityFile,
+    json,
+    markdown,
+    org: orgFlag,
+  } = cli.flags
 
   const dryRun = !!cli.flags['dryRun']
 
@@ -194,5 +210,9 @@ async function run(
     fold,
     short,
     reportLevel,
+    enableGitlabSecurity: !!enableGitlabSecurity,
+    gitlabSecurityFile: String(
+      gitlabSecurityFile || 'gl-dependency-scanning-report.json',
+    ),
   })
 }

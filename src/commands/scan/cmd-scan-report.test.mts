@@ -30,7 +30,9 @@ describe('socket scan report', async () => {
             - Permissions: full-scans:list
 
           Options
+            --enable-gitlab-security  Write a GitLab Dependency Scanning report
             --fold              Fold reported alerts to some degree (default 'none')
+            --gitlab-security-file  Output path for the GitLab Dependency Scanning report
             --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
                                 defaulting them to cancel/no.
             --json              Output as JSON
