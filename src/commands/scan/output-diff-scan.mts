@@ -3,6 +3,7 @@ import util from 'node:util'
 
 import colors from 'yoctocolors-cjs'
 
+import { getDiffScanBlocking } from './diff-scan-verdict.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -39,25 +40,7 @@ export async function outputDiffScan(
 
   const diffScan = result.data.diff_scan
 
-  const changedArtifacts = [
-    ...diffScan.artifacts.added,
-    ...diffScan.artifacts.updated,
-    ...diffScan.artifacts.replaced,
-  ]
-  if (
-    changedArtifacts.some(artifact =>
-      artifact.alerts?.some(alert => alert.action === 'error'),
-    )
-  ) {
-    setCiExitCode('blocking')
-  }
-
-  if (
-    strictBlocking &&
-    diffScan.artifacts.unchanged?.some(artifact =>
-      artifact.alerts?.some(alert => alert.action === 'error'),
-    )
-  ) {
+  if (getDiffScanBlocking(diffScan, strictBlocking)) {
     setCiExitCode('blocking')
   }
 

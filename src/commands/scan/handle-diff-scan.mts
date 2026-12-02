@@ -1,3 +1,4 @@
+import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 
@@ -43,7 +44,16 @@ export async function handlePrDiffScan({
 }: {
   id1: string
   id2: string
-  onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
+  onDiffReport?:
+    | ((
+        diffScanId: string,
+        outcome: {
+          blocking: boolean
+          incomplete: boolean
+          reportUrl: string | null
+        },
+      ) => Promise<void>)
+    | undefined
   orgSlug: string
   outputKind: OutputKind
 }): Promise<void> {
@@ -55,6 +65,9 @@ export async function handlePrDiffScan({
     strictBlocking: false,
   })
   if (result.ok) {
-    await onDiffReport?.(result.data.diff_scan.id)
+    await onDiffReport?.(
+      result.data.diff_scan.id,
+      getDiffScanVerdict(result.data.diff_scan),
+    )
   }
 }

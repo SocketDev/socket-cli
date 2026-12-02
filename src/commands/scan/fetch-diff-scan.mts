@@ -17,6 +17,7 @@ type ExistingDiffScan = Extract<
 export type DiffScanData = {
   diff_scan: {
     id: string
+    incomplete?: boolean | undefined
     before_full_scan: ExistingDiffScan['before']
     after_full_scan: ExistingDiffScan['after']
     html_url: string | null

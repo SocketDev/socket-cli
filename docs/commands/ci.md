@@ -38,3 +38,21 @@ limited to selected endpoints), so it is not sufficient for publishing. Do not
 expose a long-lived access token to untrusted fork pipelines.
 The Socket API token still needs `full-scans:list`, `diff-scans:create`, and
 `diff-scans:list` to fetch the diff and rendered comments.
+
+GitLab commit status is also opt-in. Set
+`SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS=true` to publish a status for the
+pipeline's `CI_PROJECT_ID` and `CI_COMMIT_SHA`. Merge request pipelines use the
+pipeline commit (including a merge train commit); the status description says
+either `No blocking findings`, `Blocking findings detected`, or
+`Scan did not complete` for an API or infrastructure failure. A successful
+scan status links to the diff report when the Socket API returned a report URL.
+Status publication errors are reported separately and do not change the scan's
+exit status. The GitLab access token needs `api` scope and Developer access to
+the pipeline project. `CI_JOB_TOKEN` cannot write commit statuses.
+
+To change the target project's merge policy, also set
+`SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK=true`. This separately opts in
+to requiring successful pipelines before merge. It updates the target project
+(`CI_MERGE_REQUEST_PROJECT_ID`) and requires Maintainer access. Leave this
+variable unset if Socket should report scan results without changing project
+settings.

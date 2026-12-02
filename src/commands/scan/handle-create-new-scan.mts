@@ -104,7 +104,16 @@ export type HandleCreateNewScanConfig = {
   autoManifest: boolean
   baselineScanId?: string | undefined
   bazel?: BazelScan | undefined
-  onDiffReport?: ((diffScanId: string) => Promise<void>) | undefined
+  onDiffReport?:
+    | ((
+        diffScanId: string,
+        outcome: {
+          blocking: boolean
+          incomplete: boolean
+          reportUrl: string | null
+        },
+      ) => Promise<void>)
+    | undefined
   branchName: string
   commitHash: string
   commitMessage: string
