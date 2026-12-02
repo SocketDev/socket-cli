@@ -46,6 +46,7 @@ export type ReachabilityOptions = {
   reachDisableAnalytics: boolean
   reachEcosystems: PURL_Type[]
   reachExcludePaths: string[]
+  reachIncompleteAnalysisAsError: boolean
   reachRetainFactsFile: boolean
   reachSkipCache: boolean
   reachUseOnlyPregeneratedSboms: boolean
@@ -242,6 +243,9 @@ export async function performReachabilityAnalysis(
       : []),
     ...(reachabilityOptions.reachDisableExternalToolChecks
       ? ['--disable-external-tool-checks']
+      : []),
+    ...(reachabilityOptions.reachIncompleteAnalysisAsError
+      ? ['--incomplete-analysis-as-error']
       : []),
     // Older Coana versions split analyses unless this is passed.
     '--disable-analysis-splitting',
