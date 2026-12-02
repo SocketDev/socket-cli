@@ -105,6 +105,31 @@ packages:
     expect(purls).toContain('pkg:npm/@types/node@20.11.19')
   })
 
+  it('preserves underscores in package names while removing peer suffixes', async () => {
+    const lockfile = parsePnpmLockfile(`lockfileVersion: '9.0'
+packages:
+  my_package@1.2.3_peer@5.0.0: {}
+  my_pkg@1.2.4(@scope/peer@2.0.0): {}
+  '@scope/my_package@2.3.4(peer@5.0.0)': {}
+  '@scope/my_pkg@2.3.5(@other/peer@2.0.0)': {}
+  my_package@1.2.6: {}
+  /legacy_package/3.4.5_peer@5.0.0: {}
+  /@legacy/scoped_pkg/4.5.6_@peer_scope/name@1.0.0: {}
+  '@versionless/name': {}`)
+
+    expect(lockfile).toBeTruthy()
+    expect(await extractPurlsFromPnpmLockfile(lockfile!)).toEqual([
+      'pkg:npm/my_package@1.2.3',
+      'pkg:npm/my_pkg@1.2.4',
+      'pkg:npm/@scope/my_package@2.3.4',
+      'pkg:npm/@scope/my_pkg@2.3.5',
+      'pkg:npm/my_package@1.2.6',
+      'pkg:npm/legacy_package@3.4.5',
+      'pkg:npm/@legacy/scoped_pkg@4.5.6',
+      'pkg:npm/@versionless/name',
+    ])
+  })
+
   it('should scan the project graph from a split pnpm lockfile', async () => {
     const lockfileContent = `---
 lockfileVersion: '9.0'
