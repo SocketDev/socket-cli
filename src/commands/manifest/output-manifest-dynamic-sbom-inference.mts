@@ -12,7 +12,7 @@ function renderTable(outcomes: readonly RecursiveManifestOutcome[]): string {
     .filter(o => o.status !== 'skippedCovered')
     .map(
       o =>
-        `- ${buildRootPath(o)} (${o.ecosystem}): ${o.status}${o.factsPath ? ` -> ${o.factsPath}` : ''}`,
+        `- ${buildRootPath(o)} (${o.ecosystem}): ${o.status}${o.skipped ? ' (left out)' : ''}${o.factsPath ? ` -> ${o.factsPath}` : ''}${o.abortedBy ? ` (held back by ${o.abortedBy})` : ''}`,
     )
     .join('\n')
 }

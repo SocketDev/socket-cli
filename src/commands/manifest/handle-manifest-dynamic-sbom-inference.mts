@@ -12,6 +12,7 @@ export async function handleManifestDynamicSbomInference({
   excludePaths,
   ignoreUnresolved,
   outputKind,
+  skipFailedBuilds,
   verbose,
 }: {
   buildTimeout: BuildTimeout | undefined
@@ -19,10 +20,12 @@ export async function handleManifestDynamicSbomInference({
   excludePaths: string[]
   ignoreUnresolved?: boolean | undefined
   outputKind: OutputKind
+  skipFailedBuilds: boolean
   verbose: boolean
 }): Promise<void> {
   const outcomes = await generateRecursiveManifests({
     buildTimeout,
+    context: { skipFailedBuilds },
     cwd,
     excludePaths,
     ignoreUnresolved,
@@ -40,14 +43,21 @@ export async function handleManifestDynamicSbomInference({
           'No Gradle, sbt, Maven or .NET build root was found beneath the given directory.',
         data: outcomes,
       }
-    : outcomes.some(o => o.status === 'failed')
+    : outcomes.some(o => o.status === 'failed' && !o.skipped)
       ? {
           ok: false,
           code: 1,
           message: 'One or more build roots failed to generate Socket facts.',
           data: outcomes,
         }
-      : { ok: true, data: outcomes }
+      : outcomes.some(o => o.status === 'failed')
+        ? {
+            ok: true,
+            message:
+              'Left out the build roots that failed, with those they held back.',
+            data: outcomes,
+          }
+        : { ok: true, data: outcomes }
 
   await outputManifestDynamicSbomInference(result, outputKind)
 }

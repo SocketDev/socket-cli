@@ -13,6 +13,7 @@ const DEFAULTS = {
   buildTimeout: { flag: DSI_FLAG, seconds: 3600, source: 'default' },
   ignoreUnresolved: undefined,
   purlTypes: ['maven', 'nuget'],
+  skipFailedBuilds: false,
 }
 
 const EXPECTED_FORMAT =
@@ -59,6 +60,14 @@ describe('parseDynamicSbomInferenceFlags', () => {
       expected: { ...DEFAULTS, ignoreUnresolved: false },
     },
     {
+      name: 'skipping failed builds',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceSkipFailedBuilds: true,
+      },
+      expected: { ...DEFAULTS, skipFailedBuilds: true },
+    },
+    {
       name: 'a build timeout',
       flags: {
         dynamicSbomInference: true,
@@ -99,6 +108,12 @@ describe('parseDynamicSbomInferenceFlags', () => {
       flags: { dynamicSbomInferenceIgnoreUnresolved: false },
       error:
         '--dynamic-sbom-inference-ignore-unresolved requires --dynamic-sbom-inference',
+    },
+    {
+      name: 'skipping failed builds without --dynamic-sbom-inference',
+      flags: { dynamicSbomInferenceSkipFailedBuilds: true },
+      error:
+        '--dynamic-sbom-inference-skip-failed-builds requires --dynamic-sbom-inference',
     },
     {
       name: 'a build timeout without --dynamic-sbom-inference',

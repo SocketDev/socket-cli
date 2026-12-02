@@ -18,78 +18,90 @@ vi.mock('./output-manifest-dynamic-sbom-inference.mts', () => ({
 
 import { handleManifestDynamicSbomInference } from './handle-manifest-dynamic-sbom-inference.mts'
 
+const generated = {
+  dir: '/repo/service-a',
+  ecosystem: 'maven',
+  factsPath: '/repo/service-a/.socket.facts.json',
+  status: 'generated',
+}
+
 describe('handleManifestDynamicSbomInference', () => {
-  it('succeeds without facts when no build root is found anywhere', async () => {
-    mockGenerateRecursiveManifests.mockResolvedValue([])
-
-    await handleManifestDynamicSbomInference({
-      cwd: '/repo',
-      excludePaths: [],
-      outputKind: 'text',
-      verbose: false,
-    })
-
-    expect(mockOutputManifestDynamicSbomInference).toHaveBeenCalledWith(
-      {
+  it.for([
+    {
+      name: 'succeeds without facts when no build root is found anywhere',
+      outcomes: [],
+      skipFailedBuilds: false,
+      result: {
         ok: true,
         message:
           'No Gradle, sbt, Maven or .NET build root was found beneath the given directory.',
-        data: [],
       },
-      'text',
-    )
-  })
-
-  it('fails when one or more discovered build roots failed to generate facts', async () => {
-    const outcomes = [
-      {
-        dir: '/repo/service-a',
-        ecosystem: 'maven',
-        factsPath: '/repo/service-a/.socket.facts.json',
-        status: 'generated',
-      },
-      { dir: '/repo/service-b', ecosystem: 'maven', status: 'failed' },
-    ]
-    mockGenerateRecursiveManifests.mockResolvedValue(outcomes)
-
-    await handleManifestDynamicSbomInference({
-      cwd: '/repo',
-      excludePaths: [],
-      outputKind: 'text',
-      verbose: false,
-    })
-
-    expect(mockOutputManifestDynamicSbomInference).toHaveBeenCalledWith(
-      {
+    },
+    {
+      name: 'fails when a discovered build root failed to generate facts',
+      outcomes: [
+        generated,
+        {
+          dir: '/repo/service-b',
+          ecosystem: 'maven',
+          skipped: false,
+          status: 'failed',
+        },
+      ],
+      skipFailedBuilds: true,
+      result: {
         ok: false,
         code: 1,
         message: 'One or more build roots failed to generate Socket facts.',
-        data: outcomes,
       },
-      'text',
-    )
-  })
-
-  it('succeeds when every discovered build root generated facts', async () => {
-    const outcomes = [
-      {
-        dir: '/repo/service-a',
-        ecosystem: 'maven',
-        factsPath: '/repo/service-a/.socket.facts.json',
-        status: 'generated',
+    },
+    {
+      name: 'succeeds, saying so, when the run went on past every failed build root',
+      outcomes: [
+        generated,
+        {
+          dir: '/repo/service-b',
+          ecosystem: 'maven',
+          skipped: true,
+          status: 'failed',
+        },
+        {
+          abortedBy: '/repo/service-b/pom.xml',
+          dir: '/repo/service-b/module',
+          ecosystem: 'maven',
+          status: 'aborted',
+        },
+      ],
+      skipFailedBuilds: true,
+      result: {
+        ok: true,
+        message:
+          'Left out the build roots that failed, with those they held back.',
       },
-    ]
+    },
+    {
+      name: 'succeeds when every discovered build root generated facts',
+      outcomes: [generated],
+      skipFailedBuilds: false,
+      result: { ok: true },
+    },
+  ])('$name', async ({ outcomes, result, skipFailedBuilds }) => {
     mockGenerateRecursiveManifests.mockResolvedValue(outcomes)
 
     await handleManifestDynamicSbomInference({
+      buildTimeout: undefined,
       cwd: '/repo',
       excludePaths: [],
       outputKind: 'json',
+      skipFailedBuilds,
       verbose: false,
     })
 
+    expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+      expect.objectContaining({ context: { skipFailedBuilds } }),
+    )
     expect(mockOutputManifestDynamicSbomInference).toHaveBeenCalledWith(
-      { ok: true, data: outcomes },
+      { ...result, data: outcomes },
       'json',
     )
   })

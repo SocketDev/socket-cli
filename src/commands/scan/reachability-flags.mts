@@ -104,6 +104,11 @@ export const dynamicSbomInferenceFlags: MeowFlags = {
     description:
       "With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting.",
   },
+  dynamicSbomInferenceSkipFailedBuilds: {
+    type: 'boolean',
+    description:
+      'With --dynamic-sbom-inference: leave out a build root that fails to generate Socket facts, and the build roots it holds back, instead of aborting; the scan reads their manifest files as it does without --dynamic-sbom-inference. Other build roots, including builds of their own beneath it, are still built.',
+  },
 }
 
 export type DynamicSbomInference = {
@@ -112,6 +117,8 @@ export type DynamicSbomInference = {
   // Unset leaves it to each build's socket.json.
   ignoreUnresolved: boolean | undefined
   purlTypes: FactsOnlyTypes
+  // Goes on past a build root whose build fails.
+  skipFailedBuilds: boolean
 }
 
 export function parseDynamicSbomInferenceFlags(flags: {
@@ -137,6 +144,7 @@ export function parseDynamicSbomInferenceFlags(flags: {
       | boolean
       | undefined,
     purlTypes: isFactsOnlyTypes(selected) ? selected : FACTS_PURL_TYPES,
+    skipFailedBuilds: !!flags['dynamicSbomInferenceSkipFailedBuilds'],
   }
 }
 

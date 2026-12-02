@@ -10,6 +10,8 @@ vi.mock('../../utils/coana/release.mts', () => ({
 }))
 
 import {
+  SKIP_FAILED_BUILDS_MIN_COANA_VERSION,
+  generateManifestFacts,
   keepFacts,
   listBuildProjects,
   listDotnetSolutionMembers,
@@ -371,6 +373,43 @@ describe('runManifestFacts', () => {
     ).toBeNull()
     expect(spawnCoana).not.toHaveBeenCalled()
   })
+
+  it.for([
+    {
+      name: 'the build, with the projects its tool read',
+      result: {
+        blame: 'customer',
+        projects: [{ ...mavenProject(cwd, '.'), modules: 'unknown' }],
+        reason: 'Non-resolvable import POM',
+      },
+      failure: {
+        blame: 'build',
+        projects: [{ ...mavenProject(cwd, '.'), modules: 'unknown' }],
+        reason: 'Non-resolvable import POM',
+      },
+    },
+    {
+      name: 'the build, on a Coana that reports none of it',
+      result: { blame: 'customer', reason: 'Non-resolvable import POM' },
+      failure: {
+        blame: 'build',
+        projects: 'unreported',
+        reason: 'Non-resolvable import POM',
+      },
+    },
+    {
+      name: 'Coana',
+      result: { blame: 'coana', reason: 'crashed' },
+      failure: { blame: 'other', reason: 'crashed' },
+    },
+  ])('blames a failure Coana blames on $name', async ({ failure, result }) => {
+    coanaAnswers({ ...result, status: 'failed' }, false)
+    expect(await generateManifestFacts({ ...baseArgs, cwd })).toEqual({
+      failure,
+      status: 'failed',
+    })
+    expect(process.exitCode).toBe(1)
+  })
 })
 
 describe('keepFacts', () => {
@@ -518,11 +557,26 @@ describe('listBuildProjects', () => {
     })
   })
 
-  it.for([true, false])(
-    'lists and generates offline on Coana 15.15.8 only when its context disables downloads (%s)',
-    async disableDependencyDownloads => {
-      const context = { disableDependencyDownloads }
-      const minimumVersion = disableDependencyDownloads ? '15.15.8' : '15.15.4'
+  it.for([
+    { name: 'online', context: {}, minimumVersion: '15.15.4' },
+    {
+      name: 'offline',
+      context: { disableDependencyDownloads: true },
+      minimumVersion: '15.15.8',
+    },
+    {
+      name: 'past failed builds',
+      context: { skipFailedBuilds: true },
+      minimumVersion: SKIP_FAILED_BUILDS_MIN_COANA_VERSION,
+    },
+    {
+      name: 'offline and past failed builds',
+      context: { disableDependencyDownloads: true, skipFailedBuilds: true },
+      minimumVersion: SKIP_FAILED_BUILDS_MIN_COANA_VERSION,
+    },
+  ])(
+    'lists and generates $name on the Coana that supports it',
+    async ({ context, minimumVersion }) => {
       coanaAnswers({ projects: [], status: 'listed' })
       await listBuildProjects({ ...listArgs, context, cwd })
       coanaAnswers({
@@ -534,7 +588,7 @@ describe('listBuildProjects', () => {
       await runManifestFacts({ ...baseArgs, context, cwd, staged: true })
       for (const { args } of calls) {
         expect(args.includes('--disable-dependency-downloads')).toBe(
-          disableDependencyDownloads,
+          !!context.disableDependencyDownloads,
         )
       }
       for (const { 2: options } of vi.mocked(spawnCoana).mock.calls) {

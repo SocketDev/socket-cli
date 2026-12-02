@@ -25,6 +25,7 @@ import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import {
   DSI_SETUP_COMMAND,
   createSocketFactsWorkDir,
+  generateManifestFacts,
   keepFacts,
   readsReachabilitySettings,
   rootBuildTime,
@@ -45,9 +46,11 @@ import type { ResolvedBuildRootSettings } from './build-root-config.mts'
 import type { BuildRoot, Membership } from './discover-manifest-roots.mts'
 import type { LoadedBuild } from './load-build.mts'
 import type {
+  BuildFailure,
   BuildOptionHints,
   BuildTimeout,
   CommandHints,
+  FailedBuildProject,
   RunManifestFactsOutcome,
   RunManifestFactsResult,
   SocketFactsContext,
@@ -74,11 +77,17 @@ export type RecursiveManifestOutcomeStatus =
   | 'skippedDisabled'
 
 export type RecursiveManifestOutcome = BuildRoot & {
+  // Of an aborted root: the failed build root that held it back.
+  abortedBy?: string | undefined
   // The facts file of a run that was dropped, which no kept run wrote: it holds
   // no kept build's facts, so it must not be collected.
   discardedFactsPath?: string | undefined
   ecosystem: BuildTool
   factsPath?: string | undefined
+  // Of a failed root: why, where Coana said, and whether the run went on
+  // without it.
+  reason?: string | undefined
+  skipped?: boolean | undefined
   status: RecursiveManifestOutcomeStatus
 }
 
@@ -146,6 +155,17 @@ type Run = Candidate & {
 
 // A build skipped by its own `builds` entry, loaded to skip what it loads.
 type Load = Candidate & LoadedBuild
+
+// What a failed build holds back of the builds not yet run. `members`: the
+// builds its tool read, and those in or under a project whose modules it
+// could not read, but builds of their own. `directory`: everything in or
+// under its directory, when the run does not go on past it or nothing tells
+// what its tool read; going on past it, builds of their own still run.
+type HeldBack =
+  | { by: 'directory' }
+  | { by: 'members'; membership: Membership; unknownDirs: string[] }
+
+type Failed = { failure: BuildFailure; held: HeldBack }
 
 type WalkContext = {
   buildTimeout: BuildTimeout | undefined
@@ -356,6 +376,20 @@ async function walkTool(
   const runs = new Map<number, Run>()
   const loads = new Map<number, Load>()
   const failures: Candidate[] = []
+  const failed = new Map<number, Failed>()
+  const skipped = !!ctx.context.skipFailedBuilds
+  const fail = async (candidate: Candidate, failure: BuildFailure) => {
+    failures.push(candidate)
+    failed.set(candidate.index, {
+      failure,
+      held:
+        skipped &&
+        failure.blame === 'build' &&
+        failure.projects !== 'unreported'
+          ? await heldMembers(failure.projects, ctx.realCwd)
+          : { by: 'directory' },
+    })
+  }
 
   // Drops, latest first, each run the others or the skipped builds cover
   // while every run dropped before stays covered.
@@ -448,11 +482,27 @@ async function walkTool(
     }
     uncoveredFailures = stillFailed
   }
-  const isAborted = (candidate: Candidate) =>
-    uncoveredFailures.some(
-      failure =>
-        failure !== candidate &&
-        isPathInside(failure.root.dir, candidate.root.dir),
+  // Going on past a failed build, a build of its own still runs: only running
+  // it tells whether the failed build would have loaded all it loads. A build
+  // loading the build of its ancestor loads that build.
+  const holds = (failure: Candidate, candidate: Candidate): boolean => {
+    const { held } = failed.get(failure.index)!
+    if (held.by === 'directory') {
+      return (
+        !(skipped && candidate.marker) &&
+        isPathInside(failure.root.dir, candidate.root.dir)
+      )
+    }
+    return (
+      !candidate.marker &&
+      (isBuildRootCovered(held.membership, ecosystem, candidate.root) ||
+        held.unknownDirs.some(dir => isPathInside(dir, candidate.root.dir)) ||
+        ancestorBuild[candidate.index] === failure)
+    )
+  }
+  const heldBackBy = (candidate: Candidate): Candidate | undefined =>
+    uncoveredFailures.find(
+      failure => failure !== candidate && holds(failure, candidate),
     )
 
   for (;;) {
@@ -465,7 +515,7 @@ async function walkTool(
         runs.has(index) ||
         loads.has(index) ||
         failures.includes(candidate) ||
-        isAborted(candidate) ||
+        heldBackBy(candidate) ||
         isCheaplyCovered(coverage, candidate) ||
         isCheaplyCovered(skippedCoverage, candidate) ||
         skipOf(candidate) === 'skip' ||
@@ -492,20 +542,21 @@ async function walkTool(
         loads.set(next.index, { ...next, ...loaded })
         unsettled = true
       } else {
-        failures.push(next)
-        logger.fail(
-          `Could not load ${buildRootPath(next.root)} to tell which builds to skip with it (${why}). Fix its settings, or skip its whole directory instead, with \`${DSI_SETUP_COMMAND}\`.`,
-        )
+        const reason = `Could not load ${buildRootPath(next.root)} to tell which builds to skip with it (${why}). Fix its settings, or skip its whole directory instead, with \`${DSI_SETUP_COMMAND}\`.`
+        logger.fail(reason)
+        // eslint-disable-next-line no-await-in-loop
+        await fail(next, { blame: 'other', reason })
       }
       continue
     }
     // eslint-disable-next-line no-await-in-loop
     const run = await runCandidate(ctx, next, optionsFor(next))
-    if (run) {
+    if ('failure' in run) {
+      // eslint-disable-next-line no-await-in-loop
+      await fail(next, run.failure)
+    } else {
       runs.set(next.index, run)
       unsettled = true
-    } else {
-      failures.push(next)
     }
   }
 
@@ -583,6 +634,15 @@ async function walkTool(
     } else if (failures.includes(candidate)) {
       if (uncoveredFailures.includes(candidate)) {
         status = 'failed'
+        const { failure } = failed.get(index)!
+        outcomes.push({
+          ...root,
+          ecosystem,
+          reason: failure.reason,
+          skipped,
+          status,
+        })
+        continue
       } else {
         // eslint-disable-next-line no-await-in-loop
         const loader = await loaderOf(candidate)
@@ -599,8 +659,14 @@ async function walkTool(
       // eslint-disable-next-line no-await-in-loop
     } else if (await isCovered(skippedCoverage, candidate)) {
       status = 'skippedDisabled'
-    } else if (isAborted(candidate)) {
-      status = 'aborted'
+    } else if (heldBackBy(candidate)) {
+      outcomes.push({
+        ...root,
+        abortedBy: buildRootPath(heldBackBy(candidate)!.root),
+        ecosystem,
+        status: 'aborted',
+      })
+      continue
     } else if (skipOf(candidate)) {
       status = 'skippedDisabled'
     } else {
@@ -622,15 +688,22 @@ async function walkTool(
   }
 
   for (const failure of uncoveredFailures) {
-    const aborted = candidates.filter(
-      candidate =>
-        isAborted(candidate) &&
-        !failures.includes(candidate) &&
-        isPathInside(failure.root.dir, candidate.root.dir),
-    )
-    if (aborted.length) {
+    const path = buildRootPath(failure.root)
+    const aborted = outcomes.filter(o => o.abortedBy === path)
+    const { held } = failed.get(failure.index)!
+    const list = aborted.map(o => `\n  - ${buildRootPath(o)}`).join('')
+    if (skipped) {
+      const heldBack = !aborted.length
+        ? '. '
+        : held.by === 'members'
+          ? `, and the ${aborted.length} build root(s) that are its modules or that its build tool could not tell apart from them:${list}\n`
+          : `, and the ${aborted.length} build root(s) in or under ${displayPath(failure.root.dir)}, which cannot be told apart from its modules:${list}\n`
       logger.warn(
-        `Not building ${aborted.length} ${ecosystem} build root(s) in or under ${displayPath(failure.root.dir)}: ${buildRootPath(failure.root)} failed, and without it they cannot be told apart from its modules.`,
+        `Leaving out ${path} (${ecosystem}), whose build failed${heldBack}No build tool resolved ${aborted.length ? 'them' : 'it'}, so a scan reads ${aborted.length ? 'their' : 'its'} manifest files as it does without --dynamic-sbom-inference.`,
+      )
+    } else if (aborted.length) {
+      logger.warn(
+        `Not building ${aborted.length} ${ecosystem} build root(s) in or under ${displayPath(failure.root.dir)}: ${path} failed, and without it they cannot be told apart from its modules.`,
       )
     }
   }
@@ -676,17 +749,33 @@ function runOptions(
   }
 }
 
+async function heldMembers(
+  projects: readonly FailedBuildProject[],
+  scanRoot: string,
+): Promise<HeldBack> {
+  return {
+    by: 'members',
+    membership: await membershipOf(projects, scanRoot),
+    unknownDirs: await Promise.all(
+      projects
+        .filter(p => p.modules === 'unknown')
+        .map(p => realpathOrResolved(p.dir)),
+    ),
+  }
+}
+
 async function runCandidate(
   ctx: WalkContext,
   candidate: Candidate,
   options: SocketFactsRunOptions,
-): Promise<Run | undefined> {
+): Promise<Run | { failure: BuildFailure }> {
   // A run a later build turns out to cover is dropped before its facts are
   // placed.
-  const result = await runManifestFacts({ ...options, staged: true })
-  if (result === null) {
-    return undefined
+  const run = await generateManifestFacts({ ...options, staged: true })
+  if (run.status === 'failed') {
+    return { failure: run.failure }
   }
+  const result = run.status === 'generated' ? run.facts : undefined
   return {
     ...candidate,
     membership: result
@@ -785,7 +874,8 @@ export async function generateRecursiveManifests({
       reachabilityOf(context, tool, resolveSettings(tool, root))
     }
   }
-  // A failure another build excuses leaves the exit code it set.
+  // A failure another build excuses, or the run goes on past, leaves the exit
+  // code it set.
   const exitCodeBefore = process.exitCode
 
   const walk = async (workDir: SocketFactsWorkDir) => {
@@ -813,7 +903,7 @@ export async function generateRecursiveManifests({
         async dir => await walk(await createSocketFactsWorkDir(dir, 'upload')),
       )
 
-  if (!outcomes.some(o => o.status === 'failed')) {
+  if (!outcomes.some(o => o.status === 'failed' && !o.skipped)) {
     process.exitCode = exitCodeBefore
   }
 

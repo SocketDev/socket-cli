@@ -17,6 +17,7 @@ export function makeDynamicSbomInference(
     buildTimeout: undefined,
     ignoreUnresolved: undefined,
     purlTypes: ['maven', 'nuget'],
+    skipFailedBuilds: false,
     ...overrides,
   }
 }

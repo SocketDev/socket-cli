@@ -38,6 +38,7 @@ describe('socket manifest dynamic-sbom-inference', async () => {
             --ignore-unresolved  Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting
             --json              Output as JSON
             --markdown          Output as Markdown
+            --skip-failed-builds  Leave out a build root that fails to generate Socket facts, and the build roots it holds back, instead of failing the run. Other build roots, including builds of their own beneath it, are still built.
             --verbose           Print debug messages
 
           Examples
