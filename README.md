@@ -13,6 +13,12 @@ npm install -g socket
 socket --help
 ```
 
+The `-g` flag installs Socket globally. Node version managers such as
+[fnm](https://github.com/Schniz/fnm), [mise](https://mise.jdx.dev/), and
+[nvm](https://github.com/nvm-sh/nvm) can use separate Node installations. If `socket`
+is missing after switching versions, run `npm install -g socket` with that Node
+version active.
+
 ## Usage
 
 ### Commands
