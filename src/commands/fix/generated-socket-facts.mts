@@ -48,6 +48,7 @@ async function restoreAll(backups: Backup[]): Promise<void> {
 // facts files already present are left as they were found. Undefined when no
 // build root was discovered, so the fix runs as without facts.
 export async function generateSocketFactsForFix({
+  buildTimeout,
   context,
   cwd,
   excludePaths,
@@ -81,6 +82,7 @@ export async function generateSocketFactsForFix({
   )
   try {
     const inferred = await runDynamicSbomInference({
+      buildTimeout,
       context: { ...context, workDir },
       cwd,
       excludePaths,

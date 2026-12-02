@@ -1,6 +1,8 @@
 import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
 
+import semver from 'semver'
+
 import { resolveBazelBinary } from './bazel/bin-detect.mts'
 import {
   buildRootPath,
@@ -19,6 +21,7 @@ import { logger } from '../../utils/logger.mts'
 import type { BuildRoot } from './discover-manifest-roots.mts'
 import type { BuildTool } from './scripts/build-tool.mts'
 import type { CResult } from '../../types.mts'
+import type { ResolvedCoana } from '../../utils/coana/release.mts'
 import type { ReachabilitySettings } from '../../utils/socket-json.mts'
 
 export type BuildOption = 'excludeConfigs' | 'ignoreUnresolved' | 'verbose'
@@ -44,6 +47,32 @@ const SOCKET_FACTS_MIN_COANA_VERSION = '15.15.4'
 // The first Coana release whose `generate-socket-facts` takes
 // `--disable-dependency-downloads`.
 const OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION = '15.15.8'
+
+// The first Coana release whose `generate-socket-facts` request takes a build
+// timeout.
+const BUILD_TIMEOUT_MIN_COANA_VERSION = '15.15.10'
+
+// How long all the build tool runs for one build root may take together.
+export type BuildTimeout = {
+  // The option that sets it.
+  flag: string
+  seconds: number
+  // A Coana too old to apply a timeout the user set fails the command; the
+  // default goes only to a Coana that applies it.
+  source: 'default' | 'flag'
+}
+
+// A build root's timeout, and what its Coana runs so far took of it.
+export type RootBuildTime = {
+  spentMs: number
+  timeout: BuildTimeout
+}
+
+export function rootBuildTime(
+  timeout: BuildTimeout | undefined,
+): RootBuildTime | undefined {
+  return timeout && { spentMs: 0, timeout }
+}
 
 export const DSI_SETUP_COMMAND =
   'socket manifest setup --dynamic-sbom-inference'
@@ -137,9 +166,11 @@ type SocketFactsRequest = {
     targets?: string[] | undefined
     verbose: boolean
   }
+  buildTimeout?: { seconds: number; spentMs: number } | undefined
   excludeBase: string
   excludePaths?: string[] | undefined
   hints: Omit<BuildOptionHints, 'flags'> & {
+    buildTimeoutFlag?: string | undefined
     // Reachability scans only: reachability cannot install a dependency that
     // `ignoreUnresolved` lets through, so it must be told to continue too.
     continueOnInstallErrorsFlag?: string | undefined
@@ -195,16 +226,48 @@ async function readResult<T>(
   }
 }
 
+function minimumCoanaVersion(
+  offline: boolean,
+  buildTime: RootBuildTime | undefined,
+): string {
+  return [
+    SOCKET_FACTS_MIN_COANA_VERSION,
+    ...(offline ? [OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION] : []),
+    ...(buildTime?.timeout.source === 'flag'
+      ? [BUILD_TIMEOUT_MIN_COANA_VERSION]
+      : []),
+  ].reduce((a, b) => (semver.gt(b, a) ? b : a))
+}
+
+function requestFor(
+  request: SocketFactsRequest,
+  buildTime: RootBuildTime | undefined,
+  coana: ResolvedCoana,
+): SocketFactsRequest {
+  if (!buildTime || !coana.atLeast(BUILD_TIMEOUT_MIN_COANA_VERSION)) {
+    return request
+  }
+  const { spentMs, timeout } = buildTime
+  return {
+    ...request,
+    buildTimeout: { seconds: timeout.seconds, spentMs },
+    hints: { ...request.hints, buildTimeoutFlag: timeout.flag },
+  }
+}
+
+// Each run for a root draws on the root's build time, which socket-cli counts
+// from when Coana starts, after it is downloaded.
 async function runGenerateSocketFacts<T>(
   request: SocketFactsRequest,
   flags: string[],
   context: SocketFactsContext,
+  buildTime: RootBuildTime | undefined,
 ): Promise<{ message?: string | undefined; result: T | undefined }> {
   const offline = !!context.disableDependencyDownloads
   return await withTmpDir('socket-facts-request-', async tmpDir => {
     const requestFile = path.join(tmpDir, 'request.json')
     const resultFile = path.join(tmpDir, 'result.json')
-    await fs.writeFile(requestFile, JSON.stringify(request), 'utf8')
+    let started: number | undefined
     const spawned = await spawnCoana(
       [
         'generate-socket-facts',
@@ -217,15 +280,25 @@ async function runGenerateSocketFacts<T>(
       ],
       context.orgSlug,
       {
+        async beforeSpawn(coana) {
+          await fs.writeFile(
+            requestFile,
+            JSON.stringify(requestFor(request, buildTime, coana)),
+            'utf8',
+          )
+          started = performance.now()
+        },
         coanaVersion: context.coanaVersion,
-        minimumVersion: offline
-          ? OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION
-          : SOCKET_FACTS_MIN_COANA_VERSION,
+        minimumVersion: minimumCoanaVersion(offline, buildTime),
         // Redirect Coana's logs to stderr to keep the command's stdout
         // machine-readable.
         stdio: ['inherit', 2, 'inherit'],
       },
     )
+    if (buildTime && started !== undefined) {
+      // Coana takes whole milliseconds.
+      buildTime.spentMs += Math.round(performance.now() - started)
+    }
     const { error, result } = await readResult<T>(resultFile)
     const failure = spawned.ok
       ? undefined
@@ -240,6 +313,9 @@ async function runGenerateSocketFacts<T>(
 export type SocketFactsRequestOptions = {
   bin?: string | undefined
   buildOpts: string[]
+  // Shared by every Coana run for the build root; unset, the runs have no
+  // timeout.
+  buildTime?: RootBuildTime | undefined
   cwd: string
   ecosystem: BuildTool
   // The file in `cwd` to build: Maven's POM (unset leaves Maven's default),
@@ -403,6 +479,7 @@ export async function listDotnetSolutionMembers({
         request.data,
         ['--list-members'],
         context,
+        options.buildTime,
       )
       if (result?.status !== 'members') {
         return []
@@ -428,6 +505,7 @@ export async function listBuildProjects({
     request.data,
     ['--list-projects'],
     context,
+    options.buildTime,
   )
   if (!result) {
     logger.fail(
@@ -446,6 +524,7 @@ async function runSocketFactsRequest(
   build: string,
   context: SocketFactsContext,
   staged: boolean,
+  buildTime: RootBuildTime | undefined,
 ): Promise<RunManifestFactsOutcome> {
   const { workDir } = context
   const { message, result } = await runGenerateSocketFacts<SocketFactsResult>(
@@ -456,6 +535,7 @@ async function runSocketFactsRequest(
       ...(workDir ? ['--work-dir', workDir.dir] : []),
     ],
     context,
+    buildTime,
   )
 
   if (!result || result.status === 'failed') {
@@ -516,6 +596,7 @@ export async function runManifestFacts({
     `the ${ecosystem} project at \`${buildRootPath({ dir: cwd, entryFile })}\``,
     context,
     staged,
+    options.buildTime,
   )
 }
 
@@ -560,6 +641,7 @@ export async function runBazelFacts({
     `the Bazel targets ${targets.join(' ')} at \`${dir}\``,
     context,
     false,
+    undefined,
   )
   if (result === undefined) {
     process.exitCode = 1

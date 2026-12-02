@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import semver from 'semver'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../utils/coana/release.mts', () => ({
@@ -12,13 +13,15 @@ import {
   keepFacts,
   listBuildProjects,
   listDotnetSolutionMembers,
+  rootBuildTime,
   runManifestFacts,
 } from './run-manifest-facts.mts'
 import { mavenProject } from '../../../test/socket-facts-projects.mts'
 import { spawnCoana } from '../../utils/coana/release.mts'
 import { logger } from '../../utils/logger.mts'
 
-import type { SocketFactsWorkDir } from './run-manifest-facts.mts'
+import type { BuildTimeout, SocketFactsWorkDir } from './run-manifest-facts.mts'
+import type { ResolvedCoana } from '../../utils/coana/release.mts'
 
 type Call = { args: string[]; request: any }
 
@@ -34,9 +37,18 @@ const baseArgs = {
 
 let cwd = ''
 let calls: Call[] = []
+// The Coana spawnCoana resolves; local, as new as any, unless a test says.
+let coana: ResolvedCoana = { atLeast: () => true }
+let runMs = 0
+
+function coanaRelease(version: string): ResolvedCoana {
+  return { atLeast: minimum => semver.gte(version, minimum) }
+}
 
 function coanaWritesResultFile(text: string | undefined, ok = true): void {
-  vi.mocked(spawnCoana).mockImplementation(async args => {
+  vi.mocked(spawnCoana).mockImplementation(async (args, _org, options) => {
+    await options?.beforeSpawn?.(coana)
+    await new Promise(resolve => setTimeout(resolve, runMs))
     const list = [...args]
     const request = JSON.parse(
       await fs.readFile(list[list.indexOf('--request') + 1]!, 'utf8'),
@@ -63,6 +75,8 @@ beforeEach(async () => {
     await fs.mkdtemp(path.join(tmpdir(), 'run-manifest-facts-')),
   )
   calls = []
+  coana = { atLeast: () => true }
+  runMs = 0
   vi.mocked(spawnCoana).mockReset()
   process.exitCode = undefined
 })
@@ -563,5 +577,118 @@ describe('listBuildProjects', () => {
   it('lists nothing when Coana writes an unreadable result', async () => {
     coanaWritesResultFile('')
     expect(await listBuildProjects({ ...listArgs, cwd })).toBeUndefined()
+  })
+})
+
+function timeout(source: BuildTimeout['source'], seconds = 3600): BuildTimeout {
+  return { flag: '--build-timeout', seconds, source }
+}
+
+function listSharedMembers(cwd: string, seconds: number) {
+  return listDotnetSolutionMembers({
+    buildOpts: [],
+    buildTime: rootBuildTime(timeout('default', seconds)),
+    cwd,
+    entryFile: 'Shared.sln',
+  })
+}
+
+describe('build timeout', () => {
+  const SENT = {
+    buildTimeout: { seconds: 3600, spentMs: 0 },
+    buildTimeoutFlag: '--build-timeout',
+  }
+
+  it.for([
+    {
+      name: 'the default to a Coana that applies it',
+      buildTimeout: timeout('default'),
+      offline: false,
+      runs: '15.15.10',
+      minimumVersion: '15.15.4',
+      sent: SENT,
+    },
+    {
+      name: 'no default to an older Coana',
+      buildTimeout: timeout('default'),
+      offline: false,
+      runs: '15.15.9',
+      minimumVersion: '15.15.4',
+      sent: undefined,
+    },
+    {
+      name: 'a timeout the user set, which needs a Coana that applies it',
+      buildTimeout: timeout('flag'),
+      offline: false,
+      runs: '15.15.10',
+      minimumVersion: '15.15.10',
+      sent: SENT,
+    },
+    {
+      name: 'a timeout the user set, offline too',
+      buildTimeout: timeout('flag'),
+      offline: true,
+      runs: '15.15.10',
+      minimumVersion: '15.15.10',
+      sent: SENT,
+    },
+    {
+      name: 'the default, offline',
+      buildTimeout: timeout('default'),
+      offline: true,
+      runs: '15.15.9',
+      minimumVersion: '15.15.8',
+      sent: undefined,
+    },
+    {
+      name: 'nothing without a timeout',
+      buildTimeout: undefined,
+      offline: false,
+      runs: '15.15.10',
+      minimumVersion: '15.15.4',
+      sent: undefined,
+    },
+  ])(
+    'sends $name',
+    async ({ buildTimeout, minimumVersion, offline, runs, sent }) => {
+      coana = coanaRelease(runs)
+      coanaAnswers({ status: 'empty' })
+      await runManifestFacts({
+        ...baseArgs,
+        buildTime: rootBuildTime(buildTimeout),
+        context: { disableDependencyDownloads: offline },
+        cwd,
+      })
+      const { request } = calls[0]!
+      expect(request.buildTimeout).toEqual(sent?.buildTimeout)
+      expect(request.hints.buildTimeoutFlag).toEqual(sent?.buildTimeoutFlag)
+      expect(vi.mocked(spawnCoana).mock.calls[0]![2]?.minimumVersion).toBe(
+        minimumVersion,
+      )
+    },
+  )
+
+  it("charges every Coana run for a root to the root's one timeout", async () => {
+    const buildTime = rootBuildTime(timeout('default'))
+    const members = { buildOpts: [], buildTime, cwd, entryFile: 'App.sln' }
+    runMs = 50
+    coanaAnswers({ members: ['/r/A/A.csproj'], status: 'members' })
+    await listDotnetSolutionMembers(members)
+    coanaAnswers({ status: 'empty' })
+    await runManifestFacts({ ...members, buildTime, ecosystem: 'dotnet' })
+    const { 0: listing, 1: generation } = calls.map(
+      c => c.request.buildTimeout.spentMs,
+    )
+    expect(listing).toBe(0)
+    expect(generation).toBeGreaterThanOrEqual(50)
+    expect(buildTime!.spentMs).toBeGreaterThanOrEqual(generation + 50)
+    expect(Number.isInteger(buildTime!.spentMs)).toBe(true)
+  })
+
+  it("lists a solution's members once, whichever root's timeout the listing ran in", async () => {
+    coanaAnswers({ members: ['/r/A/A.csproj'], status: 'members' })
+    expect(await listSharedMembers(cwd, 3600)).toEqual(['/r/A/A.csproj'])
+    expect(await listSharedMembers(cwd, 300)).toEqual(['/r/A/A.csproj'])
+    expect(spawnCoana).toHaveBeenCalledOnce()
   })
 })

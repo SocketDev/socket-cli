@@ -71,6 +71,7 @@ function checkFactsForCoana(
 // build root of the selected ecosystems under `cwd`. Without a work dir, the
 // facts are only uploaded.
 export async function runDynamicSbomInference({
+  buildTimeout,
   context,
   cwd,
   excludePaths,
@@ -84,6 +85,7 @@ export async function runDynamicSbomInference({
   hints: CommandHints
 }): Promise<DynamicSbomInferenceResult> {
   const outcomes = await generateRecursiveManifests({
+    buildTimeout,
     context,
     cwd,
     excludePaths,

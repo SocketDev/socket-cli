@@ -71,7 +71,12 @@ type CoanaComponent = {
 
 type CoanaDownload = { ok: true } | { ok: false; status: number }
 
+// The Coana about to run. A local one counts as new enough for anything.
+export type ResolvedCoana = { atLeast: (version: string) => boolean }
+
 type CoanaSpawnOptions = {
+  // Prepares what the command passes by what the Coana that runs it reads.
+  beforeSpawn?: ((coana: ResolvedCoana) => Promise<void>) | undefined
   coanaVersion?: string | undefined
   cwd?: string | URL | undefined
   env?: Record<string, string | undefined> | undefined
@@ -447,6 +452,7 @@ export async function spawnCoana(
   options?: CoanaSpawnOptions | undefined,
 ): Promise<CResult<string>> {
   const {
+    beforeSpawn,
     coanaVersion,
     cwd,
     env: spawnEnv,
@@ -506,6 +512,7 @@ export async function spawnCoana(
   }
 
   let scriptPath = localPath
+  let coana: ResolvedCoana = { atLeast: () => true }
   if (!scriptPath) {
     const coanaDir = await getCoanaCliDir(
       coanaVersion || COANA_CLI_VERSION,
@@ -525,7 +532,9 @@ export async function spawnCoana(
       }
     }
     scriptPath = coanaCliWrapperPath(dir)
+    coana = { atLeast: minimum => semver.gte(version, minimum) }
   }
+  await beforeSpawn?.(coana)
 
   // A local path may name a native binary.
   const isBinary = !scriptPath.endsWith('.js') && !scriptPath.endsWith('.mjs')
