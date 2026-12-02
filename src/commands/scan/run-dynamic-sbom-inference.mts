@@ -30,8 +30,9 @@ export type DynamicSbomInferenceResult = {
   // Facts files of dropped runs, which the scan must not collect.
   discardedFactsPaths: string[]
   // Each discovered build root's purl type, generated or not: Coana takes
-  // these types' artifacts only from facts files.
-  factsOnlyTypes: FactsOnlyTypes
+  // these types' artifacts only from facts files. Undefined when no build
+  // root was discovered.
+  factsOnlyTypes: FactsOnlyTypes | undefined
   factsPaths: string[]
 }
 
@@ -93,18 +94,17 @@ export async function runDynamicSbomInference({
   const factsOnlyTypes = [
     ...new Set(outcomes.map(o => PURL_TYPE_BY_TOOL[o.ecosystem])),
   ]
-  // No candidates discovered at all (distinct from candidates that were found
-  // but produced no generated facts - empty/skippedDisabled are already warned
-  // about elsewhere and are not this kind of mistake).
+  // A repository without such builds is scanned as without the flag, so the
+  // flag can be passed to every repository.
   if (!isFactsOnlyTypes(factsOnlyTypes)) {
-    throw new InputError(
-      [
-        `No ${joinOr(buildToolLabelsFor(purlTypes))} build root was found.`,
-        '',
-        '- Select other ecosystems with --dynamic-sbom-inference-ecosystems, or remove --dynamic-sbom-inference.',
-        '- Make sure to run it from the correct dir (use --cwd to target another dir).',
-      ].join('\n'),
+    logger.info(
+      `No ${joinOr(buildToolLabelsFor(purlTypes))} build root was found, so no Socket facts were generated.`,
     )
+    return {
+      discardedFactsPaths: [],
+      factsOnlyTypes: undefined,
+      factsPaths: [],
+    }
   }
   // Fail loud rather than silently proceed with a partial multi-root result:
   // matches handleManifestDynamicSbomInference's own check.

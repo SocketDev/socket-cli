@@ -163,6 +163,22 @@ describe('socket fix --dynamic-sbom-inference', () => {
     expect(generated.remove).toHaveBeenCalledTimes(1)
   })
 
+  it('runs Coana as without the flag when no build root was found', async () => {
+    mockGenerateSocketFactsForFix.mockResolvedValue(undefined)
+
+    const result = await coanaFix(baseConfig)
+
+    expect(result.ok).toBe(true)
+    const args = coanaCalls('compute-fixes-and-upgrade-purls')[0]!
+    expect(args).not.toContain('--use-only-socket-facts-artifacts')
+    expect(args).not.toContain('--socket-facts-sidecar')
+    expect(uploadManifestFiles).toHaveBeenCalledWith(
+      'test-org',
+      ['/test/cwd/app/build.gradle'],
+      { pathsRelativeTo: '/test/cwd' },
+    )
+  })
+
   it('discovers vulnerabilities only through the generated facts', async () => {
     mockSpawnCoana.mockImplementation(async (args: string[]) => {
       if (args[0] === 'find-vulnerabilities') {

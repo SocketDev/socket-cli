@@ -480,20 +480,19 @@ describe('handleCreateNewScan excludePaths', () => {
     expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
   })
 
-  it('aborts when --dynamic-sbom-inference finds no build root', async () => {
+  it('scans without facts when --dynamic-sbom-inference finds no build root', async () => {
     mockGenerateRecursiveManifests.mockResolvedValueOnce([])
 
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
     config.reach.dynamicSbomInference = ['maven', 'nuget']
 
-    await expect(handleCreateNewScan(config)).rejects.toThrow(
-      /No .NET, Gradle, Maven, or sbt build root was found/,
-    )
-    expect(mockGetPackageFilesForScan).not.toHaveBeenCalled()
-    expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+    await handleCreateNewScan(config)
+
+    expect(mockGetPackageFilesForScan).toHaveBeenCalled()
+    expect(mockFetchCreateOrgFullScan).toHaveBeenCalled()
   })
 
-  it('does not abort when build roots were found but none generated facts (empty/skippedDisabled), unlike genuinely finding none', async () => {
+  it('does not abort when build roots were found but none generated facts (empty/skippedDisabled)', async () => {
     mockGenerateRecursiveManifests.mockResolvedValueOnce([
       { dir: '/repo/service-a', ecosystem: 'maven', status: 'empty' },
       { dir: '/repo/service-b', ecosystem: 'maven', status: 'skippedDisabled' },
