@@ -20,6 +20,11 @@ scan when the base commit or file patterns are unavailable, the checkout is
 dirty, symlinks or submodules make the inputs uncertain, no supported manifests are discoverable, or auto-manifest generation is
 enabled.
 
+Use `--json-format python-v1` to emit a versioned, Python-compatible diff
+payload for pull request comparisons. The selector returns a usage error before
+scanning when the run is not in a pull request, because no diff can be
+calculated. See [scan diff](scan-diff.md) for fields and status meanings.
+
 On GitHub pull request runs, pass a GitHub token with pull request write
 permission in `SOCKET_CLI_GITHUB_TOKEN`, `GITHUB_TOKEN`, or `GH_TOKEN`. The
 command posts an overview and a security findings comment, and updates them on

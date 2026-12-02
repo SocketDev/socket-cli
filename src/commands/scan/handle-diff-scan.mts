@@ -2,6 +2,7 @@ import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 
+import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { OutputKind } from '../../types.mts'
 
 export async function handleDiffScan({
@@ -11,6 +12,8 @@ export async function handleDiffScan({
   id2,
   orgSlug,
   outputKind,
+  pythonJsonContext = {},
+  pythonJsonFormat = false,
   strictBlocking,
 }: {
   depth: number
@@ -20,6 +23,8 @@ export async function handleDiffScan({
   orgSlug: string
   outputKind: OutputKind
   strictBlocking: boolean
+  pythonJsonFormat?: boolean | undefined
+  pythonJsonContext?: PythonDiffJsonContext | undefined
 }): Promise<void> {
   const data = await fetchDiffScan({
     id1,
@@ -32,6 +37,8 @@ export async function handleDiffScan({
     file,
     outputKind,
     strictBlocking,
+    pythonJsonFormat,
+    pythonJsonContext,
   })
 }
 
@@ -41,6 +48,8 @@ export async function handlePrDiffScan({
   onDiffReport,
   orgSlug,
   outputKind,
+  pythonJsonContext = {},
+  pythonJsonFormat = false,
 }: {
   id1: string
   id2: string
@@ -56,6 +65,8 @@ export async function handlePrDiffScan({
     | undefined
   orgSlug: string
   outputKind: OutputKind
+  pythonJsonFormat?: boolean | undefined
+  pythonJsonContext?: PythonDiffJsonContext | undefined
 }): Promise<void> {
   const result = await fetchDiffScan({ id1, id2, orgSlug })
   await outputDiffScan(result, {
@@ -63,6 +74,8 @@ export async function handlePrDiffScan({
     file: '',
     outputKind,
     strictBlocking: false,
+    pythonJsonFormat,
+    pythonJsonContext,
   })
   if (result.ok) {
     await onDiffReport?.(

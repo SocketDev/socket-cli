@@ -18,6 +18,7 @@ import {
 import constants from '../../constants.mts'
 import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
+import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import {
   compressSocketFactsForUpload,
   isFactsOnlyTypes,
@@ -42,6 +43,7 @@ import {
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
+import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
@@ -115,6 +117,8 @@ export type HandleCreateNewScanConfig = {
         },
       ) => Promise<void>)
     | undefined
+  pythonJsonFormat?: boolean | undefined
+  pythonJsonContext?: PythonDiffJsonContext | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -196,6 +200,8 @@ async function createNewScan(
     outputKind,
     pendingHead,
     pullRequest,
+    pythonJsonContext,
+    pythonJsonFormat = false,
     reach: requestedReach,
     readOnly,
     repoName,
@@ -350,6 +356,8 @@ async function createNewScan(
         failureKind: 'api',
         interactive,
         outputKind,
+        pythonJsonFormat,
+        pythonJsonContext,
       })
       return
     }
@@ -391,15 +399,25 @@ async function createNewScan(
       `Found ${packagePaths.length} ${pluralize('file', packagePaths.length)} to include in scan.`,
     )
 
-    const wasValidInput = checkCommandInput(outputKind, {
+    const inputFailure = {
       nook: true,
       test: packagePaths.length > 0,
       fail: `found no eligible files to scan. See supported manifest files at ${socketDocsLink('/docs/manifest-file-detection-in-socket', 'docs.socket.dev')}`,
       message:
         'TARGET (file/dir) must contain matching / supported file types for a scan',
-    })
+    }
+    const wasValidInput = pythonJsonFormat
+      ? inputFailure.test
+      : checkCommandInput(outputKind, inputFailure)
     if (!wasValidInput) {
       debugFn('warn', 'No eligible files found to scan')
+      if (pythonJsonFormat) {
+        await outputCreateNewScan(
+          { ok: false, message: 'Input error', cause: inputFailure.fail },
+          { outputKind, pythonJsonFormat, pythonJsonContext },
+        )
+        setCiExitCode('usage')
+      }
       return
     }
 
@@ -464,7 +482,12 @@ async function createNewScan(
             `Reachability analysis failed: ${reachResult.message}${reachResult.cause ? ` — ${reachResult.cause}` : ''}. Falling back to a regular SCA scan without reachability results.`,
           )
         } else {
-          await outputCreateNewScan(reachResult, { interactive, outputKind })
+          await outputCreateNewScan(reachResult, {
+            interactive,
+            outputKind,
+            pythonJsonFormat,
+            pythonJsonContext,
+          })
           return
         }
       } else {
@@ -579,6 +602,8 @@ async function createNewScan(
             onDiffReport,
             orgSlug,
             outputKind,
+            pythonJsonFormat,
+            pythonJsonContext,
           })
         } else {
           await handleScanReport({
@@ -604,6 +629,8 @@ async function createNewScan(
             failureKind: 'api',
             interactive,
             outputKind,
+            pythonJsonFormat,
+            pythonJsonContext,
             reachabilityFallback,
           },
         )
@@ -615,6 +642,8 @@ async function createNewScan(
         failureKind: 'api',
         interactive,
         outputKind,
+        pythonJsonFormat,
+        pythonJsonContext,
         reachabilityFallback,
       })
     }

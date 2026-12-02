@@ -27,11 +27,64 @@ import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
+import {
+  createPythonDiffJsonFailure,
+  createSkippedPythonDiffJson,
+  createUnsupportedPythonDiffJson,
+} from '../scan/python-diff-json.mts'
 
-export async function handleCi(autoManifest: boolean): Promise<void> {
-  const pullRequestContext = await detectCiPullRequestContext()
+import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
+
+export async function handleCi(
+  autoManifest: boolean,
+  pythonJsonFormat = false,
+): Promise<void> {
   debugFn('notice', 'Starting CI scan')
-  debugDir('inspect', { autoManifest })
+  debugDir('inspect', { autoManifest, pythonJsonFormat })
+
+  const pullRequestContext = await detectCiPullRequestContext()
+  const { number: pullRequest } = pullRequestContext
+  const cwd = process.cwd()
+  const pythonJsonContext = {
+    repo:
+      pullRequestContext.provider === 'github'
+        ? constants.ENV.GITHUB_REPOSITORY || null
+        : pullRequestContext.provider === 'gitlab'
+          ? process.env['CI_PROJECT_PATH'] || null
+          : pullRequestContext.provider === 'azure'
+            ? process.env['BUILD_REPOSITORY_NAME'] || null
+            : null,
+    branch:
+      pullRequestContext.provider === 'github'
+        ? process.env['GITHUB_HEAD_REF'] || null
+        : pullRequestContext.provider === 'gitlab'
+          ? process.env['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] || null
+          : pullRequestContext.provider === 'azure'
+            ? (process.env['SYSTEM_PULLREQUEST_SOURCEBRANCH'] || '').replace(
+                /^refs\/heads\//u,
+                '',
+              ) || null
+            : null,
+    commitSha:
+      pullRequestContext.provider === 'github'
+        ? process.env['GITHUB_SHA'] || null
+        : pullRequestContext.provider === 'gitlab'
+          ? process.env['CI_COMMIT_SHA'] || null
+          : pullRequestContext.provider === 'azure'
+            ? process.env['BUILD_SOURCEVERSION'] || null
+            : null,
+  }
+  if (pythonJsonFormat && !pullRequest) {
+    setCiExitCode('usage')
+    logger.log(
+      `${JSON.stringify(
+        createUnsupportedPythonDiffJson(pythonJsonContext),
+        null,
+        2,
+      )}\n`,
+    )
+    return
+  }
 
   const orgSlugCResult = await getDefaultOrgSlug()
   if (!orgSlugCResult.ok) {
@@ -39,7 +92,19 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
     debugDir('inspect', { orgSlugCResult })
     setCiExitCode('api', orgSlugCResult.code ?? 1)
     // Always assume json mode.
-    logger.log(serializeResultJson(orgSlugCResult))
+    logger.log(
+      pythonJsonFormat
+        ? `${JSON.stringify(
+            createPythonDiffJsonFailure(
+              orgSlugCResult.message,
+              orgSlugCResult.cause,
+              pythonJsonContext,
+            ),
+            null,
+            2,
+          )}\n`
+        : serializeResultJson(orgSlugCResult),
+    )
     await reportGitLabCommitStatusFailure(
       pullRequestContext,
       'Socket API unavailable; scan did not complete',
@@ -48,7 +113,6 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
   }
 
   const orgSlug = orgSlugCResult.data
-  const cwd = process.cwd()
 
   // Only skip when a clean checkout and an authoritative supported-file list
   // prove this PR has no dependency manifest changes. Auto-manifest generation
@@ -80,11 +144,13 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
           if (await hasTrackedManifestInputs(cwd, discoveredFiles)) {
             logger.log(
               `${JSON.stringify(
-                {
-                  ok: true,
-                  skipped: true,
-                  reason: 'no-manifest-changes',
-                },
+                pythonJsonFormat
+                  ? createSkippedPythonDiffJson(pythonJsonContext)
+                  : {
+                      ok: true,
+                      skipped: true,
+                      reason: 'no-manifest-changes',
+                    },
                 null,
                 2,
               )}\n`,
@@ -109,6 +175,8 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
       autoManifest,
       branchName,
       cwd,
+      pythonJsonContext,
+      pythonJsonFormat,
       onDiffOutcome,
       orgSlug,
       pullRequestContext,
@@ -121,6 +189,8 @@ async function runCiScan({
   autoManifest,
   branchName,
   cwd,
+  pythonJsonContext,
+  pythonJsonFormat,
   onDiffOutcome,
   orgSlug,
   pullRequestContext,
@@ -129,6 +199,8 @@ async function runCiScan({
   autoManifest: boolean
   branchName: string
   cwd: string
+  pythonJsonContext: PythonDiffJsonContext
+  pythonJsonFormat: boolean
   onDiffOutcome: (outcome: {
     blocking: boolean
     incomplete: boolean
@@ -150,7 +222,19 @@ async function runCiScan({
     })
     if (!baselineCResult.ok) {
       process.exitCode = baselineCResult.code ?? 1
-      logger.log(serializeResultJson(baselineCResult))
+      logger.log(
+        pythonJsonFormat
+          ? `${JSON.stringify(
+              createPythonDiffJsonFailure(
+                baselineCResult.message,
+                baselineCResult.cause,
+                pythonJsonContext,
+              ),
+              null,
+              2,
+            )}\n`
+          : serializeResultJson(baselineCResult),
+      )
       return
     }
     baselineScanId = baselineCResult.data.id
@@ -175,6 +259,8 @@ async function runCiScan({
     interactive: false,
     orgSlug,
     outputKind: 'json',
+    pythonJsonFormat,
+    pythonJsonContext,
     // When 'pendingHead' is true, it requires 'branchName' set and 'tmp' false.
     pendingHead: true,
     pullRequest,

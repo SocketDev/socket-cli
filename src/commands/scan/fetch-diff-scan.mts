@@ -21,6 +21,7 @@ export type DiffScanData = {
     before_full_scan: ExistingDiffScan['before']
     after_full_scan: ExistingDiffScan['after']
     html_url: string | null
+    incomplete?: boolean | undefined
     artifacts: ExistingDiffScan['artifacts']
   }
 }

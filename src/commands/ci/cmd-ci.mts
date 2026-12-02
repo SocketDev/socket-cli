@@ -40,6 +40,11 @@ const config: CliCommandConfig = {
       description:
         'Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.',
     },
+    jsonFormat: {
+      type: 'string',
+      description:
+        'Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).',
+    },
   },
   help: (command, _config) => `
     Usage
@@ -109,5 +114,12 @@ async function run(
     return
   }
 
-  await handleCi(Boolean(cli.flags['autoManifest']))
+  const jsonFormat = String(cli.flags['jsonFormat'] ?? '')
+  if (jsonFormat && jsonFormat !== 'python-v1') {
+    logger.fail('--json-format must be python-v1.')
+    setCiExitCode('usage')
+    return
+  }
+
+  await handleCi(Boolean(cli.flags['autoManifest']), jsonFormat === 'python-v1')
 }

@@ -1,6 +1,10 @@
 import open from 'open'
 import terminalLink from 'terminal-link'
 
+import {
+  type PythonDiffJsonContext,
+  createPythonDiffJsonFailure,
+} from './python-diff-json.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -21,6 +25,8 @@ export type CreateNewScanOptions = {
   failureKind?: 'api' | 'infrastructure' | undefined
   interactive?: boolean | undefined
   outputKind?: OutputKind | undefined
+  pythonJsonFormat?: boolean | undefined
+  pythonJsonContext?: PythonDiffJsonContext | undefined
   // Set when --reach-fallback-to-regular-scan downgraded the run, so machine
   // consumers can tell a degraded scan from a full one.
   reachabilityFallback?: ReachabilityFallback | undefined
@@ -35,6 +41,8 @@ export async function outputCreateNewScan(
     failureKind = 'infrastructure',
     interactive = false,
     outputKind = 'text',
+    pythonJsonContext,
+    pythonJsonFormat = false,
     reachabilityFallback,
     spinner = constants.spinner,
   } = { __proto__: null, ...options } as CreateNewScanOptions
@@ -48,6 +56,25 @@ export async function outputCreateNewScan(
   spinner?.stop()
 
   if (outputKind === 'json') {
+    if (pythonJsonFormat) {
+      const error = result.ok
+        ? createPythonDiffJsonFailure(
+            'Scan comparison could not be completed',
+            'The full scan did not return a usable scan ID.',
+            pythonJsonContext,
+          )
+        : createPythonDiffJsonFailure(
+            result.message,
+            result.cause,
+            pythonJsonContext,
+          )
+      logger.log(`${JSON.stringify(error, null, 2)}\n`)
+      if (wasSpinning) {
+        spinner.start()
+      }
+      return
+    }
+
     const payload: CResult<FullScanResult['data']> & {
       reachabilityFallback?: ReachabilityFallback | undefined
     } = reachabilityFallback ? { ...result, reachabilityFallback } : result

@@ -11,6 +11,7 @@ Guides for Socket CLI commands:
 - [patch](patch/README.md)
 - [ci](ci.md)
 - [`socket scan report`](scan/report.md)
+- [scan diff](scan-diff.md)
 
 Patch subcommands:
 
