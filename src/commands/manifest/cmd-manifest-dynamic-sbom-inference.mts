@@ -37,6 +37,12 @@ const config: CliCommandConfig = {
       description:
         "Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting",
     },
+    skipFailedBuilds: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Leave out a build root that fails to generate Socket facts, and the build roots it holds back, instead of failing the run. Other build roots, including builds of their own beneath it, are still built.',
+    },
     verbose: {
       type: 'boolean',
       default: false,
@@ -89,12 +95,14 @@ async function run(
     ignoreUnresolved,
     json,
     markdown,
+    skipFailedBuilds,
     verbose: verboseFlag,
   } = cli.flags as {
     dryRun: boolean
     ignoreUnresolved: boolean | undefined
     json: boolean
     markdown: boolean
+    skipFailedBuilds: boolean
     verbose: boolean | undefined
   }
   const verbose = !!verboseFlag
@@ -150,6 +158,7 @@ async function run(
     excludePaths,
     ignoreUnresolved,
     outputKind,
+    skipFailedBuilds,
     verbose,
   })
 }

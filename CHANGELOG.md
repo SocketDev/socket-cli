@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Scan many repositories with `--dynamic-sbom-inference` without a `socket.json` in each: `--dynamic-sbom-inference-ignore-unresolved` tolerates unresolved dependencies in every build.
 - `--dynamic-sbom-inference` no longer waits indefinitely on a hung build: a build root whose build tool runs take longer than 3600 seconds in all fails with a message saying so. Set the limit in seconds (e.g. `1800`) with `--dynamic-sbom-inference-build-timeout` on `socket scan create`, `socket scan reach` and `socket fix`, or `--build-timeout` on `socket manifest dynamic-sbom-inference`, and turn it off with `0`. The timeout needs Coana 15.15.10 or newer.
+- Keep `--dynamic-sbom-inference` scans going when a build fails with the new `--dynamic-sbom-inference-skip-failed-builds` option (`--skip-failed-builds` on `socket manifest dynamic-sbom-inference`): the failed build and the modules it would have covered are left out with a warning, their manifest files are scanned as without `--dynamic-sbom-inference`, and every other build root still produces its Socket facts. Skipping failed builds needs Coana 15.15.10 or newer.
 
 ### Changed
 - `--dynamic-sbom-inference` can be passed to every repository: one without a .NET, Gradle, Maven or sbt build is scanned as without the flag instead of failing, and `socket manifest dynamic-sbom-inference` reports that no build root was found and exits successfully.

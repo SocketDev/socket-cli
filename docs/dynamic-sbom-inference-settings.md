@@ -14,7 +14,16 @@ asks the same questions interactively and writes the same files.
    its dependencies, unless another build already loads it. A Maven reactor
    builds its modules, including ones outside its directory such as
    `<module>../core</module>`; a Gradle or sbt build builds its subprojects.
-3. Fails if any build it runs fails, naming the build.
+3. Fails if any build it runs fails, naming the build. With
+   `--dynamic-sbom-inference-skip-failed-builds` (`--skip-failed-builds` on
+   `socket manifest dynamic-sbom-inference`), it instead leaves out a build
+   that fails, with the modules its tool read of it, and goes on. Where the
+   tool could not read a project's modules, or the failure tells nothing of
+   them, it leaves out the builds in or under that directory, except Gradle
+   builds with settings of their own and sbt builds with a `project`
+   directory of their own. No Socket facts are generated for what it leaves
+   out: the scan reads those manifest files as it does without
+   `--dynamic-sbom-inference`, and reachability analysis leaves them out.
 
 Settings tell the build tools how to run each build, and which builds not to
 run.
@@ -120,8 +129,8 @@ modules itself. Settings for such a module are ignored, with a warning.
    | `empty` | Built; nothing to resolve. |
    | `skippedCovered` | Built as part of another build. |
    | `skippedDisabled` | Skipped by a setting, or loaded by a skipped build. |
-   | `failed` | Its build tool failed; the output above it says why. |
-   | `aborted` | Not run because a build in or above its directory failed. |
+   | `failed` | Its build tool failed; `reason` and the output above it say why. `skipped` is true when the run went on without it. |
+   | `aborted` | Not run because a build that may load it failed; `abortedBy` names that build. |
 
 2. For each `failed` build, read the build tool's error and fix the cause in
    the nearest fitting `socket.json`: `javaHome` for a wrong JDK, `bin` for a

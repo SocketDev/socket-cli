@@ -10,6 +10,7 @@ import {
 } from './run-dynamic-sbom-inference.mts'
 import { makeDynamicSbomInference } from '../../../test/reachability-options.mts'
 
+import type { DynamicSbomInference } from './reachability-flags.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 
 const { mockGenerateRecursiveManifests, mockInfo, mockWarn } = vi.hoisted(
@@ -45,16 +46,12 @@ function workDirFor(purpose: Purpose) {
 
 type Purpose = 'fix' | 'reachability' | 'upload'
 
-function run(
-  purpose: Purpose,
-  purlTypes: FactsOnlyTypes = ['maven', 'nuget'],
-  ignoreUnresolved?: boolean | undefined,
-) {
+function run(purpose: Purpose, overrides?: Partial<DynamicSbomInference>) {
   return runDynamicSbomInference({
     context: { ...context, workDir: workDirFor(purpose) },
     cwd: '/repo',
     excludePaths: ['vendor/**'],
-    ...makeDynamicSbomInference({ ignoreUnresolved, purlTypes }),
+    ...makeDynamicSbomInference(overrides),
   })
 }
 
@@ -70,11 +67,12 @@ describe('runDynamicSbomInference', () => {
 
       await run(purpose)
 
+      const { skipFailedBuilds, ...inference } = makeDynamicSbomInference()
       expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith({
-        context: { ...context, workDir: workDirFor(purpose) },
+        context: { ...context, skipFailedBuilds, workDir: workDirFor(purpose) },
         cwd: '/repo',
         excludePaths: ['vendor/**'],
-        ...makeDynamicSbomInference(),
+        ...inference,
         verbose: false,
       })
     },
@@ -85,7 +83,7 @@ describe('runDynamicSbomInference', () => {
     async ignoreUnresolved => {
       mockGenerateRecursiveManifests.mockResolvedValueOnce([generated])
 
-      await run('upload', undefined, ignoreUnresolved)
+      await run('upload', { ignoreUnresolved })
 
       expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
         expect.objectContaining({ ignoreUnresolved }),
@@ -129,7 +127,7 @@ describe('runDynamicSbomInference', () => {
     async ({ message, purlTypes }) => {
       mockGenerateRecursiveManifests.mockResolvedValueOnce([])
 
-      expect(await run('reachability', purlTypes)).toEqual({
+      expect(await run('reachability', purlTypes && { purlTypes })).toEqual({
         discardedFactsPaths: [],
         factsOnlyTypes: undefined,
         factsPaths: [],
@@ -143,13 +141,33 @@ describe('runDynamicSbomInference', () => {
     name: string
     outcomes: object[]
     purlTypes?: FactsOnlyTypes
+    skipFailedBuilds?: boolean
   }>([
     {
-      name: 'a discovered build root failed to generate facts',
+      name: 'a build root failed, naming the option to go on past it',
       outcomes: [
         generated,
-        { dir: '/repo/b', ecosystem: 'maven', status: 'failed' },
+        {
+          dir: '/repo/b',
+          ecosystem: 'maven',
+          skipped: false,
+          status: 'failed',
+        },
       ],
+      error: /--dynamic-sbom-inference-skip-failed-builds/,
+    },
+    {
+      name: 'a build root failed that the run did not go on past',
+      outcomes: [
+        generated,
+        {
+          dir: '/repo/b',
+          ecosystem: 'maven',
+          skipped: false,
+          status: 'failed',
+        },
+      ],
+      skipFailedBuilds: true,
       error: /one or more independent build roots failed/i,
     },
     {
@@ -161,16 +179,32 @@ describe('runDynamicSbomInference', () => {
       error: /Re-enable the builds that socket.json skips/,
     },
     {
+      name: 'every build root failed and was left out, for reachability',
+      outcomes: [
+        { dir: '/repo/a', ecosystem: 'maven', skipped: true, status: 'failed' },
+      ],
+      skipFailedBuilds: true,
+      error: /Fix the build roots that failed/,
+    },
+    {
       name: 'the selected ecosystems produced no facts for reachability',
       outcomes: [{ dir: '/repo/a', ecosystem: 'dotnet', status: 'empty' }],
       purlTypes: ['nuget'],
       error: /select other ecosystems with --dynamic-sbom-inference-ecosystems/,
     },
-  ])('throws when $name', async ({ error, outcomes, purlTypes }) => {
-    mockGenerateRecursiveManifests.mockResolvedValueOnce(outcomes)
+  ])(
+    'throws when $name',
+    async ({ error, outcomes, purlTypes, skipFailedBuilds }) => {
+      mockGenerateRecursiveManifests.mockResolvedValueOnce(outcomes)
 
-    await expect(run('reachability', purlTypes)).rejects.toThrow(error)
-  })
+      await expect(
+        run('reachability', {
+          ...(purlTypes && { purlTypes }),
+          ...(skipFailedBuilds && { skipFailedBuilds }),
+        }),
+      ).rejects.toThrow(error)
+    },
+  )
 
   it.for([
     {
@@ -194,17 +228,31 @@ describe('runDynamicSbomInference', () => {
     },
   )
 
-  it('warns that build roots socket.json skips are left out', async () => {
+  it.for([
+    {
+      name: 'build roots socket.json skips',
+      outcome: { status: 'skippedDisabled' },
+      warning: /leaves out the build roots socket.json skips:/,
+    },
+    {
+      name: 'build roots that failed',
+      outcome: { skipped: true, status: 'failed' },
+      warning:
+        /leaves out the build roots that failed, with those they held back:/,
+    },
+  ])('warns that $name are left out', async ({ outcome, warning }) => {
     mockGenerateRecursiveManifests.mockResolvedValueOnce([
       generated,
-      { dir: '/repo/b', ecosystem: 'maven', status: 'skippedDisabled' },
+      { dir: '/repo/b', ecosystem: 'maven', ...outcome },
     ])
 
-    await run('reachability')
+    const result = await run('reachability', {
+      purlTypes: ['maven'],
+      skipFailedBuilds: true,
+    })
 
-    expect(mockWarn).toHaveBeenCalledWith(
-      expect.stringMatching(/leaves out the build roots socket.json skips/),
-    )
+    expect(result.factsPaths).toEqual([generated.factsPath])
+    expect(mockWarn).toHaveBeenCalledWith(expect.stringMatching(warning))
   })
 })
 
