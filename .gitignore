@@ -369,6 +369,7 @@
 !/src/commands/ci/fetch-default-org-slug.test.mts
 !/src/commands/ci/handle-ci.mts
 !/src/commands/ci/handle-ci.test.mts
+!/src/commands/ci/handle-ci-skip.test.mts
 !/src/commands/ci/detect-ci-pull-request-context.test.mts
 !/src/commands/ci/select-baseline-scan.mts
 !/src/commands/ci/select-baseline-scan.test.mts
@@ -892,6 +893,8 @@
 !/src/commands/ci/publish-gitlab-mr-notes.test.mts
 !/src/commands/ci/publish-pr-comments.mts
 !/src/commands/ci/publish-pr-comments.test.mts
+!/src/commands/ci/skip-unchanged-manifests.mts
+!/src/commands/ci/skip-unchanged-manifests.test.mts
 !/src/utils/glob-content-dedup.test.mts
 !/src/utils/glob.mts
 !/src/utils/glob.test.mts

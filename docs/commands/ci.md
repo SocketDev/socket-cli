@@ -11,6 +11,15 @@ socket ci
 Use `--auto-manifest` to include locally generated manifests for supported
 projects. Run `socket ci --help` for all options.
 
+For pull requests, `socket ci` skips the comparison when a clean checkout has
+an available base commit, at least one supported manifest is discoverable, and
+no supported manifest or lockfile changed in the PR range. The JSON result is
+`{ "ok": true, "skipped": true, "reason": "no-manifest-changes" }` so CI can
+distinguish this successful no-op from a clean scan. The command runs a normal
+scan when the base commit or file patterns are unavailable, the checkout is
+dirty, symlinks or submodules make the inputs uncertain, no supported manifests are discoverable, or auto-manifest generation is
+enabled.
+
 On GitHub pull request runs, pass a GitHub token with pull request write
 permission in `SOCKET_CLI_GITHUB_TOKEN`, `GITHUB_TOKEN`, or `GH_TOKEN`. The
 command posts an overview and a security findings comment, and updates them on
