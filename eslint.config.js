@@ -227,6 +227,7 @@ module.exports = [
             'src/*/*/*.test.mts',
             // Allow paths like src/commands/manifest/bazel/*.test.mts.
             'src/*/*/*/*.test.mts',
+            'test/patches/*.test.mts',
             'test/unit/*.test.mts',
             'test/*.mts',
             'test/src/utils/*.test.mts',

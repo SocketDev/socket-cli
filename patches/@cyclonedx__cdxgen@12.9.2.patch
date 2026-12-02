@@ -1,0 +1,117 @@
+diff --git a/lib/managers/docker.js b/lib/managers/docker.js
+--- a/lib/managers/docker.js
++++ b/lib/managers/docker.js
+@@ -1,6 +1,5 @@
+ import { Buffer } from "node:buffer";
+ import {
+-  createReadStream,
+   lstatSync,
+   readdirSync,
+   readFileSync,
+@@ -8,7 +7,6 @@
+ import { platform as _platform, userInfo as _userInfo, homedir } from "node:os";
+ import { basename, join, resolve, win32 } from "node:path";
+ import process from "node:process";
+-import stream from "node:stream/promises";
+ import { URL } from "node:url";
+ 
+ import { x } from "tar";
+@@ -1481,23 +1479,18 @@
+     return await safeExtractArchive(
+       fullImageName,
+       dir,
+-      async () =>
+-        await stream.pipeline(
+-          createReadStream(fullImageName),
+-          x({
+-            sync: false,
+-            preserveOwner: false,
+-            noMtime: true,
+-            noChmod: true,
+-            strict: !NON_STRICT_TAR_EXTRACT,
+-            C: dir,
+-            portable: true,
+-            unlink: true,
+-            onwarn: handleTarWarning,
+-            onReadEntry: handleAbsolutePath,
+-            filter: tarFilter,
+-          }),
+-        ),
++      () =>
++        x({
++          file: fullImageName,
++          preserveOwner: false,
++          noMtime: true,
++          strict: !NON_STRICT_TAR_EXTRACT,
++          cwd: dir,
++          unlink: true,
++          onwarn: handleTarWarning,
++          onEntry: handleAbsolutePath,
++          filter: tarFilter,
++        }),
+       "untar",
+       {
+         blockedReason:
+@@ -1956,41 +1949,31 @@
+           console.log(`About to export image ${fullImageName} to ${tempDir}`);
+         }
+       }
+-      await stream.pipeline(
+-        client.stream(`images/${fullImageName}/get`),
+-        x({
+-          sync: false,
+-          preserveOwner: false,
+-          noMtime: true,
+-          noChmod: true,
+-          strict: !NON_STRICT_TAR_EXTRACT,
+-          C: tempDir,
+-          portable: true,
+-          unlink: true,
+-          onwarn: handleTarWarning,
+-          onReadEntry: handleAbsolutePath,
+-          filter: tarFilter,
+-        }),
+-      );
++      await x({
++        input: client.stream(`images/${fullImageName}/get`),
++        preserveOwner: false,
++        noMtime: true,
++        strict: !NON_STRICT_TAR_EXTRACT,
++        cwd: tempDir,
++        unlink: true,
++        onwarn: handleTarWarning,
++        onEntry: handleAbsolutePath,
++        filter: tarFilter,
++      });
+     } catch (_err) {
+       if (localData?.Id) {
+         console.log(`Retrying with ${localData.Id}`);
+         try {
+-          await stream.pipeline(
+-            client.stream(`images/${localData.Id}/get`),
+-            x({
+-              sync: true,
+-              preserveOwner: false,
+-              noMtime: true,
+-              noChmod: true,
+-              strict: !NON_STRICT_TAR_EXTRACT,
+-              C: tempDir,
+-              portable: true,
+-              onwarn: handleTarWarning,
+-              onReadEntry: handleAbsolutePath,
+-              filter: tarFilter,
+-            }),
+-          );
++          await x({
++            input: client.stream(`images/${localData.Id}/get`),
++            preserveOwner: false,
++            noMtime: true,
++            strict: !NON_STRICT_TAR_EXTRACT,
++            cwd: tempDir,
++            onwarn: handleTarWarning,
++            onEntry: handleAbsolutePath,
++            filter: tarFilter,
++          });
+         } catch (_err) {
+           // ignore
+         }

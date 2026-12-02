@@ -12,6 +12,7 @@ minimumReleaseAgeExclude:
   - "@vitest/mocker@5.1.1"
   - "@vitest/spy@5.1.1"
   - vitest@5.1.1
+  - tar@8.0.5
 packageExtensions:
   "@actions/cache@6.3.0":
     dependencies:
@@ -75,7 +76,7 @@ overrides:
   "smol-toml": "1.9.1"
   "source-map-js@>=1.0.0 <1.2.2": "1.2.3"
   "string_decoder": "0.10.31"
-  "tar": "7.5.23"
+  "tar": "8.0.5"
   "tiny-colors": "$yoctocolors-cjs"
   "tiny-updater": "3.5.3"
   "typedarray": "npm:@socketregistry/typedarray@^1.0.8"
@@ -85,6 +86,11 @@ overrides:
   "yaml": "2.8.1"
   "yargs-parser": "$yargs-parser"
 patchedDependencies:
+  "@socketregistry/packageurl-js@1.7.0": "patches/@socketregistry__packageurl-js@1.7.0.patch"
+  "@socketsecurity/sdk@4.3.0": "patches/@socketsecurity__sdk@4.3.0.patch"
+  "@cyclonedx/cdxgen@12.9.2": "patches/@cyclonedx__cdxgen@12.9.2.patch"
+  "node-gyp@13.1.0": "patches/node-gyp@13.1.0.patch"
+  "pacote@22.0.1": "patches/pacote@22.0.1.patch"
   "@termless/core@0.11.0": "patches/@termless__core@0.11.0.patch"
   "graceful-fs@4.2.11": "patches/graceful-fs@4.2.11.patch"
   "string_decoder@0.10.31": "patches/string_decoder@0.10.31.patch"

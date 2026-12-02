@@ -25,7 +25,7 @@ gh workflow run publish-npm.yml --ref v1.x \
   -f mode=release-pr -f dry-run=true -f release-lane=v2-rc
 ```
 
-Review the proposed version and changelog output. If the requested task is to
-prepare the release PR, rerun with `dry-run=false`; do not ask again for that
-authorization. Do not dispatch `mode=publish` as part of bump preparation.
+Review the proposed versions and the changelog output for the stable lane,
+when selected. If the requested task is to prepare the release PR, rerun with
+`dry-run=false`; do not ask again for that authorization. Do not dispatch `mode=publish` as part of bump preparation.
 Report the workflow run and resulting PR.

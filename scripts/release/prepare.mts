@@ -25,6 +25,7 @@ import {
   readTaggedPrereleaseVersions,
 } from './history.mts'
 import { readPublishedVersion, readPublishedVersions } from './registry.mts'
+import { requireReleaseLane } from './release-branch.mts'
 import {
   deriveNextVersion,
   maxPrereleaseVersion,
@@ -37,6 +38,7 @@ import { readReleasePolicy } from '../../src/sea/version.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 
+import type { ConventionalCommit } from './version.mts'
 import type { ScriptMeta } from '../lib/run-main.mts'
 
 const rootPath = path.join(
@@ -44,6 +46,8 @@ const rootPath = path.join(
   '..',
   '..',
 )
+
+const STABLE_RELEASE_MAJOR = 1
 
 const VERSION_FIELD_PATTERN = /("version":\s*")[^"]+(")/
 
@@ -127,57 +131,80 @@ function parseArgs(argv: readonly string[]): {
   return { dryRun, releaseAs }
 }
 
+export function prepareStableChangelog(opts: {
+  changelog: string
+  commits: readonly ConventionalCommit[]
+  date: string
+  repositoryUrl?: string | undefined
+  version: string
+}) {
+  const heading = changelogHeading(
+    opts.version,
+    opts.date,
+    repoBaseUrl(opts.repositoryUrl),
+  )
+  return promoteChangelog({
+    changelog: opts.changelog,
+    derivedSection: generateChangelogSection({
+      commits: opts.commits,
+      heading,
+    }),
+    heading,
+  })
+}
+
 async function main(
   argv = process.argv.slice(2),
   root = rootPath,
 ): Promise<void> {
   const { dryRun, releaseAs } = parseArgs(argv)
-  const releaseLane = process.env['SOCKET_CLI_RELEASE_LANE']
-  if (
-    releaseLane &&
-    releaseLane !== 'paired' &&
-    releaseLane !== 'v1.x' &&
-    releaseLane !== 'v2-rc'
-  ) {
-    throw new Error(`Unknown release lane: ${releaseLane}.`)
-  }
-  const releaseMajorValue = releaseLane
-    ? releaseLane === 'v2-rc'
-      ? '2'
-      : '1'
-    : process.env['SOCKET_CLI_RELEASE_MAJOR']
-  const releaseMajor = releaseMajorValue
-    ? Number.parseInt(releaseMajorValue, 10)
-    : undefined
-  if (
-    releaseMajorValue &&
-    (releaseMajor === undefined ||
-      !Number.isInteger(releaseMajor) ||
-      releaseMajor < 1 ||
-      String(releaseMajor) !== releaseMajorValue)
-  ) {
-    throw new Error(
-      `SOCKET_CLI_RELEASE_MAJOR must be a positive integer; received ${releaseMajorValue}`,
-    )
-  }
+  const laneValue = process.env['SOCKET_CLI_RELEASE_LANE']
+  const releaseLane = laneValue ? requireReleaseLane(laneValue) : undefined
   const manifest = readPackageJson(root)
   const releasePolicy = readReleasePolicy(root)
-  if (releaseLane === 'v2-rc' && releasePolicy.mode !== 'prerelease-only') {
-    throw new Error('The v2-rc lane requires a prerelease-only policy.')
-  }
   const manifestVersion = manifest.parsed.version ?? '0.0.0'
+  const prereleasePolicy =
+    releasePolicy.mode === 'prerelease-only' ? releasePolicy : undefined
+  const prereleaseMajor = prereleasePolicy
+    ? Number(prereleasePolicy.versionHint.split('.')[0])
+    : undefined
+
+  let releaseMajor: number | undefined
+  if (releaseLane === 'v2-rc') {
+    if (prereleaseMajor === undefined) {
+      throw new Error('The v2-rc lane requires a prerelease-only policy.')
+    }
+    releaseMajor = prereleaseMajor
+  } else if (releaseLane) {
+    releaseMajor = STABLE_RELEASE_MAJOR
+  } else {
+    const legacyMajor = process.env['SOCKET_CLI_RELEASE_MAJOR']
+    if (legacyMajor) {
+      releaseMajor = Number.parseInt(legacyMajor, 10)
+      if (
+        !Number.isInteger(releaseMajor) ||
+        releaseMajor < 1 ||
+        String(releaseMajor) !== legacyMajor
+      ) {
+        throw new Error(
+          `SOCKET_CLI_RELEASE_MAJOR must be a positive integer; received ${legacyMajor}`,
+        )
+      }
+    }
+  }
+
   const selectedReleaseMajor =
     releaseMajor ?? Number(manifestVersion.split('.')[0])
   const prereleaseTrack =
-    releasePolicy.mode === 'prerelease-only' &&
-    selectedReleaseMajor === Number(releasePolicy.versionHint.split('.')[0])
-      ? releasePolicy
+    releaseLane === 'v2-rc' ||
+    (releaseLane === undefined && selectedReleaseMajor === prereleaseMajor)
+      ? prereleasePolicy
       : undefined
   const pairedTrack =
-    selectedReleaseMajor === 1 &&
-    releaseLane !== 'v1.x' &&
-    releasePolicy.mode === 'prerelease-only'
-      ? releasePolicy
+    !prereleaseTrack &&
+    selectedReleaseMajor === STABLE_RELEASE_MAJOR &&
+    releaseLane !== 'v1.x'
+      ? prereleasePolicy
       : undefined
   const nativeTrack = prereleaseTrack ?? pairedTrack
   const [publishedVersion, publishedVersions, taggedPrereleases] =
@@ -206,7 +233,7 @@ async function main(
     releaseVersionsForLine(
       publishedVersions,
       manifestVersion,
-      prereleaseTrack ? 1 : selectedReleaseMajor,
+      prereleaseTrack ? STABLE_RELEASE_MAJOR : selectedReleaseMajor,
     ),
   )
   const latestStableBaseline = prereleaseTrack
@@ -264,20 +291,22 @@ async function main(
   }
   log(`${derived.base} → ${derived.version} (${derived.reason}).`)
 
-  const repoUrl = repoBaseUrl(
-    typeof manifest.parsed.repository === 'string'
-      ? manifest.parsed.repository
-      : manifest.parsed.repository?.url,
-  )
-  const date = new Date().toISOString().slice(0, 10)
-  const heading = changelogHeading(derived.version, date, repoUrl)
   const changelogPath = path.join(root, 'CHANGELOG.md')
-  const promoted = promoteChangelog({
-    changelog: readFileSync(changelogPath, 'utf8'),
-    derivedSection: generateChangelogSection({ commits, heading }),
-    heading,
-  })
-  log(`changelog section taken from the ${promoted.source} entries.`)
+  const promoted = prereleaseTrack
+    ? undefined
+    : prepareStableChangelog({
+        changelog: readFileSync(changelogPath, 'utf8'),
+        commits,
+        date: new Date().toISOString().slice(0, 10),
+        repositoryUrl:
+          typeof manifest.parsed.repository === 'string'
+            ? manifest.parsed.repository
+            : manifest.parsed.repository?.url,
+        version: derived.version,
+      })
+  if (promoted) {
+    log(`changelog section taken from the ${promoted.source} entries.`)
+  }
 
   const pairedVersion = pairedTrack
     ? nextPrereleaseVersion(pairedTrack, [
@@ -287,22 +316,13 @@ async function main(
         ...taggedPrereleases,
       ])
     : undefined
-  let pairedSection: string | undefined
-  let changelog = promoted.changelog
   let rawManifest =
     prereleaseTrack &&
-    manifestVersion.startsWith('1.') &&
+    manifestVersion.startsWith(`${STABLE_RELEASE_MAJOR}.`) &&
     !manifestVersion.includes('-')
       ? writePairedPrerelease(manifest.raw, derived.version)
       : writeManifestVersion(manifest.raw, derived.version)
   if (pairedVersion) {
-    const nativeHeading = changelogHeading(pairedVersion, date, repoUrl)
-    pairedSection = nativeHeading + promoted.section.slice(heading.length)
-    changelog = promoteChangelog({
-      changelog,
-      derivedSection: pairedSection,
-      heading: nativeHeading,
-    }).changelog
     rawManifest = writePairedPrerelease(rawManifest, pairedVersion)
     log(`paired native prerelease ${pairedVersion}.`)
   }
@@ -313,16 +333,20 @@ async function main(
   }
   if (dryRun) {
     log(`dry run — would release ${derived.version}. Nothing written.`)
-    process.stdout.write(
-      [promoted.section, pairedSection].filter(Boolean).join('\n\n') + '\n',
-    )
+    if (promoted) {
+      process.stdout.write(`${promoted.section}\n`)
+    }
     emitOutputs(outputs)
     return
   }
 
   writeFileSync(path.join(root, 'package.json'), rawManifest)
-  writeFileSync(changelogPath, changelog)
-  log(`wrote ${derived.version} to package.json and CHANGELOG.md.`)
+  if (promoted) {
+    writeFileSync(changelogPath, promoted.changelog)
+  }
+  log(
+    `wrote ${derived.version} to package.json${promoted ? ' and CHANGELOG.md' : ''}.`,
+  )
   emitOutputs(outputs)
 }
 

@@ -49,8 +49,40 @@ export async function extractPurlsFromPnpmLockfile(
     visit(pkgPath)
   }
   return Array.from(seen).map(p =>
-    idToNpmPurl(stripPnpmPeerSuffix(stripLeadingPnpmDepPathSlash(p))),
+    idToNpmPurl(
+      stripPnpmPeerSuffixFromDepPath(stripLeadingPnpmDepPathSlash(p)),
+    ),
   )
+}
+
+function stripPnpmPeerSuffixFromDepPath(depPath: string): string {
+  // Modern pnpm paths use name@version; older lockfiles used name/version.
+  // Peer suffix delimiters belong to the version component, since npm names
+  // themselves may contain underscores.
+  const scoped = depPath.startsWith('@')
+  const nameSlash = scoped ? depPath.indexOf('/') : -1
+  const atIndex = scoped
+    ? depPath.indexOf('@', nameSlash + 1)
+    : depPath.indexOf('@')
+  const legacySlash = scoped
+    ? depPath.indexOf('/', nameSlash + 1)
+    : depPath.indexOf('/')
+  if (atIndex !== -1 && (legacySlash === -1 || atIndex < legacySlash)) {
+    return `${depPath.slice(0, atIndex + 1)}${stripPnpmPeerSuffix(depPath.slice(atIndex + 1))}`
+  }
+
+  // Legacy pnpm v5 paths use name/version, including /@scope/name/version.
+  const versionSlash = legacySlash
+  if (versionSlash !== -1) {
+    const name = depPath.slice(0, versionSlash)
+    const version = stripPnpmPeerSuffix(depPath.slice(versionSlash + 1))
+    if (semver.valid(version)) {
+      return `${name}@${version}`
+    }
+  }
+
+  // Some lockfiles contain package IDs without versions; leave those intact.
+  return depPath
 }
 
 export function isPnpmDepPath(maybeDepPath: string): boolean {

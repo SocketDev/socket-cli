@@ -18,7 +18,7 @@ export type ArboristOptions = BaseArboristOptions & {
   npmVersion?: string | undefined
 }
 
-export type ArboristClass = ArboristInstance & {
+export type ArboristClass = {
   new (...args: any): ArboristInstance
 }
 

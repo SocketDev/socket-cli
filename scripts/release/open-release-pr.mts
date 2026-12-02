@@ -21,11 +21,13 @@ import {
   discardReleaseBranch,
   openReleaseBranch,
   openReleasePullRequest,
+  requireReleaseLane,
   resolveReleaseEnv,
 } from './release-branch.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 
+import type { ReleaseLane } from './release-branch.mts'
 import type { ScriptMeta } from '../lib/run-main.mts'
 
 const execFile = promisify(execFileCallback)
@@ -38,15 +40,20 @@ const rootPath = path.join(
 
 // The only files a bump may change. Anything else in the diff means the
 // derivation job wrote something it should not have.
-const BUMP_FILES = ['CHANGELOG.md', 'package.json']
+export function bumpFiles(lane: ReleaseLane): string[] {
+  return lane === 'v2-rc' ? ['package.json'] : ['CHANGELOG.md', 'package.json']
+}
 
-function readFlag(argv: readonly string[], name: string): string | undefined {
+export function readFlag(
+  argv: readonly string[],
+  name: string,
+): string | undefined {
   const index = argv.indexOf(`--${name}`)
   const value = index === -1 ? undefined : argv[index + 1]
   return value?.startsWith('--') ? undefined : value
 }
 
-async function git(args: readonly string[]): Promise<string> {
+export async function git(args: readonly string[]): Promise<string> {
   const { stdout } = await execFile('git', [...args], {
     cwd: rootPath,
     maxBuffer: 64 * 1024 * 1024,
@@ -54,14 +61,18 @@ async function git(args: readonly string[]): Promise<string> {
   return stdout
 }
 
-export function assertBumpOnly(changedFiles: readonly string[]): void {
+export function assertBumpOnly(
+  changedFiles: readonly string[],
+  lane: ReleaseLane,
+): void {
+  const expected = bumpFiles(lane)
   const sorted = [...changedFiles].sort()
   if (
-    sorted.length !== BUMP_FILES.length ||
-    sorted.some((file, i) => file !== BUMP_FILES[i])
+    sorted.length !== expected.length ||
+    sorted.some((file, i) => file !== expected[i])
   ) {
     throw new Error(
-      '[open-release-pr] the bump must change exactly CHANGELOG.md and package.json.\n' +
+      `[open-release-pr] the bump must change exactly ${expected.join(' and ')}.\n` +
         "  Where: the working tree after applying the derivation job's patch.\n" +
         `  Saw: ${sorted.join(', ') || '(no changes)'}.\n` +
         '  Fix: re-dispatch with mode release-pr. If it repeats, inspect prepare.mts.',
@@ -69,18 +80,19 @@ export function assertBumpOnly(changedFiles: readonly string[]): void {
   }
 }
 
-async function main(): Promise<void> {
-  const version = readFlag(process.argv.slice(2), 'version')
+export async function main(argv = process.argv.slice(2)): Promise<void> {
+  const version = readFlag(argv, 'version')
   if (!version) {
     throw new Error(
       '[open-release-pr] --version is required.\n' +
         "  Fix: pass the derivation job's version output through.",
     )
   }
+  const lane = requireReleaseLane(process.env['RELEASE_LANE'])
   const changed = (await git(['diff', '--name-only', 'HEAD']))
     .split('\n')
     .filter(Boolean)
-  assertBumpOnly(changed)
+  assertBumpOnly(changed, lane)
   const manifest = JSON.parse(
     readFileSync(path.join(rootPath, 'package.json'), 'utf8'),
   ) as { version?: string; socketCliPrereleaseVersion?: string }
@@ -94,7 +106,6 @@ async function main(): Promise<void> {
     )
   }
 
-  const lane = process.env['RELEASE_LANE']
   const pairedVersion = process.env['PAIRED_VERSION'] || undefined
   if (
     (lane === 'paired' && !pairedVersion) ||
@@ -111,7 +122,7 @@ async function main(): Promise<void> {
   const env = resolveReleaseEnv()
   const parentSha = (await git(['rev-parse', 'HEAD'])).trim()
   const baseTreeSha = (await git(['rev-parse', 'HEAD^{tree}'])).trim()
-  const files = BUMP_FILES.map(relPath => ({
+  const files = bumpFiles(lane).map(relPath => ({
     content: readFileSync(path.join(rootPath, relPath), 'utf8'),
     path: relPath,
   }))
