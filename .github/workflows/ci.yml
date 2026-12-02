@@ -271,6 +271,18 @@ jobs:
         shell: pwsh
         run: pnpm run test:ci
 
+      - name: Install the minimum supported Node.js for the built CLI
+        if: matrix.suite == 'regular' && matrix.lane == 'linux-22'
+        shell: bash
+        run: node scripts/setup/node.mts --version 18.20.8
+
+      - name: Check CLI startup on Node.js 18
+        if: matrix.suite == 'regular' && matrix.lane == 'linux-22'
+        shell: bash
+        run: |
+          test "$(node --version)" = v18.20.8
+          test "$(node bin/cli.js --version)" = "$(node -p "require('./package.json').version")"
+
       - name: Build for E2E tests
         if: matrix.suite == 'e2e'
         run: pnpm run build

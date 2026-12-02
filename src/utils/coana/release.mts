@@ -13,11 +13,10 @@
  */
 
 import { createHash } from 'node:crypto'
-import { Readable, Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
+import { Readable } from 'node:stream'
 
 import semver from 'semver'
-import { x as extractTar } from 'tar'
+import { extract as extractTar } from 'tar'
 
 import { getDefaultOrgSlug } from '../../commands/ci/fetch-default-org-slug.mts'
 import constants, {
@@ -180,34 +179,29 @@ async function downloadComponent(
   }
   const hash = createHash('sha256')
   let received = 0
-  await pipeline(
-    Readable.from(response.body),
-    new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        received += chunk.length
-        if (received > component.size) {
-          callback(
-            new Error(
-              `The Coana CLI tarball is larger than the expected ${component.size} bytes`,
-            ),
-          )
-          return
-        }
-        hash.update(chunk)
-        callback(null, chunk)
-      },
-    }),
-    extractTar({
-      cwd: destDir,
-      filter: (_path, entry) =>
-        'type' in entry &&
-        (entry.type === 'Directory' || entry.type === 'File'),
-      // Run as root, tar would otherwise give the shared cache the archive's
-      // owners.
-      preserveOwner: false,
-      strict: true,
-    }),
-  )
+  const body = Readable.from(response.body)
+  async function* receiveArchive(): AsyncGenerator<Uint8Array> {
+    for await (const chunk of body as AsyncIterable<Uint8Array>) {
+      received += chunk.length
+      if (received > component.size) {
+        throw new Error(
+          `The Coana CLI tarball is larger than the expected ${component.size} bytes`,
+        )
+      }
+      hash.update(chunk)
+      yield chunk
+    }
+  }
+  await extractTar({
+    input: receiveArchive(),
+    cwd: destDir,
+    filter: (_path, entry) =>
+      entry.type === 'Directory' || entry.type === 'File',
+    // Run as root, tar would otherwise give the shared cache the archive's
+    // owners.
+    preserveOwner: false,
+    strict: true,
+  })
   const sha256 = hash.digest('hex')
   if (received !== component.size || sha256 !== component.sha256) {
     throw new Error(

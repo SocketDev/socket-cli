@@ -240,7 +240,7 @@ overrides:
   smol-toml: 1.9.1
   source-map-js@>=1.0.0 <1.2.2: 1.2.3
   string_decoder: 0.10.31
-  tar: 7.5.23
+  tar: 8.0.5
   tiny-colors: 2.1.3
   tiny-updater: 3.5.3
   typedarray: npm:@socketregistry/typedarray@^1.0.8
@@ -253,7 +253,10 @@ overrides:
 packageExtensionsChecksum: sha256-t7aflKaC02sLz7XiRIHwrlU+oApOY93sNAwB8C1uD5c=
 
 patchedDependencies:
+  '@cyclonedx/cdxgen@12.9.2': ea8b0d76a1f95182f5ca3612360ca194dd1d34acc7d11e9179f4a809c72868d6
   '@rollup/plugin-commonjs@28.0.6': 4d412c02fa3df1b1f5b29b135bd3f0997f85248ceb3a578d01e7f40fba27c21b
+  '@socketregistry/packageurl-js@1.7.0': d7dfd1df1887f1b1c7f7f623f4030a1a0533dc7b0ec6aafaf1936fe3ad36864a
+  '@socketsecurity/sdk@4.3.0': ad4358a99d126acec0aee629ee0685022eb2efe69b4490f7fa6a003dd47a13b7
   '@termless/core@0.11.0': 38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400
   ansi-term@0.0.2: 06bb5127b7689d6ab2ea833f9617b2c3fbe9fe0048ce1c6b59b81f7e25ccbccb
   blessed-contrib@4.11.0: 2c9f0a87aa8ce9ed95ce201819ef3fcdb9a00f1cabe12815f586d2a3c0bff69e
@@ -263,6 +266,8 @@ patchedDependencies:
   drawille-canvas-blessed-contrib@0.1.3: baf1e92576f78c2c86283e7a3182ddd59d52cd7e86ad9fe21d1c4ccc2274bcf3
   graceful-fs@4.2.11: 17007d43dcc01ee2047730ab13eb23c41adc01ae0f24ee872b1fe69142db5200
   meow@13.2.0: 00fba6d3f9a0591670dcc98f872839fd1669152891f292799bfd7fdda4d9ce36
+  node-gyp@13.1.0: 367180c445d49be5842d1021bb00cbf76d9c711635eb01ab783999f37d044563
+  pacote@22.0.1: 5a5c821294407145a5dc8f162997f8fe06b014ceb3d1047baa6b49dbd3e64199
   string_decoder@0.10.31: 4f6ae5ec65b5537e81cd3ee7e83ae65bcc843a93cff14f147d8053e1c385ae1d
   tiny-updater@3.5.3: 9cbc246a7a5990a8927329f2cc1ca4e3f5a4ed00de75580c227ac120c2d7bf0e
 
@@ -284,7 +289,7 @@ importers:
         version: 4.3.2(@types/node@24.3.1)
       '@socketregistry/packageurl-js':
         specifier: 1.7.0
-        version: 1.7.0
+        version: 1.7.0(patch_hash=d7dfd1df1887f1b1c7f7f623f4030a1a0533dc7b0ec6aafaf1936fe3ad36864a)
       '@socketsecurity/socket-patch':
         specifier: 5.1.0
         version: 5.1.0
@@ -321,7 +326,7 @@ importers:
         version: 2.2.4
       '@cyclonedx/cdxgen':
         specifier: 12.9.2
-        version: 12.9.2(supports-color@7.2.0)
+        version: 12.9.2(patch_hash=ea8b0d76a1f95182f5ca3612360ca194dd1d34acc7d11e9179f4a809c72868d6)(supports-color@7.2.0)
       '@dotenvx/dotenvx':
         specifier: 1.49.0
         version: 1.49.0
@@ -399,7 +404,7 @@ importers:
         version: 3.0.1
       '@socketsecurity/sdk':
         specifier: 4.3.0
-        version: 4.3.0
+        version: 4.3.0(patch_hash=ad4358a99d126acec0aee629ee0685022eb2efe69b4490f7fa6a003dd47a13b7)
       '@termless/core':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400)(node-pty@1.2.0-beta.18)
@@ -587,8 +592,8 @@ importers:
         specifier: 1.9.14
         version: 1.9.14
       tar:
-        specifier: 7.5.23
-        version: 7.5.23
+        specifier: 8.0.5
+        version: 8.0.5
       taze:
         specifier: 21.3.0
         version: 21.3.0
@@ -1355,10 +1360,6 @@ packages:
   '@isaacs/cliui@8.0.2':
     resolution: {integrity: sha512-O8jcjabXaleOG9DQ0+ARXWZBTfnP4WNAqzuiJK7ll44AmxGKv/J2M4TPjxjY3znBCfvBXFzucm1twdyFybFqEA==}
     engines: {node: '>=12'}
-
-  '@isaacs/fs-minipass@4.0.1':
-    resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
-    engines: {node: '>=18.0.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -3324,10 +3325,6 @@ packages:
   cheerio@1.2.0:
     resolution: {integrity: sha512-WDrybc/gKFpTYQutKIK6UvfcuxijIZfMfXaYm8NMsPQxSYvf+13fXUJ4rztGGbJcBQ/GF55gvrZ0Bc0bj/mqvg==}
     engines: {node: '>=20.18.1'}
-
-  chownr@3.0.0:
-    resolution: {integrity: sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==}
-    engines: {node: '>=18'}
 
   ci-info@4.3.1:
     resolution: {integrity: sha512-Wdy2Igu8OcBpI2pZePZ5oWjPC38tmDVx5WKUXKwlLYkA0ozo85sLsLvkBbBn/sZaSCMFOGZJ14fvW9t5/d7kdA==}
@@ -5546,9 +5543,9 @@ packages:
     resolution: {integrity: sha512-g9ljZiwki/LfxmQADO3dEY1CbpmXT5Hm2fJ+QaGKwSXUylMybePR7/67YW7jOrrvjEgL1Fmz5kzyAjWVWLlucg==}
     engines: {node: '>=6'}
 
-  tar@7.5.23:
-    resolution: {integrity: sha512-lkukzdoGngZHJZXxW4S/E4Fp9ghTDlyZXrQGRNoJ/LXvDKcXUTq2sg5yQe74po7Voea6n/IN09+wE/QvJMiifA==}
-    engines: {node: '>=18'}
+  tar@8.0.5:
+    resolution: {integrity: sha512-iYroSHv/iVs5Bfy7uXCZVTye64oecqEETP3jvxksDcJlf8E3hreHYyhT+Qu7b+JgniditLaQbk4ZujNAnPEX9w==}
+    engines: {node: '>=22'}
 
   taze@21.3.0:
     resolution: {integrity: sha512-9l1x5+weSLJvxO0ImL8hIukVbmNSotTS0Fe47J8TRucL+3htVIzh53YRMqQldsqYXHsBH90bca3LoXN1cLV6Ng==}
@@ -5982,10 +5979,6 @@ packages:
 
   yallist@4.0.0:
     resolution: {integrity: sha512-3wdGidZyq5PB084XLES5TpOSRA3wjXAlIWMhum2kRcv/41Sn2emQ0dycQW4uZXLejwKvg6EsvbdlVL+FYEct7A==}
-
-  yallist@5.0.0:
-    resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
-    engines: {node: '>=18'}
 
   yaml@2.8.1:
     resolution: {integrity: sha512-lcYcMxX2PO9XMGvAJkJ3OsNMw+/7FKes7/hgerGUYWIoWu5j/+YQqcZr5JnPZWzOsEBgMbSbiSTn/dv/69Mkpw==}
@@ -6723,7 +6716,7 @@ snapshots:
   '@colors/colors@1.5.0':
     optional: true
 
-  '@cyclonedx/cdxgen@12.9.2(supports-color@7.2.0)':
+  '@cyclonedx/cdxgen@12.9.2(patch_hash=ea8b0d76a1f95182f5ca3612360ca194dd1d34acc7d11e9179f4a809c72868d6)(supports-color@7.2.0)':
     dependencies:
       '@babel/parser': 7.29.9
       '@babel/traverse': 7.29.8(supports-color@7.2.0)
@@ -6742,12 +6735,12 @@ snapshots:
       json-stringify-nice: 1.1.4
       node-stream-zip: 1.16.0
       npm-package-arg: 13.0.0
-      packageurl-js: '@socketregistry/packageurl-js@1.7.0'
+      packageurl-js: '@socketregistry/packageurl-js@1.7.0(patch_hash=d7dfd1df1887f1b1c7f7f623f4030a1a0533dc7b0ec6aafaf1936fe3ad36864a)'
       parse-conflict-json: 5.0.1
       read-package-json-fast: 5.0.0
       semver: 7.7.2
       ssri: 13.0.1
-      tar: 7.5.23
+      tar: 8.0.5
       treeverse: 3.0.0
       undici: 6.29.1
       walk-up-path: 4.0.0
@@ -6959,10 +6952,6 @@ snapshots:
       wrap-ansi: 8.1.0
       wrap-ansi-cjs: wrap-ansi@7.0.0
 
-  '@isaacs/fs-minipass@4.0.1':
-    dependencies:
-      minipass: 7.1.3
-
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@isaacs/string-locale-compare@1.1.0': {}
@@ -7138,7 +7127,7 @@ snapshots:
       npm-package-arg: 13.0.0
       npm-pick-manifest: 12.0.0
       npm-registry-fetch: 20.0.2(supports-color@7.2.0)
-      pacote: 22.0.1(supports-color@7.2.0)
+      pacote: 22.0.1(patch_hash=5a5c821294407145a5dc8f162997f8fe06b014ceb3d1047baa6b49dbd3e64199)(supports-color@7.2.0)
       parse-conflict-json: 6.0.0
       proc-log: 7.0.0
       proggy: 4.0.0
@@ -7239,7 +7228,7 @@ snapshots:
     dependencies:
       cacache: 21.0.2
       json-parse-even-better-errors: 6.0.0
-      pacote: 22.0.1(supports-color@7.2.0)
+      pacote: 22.0.1(patch_hash=5a5c821294407145a5dc8f162997f8fe06b014ceb3d1047baa6b49dbd3e64199)(supports-color@7.2.0)
       proc-log: 7.0.0
       semver: 7.7.2
     transitivePeerDependencies:
@@ -7305,7 +7294,7 @@ snapshots:
       '@npmcli/node-gyp': 6.0.0
       '@npmcli/package-json': 8.0.1
       '@npmcli/promise-spawn': 10.0.1
-      node-gyp: 13.1.0
+      node-gyp: 13.1.0(patch_hash=367180c445d49be5842d1021bb00cbf76d9c711635eb01ab783999f37d044563)
       proc-log: 7.0.0
 
   '@octokit/auth-token@6.0.0': {}
@@ -7990,7 +7979,7 @@ snapshots:
 
   '@socketregistry/isarray@1.0.8': {}
 
-  '@socketregistry/packageurl-js@1.7.0': {}
+  '@socketregistry/packageurl-js@1.7.0(patch_hash=d7dfd1df1887f1b1c7f7f623f4030a1a0533dc7b0ec6aafaf1936fe3ad36864a)': {}
 
   '@socketregistry/path-parse@1.0.8': {}
 
@@ -8008,7 +7997,7 @@ snapshots:
       pony-cause: 2.1.11
       yaml: 2.8.1
 
-  '@socketsecurity/sdk@4.3.0': {}
+  '@socketsecurity/sdk@4.3.0(patch_hash=ad4358a99d126acec0aee629ee0685022eb2efe69b4490f7fa6a003dd47a13b7)': {}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
     optional: true
@@ -8753,8 +8742,6 @@ snapshots:
       parse5-parser-stream: 7.1.2
       undici: 6.29.1
       whatwg-mimetype: 4.0.0
-
-  chownr@3.0.0: {}
 
   ci-info@4.3.1: {}
 
@@ -10381,7 +10368,7 @@ snapshots:
 
   node-fetch-native@1.6.7: {}
 
-  node-gyp@13.1.0:
+  node-gyp@13.1.0(patch_hash=367180c445d49be5842d1021bb00cbf76d9c711635eb01ab783999f37d044563):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -10389,7 +10376,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.7.2
-      tar: 7.5.23
+      tar: 8.0.5
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 7.0.0
@@ -10660,7 +10647,7 @@ snapshots:
 
   package-manager-detector@1.9.0: {}
 
-  pacote@22.0.1(supports-color@7.2.0):
+  pacote@22.0.1(patch_hash=5a5c821294407145a5dc8f162997f8fe06b014ceb3d1047baa6b49dbd3e64199)(supports-color@7.2.0):
     dependencies:
       '@gar/promise-retry': 1.0.3
       '@npmcli/git': 8.0.0
@@ -10678,7 +10665,7 @@ snapshots:
       proc-log: 7.0.0
       sigstore: 4.1.1(supports-color@7.2.0)
       ssri: 14.0.0
-      tar: 7.5.23
+      tar: 8.0.5
     transitivePeerDependencies:
       - kerberos
       - supports-color
@@ -11245,13 +11232,7 @@ snapshots:
 
   tapable@2.3.0: {}
 
-  tar@7.5.23:
-    dependencies:
-      '@isaacs/fs-minipass': 4.0.1
-      chownr: 3.0.0
-      minipass: 7.1.3
-      minizlib: 3.1.0
-      yallist: 5.0.0
+  tar@8.0.5: {}
 
   taze@21.3.0:
     dependencies:
@@ -11664,8 +11645,6 @@ snapshots:
   yallist@3.1.1: {}
 
   yallist@4.0.0: {}
-
-  yallist@5.0.0: {}
 
   yaml@2.8.1: {}
 
