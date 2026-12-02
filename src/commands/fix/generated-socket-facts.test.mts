@@ -32,8 +32,8 @@ describe('generateSocketFactsForFix', () => {
     await fs.rm(tmpDir, { force: true, recursive: true })
   })
 
-  async function generate() {
-    return await generateSocketFactsForFix({
+  function generateOrNone() {
+    return generateSocketFactsForFix({
       context: { coanaVersion: '1.2.3', orgSlug: 'acme' },
       cwd,
       excludePaths: [],
@@ -41,6 +41,14 @@ describe('generateSocketFactsForFix', () => {
       purlTypes: ['maven'],
       tmpDir,
     })
+  }
+
+  async function generate() {
+    const generated = await generateOrNone()
+    if (!generated) {
+      throw new Error('Expected generated facts.')
+    }
+    return generated
   }
 
   it('restores the generated facts per attempt and the original facts afterwards', async () => {
@@ -115,6 +123,17 @@ describe('generateSocketFactsForFix', () => {
 
     expect(factsOnlyTypes).toEqual(['maven'])
     expect(JSON.parse(await fs.readFile(sidecarFile, 'utf8'))).toEqual([])
+  })
+
+  it('generates nothing when no build root was discovered', async () => {
+    mockRunDynamicSbomInference.mockResolvedValue({
+      discardedFactsPaths: [],
+      factsOnlyTypes: undefined,
+      factsPaths: [],
+    })
+
+    expect(await generateOrNone()).toBeUndefined()
+    expect(await fs.readFile(existing, 'utf8')).toBe('original')
   })
 
   it('restores an existing facts file that generation does not rewrite', async () => {

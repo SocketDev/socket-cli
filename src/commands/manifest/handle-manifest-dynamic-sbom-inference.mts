@@ -31,8 +31,7 @@ export async function handleManifestDynamicSbomInference({
 
   const result: CResult<RecursiveManifestOutcome[]> = !outcomes.length
     ? {
-        ok: false,
-        code: 1,
+        ok: true,
         message:
           'No Gradle, sbt, Maven or .NET build root was found beneath the given directory.',
         data: outcomes,

@@ -49,21 +49,16 @@ export async function outputManifestDynamicSbomInference(
   }
 
   const table = renderTable(result.data)
+  const lines = [
+    ...(result.message ? [result.message] : []),
+    ...(table ? [table] : []),
+    summarize(result.data),
+  ]
 
   if (outputKind === 'markdown') {
-    logger.log(
-      [
-        '# Dynamic SBOM inference',
-        '',
-        ...(table ? [table, ''] : []),
-        summarize(result.data),
-      ].join('\n'),
-    )
+    logger.log(['# Dynamic SBOM inference', ...lines].join('\n\n'))
     return
   }
 
-  if (table) {
-    logger.log(table)
-  }
-  logger.log(summarize(result.data))
+  logger.log(lines.join('\n'))
 }
