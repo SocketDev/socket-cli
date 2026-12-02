@@ -32,6 +32,12 @@ const config: CliCommandConfig = {
     ...outputFlags,
     ...excludePathsFlag,
     ...buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY),
+    continueOnResolutionErrors: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Leave out a build root whose own build fails, and the build roots it holds back, instead of failing the run. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still fails the run.',
+    },
     ignoreUnresolved: {
       type: 'boolean',
       description:
@@ -85,12 +91,14 @@ async function run(
   })
 
   const {
+    continueOnResolutionErrors,
     dryRun,
     ignoreUnresolved,
     json,
     markdown,
     verbose: verboseFlag,
   } = cli.flags as {
+    continueOnResolutionErrors: boolean
     dryRun: boolean
     ignoreUnresolved: boolean | undefined
     json: boolean
@@ -146,6 +154,7 @@ async function run(
 
   await handleManifestDynamicSbomInference({
     buildTimeout,
+    continueOnResolutionErrors,
     cwd,
     excludePaths,
     ignoreUnresolved,

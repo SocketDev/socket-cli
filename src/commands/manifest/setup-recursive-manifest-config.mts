@@ -679,7 +679,7 @@ async function loadOrAsk(
   for (;;) {
     // eslint-disable-next-line no-await-in-loop
     const loaded = await loadBuild(buildRunOptions(walk, build))
-    if (loaded) {
+    if (!('failure' in loaded)) {
       return { ok: true, data: { canceled: false, loaded } }
     }
     // eslint-disable-next-line no-await-in-loop

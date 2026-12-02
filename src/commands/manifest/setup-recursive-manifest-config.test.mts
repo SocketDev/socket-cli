@@ -41,7 +41,10 @@ import {
   JDK_QUESTION,
   answerPrompts,
 } from '../../../test/setup-prompts.mts'
-import { mavenProject } from '../../../test/socket-facts-projects.mts'
+import {
+  mavenProject,
+  unlistable,
+} from '../../../test/socket-facts-projects.mts'
 import { logger } from '../../utils/logger.mts'
 import { input, select } from '../../utils/prompts.mts'
 
@@ -204,7 +207,7 @@ describe('setupRecursiveManifestConfig', () => {
           .split(path.sep)
           .join('/')
         if (rel in modules && !modules[rel]) {
-          return undefined
+          return unlistable()
         }
         return [
           mavenProject(cwd, '.', entryFile),
@@ -342,7 +345,7 @@ describe('setupRecursiveManifestConfig', () => {
     let attempts = 0
     vi.mocked(listBuildProjects).mockImplementation(async ({ cwd }) => {
       if (cwd === file('legacy') && (attempts += 1) === 1) {
-        return undefined
+        return unlistable()
       }
       return [mavenProject(cwd, '.')]
     })

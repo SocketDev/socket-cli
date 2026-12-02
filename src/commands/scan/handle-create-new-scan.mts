@@ -300,6 +300,7 @@ async function createNewScan(
           cwd,
           excludePaths: reach.excludePaths,
           hints,
+          scansManifests: true,
           ...reach.dynamicSbomInference,
         })
         scanTargets = arrayUnique([

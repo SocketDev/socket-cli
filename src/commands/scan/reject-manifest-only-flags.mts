@@ -7,6 +7,30 @@ import {
   MANIFEST_BUILD_TIMEOUT_KEY,
 } from './reachability-flags.mts'
 
+// Flags the scan commands take under another name, with
+// --dynamic-sbom-inference.
+const RENAMED_FLAGS: ReadonlyArray<{
+  boolean: boolean
+  flag: string
+  scanFlag: string
+}> = [
+  {
+    boolean: false,
+    flag: MANIFEST_BUILD_TIMEOUT_KEY,
+    scanFlag: DSI_BUILD_TIMEOUT_KEY,
+  },
+  {
+    boolean: true,
+    flag: 'continueOnResolutionErrors',
+    scanFlag: 'dynamicSbomInferenceContinueOnResolutionErrors',
+  },
+  {
+    boolean: true,
+    flag: 'ignoreUnresolved',
+    scanFlag: 'dynamicSbomInferenceIgnoreUnresolved',
+  },
+]
+
 // Build options the scan commands read from each build's socket.json.
 const SOCKET_JSON_ONLY_FLAGS = ['excludeConfigs', 'includeConfigs', 'verbose']
 
@@ -18,19 +42,16 @@ export function rejectManifestOnlyFlags(
   command: string,
 ): void {
   const parts: string[] = []
-  const ignoreUnresolved = flags['ignoreUnresolved']
-  if (ignoreUnresolved !== undefined) {
-    // Undeclared, so meow passes `--ignore-unresolved=false` as a string.
+  for (const { boolean, flag, scanFlag } of RENAMED_FLAGS) {
+    const value = flags[flag]
+    if (value === undefined) {
+      continue
+    }
+    // Undeclared, so meow passes `--flag=false` as a string.
     const negated =
-      ignoreUnresolved === false ||
-      String(ignoreUnresolved).toLowerCase() === 'false'
+      boolean && (value === false || String(value).toLowerCase() === 'false')
     parts.push(
-      `\`${command}\` takes --${negated ? 'no-' : ''}dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.`,
-    )
-  }
-  if (flags[MANIFEST_BUILD_TIMEOUT_KEY] !== undefined) {
-    parts.push(
-      `\`${command}\` takes --${camelToKebab(DSI_BUILD_TIMEOUT_KEY)}, with --dynamic-sbom-inference, in place of --${camelToKebab(MANIFEST_BUILD_TIMEOUT_KEY)}.`,
+      `\`${command}\` takes --${negated ? 'no-' : ''}${camelToKebab(scanFlag)}, with --dynamic-sbom-inference, in place of --${camelToKebab(flag)}.`,
     )
   }
   const given = SOCKET_JSON_ONLY_FLAGS.filter(name => flags[name] !== undefined)
