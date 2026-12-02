@@ -1,11 +1,15 @@
 import path from 'node:path'
 
-import { joinOr } from '../../utils/arrays.mts'
+import { joinAnd, joinOr } from '../../utils/arrays.mts'
 import { isFactsOnlyTypes } from '../../utils/coana.mts'
 import { InputError } from '../../utils/errors.mts'
 import { realpathOrResolved } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
-import { generateRecursiveManifests } from '../manifest/generate-recursive-manifests.mts'
+import {
+  generateRecursiveManifests,
+  isContinuable,
+  unskippedFailures,
+} from '../manifest/generate-recursive-manifests.mts'
 import {
   DSI_SETUP_COMMAND,
   coanaReadsFacts,
@@ -43,12 +47,16 @@ function checkFactsForCoana(
   hasFacts: boolean,
 ): void {
   const hasDisabled = outcomes.some(o => o.status === 'skippedDisabled')
+  const hasFailed = outcomes.some(o => o.status === 'failed')
   // Coana (15.14.1) refuses a facts-only reachability run without any facts.
   if (forReachability && !hasFacts) {
     throw new InputError(
       [
         'No build root produced Socket facts, which reachability analysis with --dynamic-sbom-inference needs.',
         '',
+        ...(hasFailed
+          ? ['- Fix the build roots that failed (see the errors above).']
+          : []),
         ...(hasDisabled
           ? [
               `- Re-enable the builds that socket.json skips (\`${DSI_SETUP_COMMAND}\` walks you through it).`,
@@ -59,9 +67,15 @@ function checkFactsForCoana(
       ].join('\n'),
     )
   }
-  if (hasDisabled) {
+  const leftOut = [
+    ...(hasDisabled ? ['the build roots socket.json skips'] : []),
+    ...(hasFailed
+      ? ['the build roots that failed, with those they held back']
+      : []),
+  ]
+  if (leftOut.length) {
     logger.warn(
-      'The analysis leaves out the build roots socket.json skips: with --dynamic-sbom-inference, it takes their dependencies only from Socket facts.',
+      `The analysis leaves out ${joinAnd(leftOut)}: with --dynamic-sbom-inference, it takes their dependencies only from Socket facts.`,
     )
   }
 }
@@ -73,20 +87,24 @@ function checkFactsForCoana(
 export async function runDynamicSbomInference({
   buildTimeout,
   context,
+  continueOnResolutionErrors,
   cwd,
   excludePaths,
   hints,
   ignoreUnresolved,
   purlTypes,
+  scansManifests,
 }: DynamicSbomInference & {
   context: SocketFactsContext
   cwd: string
   excludePaths: string[]
   hints: CommandHints
+  // The scan reads the manifest files of the build roots left out.
+  scansManifests: boolean
 }): Promise<DynamicSbomInferenceResult | undefined> {
   const outcomes = await generateRecursiveManifests({
     buildTimeout,
-    context,
+    context: { ...context, continueOnResolutionErrors },
     cwd,
     excludePaths,
     hints,
@@ -105,13 +123,19 @@ export async function runDynamicSbomInference({
   }
   // Fail loud rather than silently proceed with a partial multi-root result:
   // matches handleManifestDynamicSbomInference's own check.
-  if (outcomes.some(o => o.status === 'failed')) {
+  const unskipped = unskippedFailures(outcomes)
+  if (unskipped.length) {
     throw new InputError(
       [
         'One or more independent build roots failed to generate Socket facts; aborting (see the errors above).',
         '',
         `- To fix a build's settings or skip it, run \`${DSI_SETUP_COMMAND}\`.`,
         `- The settings are documented at ${DSI_SETTINGS_DOCS_URL}.`,
+        ...(unskipped.some(isContinuable)
+          ? [
+              '- To leave out a build root whose own build fails and go on with the others, add --dynamic-sbom-inference-continue-on-resolution-errors.',
+            ]
+          : []),
       ].join('\n'),
     )
   }
@@ -123,6 +147,11 @@ export async function runDynamicSbomInference({
       outcomes,
       context.workDir?.purpose === 'reachability',
       !!factsPaths.length,
+    )
+  }
+  if (scansManifests && outcomes.some(o => o.status === 'failed')) {
+    logger.warn(
+      'The scan reads the manifest files of the build roots that failed, with those they held back, as it does without --dynamic-sbom-inference.',
     )
   }
   return {

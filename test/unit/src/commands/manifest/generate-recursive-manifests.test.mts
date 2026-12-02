@@ -18,6 +18,7 @@ vi.mock(
     ...(await importOriginal<
       typeof import('../../../../../src/commands/manifest/run-manifest-facts.mts')
     >()),
+    generateManifestFacts: vi.fn(),
     listBuildProjects: vi.fn(),
     listDotnetSolutionMembers: vi.fn(async () => undefined),
     runManifestFacts: vi.fn(),
@@ -30,6 +31,7 @@ import {
 } from '../../../../../src/commands/manifest/generate-recursive-manifests.mts'
 import {
   EXCLUDE_PATHS_HINTS,
+  generateManifestFacts,
   listBuildProjects,
   listDotnetSolutionMembers,
   runManifestFacts,
@@ -43,11 +45,13 @@ import {
 import {
   mavenProject,
   socketFactsProject,
+  unlistable,
 } from '../../../../socket-facts-projects.mts'
 import { testPath } from '../../../../utils.mts'
 
 import type {
-  RunManifestFactsOutcome,
+  ManifestFactsRun,
+  ResolutionFailure,
   SocketFactsProject,
   SocketFactsWorkDir,
 } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
@@ -96,17 +100,32 @@ function newWorkDir(parent = '/'): SocketFactsWorkDir {
   }
 }
 
+// A run's facts, `undefined` for nothing to resolve, `null` for a failure
+// Coana is blamed for, or `{ failure }` for any other failure.
 function mockFacts(
   impl: (
-    options: Parameters<typeof runManifestFacts>[0],
-  ) => Promise<TestFacts | null | undefined>,
+    options: Parameters<typeof generateManifestFacts>[0],
+  ) => Promise<TestFacts | { failure: ResolutionFailure } | null | undefined>,
 ): void {
-  vi.mocked(runManifestFacts).mockImplementation(
-    async (options): Promise<RunManifestFactsOutcome> => {
+  vi.mocked(generateManifestFacts).mockImplementation(
+    async (options): Promise<ManifestFactsRun> => {
       const facts = await impl(options)
-      return (
-        facts && { ...facts, targetPath: facts.targetPath ?? facts.factsPath }
-      )
+      if (facts === undefined) {
+        return { status: 'empty' }
+      }
+      if (facts === null) {
+        return {
+          failure: { blame: 'other', reason: 'Coana failed.' },
+          status: 'failed',
+        }
+      }
+      if ('failure' in facts) {
+        return { ...facts, status: 'failed' }
+      }
+      return {
+        facts: { ...facts, targetPath: facts.targetPath ?? facts.factsPath },
+        status: 'generated',
+      }
     },
   )
 }
@@ -144,6 +163,12 @@ function gradleFacts(cwd: string, dirs: string[]) {
   }
 }
 
+function reactorFailure(
+  projects: (ResolutionFailure & { blame: 'project' })['projects'],
+): ResolutionFailure {
+  return { blame: 'project', projects, reason: 'Non-resolvable import POM' }
+}
+
 function relOf(dir: string): string {
   return path.relative(monorepo, dir).replaceAll('\\', '/')
 }
@@ -151,14 +176,14 @@ function relOf(dir: string): string {
 function sentReachability() {
   return Object.fromEntries(
     vi
-      .mocked(runManifestFacts)
+      .mocked(generateManifestFacts)
       .mock.calls.map(({ 0: opts }) => [opts.ecosystem, opts.reachability]),
   )
 }
 
 describe('generateRecursiveManifests', () => {
   beforeEach(() => {
-    vi.mocked(runManifestFacts).mockReset()
+    vi.mocked(generateManifestFacts).mockReset()
     vi.mocked(readOrDefaultSocketJson).mockReturnValue({} as SocketJson)
     mockCascade(() => ({}))
   })
@@ -186,8 +211,8 @@ describe('generateRecursiveManifests', () => {
     })
 
     const calledDirs = vi
-      .mocked(runManifestFacts)
-      .mock.calls.map(([opts]) => `${opts.ecosystem}:${relOf(opts.cwd)}`)
+      .mocked(generateManifestFacts)
+      .mock.calls.map(({ 0: opts }) => `${opts.ecosystem}:${relOf(opts.cwd)}`)
       .sort()
     expect(calledDirs).toEqual(
       [
@@ -258,8 +283,8 @@ describe('generateRecursiveManifests', () => {
         expect(byDir.get(sharedLib)).toBe('skippedCovered')
         expect(
           vi
-            .mocked(runManifestFacts)
-            .mock.calls.some(([opts]) => opts.cwd === sharedLib),
+            .mocked(generateManifestFacts)
+            .mock.calls.some(({ 0: opts }) => opts.cwd === sharedLib),
         ).toBe(builtAlone)
         expect(await fs.readFile(sharedFacts, 'utf8')).toBe('committed')
         expect(
@@ -323,7 +348,9 @@ describe('generateRecursiveManifests', () => {
         })
 
         expect(
-          vi.mocked(runManifestFacts).mock.calls.map(([o]) => o.staged),
+          vi
+            .mocked(generateManifestFacts)
+            .mock.calls.map(({ 0: o }) => o.staged),
         ).toEqual([true, true])
         const generated = outcomes.filter(o => o.status === 'generated')
         expect(generated).toHaveLength(1)
@@ -465,7 +492,7 @@ describe('generateRecursiveManifests', () => {
 
       const byDir = new Map(outcomes.map(o => [o.dir, o.status]))
       expect(byDir.get(member)).toBe('skippedCovered')
-      expect(runManifestFacts).toHaveBeenCalledTimes(1)
+      expect(generateManifestFacts).toHaveBeenCalledTimes(1)
     } finally {
       await fs.rm(outer, { recursive: true, force: true })
     }
@@ -595,9 +622,9 @@ describe('generateRecursiveManifests', () => {
       }
       expect(
         vi
-          .mocked(runManifestFacts)
-          .mock.calls.filter(([opts]) => opts.ecosystem === 'maven')
-          .map(([opts]) => relOf(opts.cwd))
+          .mocked(generateManifestFacts)
+          .mock.calls.filter(({ 0: opts }) => opts.ecosystem === 'maven')
+          .map(({ 0: opts }) => relOf(opts.cwd))
           .sort(),
       ).toEqual(['dual-marker-dir', 'reactor'])
       expect(byKey.get('maven:dual-marker-dir')).toBe('generated')
@@ -616,6 +643,223 @@ describe('generateRecursiveManifests', () => {
       warnSpy.mockRestore()
     }
   })
+
+  describe('a failed build', () => {
+    const members = [
+      'maven:reactor/moduleA',
+      'maven:reactor/moduleB',
+      'maven:reactor/moduleB/independent-submodule',
+    ]
+
+    it.for([
+      {
+        name: 'leaves out the modules its build tool read, and builds a build of its own beneath it',
+        failure: reactorFailure([
+          { ...mavenProject(reactor, '.'), modules: 'known' },
+          { ...mavenProject(reactor, 'moduleA'), modules: 'known' },
+          { ...mavenProject(reactor, 'moduleB'), modules: 'known' },
+        ]),
+        continueOnResolutionErrors: true,
+        aborted: ['maven:reactor/moduleA', 'maven:reactor/moduleB'],
+        skipped: true,
+      },
+      {
+        name: 'leaves out a module outside its directory that ran before it',
+        failure: reactorFailure([
+          { ...mavenProject(reactor, '.'), modules: 'known' },
+          { ...mavenProject(reactor, '../dual-marker-dir'), modules: 'known' },
+        ]),
+        continueOnResolutionErrors: true,
+        aborted: ['maven:dual-marker-dir'],
+        skipped: true,
+      },
+      {
+        name: 'leaves out what is in or under a project whose modules its build tool could not read',
+        failure: reactorFailure([
+          { ...mavenProject(reactor, '.'), modules: 'unknown' },
+        ]),
+        continueOnResolutionErrors: true,
+        aborted: members,
+        skipped: true,
+      },
+      {
+        name: 'leaves out its whole directory when Coana reports none of it',
+        failure: reactorFailure('unreported'),
+        continueOnResolutionErrors: true,
+        aborted: members,
+        skipped: true,
+      },
+      {
+        name: 'aborts its whole directory without continuing on resolution errors',
+        failure: reactorFailure([
+          { ...mavenProject(reactor, '.'), modules: 'known' },
+        ]),
+        continueOnResolutionErrors: false,
+        aborted: members,
+        skipped: false,
+      },
+      {
+        name: 'fails, aborting its whole directory, when Coana or the CLI failed',
+        failure: { blame: 'other', reason: 'Coana failed.' },
+        continueOnResolutionErrors: true,
+        aborted: members,
+        skipped: false,
+      },
+    ] satisfies Array<{
+      aborted: string[]
+      continueOnResolutionErrors: boolean
+      failure: ResolutionFailure
+      name: string
+      skipped: boolean
+    }>)(
+      '$name',
+      async ({ aborted, continueOnResolutionErrors, failure, skipped }) => {
+        mockFacts(async ({ cwd, ecosystem }) => {
+          if (ecosystem === 'maven' && cwd === reactor) {
+            process.exitCode = 1
+            return { failure }
+          }
+          return {
+            factsPath: path.join(cwd, '.socket.facts.json'),
+            projects: [],
+          }
+        })
+        const warnSpy = vi
+          .spyOn(logger, 'warn')
+          .mockImplementation(() => logger)
+
+        try {
+          const outcomes = await generateRecursiveManifests({
+            context: { continueOnResolutionErrors },
+            cwd: monorepo,
+            verbose: false,
+          })
+
+          const byKey = new Map(
+            outcomes.map(o => [`${o.ecosystem}:${relOf(o.dir)}`, o]),
+          )
+          expect(byKey.get('maven:reactor')).toMatchObject({
+            blame: failure.blame,
+            reason: failure.reason,
+            skipped,
+            status: 'failed',
+          })
+          for (const member of new Set([...members, ...aborted])) {
+            expect(byKey.get(member)).toMatchObject(
+              aborted.includes(member)
+                ? { abortedBy: buildRootPath(byKey.get('maven:reactor')!) }
+                : { status: 'generated' },
+            )
+          }
+          expect(
+            outcomes.filter(o => o.status === 'aborted').map(o => o.abortedBy),
+          ).toHaveLength(aborted.length)
+          expect(
+            warnSpy.mock.calls.filter(c =>
+              /Leaving out \S*reactor\S* \(maven\), whose build failed, and the \d build root\(s\)[^]*No Socket facts are generated for them\.$/.test(
+                messageText(c[0]),
+              ),
+            ),
+          ).toHaveLength(skipped ? 1 : 0)
+          expect(process.exitCode).toBe(skipped ? undefined : 1)
+        } finally {
+          warnSpy.mockRestore()
+        }
+      },
+    )
+
+    it('reports a module it holds back as covered by a later build that loads it', async () => {
+      const marker = path.join(monorepo, 'dual-marker-dir')
+      const independent = path.join(reactor, 'moduleB', 'independent-submodule')
+      mockFacts(async ({ cwd, ecosystem }) => {
+        if (ecosystem === 'maven' && cwd === reactor) {
+          process.exitCode = 1
+          return {
+            failure: reactorFailure([
+              { ...mavenProject(reactor, '.'), modules: 'known' },
+              { ...mavenProject(marker, '.'), modules: 'known' },
+            ]),
+          }
+        }
+        return {
+          factsPath: path.join(cwd, '.socket.facts.json'),
+          projects:
+            cwd === independent
+              ? [mavenProject(cwd, '.'), mavenProject(marker, '.')]
+              : [],
+        }
+      })
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+
+      try {
+        const outcomes = await generateRecursiveManifests({
+          context: { continueOnResolutionErrors: true },
+          cwd: monorepo,
+          verbose: false,
+        })
+
+        const byKey = new Map(
+          outcomes.map(o => [`${o.ecosystem}:${relOf(o.dir)}`, o]),
+        )
+        expect(byKey.get('maven:dual-marker-dir')?.status).toBe(
+          'skippedCovered',
+        )
+        expect(
+          byKey.get('maven:reactor/moduleB/independent-submodule')?.status,
+        ).toBe('generated')
+      } finally {
+        warnSpy.mockRestore()
+      }
+    })
+  })
+
+  it.for([
+    { continueOnResolutionErrors: true, tools: 'generated' },
+    { continueOnResolutionErrors: false, tools: 'aborted' },
+  ])(
+    'leaves out the directory of a failed build that reports nothing, except a build of its own beneath it (continuing on resolution errors: $continueOnResolutionErrors)',
+    async ({ continueOnResolutionErrors, tools }) => {
+      const outer = await fs.realpath(
+        await fs.mkdtemp(path.join(tmpdir(), 'unreported-failure-')),
+      )
+      const sub = path.join(outer, 'sub')
+      const toolsDir = path.join(outer, 'tools')
+      try {
+        await fs.mkdir(sub, { recursive: true })
+        await fs.mkdir(toolsDir, { recursive: true })
+        await fs.writeFile(path.join(outer, 'settings.gradle'), '')
+        await fs.writeFile(path.join(sub, 'build.gradle'), '')
+        await fs.writeFile(path.join(toolsDir, 'settings.gradle'), '')
+        mockFacts(async ({ cwd }) =>
+          cwd === outer
+            ? { failure: reactorFailure('unreported') }
+            : {
+                factsPath: path.join(cwd, 'gradle.socket.facts.json'),
+                projects: [],
+              },
+        )
+        const warnSpy = vi
+          .spyOn(logger, 'warn')
+          .mockImplementation(() => logger)
+
+        try {
+          const outcomes = await generateRecursiveManifests({
+            context: { continueOnResolutionErrors },
+            cwd: outer,
+            verbose: false,
+          })
+
+          const byDir = new Map(outcomes.map(o => [o.dir, o.status]))
+          expect(byDir.get(sub)).toBe('aborted')
+          expect(byDir.get(toolsDir)).toBe(tools)
+        } finally {
+          warnSpy.mockRestore()
+        }
+      } finally {
+        await fs.rm(outer, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('excuses the failure of a member built on its own before the build that loads it', async () => {
     const outer = await fs.realpath(
@@ -684,7 +928,7 @@ describe('generateRecursiveManifests', () => {
   it('reports a non-fatal empty result distinctly from a failure', async () => {
     mockFacts(async ({ cwd, ecosystem }) => {
       if (ecosystem === 'maven' && cwd === dualMarkerDir) {
-        // No resolvable dependencies; runManifestFacts warns but does not fail.
+        // No resolvable dependencies, which is not a failure.
         return undefined
       }
       return { factsPath: path.join(cwd, '.socket.facts.json'), projects: [] }
@@ -714,8 +958,8 @@ describe('generateRecursiveManifests', () => {
     })
 
     const reactorCall = vi
-      .mocked(runManifestFacts)
-      .mock.calls.map(([opts]) => opts)
+      .mocked(generateManifestFacts)
+      .mock.calls.map(({ 0: opts }) => opts)
       .find(opts => opts.cwd === reactor)
     expect(reactorCall).toMatchObject({
       excludeBase: await fs.realpath(monorepo),
@@ -765,8 +1009,8 @@ describe('generateRecursiveManifests', () => {
 
     const javaHomeByCall = new Map(
       vi
-        .mocked(runManifestFacts)
-        .mock.calls.map(([opts]) => [
+        .mocked(generateManifestFacts)
+        .mock.calls.map(({ 0: opts }) => [
           `${opts.ecosystem}:${relOf(opts.cwd)}`,
           opts.javaHome,
         ]),
@@ -864,7 +1108,7 @@ describe('generateRecursiveManifests', () => {
         expect(
           Object.fromEntries(
             vi
-              .mocked(runManifestFacts)
+              .mocked(generateManifestFacts)
               .mock.calls.map(({ 0: opts }) => [
                 opts.ecosystem,
                 opts.buildTime?.timeout.seconds,
@@ -923,7 +1167,7 @@ describe('generateRecursiveManifests', () => {
       mockCascade(() => ({
         defaults: { manifest: { sbt: { reachability: { build: 'always' } } } },
       }))
-      vi.mocked(runManifestFacts).mockClear()
+      vi.mocked(generateManifestFacts).mockClear()
       await expect(
         generateRecursiveManifests({
           context: { workDir: newWorkDir() },
@@ -932,7 +1176,7 @@ describe('generateRecursiveManifests', () => {
           verbose: false,
         }),
       ).rejects.toThrow(/sbt\.reachability\.build` in .* is "always"/)
-      expect(runManifestFacts).not.toHaveBeenCalled()
+      expect(generateManifestFacts).not.toHaveBeenCalled()
     })
 
     it.for([
@@ -988,9 +1232,10 @@ describe('generateRecursiveManifests', () => {
     })
 
     const call = vi
-      .mocked(runManifestFacts)
+      .mocked(generateManifestFacts)
       .mock.calls.find(
-        ([opts]) => opts.cwd === dualMarkerDir && opts.ecosystem === 'maven',
+        ({ 0: opts }) =>
+          opts.cwd === dualMarkerDir && opts.ecosystem === 'maven',
       )
     expect(call?.[0].excludeConfigs).toBe('')
     expect(call?.[0].javaHome).toBeUndefined()
@@ -1013,7 +1258,9 @@ describe('generateRecursiveManifests', () => {
       verbose: false,
     })
 
-    const calls = vi.mocked(runManifestFacts).mock.calls.map(([opts]) => opts)
+    const calls = vi
+      .mocked(generateManifestFacts)
+      .mock.calls.map(({ 0: opts }) => opts)
     const verboseByCall = new Map(
       calls.map(opts => [`${opts.ecosystem}:${relOf(opts.cwd)}`, opts.verbose]),
     )
@@ -1060,7 +1307,9 @@ describe('generateRecursiveManifests', () => {
         verbose: false,
       })
 
-      const calls = vi.mocked(runManifestFacts).mock.calls.map(([opts]) => opts)
+      const calls = vi
+        .mocked(generateManifestFacts)
+        .mock.calls.map(({ 0: opts }) => opts)
       expect(calls.length).toBeGreaterThan(1)
       expect(
         calls.every(opts => opts.ignoreUnresolved === ignoreUnresolved),
@@ -1086,8 +1335,8 @@ describe('generateRecursiveManifests', () => {
 
     const ignoreByCall = new Map(
       vi
-        .mocked(runManifestFacts)
-        .mock.calls.map(([opts]) => [
+        .mocked(generateManifestFacts)
+        .mock.calls.map(({ 0: opts }) => [
           `${opts.ecosystem}:${relOf(opts.cwd)}`,
           opts.ignoreUnresolved,
         ]),
@@ -1123,9 +1372,9 @@ describe('generateRecursiveManifests', () => {
       expect(byKey.get('gradle:dual-marker-dir')).toBe('skippedDisabled')
       expect(
         vi
-          .mocked(runManifestFacts)
+          .mocked(generateManifestFacts)
           .mock.calls.some(
-            ([opts]) =>
+            ({ 0: opts }) =>
               opts.cwd === dualMarkerDir && opts.ecosystem === 'gradle',
           ),
       ).toBe(false)
@@ -1174,9 +1423,9 @@ describe('generateRecursiveManifests', () => {
       )
       expect(
         vi
-          .mocked(runManifestFacts)
+          .mocked(generateManifestFacts)
           .mock.calls.some(
-            ([opts]) =>
+            ({ 0: opts }) =>
               opts.ecosystem === 'maven' &&
               opts.cwd.startsWith(reactor) &&
               opts.cwd !== independentSubmodule,
@@ -1331,7 +1580,9 @@ describe('generateRecursiveManifests', () => {
       await generateRecursiveManifests({ cwd: cwdLink, verbose: false })
 
       expect(
-        vi.mocked(runManifestFacts).mock.calls.map(([opts]) => opts.bin),
+        vi
+          .mocked(generateManifestFacts)
+          .mock.calls.map(({ 0: opts }) => opts.bin),
       ).toEqual(['ABOVE-BIN'])
     } finally {
       await fs.rm(outer, { recursive: true, force: true })
@@ -1347,8 +1598,10 @@ describe('generateRecursiveManifests', () => {
     const context = { orgSlug: 'acme', workDir: newWorkDir() }
     await generateRecursiveManifests({ context, cwd: monorepo, verbose: false })
 
-    expect(vi.mocked(runManifestFacts).mock.calls.length).toBeGreaterThan(1)
-    for (const [opts] of vi.mocked(runManifestFacts).mock.calls) {
+    expect(vi.mocked(generateManifestFacts).mock.calls.length).toBeGreaterThan(
+      1,
+    )
+    for (const [opts] of vi.mocked(generateManifestFacts).mock.calls) {
       expect(opts.context).toEqual(context)
     }
   })
@@ -1365,8 +1618,8 @@ describe('generateRecursiveManifests', () => {
     })
 
     const calls = vi
-      .mocked(runManifestFacts)
-      .mock.calls.map(([opts]) => [
+      .mocked(generateManifestFacts)
+      .mock.calls.map(({ 0: opts }) => [
         path.relative(pomNames, opts.cwd).replaceAll('\\', '/'),
         opts.entryFile,
       ])
@@ -1424,17 +1677,19 @@ describe('generateRecursiveManifests', () => {
 
       const cascadeDirs = vi
         .mocked(readSocketJsonChain)
-        .mock.calls.map(([dir]) => dir)
+        .mock.calls.map(({ 0: dir }) => dir)
       expect(cascadeDirs.length).toBeGreaterThan(0)
       expect(cascadeDirs).toEqual([...new Set(cascadeDirs)])
       expect(
         warnSpy.mock.calls.filter(c => messageText(c[0]).includes('--file')),
       ).toHaveLength(0)
       expect(
-        vi.mocked(runManifestFacts).mock.calls.map(([o]) => o.buildOpts),
+        vi
+          .mocked(generateManifestFacts)
+          .mock.calls.map(({ 0: o }) => o.buildOpts),
       ).toEqual(
         vi
-          .mocked(runManifestFacts)
+          .mocked(generateManifestFacts)
           .mock.calls.map(() => [
             '--file',
             'other.xml',
@@ -1512,8 +1767,8 @@ describe('generateRecursiveManifests', () => {
         expect(byDir.get('sub/a')).toBe('skippedCovered')
         expect(
           vi
-            .mocked(runManifestFacts)
-            .mock.calls.map(([o]) => relativePosixPath(outer, o.cwd)),
+            .mocked(generateManifestFacts)
+            .mock.calls.map(({ 0: o }) => relativePosixPath(outer, o.cwd)),
         ).toEqual(['.', 'sub'])
       },
     )
@@ -1579,8 +1834,8 @@ describe('generateRecursiveManifests', () => {
           expect(byDir.get('sub/a')).toBe('skippedDisabled')
           expect(
             vi
-              .mocked(runManifestFacts)
-              .mock.calls.map(([o]) => relativePosixPath(outer, o.cwd)),
+              .mocked(generateManifestFacts)
+              .mock.calls.map(({ 0: o }) => relativePosixPath(outer, o.cwd)),
           ).toEqual(['.'])
           expect(warnSpy.mock.calls.map(c => messageText(c[0]))).toEqual([
             expect.stringMatching(
@@ -1616,8 +1871,8 @@ describe('generateRecursiveManifests', () => {
 
     const optsByRoot = new Map(
       vi
-        .mocked(runManifestFacts)
-        .mock.calls.map(([o]) => [
+        .mocked(generateManifestFacts)
+        .mock.calls.map(({ 0: o }) => [
           path.relative(pomNames, path.join(o.cwd, o.entryFile ?? '')),
           o.buildOpts,
         ]),
@@ -1824,38 +2079,62 @@ describe('generateRecursiveManifests', () => {
       }
     })
 
-    it('fails, without building what lies beneath it, when it cannot be loaded', async () => {
-      vi.mocked(listBuildProjects).mockImplementation(async () => {
-        process.exitCode = 1
-        return undefined
-      })
-      const failSpy = vi.spyOn(logger, 'fail').mockImplementation(() => logger)
-      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
-
-      try {
-        const outcomes = await generateRecursiveManifests({
-          cwd: outer,
-          verbose: false,
+    it.for<{
+      blame: ResolutionFailure['blame']
+      continueOnResolutionErrors: boolean
+      skipped: boolean
+    }>([
+      { blame: 'other', continueOnResolutionErrors: false, skipped: false },
+      { blame: 'project', continueOnResolutionErrors: true, skipped: true },
+      { blame: 'other', continueOnResolutionErrors: true, skipped: false },
+    ])(
+      'fails, without building what lies beneath it, when it cannot be loaded (blaming $blame, continuing on resolution errors: $continueOnResolutionErrors)',
+      async ({ blame, continueOnResolutionErrors, skipped }) => {
+        const legacy = path.join(outer, 'legacy')
+        vi.mocked(listBuildProjects).mockImplementation(async () => {
+          process.exitCode = 1
+          return unlistable(
+            blame === 'project'
+              ? reactorFailure([
+                  { ...mavenProject(legacy, '.'), modules: 'unknown' },
+                ])
+              : undefined,
+          )
         })
+        const failSpy = vi
+          .spyOn(logger, 'fail')
+          .mockImplementation(() => logger)
+        const warnSpy = vi
+          .spyOn(logger, 'warn')
+          .mockImplementation(() => logger)
 
-        const byRoot = new Map(
-          outcomes.map(o => [
-            relativePosixPath(outer, buildRootPath(o)),
-            o.status,
-          ]),
-        )
-        expect(byRoot.get('legacy/pom.xml')).toBe('failed')
-        expect(byRoot.get('legacy/old/pom.xml')).toBe('aborted')
-        expect(byRoot.get('aaa-module/pom.xml')).toBe('generated')
-        expect(messageText(failSpy.mock.calls.at(-1)?.[0])).toMatch(
-          /^Could not load \S*legacy\/pom\.xml .* with `socket manifest setup --dynamic-sbom-inference`\.$/,
-        )
-        expect(process.exitCode).toBe(1)
-      } finally {
-        failSpy.mockRestore()
-        warnSpy.mockRestore()
-      }
-    })
+        try {
+          const outcomes = await generateRecursiveManifests({
+            context: { continueOnResolutionErrors },
+            cwd: outer,
+            verbose: false,
+          })
+
+          const byRoot = new Map(
+            outcomes.map(o => [relativePosixPath(outer, buildRootPath(o)), o]),
+          )
+          expect(byRoot.get('legacy/pom.xml')).toMatchObject({
+            blame,
+            skipped,
+            status: 'failed',
+          })
+          expect(byRoot.get('legacy/old/pom.xml')?.status).toBe('aborted')
+          expect(byRoot.get('aaa-module/pom.xml')?.status).toBe('generated')
+          expect(messageText(failSpy.mock.calls.at(-1)?.[0])).toMatch(
+            /^Could not load \S*legacy\/pom\.xml .* with `socket manifest setup --dynamic-sbom-inference`\.$/,
+          )
+          expect(process.exitCode).toBe(skipped ? undefined : 1)
+        } finally {
+          failSpy.mockRestore()
+          warnSpy.mockRestore()
+        }
+      },
+    )
   })
 
   it('reports a build a kept build covers as part of it, even when a skipped build loads it too or its own entry skips it', async () => {
@@ -1963,10 +2242,12 @@ describe('buildUncoveredRoot', () => {
     }
     const covered = { dirs: new Set<string>(), files: new Set<string>() }
     const project = mavenProject(monorepo, 'reactor/moduleA')
-    mockFacts(async () => ({
-      factsPath: path.join(root.dir, 'maven.socket.facts.json'),
+    const factsPath = path.join(root.dir, 'maven.socket.facts.json')
+    vi.mocked(runManifestFacts).mockResolvedValueOnce({
+      factsPath,
       projects: [project],
-    }))
+      targetPath: factsPath,
+    })
     await expect(
       buildUncoveredRoot({
         config,
@@ -1996,7 +2277,7 @@ describe('buildUncoveredRoot', () => {
       verbose: false,
     }
     const covered = { dirs: new Set<string>(), files: new Set<string>() }
-    mockFacts(async () => undefined)
+    vi.mocked(runManifestFacts).mockResolvedValueOnce(undefined)
 
     await expect(
       buildUncoveredRoot({

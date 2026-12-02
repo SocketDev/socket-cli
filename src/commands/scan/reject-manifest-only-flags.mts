@@ -17,6 +17,11 @@ const RENAMED_FLAGS: ReadonlyArray<{
   { manifest: MANIFEST_BUILD_TIMEOUT_KEY, scan: DSI_BUILD_TIMEOUT_KEY },
   {
     boolean: true,
+    manifest: 'continueOnResolutionErrors',
+    scan: 'dynamicSbomInferenceContinueOnResolutionErrors',
+  },
+  {
+    boolean: true,
     manifest: 'ignoreUnresolved',
     scan: 'dynamicSbomInferenceIgnoreUnresolved',
   },

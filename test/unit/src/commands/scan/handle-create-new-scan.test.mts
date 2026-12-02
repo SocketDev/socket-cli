@@ -83,7 +83,10 @@ vi.mock('../../../../../src/utils/path-resolve.mts', () => ({
   getPackageFilesForScan: mockGetPackageFilesForScan,
 }))
 
-vi.mock('../../../../../src/utils/socket-json.mts', () => ({
+vi.mock('../../../../../src/utils/socket-json.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/socket-json.mts')
+  >()),
   readOrDefaultSocketJson: mockReadOrDefaultSocketJson,
 }))
 
@@ -96,7 +99,10 @@ vi.mock(
 
 vi.mock(
   '../../../../../src/commands/manifest/generate-recursive-manifests.mts',
-  () => ({
+  async importOriginal => ({
+    ...(await importOriginal<
+      typeof import('../../../../../src/commands/manifest/generate-recursive-manifests.mts')
+    >()),
     generateRecursiveManifests: mockGenerateRecursiveManifests,
   }),
 )
