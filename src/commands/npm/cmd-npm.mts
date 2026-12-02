@@ -9,19 +9,47 @@ import constants, {
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { filterFlags } from '../../utils/cmd.mts'
 import { logger } from '../../utils/logger.mts'
+import type {
+  CliCommandConfig,
+  CliCommandContext,
+} from '../../utils/meow-with-subcommands.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagApiRequirementsOutput } from '../../utils/output-formatting.mts'
+import type { SpawnResult } from '../../utils/spawn.mts'
+import { isSpawnError } from '../../utils/spawn.mts'
 import {
   trackSubprocessExit,
   trackSubprocessStart,
 } from '../../utils/telemetry/integration.mts'
 
-import type {
-  CliCommandConfig,
-  CliCommandContext,
-} from '../../utils/meow-with-subcommands.mts'
-
 const require = createRequire(import.meta.url)
+
+type NpmSpawnOutcome = {
+  code: number | null
+  signal: NodeJS.Signals | null
+}
+
+export async function awaitNpmSpawn(
+  spawnPromise: SpawnResult,
+  startedAt: number,
+  trackExit = trackSubprocessExit,
+): Promise<NpmSpawnOutcome> {
+  try {
+    await spawnPromise
+  } catch (error) {
+    const { exitCode, signalCode } = spawnPromise.process
+    const childExit =
+      (isSpawnError(error) && typeof exitCode === 'number' && exitCode >= 0) ||
+      !!signalCode
+    if (!childExit) {
+      throw error
+    }
+  }
+  const { exitCode, signalCode } = spawnPromise.process
+  const outcome = { code: exitCode, signal: signalCode }
+  await trackExit(NPM, startedAt, outcome.code)
+  return outcome
+}
 
 export const CMD_NAME = NPM
 
@@ -97,23 +125,15 @@ async function run(
     stdio: 'inherit',
   })
 
-  // Handle exit codes and signals using event-based pattern.
-  // See https://nodejs.org/api/child_process.html#event-exit.
-  spawnPromise.process.on(
-    'exit',
-    (code: number | null, signalName: NodeJS.Signals | null) => {
-      // Track subprocess exit and flush telemetry before exiting.
-      // Use .then() to ensure telemetry completes before process.exit().
-      void trackSubprocessExit(NPM, subprocessStartTime, code).then(() => {
-        if (signalName) {
-          process.kill(process.pid, signalName)
-        } else if (typeof code === 'number') {
-          // eslint-disable-next-line n/no-process-exit
-          process.exit(code)
-        }
-      })
-    },
+  // Preserve the child's exit code or signal after telemetry has flushed.
+  const { code, signal } = await awaitNpmSpawn(
+    spawnPromise,
+    subprocessStartTime,
   )
-
-  await spawnPromise
+  if (signal) {
+    process.kill(process.pid, signal)
+  } else if (typeof code === 'number') {
+    // eslint-disable-next-line n/no-process-exit
+    process.exit(code)
+  }
 }
