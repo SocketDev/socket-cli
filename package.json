@@ -1,9 +1,7 @@
 {
   "name": "socket",
   "version": "1.18.2",
-  "publishConfig": {
-    "tag": "rc-2.1.0"
-  },
+  "socketCliPrereleaseVersion": "2.1.0-rc.0",
   "description": "CLI for Socket.dev",
   "contentPolicy": {
     "class": "dual-use"
