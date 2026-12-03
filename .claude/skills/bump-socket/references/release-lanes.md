@@ -5,9 +5,9 @@ first; publishing is a separate dispatch after that PR is merged.
 
 | `release-lane` | npm packages | npm dist-tags |
 | --- | --- | --- |
-| `paired` (default) | All nine packages | `latest` and `rc-2.1.0` |
+| `paired` (default) | All nine packages | `latest` and `rc-2.1.1` |
 | `v1.x` | `socket`, `@socketsecurity/cli`, `@socketsecurity/cli-with-sentry` | `latest` |
-| `v2-rc` | `socket` launcher and five exact-version platform packages | `rc-2.1.0` |
+| `v2-rc` | `socket` launcher and five exact-version platform packages | `rc-2.1.1` |
 
 The package list is enforced by `scripts/release/packages.mts`. The build
 matrix is defined in `scripts/build-package-matrix.mts`. Prerelease versions
