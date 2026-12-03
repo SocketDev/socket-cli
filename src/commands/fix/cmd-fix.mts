@@ -36,6 +36,7 @@ import {
   dynamicSbomInferenceFlags,
   parseDynamicSbomInferenceFlags,
 } from '../scan/reachability-flags.mts'
+import { rejectManifestOnlyFlags } from '../scan/reject-manifest-only-flags.mts'
 
 import type { MeowFlag, MeowFlags } from '../../flags.mts'
 import type {
@@ -331,7 +332,11 @@ async function run(
       parentName,
       importMeta,
     },
-    { allowUnknownFlags: false },
+    {
+      allowUnknownFlags: false,
+      checkFlags: flags =>
+        rejectManifestOnlyFlags(flags, `${parentName} ${CMD_NAME}`),
+    },
   )
 
   const {

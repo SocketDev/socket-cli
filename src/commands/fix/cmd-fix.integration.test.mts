@@ -53,6 +53,25 @@ describe('socket fix', async () => {
   // Increase timeout for CI environments and Windows where operations can be slower.
   const testTimeout = constants.ENV.CI || constants.WIN32 ? 60_000 : 30_000
 
+  cmdit(
+    [
+      'fix',
+      '--dynamic-sbom-inference-ignore-unresolved',
+      '--ignore-unresolved',
+      'target',
+      FLAG_CONFIG,
+      '{"apiToken":"fakeToken"}',
+    ],
+    'should name the flag that replaces --ignore-unresolved',
+    async cmd => {
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+      expect(stdout + stderr).toContain(
+        '`socket fix` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.',
+      )
+      expect(code, 'should exit with non-zero code').not.toBe(0)
+    },
+  )
+
   describe('environment variable handling', () => {
     // Note: The warning messages about missing env vars are only shown when:
     // 1. NOT in dry-run mode

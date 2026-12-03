@@ -306,6 +306,26 @@ describe('socket scan reach', async () => {
     [
       'scan',
       'reach',
+      '--dynamic-sbom-inference-ignore-unresolved',
+      '--ignore-unresolved',
+      'target',
+      FLAG_CONFIG,
+      '{"apiToken":"fakeToken"}',
+    ],
+    'should name the flag that replaces --ignore-unresolved',
+    async cmd => {
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+      expect(stdout + stderr).toContain(
+        '`socket scan reach` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.',
+      )
+      expect(code, 'should exit with non-zero code').not.toBe(0)
+    },
+  )
+
+  cmdit(
+    [
+      'scan',
+      'reach',
       FLAG_DRY_RUN,
       '--exclude-paths',
       'node_modules,dist',

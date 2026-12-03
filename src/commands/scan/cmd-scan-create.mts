@@ -303,12 +303,18 @@ async function run(
   `,
   }
 
-  const cli = meowOrExit({
-    argv,
-    config,
-    parentName,
-    importMeta,
-  })
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      parentName,
+      importMeta,
+    },
+    {
+      checkFlags: flags =>
+        rejectManifestOnlyFlags(flags, `${parentName} ${CMD_NAME}`),
+    },
+  )
 
   const {
     commitHash,
@@ -387,8 +393,6 @@ async function run(
   )
 
   const dynamicSbomInference = parseDynamicSbomInferenceFlags(cli.flags)
-
-  rejectManifestOnlyFlags(cli.flags, `${parentName} ${CMD_NAME}`)
 
   const dryRun = !!cli.flags['dryRun']
   const uvMembers = !!cli.flags['uvMembers']

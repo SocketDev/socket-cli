@@ -136,14 +136,18 @@ async function run(
   `,
   }
 
-  const cli = meowOrExit({
-    argv,
-    config,
-    importMeta,
-    parentName,
-  })
-
-  rejectManifestOnlyFlags(cli.flags, `${parentName} ${CMD_NAME}`)
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      importMeta,
+      parentName,
+    },
+    {
+      checkFlags: flags =>
+        rejectManifestOnlyFlags(flags, `${parentName} ${CMD_NAME}`),
+    },
+  )
 
   const {
     cwd: cwdOverride,
