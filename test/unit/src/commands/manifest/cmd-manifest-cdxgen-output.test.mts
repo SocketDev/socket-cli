@@ -1,0 +1,119 @@
+import { EventEmitter } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { cmdManifestCdxgen } from '../../../../../src/commands/manifest/cmd-manifest-cdxgen.mts'
+import { runCdxgen } from '../../../../../src/commands/manifest/run-cdxgen.mts'
+import { isSea } from '../../../../../src/sea/runtime.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
+
+vi.mock('../../../../../src/commands/manifest/run-cdxgen.mts', () => ({
+  runCdxgen: vi.fn(),
+}))
+vi.mock('../../../../../src/sea/runtime.mts', () => ({ isSea: vi.fn() }))
+
+describe('socket manifest cdxgen output', () => {
+  let dir: string
+  let exitCode: typeof process.exitCode
+
+  beforeEach(async () => {
+    exitCode = process.exitCode
+    dir = await mkdtemp(path.join(tmpdir(), 'socket-cdxgen-'))
+    vi.spyOn(logger, 'info').mockReturnValue(logger)
+    vi.spyOn(logger, 'log').mockReturnValue(logger)
+    vi.spyOn(logger, 'warn').mockReturnValue(logger)
+  })
+
+  afterEach(async () => {
+    process.exitCode = exitCode
+    vi.restoreAllMocks()
+    await rm(dir, { force: true, recursive: true })
+  })
+
+  it('shows standalone help without loading the optional cdxgen payload', async () => {
+    vi.mocked(isSea).mockReturnValue(true)
+    vi.mocked(runCdxgen).mockClear()
+    await cmdManifestCdxgen.run(['--help'], import.meta, {
+      parentName: 'socket manifest',
+    })
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('package-lock.json v3'),
+    )
+    expect(runCdxgen).not.toHaveBeenCalled()
+  })
+
+  it('reports unknown positional arguments before starting cdxgen', async () => {
+    const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+    vi.mocked(runCdxgen).mockClear()
+    await cmdManifestCdxgen.run(['missing-project-name'], import.meta, {
+      parentName: 'socket manifest',
+    })
+    expect(process.exitCode).toBe(2)
+    expect(fail).toHaveBeenCalledWith(
+      expect.stringContaining('missing-project-name'),
+    )
+    expect(runCdxgen).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { standalone: false, components: [], warns: true },
+    {
+      standalone: false,
+      components: [{ type: 'library', name: 'example' }],
+      warns: false,
+    },
+    { standalone: true, components: [], warns: true },
+    {
+      standalone: true,
+      components: [{ type: 'library', name: 'example' }],
+      warns: false,
+    },
+  ])(
+    'handles a successful scan with $components (standalone: $standalone)',
+    async ({ components, standalone, warns }) => {
+      vi.mocked(isSea).mockReturnValue(standalone)
+      const output = path.join(dir, 'bom.json')
+      const child = new EventEmitter()
+      const exit = vi
+        .spyOn(process, 'exit')
+        .mockImplementation(() => undefined as never)
+      vi.mocked(runCdxgen).mockImplementation(async () => {
+        const spawnPromise = writeFile(
+          output,
+          JSON.stringify({ bomFormat: 'CycloneDX', components }),
+        ).then(() => {
+          child.emit('exit', 0, null)
+          return { code: 0, signal: null }
+        })
+        return {
+          spawnPromise: Object.assign(spawnPromise, { process: child }),
+        } as Awaited<ReturnType<typeof runCdxgen>>
+      })
+
+      await cmdManifestCdxgen.run(['-t', 'java', '-o', output], import.meta, {
+        parentName: 'socket manifest',
+      })
+
+      expect(logger.log).toHaveBeenCalledWith(
+        expect.stringContaining('created!'),
+      )
+      expect(logger.warn).toHaveBeenCalledTimes(warns ? 1 : 0)
+      if (warns) {
+        const warning = vi.mocked(logger.warn).mock.calls[0]?.[0]
+        expect(warning).toContain(JSON.stringify(output))
+        expect(warning).toContain('"components"')
+        if (standalone) {
+          expect(warning).toContain('lockfile')
+          expect(warning).not.toContain('--fail-on-error')
+        } else {
+          expect(warning).toContain('--fail-on-error')
+        }
+      }
+      expect(exit).not.toHaveBeenCalled()
+      expect(process.exitCode).toBe(0)
+    },
+  )
+})

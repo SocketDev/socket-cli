@@ -18,7 +18,7 @@ function pathLikeToString(pathLike: string | Buffer | URL | unknown): string {
 }
 
 export function isPath(pathLike: unknown): boolean {
-  return isRelative(pathLike) || path.isAbsolute(pathLike as string)
+  return isRelative(pathLike) || path.isAbsolute(pathLikeToString(pathLike))
 }
 
 function isRelative(pathLike: unknown): boolean {

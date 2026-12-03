@@ -1,0 +1,290 @@
+import {
+  promises as fs,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mockConfigDirectory = vi.hoisted(() => ({
+  value: undefined as string | undefined,
+}))
+
+vi.mock('../../../../src/constants.mts', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../../../src/constants.mts')>()
+  return {
+    ...actual,
+    default: new Proxy(actual.default, {
+      get(target, key, receiver) {
+        if (key === 'socketAppDataPath') {
+          return mockConfigDirectory.value
+        }
+        return Reflect.get(target, key, receiver)
+      },
+    }),
+  }
+})
+
+import constants from '../../../../src/constants.mts'
+import {
+  findSocketYmlSync,
+  getConfigValue,
+  getConfigValueOrUndef,
+  getSupportedConfigKeys,
+  isConfigFromFlag,
+  overrideCachedConfig,
+  overrideConfigApiToken,
+  resetConfigForTesting,
+  updateConfigValue,
+} from '../../../../src/utils/config.mts'
+import { logger } from '../../../../src/utils/logger.mts'
+import { testPath } from '../../../utils.mts'
+
+const fixtureBaseDir = path.join(testPath, 'fixtures/utils/config')
+const temporaryDirectories: string[] = []
+
+function useIsolatedAppDataDirectory(): string {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'socket-config-home-'))
+  temporaryDirectories.push(directory)
+  mockConfigDirectory.value = directory
+  return directory
+}
+
+async function flushConfigWrites(): Promise<void> {
+  await new Promise<void>(resolve => process.nextTick(resolve))
+}
+
+describe('utils/config', () => {
+  afterEach(() => {
+    resetConfigForTesting()
+    mockConfigDirectory.value = undefined
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    for (const directory of temporaryDirectories.splice(0)) {
+      rmSync(directory, { force: true, recursive: true })
+    }
+  })
+
+  describe('updateConfigValue', () => {
+    beforeEach(() => {
+      overrideCachedConfig({})
+    })
+
+    it('should return object for applying a change', () => {
+      expect(
+        updateConfigValue('defaultOrg', 'fake_test_org'),
+      ).toMatchInlineSnapshot(`
+        {
+          "data": "The active config is read-only because it was fully overridden by the --config flag, SOCKET_CLI_CONFIG, or SOCKET_CLI_NO_API_TOKEN. Remove the override to save changes to disk.",
+          "message": "Config key 'defaultOrg' was updated",
+          "ok": true,
+        }
+      `)
+    })
+
+    it('should warn for invalid key', () => {
+      expect(
+        updateConfigValue(
+          // @ts-expect-error
+          'nawthiswontwork',
+          'fake_test_org',
+        ),
+      ).toMatchInlineSnapshot(`
+        {
+          "data": undefined,
+          "message": "Invalid config key: nawthiswontwork",
+          "ok": false,
+        }
+      `)
+    })
+
+    it('normalizes the organization alias when reading and rejects unknown keys', () => {
+      updateConfigValue('defaultOrg', 'example-org')
+      expect(getConfigValue('org')).toEqual({ ok: true, data: 'example-org' })
+      // @ts-expect-error Unknown keys can arrive from CLI arguments.
+      expect(getConfigValue('unknown')).toMatchObject({ ok: false })
+    })
+    it('treats string boolean preferences differently from literal organization names', () => {
+      updateConfigValue('skipAskToPersistDefaultOrg', 'true')
+      expect(getConfigValue('skipAskToPersistDefaultOrg').data).toBe(true)
+      updateConfigValue('skipAskToPersistDefaultOrg', 'unset')
+      expect(
+        getConfigValueOrUndef('skipAskToPersistDefaultOrg'),
+      ).toBeUndefined()
+      const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+      updateConfigValue('defaultOrg', 'false')
+      expect(getConfigValueOrUndef('defaultOrg')).toBe('false')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('as a string'))
+    })
+    it('reports a corrupt saved config and falls back to defaults', () => {
+      const directory = useIsolatedAppDataDirectory()
+      resetConfigForTesting()
+      writeFileSync(path.join(directory, 'config.json'), 'invalid base64')
+      const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+      expect(getConfigValueOrUndef('defaultOrg')).toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to parse config'),
+      )
+    })
+
+    it('stores the active OAuth mode without exposing it as a user config key', () => {
+      expect(updateConfigValue('authType', 'oauth').ok).toBe(true)
+      expect(getConfigValueOrUndef('authType')).toBe('oauth')
+      expect(getSupportedConfigKeys()).not.toContain('authType')
+    })
+
+    it('persists a new setting as base64 JSON under the isolated app data directory', async () => {
+      const configDirectory = useIsolatedAppDataDirectory()
+      resetConfigForTesting()
+
+      expect(updateConfigValue('defaultOrg', 'socket-team')).toMatchObject({
+        ok: true,
+        message: "Config key 'defaultOrg' was updated",
+      })
+      await flushConfigWrites()
+
+      const stored = readFileSync(
+        path.join(configDirectory, 'config.json'),
+        'utf8',
+      )
+      expect(
+        JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
+      ).toEqual({ defaultOrg: 'socket-team' })
+    })
+
+    it('migrates a saved apiKey to apiToken and writes the migrated config', async () => {
+      const configDirectory = useIsolatedAppDataDirectory()
+      const configFile = path.join(configDirectory, 'config.json')
+      const legacy = Buffer.from(
+        JSON.stringify({ apiKey: 'legacy-token', defaultOrg: 'socket-team' }),
+      ).toString('base64')
+      mkdirSync(configDirectory, { recursive: true })
+      writeFileSync(configFile, legacy)
+      resetConfigForTesting()
+
+      expect(getConfigValueOrUndef('apiToken')).toBe('legacy-token')
+      await flushConfigWrites()
+
+      const stored = readFileSync(configFile, 'utf8')
+      expect(
+        JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
+      ).toEqual({ defaultOrg: 'socket-team', apiToken: 'legacy-token' })
+    })
+  })
+
+  describe('read-only state', () => {
+    it('does not mark the config read-only when only the API token is overridden via env', () => {
+      // A token from SOCKET_CLI_API_TOKEN / SOCKET_SECURITY_API_TOKEN overrides
+      // auth only; unrelated keys must still be persistable.
+      resetConfigForTesting()
+      overrideConfigApiToken('sktsec_faketoken')
+      expect(isConfigFromFlag()).toBe(false)
+    })
+
+    it('marks the config read-only when fully overridden via --config / SOCKET_CLI_CONFIG', () => {
+      resetConfigForTesting()
+      overrideCachedConfig({})
+      expect(isConfigFromFlag()).toBe(true)
+    })
+
+    it('marks the config read-only when no token is forced (SOCKET_CLI_NO_API_TOKEN)', () => {
+      resetConfigForTesting()
+      overrideConfigApiToken(undefined)
+      expect(isConfigFromFlag()).toBe(true)
+    })
+
+    it('locks configuration to empty values after an invalid override', () => {
+      resetConfigForTesting()
+
+      expect(overrideCachedConfig('{ invalid json')).toMatchObject({
+        ok: false,
+        message: 'Could not parse Config as JSON',
+      })
+      expect(isConfigFromFlag()).toBe(true)
+      expect(getConfigValueOrUndef('defaultOrg')).toBeUndefined()
+    })
+
+    it('rejects valid JSON values that are not configuration objects', () => {
+      resetConfigForTesting()
+
+      expect(overrideCachedConfig('null')).toMatchObject({
+        ok: false,
+        message: 'Could not parse Config as JSON',
+      })
+      expect(isConfigFromFlag()).toBe(false)
+    })
+
+    it('prefers apiToken over a legacy apiKey in a configuration override', () => {
+      resetConfigForTesting()
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+
+      expect(
+        overrideCachedConfig(
+          JSON.stringify({ apiKey: 'legacy-token', apiToken: 'current-token' }),
+        ),
+      ).toMatchObject({ ok: true })
+      expect(getConfigValueOrUndef('apiToken')).toBe('current-token')
+      expect(getConfigValueOrUndef('apiKey')).toBe('current-token')
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('had both apiToken and apiKey'),
+      )
+    })
+  })
+
+  describe('findSocketYmlSync', () => {
+    it('should find socket.yml when walking up directory tree', () => {
+      // This test verifies that findSocketYmlSync correctly walks up the directory
+      // tree and finds socket.yml at the repository root.
+      const result = findSocketYmlSync(path.join(fixtureBaseDir, 'nonexistent'))
+
+      // The result should be ok and find the root socket.yml.
+      expect(result.ok).toBe(true)
+      expect(result.data).toBeDefined()
+      expect(result.data?.parsed).toBeDefined()
+      expect(result.data?.path).toContain('socket.yml')
+    })
+
+    it('should handle when no socket.yml exists (regression test for .parsed access)', async () => {
+      // This test ensures we don't regress on the error:
+      // "Cannot read properties of undefined (reading 'parsed')"
+      // when socketYmlResult.data is undefined.
+      //
+      // Create an isolated temporary directory outside the repository.
+      // This ensures no parent directories contain socket.yml.
+      const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'socket-test-'))
+      const isolatedDir = path.join(tmpDir, 'deep', 'nested', 'directory')
+      await fs.mkdir(isolatedDir, { recursive: true })
+
+      try {
+        const result = findSocketYmlSync(isolatedDir)
+
+        // The result should be ok but with undefined data.
+        expect(result.ok).toBe(true)
+        expect(result.data).toBe(undefined)
+      } finally {
+        // Clean up the temporary directory.
+        rmSync(tmpDir, { force: true, recursive: true })
+      }
+    })
+
+    it('returns a parse error when the nearest socket.yml is malformed', async () => {
+      const root = mkdtempSync(path.join(os.tmpdir(), 'socket-config-yml-'))
+      temporaryDirectories.push(root)
+      const nested = path.join(root, 'nested')
+      await fs.mkdir(nested, { recursive: true })
+      await fs.writeFile(path.join(root, 'socket.yml'), 'org: [broken')
+
+      expect(findSocketYmlSync(nested)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('unable to parse'),
+        cause: expect.any(String),
+      })
+    })
+  })
+})

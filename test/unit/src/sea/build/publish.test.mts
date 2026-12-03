@@ -1,0 +1,229 @@
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { publishArtifactPair } from '../../../../../src/sea/build/publish.mts'
+
+const directories: string[] = []
+
+afterEach(async () => {
+  await Promise.all(
+    directories
+      .splice(0)
+      .map(directory => fs.rm(directory, { recursive: true, force: true })),
+  )
+})
+
+async function createPublicationFixture() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-publish-'))
+  directories.push(root)
+  const stagedBinary = path.join(root, 'staged', 'socket')
+  const stagedManifest = path.join(root, 'staged', 'socket.json')
+  const outputBinary = path.join(root, 'out', 'socket')
+  const outputManifest = path.join(root, 'out', 'socket.json')
+  const transactionDirectory = path.join(root, 'transaction')
+  await fs.mkdir(path.dirname(stagedBinary), { recursive: true })
+  await fs.mkdir(path.dirname(outputBinary), { recursive: true })
+  await fs.writeFile(stagedBinary, 'new executable')
+  await fs.chmod(stagedBinary, 0o755)
+  await fs.writeFile(stagedManifest, 'new manifest')
+  return {
+    root,
+    stagedBinary,
+    stagedManifest,
+    outputBinary,
+    outputManifest,
+    transactionDirectory,
+  }
+}
+
+describe('SEA artifact pair publication', () => {
+  it('replaces an existing artifact pair and preserves Unix executable mode', async () => {
+    const fixture = await createPublicationFixture()
+    await fs.writeFile(fixture.outputBinary, 'old executable')
+    await fs.writeFile(fixture.outputManifest, 'old manifest')
+
+    await publishArtifactPair(fixture)
+
+    await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+      'new executable',
+    )
+    await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+      'new manifest',
+    )
+    if (process.platform !== 'win32') {
+      expect((await fs.stat(fixture.outputBinary)).mode & 0o777).toBe(0o755)
+    }
+    await expect(fs.stat(fixture.transactionDirectory)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  })
+
+  it('publishes the first artifact pair when neither output exists', async () => {
+    const fixture = await createPublicationFixture()
+
+    await publishArtifactPair(fixture)
+
+    await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+      'new executable',
+    )
+    await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+      'new manifest',
+    )
+  })
+
+  it('restores both old artifacts when installing the manifest fails', async () => {
+    const fixture = await createPublicationFixture()
+    await fs.writeFile(fixture.outputBinary, 'old executable')
+    await fs.writeFile(fixture.outputManifest, 'old manifest')
+    let failedInstall = false
+
+    await expect(
+      publishArtifactPair({
+        ...fixture,
+        operations: {
+          rename: async (from, to) => {
+            if (
+              from === path.join(fixture.transactionDirectory, 'socket.json') &&
+              to === fixture.outputManifest &&
+              !failedInstall
+            ) {
+              failedInstall = true
+              throw new Error('manifest install failed')
+            }
+            await fs.rename(from, to)
+          },
+        },
+      }),
+    ).rejects.toThrow('manifest install failed')
+
+    await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+      'old executable',
+    )
+    await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+      'old manifest',
+    )
+    await expect(fs.stat(fixture.transactionDirectory)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  })
+
+  it('restores an old binary when backing up the manifest fails', async () => {
+    const fixture = await createPublicationFixture()
+    await fs.writeFile(fixture.outputBinary, 'old executable')
+    await fs.writeFile(fixture.outputManifest, 'old manifest')
+
+    await expect(
+      publishArtifactPair({
+        ...fixture,
+        operations: {
+          rename: async (from, to) => {
+            if (
+              from === fixture.outputManifest &&
+              to ===
+                path.join(fixture.transactionDirectory, 'socket.json.previous')
+            ) {
+              throw new Error('manifest backup failed')
+            }
+            await fs.rename(from, to)
+          },
+        },
+      }),
+    ).rejects.toThrow('manifest backup failed')
+
+    await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+      'old executable',
+    )
+    await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+      'old manifest',
+    )
+  })
+
+  it('retains recoverable backups and reports incomplete rollback', async () => {
+    const fixture = await createPublicationFixture()
+    await fs.writeFile(fixture.outputBinary, 'old executable')
+    await fs.writeFile(fixture.outputManifest, 'old manifest')
+    const failed = new Set<string>()
+
+    await expect(
+      publishArtifactPair({
+        ...fixture,
+        operations: {
+          rename: async (from, to) => {
+            if (
+              from === path.join(fixture.transactionDirectory, 'socket.json') &&
+              to === fixture.outputManifest &&
+              !failed.has('install')
+            ) {
+              failed.add('install')
+              throw new Error('manifest install failed')
+            }
+            if (
+              from ===
+                path.join(fixture.transactionDirectory, 'socket.previous') &&
+              to === fixture.outputBinary
+            ) {
+              throw new Error('binary rollback failed')
+            }
+            await fs.rename(from, to)
+          },
+        },
+      }),
+    ).rejects.toMatchObject({
+      name: 'AggregateError',
+      message: expect.stringContaining('rollback was incomplete'),
+    })
+
+    await expect(
+      fs.readFile(
+        path.join(fixture.transactionDirectory, 'socket.previous'),
+        'utf8',
+      ),
+    ).resolves.toBe('old executable')
+    await expect(fs.stat(fixture.transactionDirectory)).resolves.toBeDefined()
+  })
+
+  it('retains previous files when backup cleanup fails after commit', async () => {
+    const fixture = await createPublicationFixture()
+    await fs.writeFile(fixture.outputBinary, 'old executable')
+    await fs.writeFile(fixture.outputManifest, 'old manifest')
+    const failedCleanup = new Set<string>()
+
+    await publishArtifactPair({
+      ...fixture,
+      operations: {
+        rm: async (target, options) => {
+          if (
+            (target ===
+              path.join(fixture.transactionDirectory, 'socket.previous') ||
+              target ===
+                path.join(
+                  fixture.transactionDirectory,
+                  'socket.json.previous',
+                )) &&
+            !failedCleanup.has(target)
+          ) {
+            failedCleanup.add(target)
+            throw new Error('backup cleanup failed')
+          }
+          await fs.rm(target, options)
+        },
+      },
+    })
+
+    await expect(
+      fs.readFile(
+        path.join(fixture.transactionDirectory, 'socket.previous'),
+        'utf8',
+      ),
+    ).resolves.toBe('old executable')
+    await expect(
+      fs.readFile(
+        path.join(fixture.transactionDirectory, 'socket.json.previous'),
+        'utf8',
+      ),
+    ).resolves.toBe('old manifest')
+  })
+})

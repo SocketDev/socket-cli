@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+
+import { rejectManifestOnlyFlags } from '../../../../../src/commands/scan/reject-manifest-only-flags.mts'
+import { meowOrExit } from '../../../../../src/utils/meow-with-subcommands.mts'
+
+// The flags as the scan commands' parser reads them: undeclared, so not
+// coerced to booleans.
+function parse(argv: string[]) {
+  return meowOrExit({
+    argv: [...argv, '--json', '.'],
+    config: {
+      commandName: 'create',
+      description: '',
+      flags: { json: { type: 'boolean', description: '' } },
+      help: () => '',
+    },
+    importMeta: import.meta,
+    parentName: 'socket scan',
+  }).flags
+}
+
+describe('rejectManifestOnlyFlags', () => {
+  it('passes flags the scan commands take', () => {
+    expect(() =>
+      rejectManifestOnlyFlags(
+        {
+          dynamicSbomInference: true,
+          dynamicSbomInferenceIgnoreUnresolved: true,
+        },
+        'socket scan create',
+      ),
+    ).not.toThrow()
+  })
+
+  it.for([
+    {
+      error:
+        '`socket scan create` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.',
+      flags: { ignoreUnresolved: true },
+      name: '--ignore-unresolved',
+    },
+    {
+      error:
+        "`socket scan create` reads --verbose from each build's socket.json instead of taking it as a flag. Set it there, for example with `socket manifest setup --dynamic-sbom-inference`.",
+      flags: { verbose: false },
+      name: '--no-verbose',
+    },
+    {
+      error:
+        "`socket scan create` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved. `socket scan create` reads --exclude-configs and --include-configs from each build's socket.json instead of taking them as flags. Set them there, for example with `socket manifest setup --dynamic-sbom-inference`.",
+      flags: {
+        excludeConfigs: 'test*',
+        ignoreUnresolved: true,
+        includeConfigs: 'compile',
+      },
+      name: 'several flags',
+    },
+  ])('rejects $name', ({ error, flags }) => {
+    expect(() => rejectManifestOnlyFlags(flags, 'socket scan create')).toThrow(
+      error,
+    )
+  })
+
+  it.for([
+    {
+      argv: ['--ignore-unresolved=true'],
+      flag: '--dynamic-sbom-inference-ignore-unresolved',
+    },
+    {
+      argv: ['--no-ignore-unresolved'],
+      flag: '--no-dynamic-sbom-inference-ignore-unresolved',
+    },
+    {
+      argv: ['--ignore-unresolved=false'],
+      flag: '--no-dynamic-sbom-inference-ignore-unresolved',
+    },
+    {
+      argv: ['--ignore-unresolved=FALSE'],
+      flag: '--no-dynamic-sbom-inference-ignore-unresolved',
+    },
+  ])('names the matching flag for $argv', ({ argv, flag }) => {
+    expect(() =>
+      rejectManifestOnlyFlags(parse(argv), 'socket scan create'),
+    ).toThrow(
+      `takes ${flag}, with --dynamic-sbom-inference, in place of --ignore-unresolved.`,
+    )
+  })
+})

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,10 +25,10 @@ import {
 import { handleApiCall } from '../../utils/api.mts'
 import { joinAnd } from '../../utils/arrays.mts'
 import { spawnCoana } from '../../utils/coana/release.mts'
-import { useOnlySocketFactsArtifactsFlags } from '../../utils/coana.mts'
 import {
   isReachabilityReportPath,
   isSocketFactsFile,
+  useOnlySocketFactsArtifactsFlags,
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
@@ -161,7 +162,7 @@ async function discoverGhsaIds(
   // older than the pinned @coana-tech/cli version).
   const outputFile = path.join(
     os.tmpdir(),
-    `socket-fix-discovery-${Date.now()}.json`,
+    `socket-fix-discovery-${randomUUID()}.json`,
   )
 
   const foundCResult = await spawnCoana(
@@ -521,7 +522,7 @@ async function coanaFixWithFacts(
 
     // Create a temporary file for the output.
     const tmpDir = os.tmpdir()
-    const tmpFile = path.join(tmpDir, `socket-fix-${Date.now()}.json`)
+    const tmpFile = path.join(tmpDir, `socket-fix-${randomUUID()}.json`)
 
     try {
       const fixCResult = await spawnCoana(
@@ -713,7 +714,10 @@ async function coanaFixWithFacts(
 
     // Create a temporary file for Coana output.
     const tmpDir = os.tmpdir()
-    const tmpFile = path.join(tmpDir, `socket-fix-${ghsaId}-${Date.now()}.json`)
+    const tmpFile = path.join(
+      tmpDir,
+      `socket-fix-${ghsaId}-${randomUUID()}.json`,
+    )
 
     // Apply fix for single GHSA ID.
     // eslint-disable-next-line no-await-in-loop

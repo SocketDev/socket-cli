@@ -64,14 +64,6 @@ function unsupportedTarget(target: string): Error {
   )
 }
 
-function targetFor(platform: string, arch: string): Target {
-  const target = `${platform}-${arch}`
-  if (!Object.hasOwn(uvPins.targets, target)) {
-    throw unsupportedTarget(target)
-  }
-  return target as Target
-}
-
 function validateTarPath(name: string, expected: string): void {
   const normalized = name.replace(/\\/g, '/')
   if (
@@ -90,7 +82,8 @@ function validateTarPath(name: string, expected: string): void {
   }
 }
 
-function readTarExecutable(archive: Buffer, expected: string): Buffer {
+/** @internal Exposed for focused archive validation tests. */
+export function readTarExecutable(archive: Buffer, expected: string): Buffer {
   let decompressed: Buffer
   try {
     decompressed = gunzipSync(archive, { maxOutputLength: MAX_EXPANDED_BYTES })
@@ -185,7 +178,8 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-function readZipExecutable(archive: Buffer, expected: string): Buffer {
+/** @internal Exposed for focused archive validation tests. */
+export function readZipExecutable(archive: Buffer, expected: string): Buffer {
   const eocdSignature = 0x06054b50
   let eocdOffset = -1
   const minimumOffset = Math.max(0, archive.length - 65_557)
@@ -335,7 +329,8 @@ function readZipExecutable(archive: Buffer, expected: string): Buffer {
   return executable
 }
 
-function validateBinary(bytes: Buffer, target: Target): void {
+/** @internal Exposed for focused binary validation tests. */
+export function validateBinary(bytes: Buffer, target: Target): void {
   const [platform, arch] = target.split('-') as [Platform, Architecture]
   let valid = false
   if (
@@ -404,20 +399,40 @@ function validateUvVersion(filename: string): void {
  * Downloads happen only during the build. The runtime receives the extracted,
  * verified executable and does not acquire uv or Python.
  */
+export const UV_PINS = uvPins
+
 export async function stageUv(
   stageRoot: string,
   platform: string = process.platform,
   arch: string = process.arch,
+  options: {
+    download?: typeof downloadBytes
+    cachedDownload?: typeof cachedDownload
+    validateVersion?: (filename: string) => void
+    hostPlatform?: string
+    hostArch?: string
+    pins?: UvPins
+  } = {},
 ): Promise<StagedUv> {
-  if (platform !== process.platform || arch !== process.arch) {
+  const download = options.download ?? downloadBytes
+  const downloadCached = options.cachedDownload ?? cachedDownload
+  const validateVersion = options.validateVersion ?? validateUvVersion
+  const pinsForBuild = options.pins ?? uvPins
+  const hostPlatform = options.hostPlatform ?? process.platform
+  const hostArch = options.hostArch ?? process.arch
+  if (platform !== hostPlatform || arch !== hostArch) {
     throw new Error(
-      `uv staging requires a native build host (${process.platform}-${process.arch}); requested ${platform}-${arch}.`,
+      `uv staging requires a native build host (${hostPlatform}-${hostArch}); requested ${platform}-${arch}.`,
     )
   }
-  const target = targetFor(platform, arch)
-  const pin = uvPins.targets[target]
+  const targetValue = `${platform}-${arch}`
+  if (!Object.hasOwn(pinsForBuild.targets, targetValue)) {
+    throw unsupportedTarget(targetValue)
+  }
+  const target = targetValue as Target
+  const pin = pinsForBuild.targets[target]
   const sourceUrl = uvReleaseUrl(pin.archive)
-  const archive = await cachedDownload(
+  const archive = await downloadCached(
     sourceUrl,
     {
       algorithm: 'sha256',
@@ -425,7 +440,7 @@ export async function stageUv(
       maxBytes: MAX_ARCHIVE_BYTES,
     },
     () =>
-      downloadBytes(sourceUrl, {
+      download(sourceUrl, {
         acceptedStatuses: [200],
         fetchOptions: { redirect: 'follow' },
         maxBytes: MAX_ARCHIVE_BYTES,
@@ -456,16 +471,16 @@ export async function stageUv(
   if (platform !== 'win32') {
     await fs.chmod(binaryPath, 0o755)
   }
-  validateUvVersion(binaryPath)
+  validateVersion(binaryPath)
   const binaryDigest = sha256(executable)
   await fs.writeFile(path.join(stageRoot, paths.digest), `${binaryDigest}\n`, {
     flag: 'wx',
   })
 
   const licenseFiles: StagedUv['licenseFiles'] = []
-  for (const license of uvPins.licenseFiles) {
+  for (const license of pinsForBuild.licenseFiles) {
     const sourceUrl = uvLicenseUrl(license.name)
-    const bytes = await cachedDownload(
+    const bytes = await downloadCached(
       sourceUrl,
       {
         algorithm: 'sha256',
@@ -473,7 +488,7 @@ export async function stageUv(
         maxBytes: 256 * 1024,
       },
       () =>
-        downloadBytes(sourceUrl, {
+        download(sourceUrl, {
           acceptedStatuses: [200],
           fetchOptions: { redirect: 'follow' },
           maxBytes: 256 * 1024,
@@ -507,9 +522,9 @@ export async function stageUv(
   }))
   const noticeInventory = {
     schemaVersion: 1,
-    package: uvPins.package,
+    package: pinsForBuild.package,
     version: UV_VERSION,
-    license: uvPins.license,
+    license: pinsForBuild.license,
     source: uvPins.repository,
     sourceTag: UV_VERSION,
     target,
@@ -526,10 +541,10 @@ export async function stageUv(
   await fs.writeFile(noticeInventoryPath, noticeInventoryBytes, { flag: 'wx' })
 
   return {
-    packageName: uvPins.package,
+    packageName: pinsForBuild.package,
     version: UV_VERSION,
     target,
-    license: uvPins.license,
+    license: pinsForBuild.license,
     archive: pin.archive,
     sourceUrl,
     declaredArchiveSha256: pin.sha256,

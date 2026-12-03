@@ -7,8 +7,14 @@ import { fileURLToPath } from 'node:url'
 
 const STAGE_DIRECTORY = path.dirname(fileURLToPath(import.meta.url))
 const REPOSITORY_ROOT = path.resolve(STAGE_DIRECTORY, '../../..')
-const CONFIG = path.join(REPOSITORY_ROOT, '.config/rollup.synp-sea.config.mjs')
 const EXPECTED_PACKAGE = 'synp'
+
+type StageSynpOptions = {
+  packageRoot?: string
+  repositoryRoot?: string
+  stageDirectory?: string
+  runRollup?: (input: { outputRoot: string }) => void | Promise<void>
+}
 
 function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
@@ -46,6 +52,7 @@ async function normalizeDirectoryTimes(directory: string): Promise<void> {
 export async function stageSynp(
   stageRoot: string,
   expectedVersion: string,
+  options: StageSynpOptions = {},
 ): Promise<{
   packageName: string
   version: string
@@ -57,7 +64,10 @@ export async function stageSynp(
   noticeInventorySha256: string
   noticeDocuments: Array<{ path: string; sha256: string }>
 }> {
-  const packageRoot = path.join(REPOSITORY_ROOT, 'node_modules/synp')
+  const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
+  const stageDirectory = options.stageDirectory ?? STAGE_DIRECTORY
+  const packageRoot =
+    options.packageRoot ?? path.join(repositoryRoot, 'node_modules/synp')
   const metadata = JSON.parse(
     await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8'),
   ) as { name?: string; version?: string; license?: string }
@@ -73,26 +83,30 @@ export async function stageSynp(
   const outputRoot = path.join(stageRoot, 'tools/synp')
   await fs.rm(outputRoot, { recursive: true, force: true })
   await fs.mkdir(outputRoot, { recursive: true })
-  execFileSync(
-    process.execPath,
-    [
-      path.join(REPOSITORY_ROOT, 'node_modules/rollup/dist/bin/rollup'),
-      '-c',
-      CONFIG,
-    ],
-    {
-      cwd: REPOSITORY_ROOT,
-      env: {
-        ...process.env,
-        SEA_SYNP_INPUT: path.join(
-          STAGE_DIRECTORY,
-          '../adapters/synp-worker.mts',
-        ),
-        SEA_SYNP_OUTPUT: outputRoot,
+  if (options.runRollup) {
+    await options.runRollup({ outputRoot })
+  } else {
+    execFileSync(
+      process.execPath,
+      [
+        path.join(repositoryRoot, 'node_modules/rollup/dist/bin/rollup'),
+        '-c',
+        path.join(repositoryRoot, '.config/rollup.synp-sea.config.mjs'),
+      ],
+      {
+        cwd: repositoryRoot,
+        env: {
+          ...process.env,
+          SEA_SYNP_INPUT: path.join(
+            stageDirectory,
+            '../adapters/synp-worker.mts',
+          ),
+          SEA_SYNP_OUTPUT: outputRoot,
+        },
+        stdio: 'inherit',
       },
-      stdio: 'inherit',
-    },
-  )
+    )
+  }
   await Promise.all([
     fs.copyFile(
       path.join(packageRoot, 'LICENSE.md'),
