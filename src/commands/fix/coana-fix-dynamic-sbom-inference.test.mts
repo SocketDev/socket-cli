@@ -164,6 +164,20 @@ describe('socket fix --dynamic-sbom-inference', () => {
     expect(generated.remove).toHaveBeenCalledTimes(1)
   })
 
+  it('passes --dynamic-sbom-inference-ignore-unresolved on to facts generation', async () => {
+    await coanaFix({
+      ...baseConfig,
+      dynamicSbomInference: makeDynamicSbomInference({
+        ignoreUnresolved: true,
+        purlTypes: ['maven'],
+      }),
+    })
+
+    expect(mockGenerateSocketFactsForFix).toHaveBeenCalledWith(
+      expect.objectContaining({ ignoreUnresolved: true, purlTypes: ['maven'] }),
+    )
+  })
+
   it('runs Coana as without the flag when no build root was found', async () => {
     mockGenerateSocketFactsForFix.mockResolvedValue(undefined)
 

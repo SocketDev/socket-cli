@@ -31,7 +31,7 @@ export const dynamicSbomInferenceFlags: MeowFlags = {
   dynamicSbomInferenceIgnoreUnresolved: {
     type: 'boolean',
     description:
-      "With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting.",
+      "With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting. A build that cannot be loaded, for example over a missing imported Maven BOM, still fails.",
   },
 }
 

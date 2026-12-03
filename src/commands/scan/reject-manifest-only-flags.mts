@@ -14,9 +14,14 @@ export function rejectManifestOnlyFlags(
   command: string,
 ): void {
   const parts: string[] = []
-  if (flags['ignoreUnresolved'] !== undefined) {
+  const ignoreUnresolved = flags['ignoreUnresolved']
+  if (ignoreUnresolved !== undefined) {
+    // Undeclared, so meow passes `--ignore-unresolved=false` as a string.
+    const negated =
+      ignoreUnresolved === false ||
+      String(ignoreUnresolved).toLowerCase() === 'false'
     parts.push(
-      `\`${command}\` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.`,
+      `\`${command}\` takes --${negated ? 'no-' : ''}dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.`,
     )
   }
   const given = SOCKET_JSON_ONLY_FLAGS.filter(name => flags[name] !== undefined)

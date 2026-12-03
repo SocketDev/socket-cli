@@ -87,14 +87,14 @@ build tool does not take fails the scan.
 
 ## On the command line
 
-Only `ignoreUnresolved` also has a flag that overrides `socket.json`; set the
-other fields there.
-
-- `socket scan create`, `socket scan reach` and `socket fix` take
-  `--dynamic-sbom-inference-ignore-unresolved` with `--dynamic-sbom-inference`;
-  `socket manifest dynamic-sbom-inference` takes `--ignore-unresolved`.
-- It applies to every build and wins over every `socket.json`, a build's own
-  `builds` entry included. The `--no-` form sets it to `false`.
+- `socket scan create`, `socket scan reach` and `socket fix` take only
+  `ignoreUnresolved` as a flag, `--dynamic-sbom-inference-ignore-unresolved`
+  with `--dynamic-sbom-inference`; set the other fields in `socket.json`.
+- `socket manifest dynamic-sbom-inference` takes `--ignore-unresolved`, and
+  `--verbose` turns on every build's output.
+- The ignore-unresolved flag applies to every build and wins over every
+  `socket.json`, a build's own `builds` entry included. The `--no-` form sets
+  it to `false`.
 
 ## Skipping builds
 
