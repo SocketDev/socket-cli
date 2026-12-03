@@ -45,11 +45,13 @@ async function restoreAll(backups: Backup[]): Promise<void> {
 }
 
 // Backed up so each fix attempt sees the pre-fix build after `git clean`, and
-// facts files already present are left as they were found.
+// facts files already present are left as they were found. Undefined when no
+// build root was discovered, so the fix runs as without facts.
 export async function generateSocketFactsForFix({
   context,
   cwd,
   excludePaths,
+  existingPaths,
   findFactsPaths,
   purlTypes,
   tmpDir,
@@ -57,11 +59,11 @@ export async function generateSocketFactsForFix({
   context: Omit<SocketFactsContext, 'workDir'>
   cwd: string
   excludePaths: string[]
+  existingPaths: string[]
   findFactsPaths: () => Promise<string[]>
   purlTypes: readonly PURL_Type[]
   tmpDir: string
-}): Promise<GeneratedSocketFacts> {
-  const existingPaths = await findFactsPaths()
+}): Promise<GeneratedSocketFacts | undefined> {
   const originals = await backUp(existingPaths, path.join(tmpDir, 'existing'))
   const existing = new Set(existingPaths)
   const reset = async (written: string[]) => {
@@ -86,6 +88,9 @@ export async function generateSocketFactsForFix({
       hints: EXCLUDE_PATHS_HINTS,
       purlTypes,
     })
+    if (!inferred) {
+      return undefined
+    }
     discardedPaths = inferred.discardedFactsPaths
     factsOnlyTypes = inferred.factsOnlyTypes
     paths = inferred.factsPaths.map(p => path.resolve(cwd, p))

@@ -19,7 +19,7 @@ vi.mock('./output-manifest-dynamic-sbom-inference.mts', () => ({
 import { handleManifestDynamicSbomInference } from './handle-manifest-dynamic-sbom-inference.mts'
 
 describe('handleManifestDynamicSbomInference', () => {
-  it('fails closed when no build root is found anywhere', async () => {
+  it('succeeds without facts when no build root is found anywhere', async () => {
     mockGenerateRecursiveManifests.mockResolvedValue([])
 
     await handleManifestDynamicSbomInference({
@@ -31,10 +31,9 @@ describe('handleManifestDynamicSbomInference', () => {
 
     expect(mockOutputManifestDynamicSbomInference).toHaveBeenCalledWith(
       {
-        ok: false,
-        code: 1,
+        ok: true,
         message:
-          'No Gradle, sbt, Maven or .NET build root was found beneath the given directory.',
+          'No .NET, Gradle, Maven, or sbt build root was found beneath the given directory.',
         data: [],
       },
       'text',

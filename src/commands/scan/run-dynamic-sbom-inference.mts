@@ -68,7 +68,8 @@ function checkFactsForCoana(
 
 // Recursively discovers and generates Socket facts for every independent
 // build root of the selected ecosystems under `cwd`. Without a work dir, the
-// facts are only uploaded.
+// facts are only uploaded. Undefined when no build root was found, so the
+// flag can be passed to every repository.
 export async function runDynamicSbomInference({
   context,
   cwd,
@@ -81,7 +82,7 @@ export async function runDynamicSbomInference({
   excludePaths: string[]
   hints: CommandHints
   purlTypes: readonly PURL_Type[]
-}): Promise<DynamicSbomInferenceResult> {
+}): Promise<DynamicSbomInferenceResult | undefined> {
   const outcomes = await generateRecursiveManifests({
     context,
     cwd,
@@ -93,18 +94,11 @@ export async function runDynamicSbomInference({
   const factsOnlyTypes = [
     ...new Set(outcomes.map(o => PURL_TYPE_BY_TOOL[o.ecosystem])),
   ]
-  // No candidates discovered at all (distinct from candidates that were found
-  // but produced no generated facts - empty/skippedDisabled are already warned
-  // about elsewhere and are not this kind of mistake).
   if (!isFactsOnlyTypes(factsOnlyTypes)) {
-    throw new InputError(
-      [
-        `No ${joinOr(buildToolLabelsFor(purlTypes))} build root was found.`,
-        '',
-        '- Select other ecosystems with --dynamic-sbom-inference-ecosystems, or remove --dynamic-sbom-inference.',
-        '- Make sure to run it from the correct dir (use --cwd to target another dir).',
-      ].join('\n'),
+    logger.info(
+      `No ${joinOr(buildToolLabelsFor(purlTypes))} build root was found, so no Socket facts were generated.`,
     )
+    return undefined
   }
   // Fail loud rather than silently proceed with a partial multi-root result:
   // matches handleManifestDynamicSbomInference's own check.

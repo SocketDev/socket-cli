@@ -11,13 +11,16 @@ import {
 
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 
-const { mockGenerateRecursiveManifests, mockWarn } = vi.hoisted(() => ({
-  mockGenerateRecursiveManifests: vi.fn(),
-  mockWarn: vi.fn(),
-}))
+const { mockGenerateRecursiveManifests, mockInfo, mockWarn } = vi.hoisted(
+  () => ({
+    mockGenerateRecursiveManifests: vi.fn(),
+    mockInfo: vi.fn(),
+    mockWarn: vi.fn(),
+  }),
+)
 
 vi.mock('../../utils/logger.mts', () => ({
-  logger: { warn: mockWarn },
+  logger: { info: mockInfo, warn: mockWarn },
 }))
 
 vi.mock('../manifest/generate-recursive-manifests.mts', () => ({
@@ -103,23 +106,25 @@ describe('runDynamicSbomInference', () => {
     ])
   })
 
+  it.for<{ message: string; purlTypes?: PURL_Type[] }>([
+    { message: 'No .NET, Gradle, Maven, or sbt build root was found' },
+    { message: 'No .NET build root was found', purlTypes: ['nuget'] },
+  ])(
+    'proceeds without facts when no build root is discovered: $message',
+    async ({ message, purlTypes }) => {
+      mockGenerateRecursiveManifests.mockResolvedValueOnce([])
+
+      expect(await run('reachability', purlTypes)).toBeUndefined()
+      expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining(message))
+    },
+  )
+
   it.for<{
     error: RegExp
     name: string
     outcomes: object[]
     purlTypes?: PURL_Type[]
   }>([
-    {
-      name: 'no build root was discovered',
-      outcomes: [],
-      error: /No .NET, Gradle, Maven, or sbt build root was found/,
-    },
-    {
-      name: 'no build root of the selected ecosystems was discovered',
-      outcomes: [],
-      purlTypes: ['nuget'],
-      error: /No .NET build root was found/,
-    },
     {
       name: 'a discovered build root failed to generate facts',
       outcomes: [

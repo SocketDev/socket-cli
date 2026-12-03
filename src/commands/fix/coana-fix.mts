@@ -396,21 +396,25 @@ async function coanaFixWithFacts(
       spinner?.stop()
       logger.info('Generating Socket facts for each build ...')
     }
-    factsSlot.generated = await generateSocketFactsForFix({
+    const generated = await generateSocketFactsForFix({
       context: { coanaVersion, orgSlug },
       cwd,
       excludePaths,
-      purlTypes: factsSlot.purlTypes,
+      existingPaths: scanFilepaths.filter(isSocketFactsFile),
       findFactsPaths: async () =>
         (await findScanFilepaths()).filter(isSocketFactsFile),
+      purlTypes: factsSlot.purlTypes,
       tmpDir: factsSlot.tmpDir,
     })
-    scanFilepaths = await withoutDiscardedFacts(
-      scanFilepaths,
-      factsSlot.generated.discardedPaths,
-    )
-    const known = new Set(scanFilepaths)
-    scanFilepaths.push(...factsSlot.generated.paths.filter(p => !known.has(p)))
+    factsSlot.generated = generated
+    if (generated) {
+      scanFilepaths = await withoutDiscardedFacts(
+        scanFilepaths,
+        generated.discardedPaths,
+      )
+      const known = new Set(scanFilepaths)
+      scanFilepaths.push(...generated.paths.filter(p => !known.has(p)))
+    }
     if (!silence) {
       spinner?.start()
     }

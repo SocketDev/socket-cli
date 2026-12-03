@@ -16,6 +16,7 @@ import {
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
 import constants from '../../constants.mts'
+import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import {
   compressSocketFactsForUpload,
@@ -286,11 +287,12 @@ async function createNewScan(
           hints,
           purlTypes: reach.dynamicSbomInference,
         })
-        scanTargets = Array.from(
-          new Set([...scanTargets, ...dynamicResult.factsPaths]),
-        )
-        factsOnlyTypes = dynamicResult.factsOnlyTypes
-        discardedFactsPaths = dynamicResult.discardedFactsPaths
+        scanTargets = arrayUnique([
+          ...scanTargets,
+          ...(dynamicResult?.factsPaths ?? []),
+        ])
+        factsOnlyTypes = dynamicResult?.factsOnlyTypes
+        discardedFactsPaths = dynamicResult?.discardedFactsPaths
       }
 
       if (autoManifest) {
