@@ -7,7 +7,7 @@ import {
   socketFactsRunOptions,
 } from './generate-recursive-manifests.mts'
 import { handleManifestConda } from './handle-manifest-conda.mts'
-import { runManifestFacts } from './run-manifest-facts.mts'
+import { AUTO_MANIFEST_HINTS, runManifestFacts } from './run-manifest-facts.mts'
 import {
   ENVIRONMENT_YML,
   REQUIREMENTS_TXT,
@@ -26,12 +26,6 @@ import type {
 } from './run-manifest-facts.mts'
 import type { BuildTool } from './scripts/build-tool.mts'
 import type { OutputKind } from '../../types.mts'
-
-// Auto-manifest reads every build option from the root socket.json.
-const AUTO_MANIFEST_HINTS: Omit<BuildOptionHints, keyof CommandHints> = {
-  setupCommand: 'socket manifest setup',
-  socketJson: SOCKET_JSON,
-}
 
 export type GenerateAutoManifestResult = {
   generatedFiles: string[]

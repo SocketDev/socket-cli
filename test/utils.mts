@@ -1,8 +1,16 @@
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import cmdShim from 'cmd-shim'
 import { it } from 'vitest'
 
 import constants, {
@@ -145,12 +153,39 @@ export function cleanOutput(output: string): string {
 export async function spawnCdxgenHelp(args: string[]) {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-cdxgen-help-'))
   try {
-    // Outside the pnpm workspace, npx can run the pinned devDependency locally.
-    await writeFile(path.join(cwd, 'package.json'), '{"private":true}')
-    await symlink(
-      path.resolve(testPath, '../node_modules'),
-      path.join(cwd, 'node_modules'),
-      'junction',
+    // pnpm links this direct devDependency into the workspace's node_modules
+    // with either a local or a global virtual store.
+    const packageDirectory = path.resolve(
+      testPath,
+      '../node_modules/@cyclonedx/cdxgen',
+    )
+    const packageMetadata = JSON.parse(
+      await readFile(path.join(packageDirectory, 'package.json'), 'utf8'),
+    ) as { version: string; bin: Record<string, string> }
+    const packagePath = path.join(cwd, 'node_modules/@cyclonedx/cdxgen')
+    const binDirectory = path.join(cwd, 'node_modules/.bin')
+    const cdxgenEntry = packageMetadata.bin['cdxgen']
+    if (!cdxgenEntry) {
+      throw new Error('@cyclonedx/cdxgen does not declare its cdxgen binary')
+    }
+    // Pin the fixture's dependency to the version already installed in the workspace.
+    await writeFile(
+      path.join(cwd, 'package.json'),
+      JSON.stringify({
+        private: true,
+        dependencies: { '@cyclonedx/cdxgen': packageMetadata.version },
+      }),
+    )
+    // Create the @cyclonedx scope directory for the package link.
+    await mkdir(path.dirname(packagePath), { recursive: true })
+    // Create the fixture's .bin directory where npm looks for cdxgen.
+    await mkdir(binDirectory, { recursive: true })
+    // Link the installed package into the fixture so npm can run it offline.
+    await symlink(packageDirectory, packagePath, 'junction')
+    // Generate a launcher here because pnpm's Windows launcher uses workspace-relative paths.
+    await cmdShim(
+      path.join(packagePath, cdxgenEntry),
+      path.join(binDirectory, 'cdxgen'),
     )
     return await spawnSocketCli(constants.binCliPath, args, {
       cwd,

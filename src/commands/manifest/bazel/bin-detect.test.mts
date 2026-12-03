@@ -53,6 +53,16 @@ describe('resolveBazelBinary', () => {
     expect(statSync(resolved).ino).toBe(statSync(bin).ino)
   })
 
+  it('takes SOCKET_CLI_BAZEL_PATH ahead of an explicit path', async () => {
+    const fromEnv = install('from-env')
+    const resolved = await resolveBazelBinary(
+      install('selected'),
+      getBazelEnvironment({ SOCKET_CLI_BAZEL_PATH: fromEnv }),
+      cwd,
+    )
+    expect(statSync(resolved).ino).toBe(statSync(fromEnv).ino)
+  })
+
   it('prefers Bazelisk over Bazel', async () => {
     const bazelisk = install('bazelisk')
     install('bazel')
@@ -91,5 +101,25 @@ describe('resolveBazelBinary', () => {
     await expect(
       resolveBazelBinary(path.join(cwd, 'missing'), getBazelEnvironment(), cwd),
     ).rejects.toThrow(/--bazel path does not exist/)
+    await expect(
+      resolveBazelBinary(
+        undefined,
+        getBazelEnvironment({
+          SOCKET_CLI_BAZEL_PATH: path.join(cwd, 'missing'),
+        }),
+        cwd,
+      ),
+    ).rejects.toThrow(/SOCKET_CLI_BAZEL_PATH path does not exist/)
+  })
+
+  it('names only SOCKET_CLI_BAZEL_PATH for a command with no option naming Bazel', async () => {
+    const missing = resolveBazelBinary(
+      undefined,
+      getBazelEnvironment({ PATH: cwd }),
+      cwd,
+      null,
+    )
+    await expect(missing).rejects.toThrow(/with SOCKET_CLI_BAZEL_PATH\.$/)
+    await expect(missing).rejects.not.toThrow(/--bazel/)
   })
 })

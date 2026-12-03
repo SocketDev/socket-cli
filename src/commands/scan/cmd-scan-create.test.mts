@@ -81,6 +81,115 @@ describe('socket scan create', async () => {
     },
   )
 
+  const bazelFixture = path.join(
+    testPath,
+    'fixtures/commands/scan/bazel-workspace',
+  )
+  const bazelBaseArgs = uvBaseArgs.map(a =>
+    a === uvFixture ? bazelFixture : a,
+  )
+
+  it(
+    'scans Bazel targets from the workspace root, whatever socket.json says of --auto-manifest',
+    { timeout: 30_000 },
+    async () => {
+      const result = await spawnSocketCli(binCliPath, [
+        ...bazelBaseArgs,
+        '--bazel',
+        '.',
+        '--',
+        '//app/...',
+        '-//app/legacy/...',
+      ])
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[DryRun]: Bailing now')
+    },
+  )
+
+  it(
+    'takes a declared short flag with its value before `--` in a Bazel scan',
+    { timeout: 30_000 },
+    async () => {
+      const withoutBranch = bazelBaseArgs.filter(
+        (a, i, all) => a !== '--branch' && all[i - 1] !== '--branch',
+      )
+      const result = await spawnSocketCli(binCliPath, [
+        ...withoutBranch,
+        '--bazel',
+        '-b=main',
+        '.',
+        '--',
+        '//app/...',
+      ])
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[DryRun]: Bailing now')
+    },
+  )
+
+  it(
+    'rejects a Bazel workspace root outside the working directory',
+    { timeout: 30_000 },
+    async () => {
+      const result = await spawnSocketCli(binCliPath, [
+        ...bazelBaseArgs.map(a =>
+          a === bazelFixture ? path.join(bazelFixture, 'app') : a,
+        ),
+        '--bazel',
+        '..',
+        '--',
+        '//app/...',
+      ])
+      expect(result.code).not.toBe(0)
+      expect(result.stdout + result.stderr).toContain(
+        'a Bazel workspace root inside the working directory',
+      )
+    },
+  )
+
+  it.each([
+    {
+      args: ['--bazel', 'app', '--', '//app/...'],
+      error: 'a Bazel workspace root inside the working directory',
+    },
+    {
+      args: ['--bazel', '//app/...', '.', '--', '//lib/...'],
+      error: 'a Bazel workspace root inside the working directory',
+    },
+    {
+      args: ['--bazel', '--auto-manifest', '.', '--', '//app/...'],
+      error: 'cannot be combined',
+    },
+    {
+      args: ['--bazel', '--exclude-paths', 'app', '.', '--', '//app/...'],
+      error: 'instead of --exclude-paths',
+    },
+    { args: ['--bazel', '.'], error: 'target patterns to scan after `--`' },
+    {
+      args: ['--bazel', '-//app/legacy/...', '.', '--', '//app/...'],
+      error: 'is read as flags',
+    },
+    {
+      args: ['--bazel', '-app/legacy/...', '.', '--', '//app/...'],
+      error: 'is read as flags',
+    },
+    // A pattern of letters only is no short flag the command declares.
+    {
+      args: ['--bazel', '-app', '.', '--', '//...'],
+      error: 'is read as flags',
+    },
+  ])(
+    'rejects invalid Bazel scan options: $args',
+    { timeout: 30_000 },
+    async ({ args, error }) => {
+      const result = await spawnSocketCli(binCliPath, [
+        ...bazelBaseArgs,
+        ...args,
+      ])
+      expect(result.code).not.toBe(0)
+      expect(result.stdout + result.stderr).toContain(error)
+    },
+  )
+
   cmdit(
     ['scan', 'create', FLAG_HELP, FLAG_CONFIG, '{}'],
     `should support ${FLAG_HELP}`,

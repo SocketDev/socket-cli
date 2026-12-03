@@ -3,26 +3,13 @@ import { describe, expect } from 'vitest'
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
-  FLAG_HELP,
   FLAG_JSON,
   FLAG_MARKDOWN,
 } from '../../../src/constants.mts'
-import { cmdit, spawnCdxgenHelp, spawnSocketCli } from '../../../test/utils.mts'
+import { cmdit, spawnSocketCli } from '../../../test/utils.mts'
 
 describe('socket cdxgen', async () => {
   const { binCliPath } = constants
-
-  cmdit(
-    ['cdxgen', FLAG_HELP, FLAG_CONFIG, '{}'],
-    `should support ${FLAG_HELP}`,
-    async cmd => {
-      const { code, stderr, stdout } = await spawnCdxgenHelp(cmd)
-      expect(code).toBe(0)
-      expect(stdout + stderr).toContain('CycloneDX Generator')
-      expect(stdout + stderr).toContain('cdxgen [command]')
-      expect(stderr).toContain('`socket cdxgen`')
-    },
-  )
 
   cmdit(
     ['cdxgen', FLAG_DRY_RUN, FLAG_CONFIG, '{}'],
