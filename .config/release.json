@@ -1,6 +1,6 @@
 {
   "mode": "prerelease-only",
-  "versionHint": "2.1.0",
+  "versionHint": "2.1.1",
   "identifier": "rc",
-  "distTag": "rc-2.1.0"
+  "distTag": "rc-2.1.1"
 }

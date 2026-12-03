@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 
+import semver from 'semver'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -24,6 +25,7 @@ import {
   validatePrivateVirtualStore,
   verifyPrivateVirtualStore,
 } from '../scripts/build-package-matrix.mts'
+import { SEA_RELEASE_POLICY } from '../src/sea/version.mts'
 
 function tarEntry(name: string, contents: string): Buffer {
   const data = Buffer.from(contents)
@@ -47,16 +49,18 @@ function tarEntry(name: string, contents: string): Buffer {
 
 describe('package matrix helpers', () => {
   it('accepts only the SEA prerelease version format', () => {
-    expect(currentPrereleaseVersion('2.1.0-rc.17')).toBe('2.1.0-rc.17')
-    expect(() => currentPrereleaseVersion('2.1.0')).toThrow(
-      'Expected SEA version',
-    )
-    expect(() => currentPrereleaseVersion('2.1.0-beta.1')).toThrow(
-      'Expected SEA version',
-    )
-    expect(() => currentPrereleaseVersion('2.2.0-rc.1')).toThrow(
-      'Expected SEA version',
-    )
+    const { identifier, versionHint } = SEA_RELEASE_POLICY
+    const valid = `${versionHint}-${identifier}.17`
+    expect(currentPrereleaseVersion(valid)).toBe(valid)
+    for (const invalid of [
+      versionHint,
+      `${versionHint}-${identifier}-other.1`,
+      `${semver.inc(versionHint, 'patch')}-${identifier}.1`,
+    ]) {
+      expect(() => currentPrereleaseVersion(invalid)).toThrow(
+        'Expected SEA version',
+      )
+    }
   })
 
   it('defines the four stable and prerelease package variants', () => {
