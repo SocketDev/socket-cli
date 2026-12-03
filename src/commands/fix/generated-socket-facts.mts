@@ -9,8 +9,8 @@ import {
 import { runDynamicSbomInference } from '../scan/run-dynamic-sbom-inference.mts'
 
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
-import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { SocketFactsContext } from '../manifest/run-manifest-facts.mts'
+import type { DynamicSbomInference } from '../scan/reachability-flags.mts'
 
 export type GeneratedSocketFacts = {
   // Facts files of dropped runs, which Coana must not read.
@@ -53,15 +53,15 @@ export async function generateSocketFactsForFix({
   excludePaths,
   existingPaths,
   findFactsPaths,
+  ignoreUnresolved,
   purlTypes,
   tmpDir,
-}: {
+}: DynamicSbomInference & {
   context: Omit<SocketFactsContext, 'workDir'>
   cwd: string
   excludePaths: string[]
   existingPaths: string[]
   findFactsPaths: () => Promise<string[]>
-  purlTypes: readonly PURL_Type[]
   tmpDir: string
 }): Promise<GeneratedSocketFacts | undefined> {
   const originals = await backUp(existingPaths, path.join(tmpDir, 'existing'))
@@ -86,6 +86,7 @@ export async function generateSocketFactsForFix({
       cwd,
       excludePaths,
       hints: EXCLUDE_PATHS_HINTS,
+      ignoreUnresolved,
       purlTypes,
     })
     if (!inferred) {

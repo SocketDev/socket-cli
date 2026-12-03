@@ -22,9 +22,9 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
+import type { DynamicSbomInference } from './reachability-flags.mts'
 import type { DynamicSbomInferenceResult } from './run-dynamic-sbom-inference.mts'
 import type { OutputKind } from '../../types.mts'
-import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { SocketFactsWorkDir } from '../manifest/run-manifest-facts.mts'
 
 export type HandleScanReachConfig = {
@@ -47,9 +47,11 @@ async function runScanReach(
     reachabilityOptions,
     targets,
   }: HandleScanReachConfig,
-  // The ecosystems --dynamic-sbom-inference generates facts for, with the
-  // work dir Coana's run reads.
-  dsi: { purlTypes: FactsOnlyTypes; workDir: SocketFactsWorkDir } | undefined,
+  // What --dynamic-sbom-inference generates facts for, with the work dir
+  // Coana's run reads.
+  dsi:
+    | { inference: DynamicSbomInference; workDir: SocketFactsWorkDir }
+    | undefined,
 ) {
   const { spinner } = constants
 
@@ -71,7 +73,7 @@ async function runScanReach(
       cwd,
       excludePaths: reachabilityOptions.excludePaths,
       hints: EXCLUDE_PATHS_HINTS,
-      purlTypes: dsi.purlTypes,
+      ...dsi.inference,
     })
     scanTargets = arrayUnique([
       ...scanTargets,
@@ -179,14 +181,14 @@ async function runScanReach(
 export async function handleScanReach(
   config: HandleScanReachConfig,
 ): Promise<void> {
-  const purlTypes = config.reachabilityOptions.dynamicSbomInference
+  const inference = config.reachabilityOptions.dynamicSbomInference
   // Coana's run reads what facts generation keeps in the work dir.
-  return purlTypes
+  return inference
     ? await withTmpDir(
         'socket-dynamic-sbom-inference-',
         async dir =>
           await runScanReach(config, {
-            purlTypes,
+            inference,
             workDir: await createSocketFactsWorkDir(dir, 'reachability'),
           }),
       )

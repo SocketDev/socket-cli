@@ -1,7 +1,7 @@
-import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { RangeStyle } from '../../utils/semver.mts'
 import type { Spinner } from '../../utils/spinner.mts'
+import type { DynamicSbomInference } from '../scan/reachability-flags.mts'
 
 export type FixConfig = {
   all: boolean
@@ -13,8 +13,8 @@ export type FixConfig = {
   debug: boolean
   disableExternalToolChecks: boolean
   disableMajorUpdates: boolean
-  // The ecosystems to generate Socket facts for; undefined when off.
-  dynamicSbomInference: FactsOnlyTypes | undefined
+  // Undefined when off.
+  dynamicSbomInference: DynamicSbomInference | undefined
   ecosystems: PURL_Type[]
   exclude: string[]
   excludePaths: string[]

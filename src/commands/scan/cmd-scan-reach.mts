@@ -5,14 +5,14 @@ import { handleScanReach } from './handle-scan-reach.mts'
 import { resolveReachAdvisories } from './reach-advisories.mts'
 import {
   DYNAMIC_SBOM_INFERENCE_DESCRIPTION,
-  dynamicSbomInferenceEcosystemsFlags,
+  dynamicSbomInferenceFlags,
   excludePathsFlag,
   parseDynamicSbomInferenceFlags,
   reachabilityFlags,
 } from './reachability-flags.mts'
+import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
 import { suggestTarget } from './suggest_target.mts'
 import { validateReachabilityTarget } from './validate-reachability-target.mts'
-import { warnSocketJsonOnlyFlags } from './warn-socket-json-only-flags.mts'
 import constants from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -50,7 +50,7 @@ const reachabilityFlagsForReach: MeowFlags = {
     default: false,
     description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} The reachability analysis is split per project/module accordingly.`,
   },
-  ...dynamicSbomInferenceEcosystemsFlags,
+  ...dynamicSbomInferenceFlags,
   // Fallback targets scan creation, which this command never performs.
   reachFallbackToRegularScan: {
     type: 'boolean',
@@ -136,14 +136,18 @@ async function run(
   `,
   }
 
-  const cli = meowOrExit({
-    argv,
-    config,
-    importMeta,
-    parentName,
-  })
-
-  warnSocketJsonOnlyFlags(cli.flags, `${parentName} ${CMD_NAME}`)
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      importMeta,
+      parentName,
+    },
+    {
+      checkFlags: flags =>
+        rejectManifestOnlyFlags(flags, `${parentName} ${CMD_NAME}`),
+    },
+  )
 
   const {
     cwd: cwdOverride,

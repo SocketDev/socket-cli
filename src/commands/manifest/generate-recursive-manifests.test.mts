@@ -977,18 +977,25 @@ describe('generateRecursiveManifests', () => {
     )
   })
 
-  it.each([true, false])(
-    'lets an explicit ignoreUnresolved (%s) override every build root socket.json',
-    async ignoreUnresolved => {
-      mockCascade(dir =>
-        dir === dualMarkerDir
-          ? {
-              defaults: {
-                manifest: { maven: { ignoreUnresolved: !ignoreUnresolved } },
-              },
-            }
-          : {},
-      )
+  it.for(
+    [true, false].flatMap(ignoreUnresolved => [
+      {
+        ignoreUnresolved,
+        manifest: { maven: { ignoreUnresolved: !ignoreUnresolved } },
+        name: 'tool defaults',
+      },
+      {
+        ignoreUnresolved,
+        manifest: {
+          builds: { 'pom.xml': { ignoreUnresolved: !ignoreUnresolved } },
+        },
+        name: "a build's own entry",
+      },
+    ]),
+  )(
+    'lets an explicit ignoreUnresolved ($ignoreUnresolved) override socket.json $name',
+    async ({ ignoreUnresolved, manifest }) => {
+      mockOwnSettings({ [dualMarkerDir]: { defaults: { manifest } } })
       mockFacts(async ({ cwd }) => ({
         factsPath: path.join(cwd, '.socket.facts.json'),
         projects: [],

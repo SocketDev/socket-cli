@@ -85,6 +85,17 @@ Only reachability scans read the `reachability` fields, each cascading on its
 own, and only for the build tools they run. An invalid value or a field the
 build tool does not take fails the scan.
 
+## On the command line
+
+- `socket scan create`, `socket scan reach` and `socket fix` take only
+  `ignoreUnresolved` as a flag, `--dynamic-sbom-inference-ignore-unresolved`
+  with `--dynamic-sbom-inference`; set the other fields in `socket.json`.
+- `socket manifest dynamic-sbom-inference` takes `--ignore-unresolved`, and
+  `--verbose` turns on every build's output.
+- The ignore-unresolved flag applies to every build and wins over every
+  `socket.json`, a build's own `builds` entry included. The `--no-` form sets
+  it to `false`.
+
 ## Skipping builds
 
 | To skip | Set | Effect |

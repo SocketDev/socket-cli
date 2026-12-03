@@ -780,6 +780,8 @@ export interface MeowOrExitConfig {
 
 export type MeowOrExitOptions = {
   allowUnknownFlags?: boolean | undefined
+  // Runs before unknown flags are rejected, so it can explain a known mistake.
+  checkFlags?: ((flags: Record<string, unknown>) => void) | undefined
 }
 
 /**
@@ -803,7 +805,7 @@ export function meowOrExit(
     importMeta,
     parentName,
   } = { __proto__: null, ...config } as MeowOrExitConfig
-  const { allowUnknownFlags = true } = {
+  const { allowUnknownFlags = true, checkFlags } = {
     __proto__: null,
     ...options,
   } as MeowOrExitOptions
@@ -887,6 +889,8 @@ export function meowOrExit(
     // This line is never reached in production, but helps tests.
     throw new Error('process.exit called')
   }
+
+  checkFlags?.(cli.flags)
 
   // Now test for help state. Run Meow again. If it exits now, it must be due
   // to wanting to print the help screen. But it would exit(0) and we want a
