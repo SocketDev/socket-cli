@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { cleanOutput, cmdit, spawnCdxgenHelp } from '../../../test/utils.mts'
-import constants, { FLAG_HELP } from '../../constants.mts'
+import constants, { FLAG_CONFIG, FLAG_HELP } from '../../constants.mts'
 import { LOG_SYMBOLS } from '../../utils/logger.mts'
 import { spawn } from '../../utils/spawn.mts'
 
@@ -43,18 +43,23 @@ describe('socket manifest cdxgen', async () => {
   }
 
   describe('command forwarding', async () => {
-    for (const flag of ['-h', FLAG_HELP]) {
-      cmdit(
-        ['manifest', 'cdxgen', flag],
-        'forwards help to cdxgen',
-        async cmd => {
-          const { code, stderr, stdout } = await spawnCdxgenHelp(cmd)
-          expect(code).toBe(0)
-          expect(stdout + stderr).toContain('CycloneDX Generator')
-          expect(stdout + stderr).toContain('cdxgen [command]')
-          expect(stderr).toContain('`socket manifest cdxgen`')
-        },
-      )
+    for (const { args, banner } of [
+      {
+        args: ['manifest', 'cdxgen', '-h'],
+        banner: '`socket manifest cdxgen`',
+      },
+      {
+        args: ['cdxgen', FLAG_HELP, FLAG_CONFIG, '{}'],
+        banner: '`socket cdxgen`',
+      },
+    ]) {
+      cmdit(args, 'forwards help to cdxgen', async cmd => {
+        const { code, stderr, stdout } = await spawnCdxgenHelp(cmd)
+        expect(code, `cdxgen help exited ${code}\n${stdout}\n${stderr}`).toBe(0)
+        expect(stdout + stderr).toContain('CycloneDX Generator')
+        expect(stdout + stderr).toContain('cdxgen [command]')
+        expect(stderr).toContain(banner)
+      })
     }
 
     it('should not forward an unknown short flag to cdxgen', async () => {
