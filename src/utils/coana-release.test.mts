@@ -4,7 +4,8 @@
  * Test Coverage:
  * - spawnCoana: runs cli-wrapper.mjs from the cache with the caller's args,
  *   cwd and environment, sets the variables Coana reads, leaves the user's
- *   API token variables out, and surfaces a failing run's output.
+ *   API token variables out, and surfaces a failing run's output. Downloads
+ *   through the mirror that SOCKET_COANA_MIRROR_URL names.
  *
  * Testing Approach:
  * A fake cli-wrapper.mjs is installed into a temporary cache with the real
@@ -83,6 +84,10 @@ async function runFake(
     throw new Error(`${result.message}: ${result.cause}`)
   }
   return JSON.parse(result.data) as FakeRun
+}
+
+function signedUrl(signature: string): string {
+  return `https://storage.googleapis.com/socket-coana-cli/objects/SHA.tar.gz?X-Goog-Signature=${signature}`
 }
 
 describe('spawnCoana', () => {
@@ -313,6 +318,159 @@ describe('spawnCoana', () => {
     })
 
     expect(run.args).toEqual(['run', '.'])
+  })
+
+  describe('through SOCKET_COANA_MIRROR_URL', () => {
+    const MIRROR_URL = 'https://mirror.test/socket-coana-cli'
+    let tarball: Buffer
+
+    /**
+     * Runs Coana from an empty cache. The Socket API answers with `signedUrls`
+     * in turn, and downloads with `statuses` in turn, then with the tarball.
+     */
+    async function runFromMirror({
+      mirrorUrl = MIRROR_URL,
+      signedUrls,
+      statuses = [],
+    }: {
+      mirrorUrl?: string
+      signedUrls: string[]
+      statuses?: number[]
+    }) {
+      vi.stubEnv(
+        'XDG_CACHE_HOME',
+        await fs.mkdtemp(path.join(tmpDir, 'mirror-cache-')),
+      )
+      vi.stubEnv('SOCKET_COANA_MIRROR_URL', mirrorUrl)
+      const pendingUrls = [...signedUrls]
+      const pendingStatuses = [...statuses]
+      const sha256 = createHash('sha256').update(tarball).digest('hex')
+      const request = vi
+        .spyOn(api, 'sendApiRequest')
+        .mockImplementation(async () => ({
+          ok: true,
+          data: {
+            version: VERSION,
+            components: {
+              cli: { sha256, size: tarball.length, url: pendingUrls.shift() },
+            },
+          },
+        }))
+      const download = vi
+        .spyOn(api, 'apiFetch')
+        .mockImplementation(async () => {
+          const status = pendingStatuses.shift()
+          return status === undefined
+            ? new Response(new Uint8Array(tarball))
+            : new Response(null, { status })
+        })
+      const result = await spawnCoana(['run', '.'], 'acme', {
+        coanaVersion: VERSION,
+        stdio: 'pipe',
+      })
+      return {
+        downloads: download.mock.calls.map(call => call[0]),
+        requests: request.mock.calls.length,
+        result,
+      }
+    }
+
+    beforeAll(async () => {
+      const fixture = path.join(tmpDir, 'mirror-fixture')
+      const archive = path.join(tmpDir, 'mirror.tar.gz')
+      await fs.mkdir(fixture)
+      await fs.writeFile(coanaCliWrapperPath(fixture), FAKE_CLI_WRAPPER)
+      await createTar({ cwd: fixture, file: archive, gzip: true }, [
+        COANA_CLI_WRAPPER_FILENAME,
+      ])
+      tarball = await fs.readFile(archive)
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it("replaces the bucket's prefix with the mirror's URL and keeps the signature", async () => {
+      const { downloads, result } = await runFromMirror({
+        signedUrls: [signedUrl('first')],
+      })
+
+      expect(result.ok).toBe(true)
+      expect(downloads).toEqual([
+        'https://mirror.test/socket-coana-cli/objects/SHA.tar.gz?X-Goog-Signature=first',
+      ])
+    })
+
+    it('rewrites the URL it requests anew after the mirror refuses one', async () => {
+      const { downloads, requests, result } = await runFromMirror({
+        signedUrls: [signedUrl('first'), signedUrl('second')],
+        statuses: [403],
+      })
+
+      expect(result.ok).toBe(true)
+      expect(requests).toBe(2)
+      expect(downloads).toEqual([
+        'https://mirror.test/socket-coana-cli/objects/SHA.tar.gz?X-Goog-Signature=first',
+        'https://mirror.test/socket-coana-cli/objects/SHA.tar.gz?X-Goog-Signature=second',
+      ])
+    })
+
+    it("names the mirror's host when a download fails", async () => {
+      const { result } = await runFromMirror({
+        signedUrls: [signedUrl('first')],
+        statuses: [500],
+      })
+
+      expect(result).toEqual({
+        ok: false,
+        message: `Failed to download the Coana CLI ${VERSION}`,
+        cause: 'mirror.test responded with status 500.',
+      })
+    })
+
+    it.for([
+      'https://storage.googleapis.com/another-bucket/objects/SHA.tar.gz?X-Goog-Signature=secret',
+      'https://storage.googleapis.com/socket-coana-cli/../another-bucket/objects/SHA.tar.gz?X-Goog-Signature=secret',
+      'https://storage.googleapis.com/socket-coana-cli/%2e%2e/another-bucket/objects/SHA.tar.gz?X-Goog-Signature=secret',
+    ])(
+      'refuses %s, outside the bucket, without showing its signature',
+      async url => {
+        const { downloads, result } = await runFromMirror({ signedUrls: [url] })
+
+        expect(result).toEqual({
+          ok: false,
+          message: 'Socket API error',
+          cause: `Socket provided the Coana CLI ${VERSION} at https://storage.googleapis.com/another-bucket/objects/SHA.tar.gz, outside https://storage.googleapis.com/socket-coana-cli/, which SOCKET_COANA_MIRROR_URL mirrors`,
+        })
+        expect(downloads).toEqual([])
+      },
+    )
+
+    it.for([
+      'not a URL',
+      'http://mirror.test/',
+      'ftp://mirror.test/',
+      'https://mirror.test/?token=secret',
+      'https://mirror.test/#secret',
+      'https://mirror.test/?',
+      'https://mirror.test/#',
+    ])(
+      'refuses %s before asking Socket, without showing it',
+      async mirrorUrl => {
+        const { requests, result } = await runFromMirror({
+          mirrorUrl,
+          signedUrls: [],
+        })
+
+        expect(result).toEqual({
+          ok: false,
+          message: `Failed to get the Coana CLI ${VERSION}`,
+          cause:
+            'SOCKET_COANA_MIRROR_URL must be an https URL without a query or fragment.',
+        })
+        expect(requests).toBe(0)
+      },
+    )
   })
 
   it('surfaces captured stdout when stderr is empty (Coana logs some failures to stdout)', async () => {
