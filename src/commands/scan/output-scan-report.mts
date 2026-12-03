@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises'
+import path from 'node:path'
 
 import { generateReport } from './generate-report.mts'
+import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
 import constants, {
   EXT_JSON,
   FOLD_SETTING_NONE,
@@ -32,6 +34,8 @@ export type OutputScanReportConfig = {
   fold: FOLD_SETTING
   reportLevel: REPORT_LEVEL
   short: boolean
+  enableGitlabSecurity?: boolean
+  gitlabSecurityFile?: string
 }
 
 export type ReportAlertRow = {
@@ -110,8 +114,10 @@ export async function outputScanReport(
     scan: SocketArtifact[]
   }>,
   {
+    enableGitlabSecurity,
     filepath,
     fold,
+    gitlabSecurityFile,
     includeLicensePolicy,
     orgSlug,
     outputKind,
@@ -131,6 +137,33 @@ export async function outputScanReport(
     }
     logger.fail(failMsgWithBadge(result.message, result.cause))
     return
+  }
+
+  const gitlabOutputPath =
+    gitlabSecurityFile || 'gl-dependency-scanning-report.json'
+  if (
+    enableGitlabSecurity &&
+    filepath &&
+    filepath !== '-' &&
+    path.resolve(filepath) === path.resolve(gitlabOutputPath)
+  ) {
+    setCiExitCode('infrastructure', 1)
+    logger.fail(
+      `The Socket scan report and GitLab Dependency Scanning report cannot use the same output path: ${filepath}`,
+    )
+    return
+  }
+
+  if (enableGitlabSecurity) {
+    const report = createGitLabDependencyReport(
+      result.data.scan,
+      constants.ENV.INLINED_SOCKET_CLI_VERSION,
+    )
+    await fs.mkdir(path.dirname(gitlabOutputPath), { recursive: true })
+    await fs.writeFile(gitlabOutputPath, `${JSON.stringify(report, null, 2)}\n`)
+    logger.info(
+      `GitLab Dependency Scanning report saved to ${gitlabOutputPath}`,
+    )
   }
 
   const scanReport = generateReport(result.data.scan, {

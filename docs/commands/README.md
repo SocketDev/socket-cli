@@ -10,6 +10,7 @@ Guides for Socket CLI commands:
 - [cdxgen](cdxgen.md)
 - [patch](patch/README.md)
 - [ci](ci.md)
+- [`socket scan report`](scan/report.md)
 
 Patch subcommands:
 
