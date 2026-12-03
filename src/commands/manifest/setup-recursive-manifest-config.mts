@@ -31,7 +31,9 @@ import {
 import {
   BUILD_FILES,
   ECOSYSTEM_LABELS,
+  FACTS_PURL_TYPES,
   buildRootPath,
+  buildToolLabelsFor,
 } from './scripts/build-tool.mts'
 import {
   setupDotnet,
@@ -41,7 +43,7 @@ import {
   setupSbt,
 } from './setup-manifest-config.mts'
 import { SOCKET_JSON } from '../../constants.mts'
-import { joinAnd } from '../../utils/arrays.mts'
+import { joinAnd, joinOr } from '../../utils/arrays.mts'
 import { loadSocketConfig } from '../../utils/config.mts'
 import { realpathOrResolved } from '../../utils/fs.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
@@ -1035,9 +1037,8 @@ export async function setupRecursiveManifestConfig(
       `Detected: ${detectedEcosystems.map(ecosystem => ECOSYSTEM_LABELS[ecosystem]).join(', ')}.`,
     )
   } else {
-    logger.log(
-      `No Gradle, Maven, sbt or .NET build roots found beneath ${cwd}.`,
-    )
+    const tools = joinOr(buildToolLabelsFor(FACTS_PURL_TYPES))
+    logger.log(`No ${tools} build roots found beneath ${cwd}.`)
     // Builds that --exclude-paths excludes are a choice, not an absence.
     const hasAnyBuildRoot = ROOT_ECOSYSTEMS.some(
       ecosystem => (fullByTool.get(ecosystem)?.length ?? 0) > 0,
@@ -1046,7 +1047,7 @@ export async function setupRecursiveManifestConfig(
       return {
         ok: false,
         code: 1,
-        message: `No Gradle, sbt, Maven or .NET build root was found beneath ${cwd}.`,
+        message: `No ${tools} build root was found beneath ${cwd}.`,
       }
     }
   }

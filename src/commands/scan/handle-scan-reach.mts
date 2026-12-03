@@ -8,6 +8,7 @@ import {
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
 import constants from '../../constants.mts'
+import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { withTmpDir } from '../../utils/fs.mts'
@@ -72,9 +73,10 @@ async function runScanReach(
       hints: EXCLUDE_PATHS_HINTS,
       purlTypes: dsi.purlTypes,
     })
-    scanTargets = Array.from(
-      new Set([...scanTargets, ...dynamicResult.factsPaths]),
-    )
+    scanTargets = arrayUnique([
+      ...scanTargets,
+      ...(dynamicResult?.factsPaths ?? []),
+    ])
   }
 
   // Get supported file names.

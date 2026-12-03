@@ -51,6 +51,7 @@ export async function generateSocketFactsForFix({
   context,
   cwd,
   excludePaths,
+  existingPaths,
   findFactsPaths,
   purlTypes,
   tmpDir,
@@ -58,11 +59,11 @@ export async function generateSocketFactsForFix({
   context: Omit<SocketFactsContext, 'workDir'>
   cwd: string
   excludePaths: string[]
+  existingPaths: string[]
   findFactsPaths: () => Promise<string[]>
   purlTypes: readonly PURL_Type[]
   tmpDir: string
 }): Promise<GeneratedSocketFacts | undefined> {
-  const existingPaths = await findFactsPaths()
   const originals = await backUp(existingPaths, path.join(tmpDir, 'existing'))
   const existing = new Set(existingPaths)
   const reset = async (written: string[]) => {
@@ -87,7 +88,7 @@ export async function generateSocketFactsForFix({
       hints: EXCLUDE_PATHS_HINTS,
       purlTypes,
     })
-    if (!inferred.factsOnlyTypes) {
+    if (!inferred) {
       return undefined
     }
     discardedPaths = inferred.discardedFactsPaths

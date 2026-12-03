@@ -400,9 +400,10 @@ async function coanaFixWithFacts(
       context: { coanaVersion, orgSlug },
       cwd,
       excludePaths,
-      purlTypes: factsSlot.purlTypes,
+      existingPaths: scanFilepaths.filter(isSocketFactsFile),
       findFactsPaths: async () =>
         (await findScanFilepaths()).filter(isSocketFactsFile),
+      purlTypes: factsSlot.purlTypes,
       tmpDir: factsSlot.tmpDir,
     })
     factsSlot.generated = generated

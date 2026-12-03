@@ -480,8 +480,21 @@ describe('handleCreateNewScan excludePaths', () => {
     expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
   })
 
-  it('scans without facts when --dynamic-sbom-inference finds no build root', async () => {
-    mockGenerateRecursiveManifests.mockResolvedValueOnce([])
+  it.for([
+    { name: 'no build root was found', outcomes: [] },
+    {
+      name: 'no build root generated facts (empty/skippedDisabled)',
+      outcomes: [
+        { dir: '/repo/service-a', ecosystem: 'maven', status: 'empty' },
+        {
+          dir: '/repo/service-b',
+          ecosystem: 'maven',
+          status: 'skippedDisabled',
+        },
+      ],
+    },
+  ])('scans with --dynamic-sbom-inference when $name', async ({ outcomes }) => {
+    mockGenerateRecursiveManifests.mockResolvedValueOnce(outcomes)
 
     const config = createConfig({ autoManifest: false, targets: ['/repo'] })
     config.reach.dynamicSbomInference = ['maven', 'nuget']
@@ -490,20 +503,6 @@ describe('handleCreateNewScan excludePaths', () => {
 
     expect(mockGetPackageFilesForScan).toHaveBeenCalled()
     expect(mockFetchCreateOrgFullScan).toHaveBeenCalled()
-  })
-
-  it('does not abort when build roots were found but none generated facts (empty/skippedDisabled)', async () => {
-    mockGenerateRecursiveManifests.mockResolvedValueOnce([
-      { dir: '/repo/service-a', ecosystem: 'maven', status: 'empty' },
-      { dir: '/repo/service-b', ecosystem: 'maven', status: 'skippedDisabled' },
-    ])
-
-    const config = createConfig({ autoManifest: false, targets: ['/repo'] })
-    config.reach.dynamicSbomInference = ['maven', 'nuget']
-
-    await handleCreateNewScan(config)
-
-    expect(mockGetPackageFilesForScan).toHaveBeenCalled()
   })
 
   it('collects what Coana kept of each build root and forwards it to reachability analysis', async () => {

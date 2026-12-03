@@ -114,11 +114,7 @@ describe('runDynamicSbomInference', () => {
     async ({ message, purlTypes }) => {
       mockGenerateRecursiveManifests.mockResolvedValueOnce([])
 
-      expect(await run('reachability', purlTypes)).toEqual({
-        discardedFactsPaths: [],
-        factsOnlyTypes: undefined,
-        factsPaths: [],
-      })
+      expect(await run('reachability', purlTypes)).toBeUndefined()
       expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining(message))
     },
   )

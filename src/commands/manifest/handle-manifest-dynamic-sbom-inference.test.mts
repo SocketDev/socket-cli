@@ -33,7 +33,7 @@ describe('handleManifestDynamicSbomInference', () => {
       {
         ok: true,
         message:
-          'No Gradle, sbt, Maven or .NET build root was found beneath the given directory.',
+          'No .NET, Gradle, Maven, or sbt build root was found beneath the given directory.',
         data: [],
       },
       'text',

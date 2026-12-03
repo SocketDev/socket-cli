@@ -22,6 +22,13 @@ function summarize(outcomes: readonly RecursiveManifestOutcome[]): string {
   return `Generated ${generated} Socket facts file(s).`
 }
 
+function tableAndSummary(
+  outcomes: readonly RecursiveManifestOutcome[],
+): string[] {
+  const table = renderTable(outcomes)
+  return [...(table ? [table] : []), summarize(outcomes)]
+}
+
 export async function outputManifestDynamicSbomInference(
   result: CResult<RecursiveManifestOutcome[]>,
   outputKind: OutputKind,
@@ -39,20 +46,14 @@ export async function outputManifestDynamicSbomInference(
     logger.fail(failMsgWithBadge(result.message, result.cause))
     const data = result.data as RecursiveManifestOutcome[] | undefined
     if (Array.isArray(data)) {
-      const table = renderTable(data)
-      if (table) {
-        logger.log(table)
-      }
-      logger.log(summarize(data))
+      logger.log(tableAndSummary(data).join('\n'))
     }
     return
   }
 
-  const table = renderTable(result.data)
   const lines = [
     ...(result.message ? [result.message] : []),
-    ...(table ? [table] : []),
-    summarize(result.data),
+    ...tableAndSummary(result.data),
   ]
 
   if (outputKind === 'markdown') {
