@@ -344,6 +344,7 @@ async function scanOneRepo(
       reachEcosystems: [],
       reachExcludePaths: [],
       reachFallbackToRegularScan: false,
+      reachIncompleteAnalysisAsError: false,
       reachRetainFactsFile: false,
       reachSkipCache: false,
       reachUseOnlyPregeneratedSboms: false,

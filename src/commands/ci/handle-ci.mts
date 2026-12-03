@@ -125,6 +125,7 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
       reachEcosystems: [],
       reachExcludePaths: [],
       reachFallbackToRegularScan: false,
+      reachIncompleteAnalysisAsError: false,
       reachRetainFactsFile: false,
       reachSkipCache: false,
       reachUseOnlyPregeneratedSboms: false,

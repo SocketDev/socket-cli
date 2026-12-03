@@ -164,6 +164,7 @@ async function run(
     reachDisableAnalytics,
     reachDisableDependencyDownloads,
     reachDisableExternalToolChecks,
+    reachIncompleteAnalysisAsError,
     reachRetainFactsFile,
     reachSkipCache,
     reachUseOnlyPregeneratedSboms,
@@ -187,6 +188,7 @@ async function run(
     reachDisableAnalytics: boolean
     reachDisableDependencyDownloads: boolean
     reachDisableExternalToolChecks: boolean
+    reachIncompleteAnalysisAsError: boolean
     reachRetainFactsFile: boolean
     reachSkipCache: boolean
     reachUseOnlyPregeneratedSboms: boolean
@@ -315,6 +317,7 @@ async function run(
       reachDisableExternalToolChecks: Boolean(reachDisableExternalToolChecks),
       reachEcosystems,
       reachExcludePaths,
+      reachIncompleteAnalysisAsError: Boolean(reachIncompleteAnalysisAsError),
       reachRetainFactsFile: Boolean(reachRetainFactsFile),
       reachSkipCache: Boolean(reachSkipCache),
       reachUseOnlyPregeneratedSboms: Boolean(reachUseOnlyPregeneratedSboms),

@@ -21,6 +21,7 @@ export function makeReachabilityOptions(): ReachabilityOptions {
     reachDisableExternalToolChecks: false,
     reachEcosystems: [],
     reachExcludePaths: [],
+    reachIncompleteAnalysisAsError: false,
     reachRetainFactsFile: false,
     reachSkipCache: false,
     reachUseOnlyPregeneratedSboms: false,

@@ -333,6 +333,18 @@ describe('performReachabilityAnalysis flag forwarding', () => {
     const args = await coanaArgsFor(scanCwd, { reachAdvisories: [] })
     expect(args).not.toContain('--ghsas')
   })
+
+  it('passes --reach-incomplete-analysis-as-error to Coana as --incomplete-analysis-as-error', async () => {
+    const args = await coanaArgsFor(scanCwd, {
+      reachIncompleteAnalysisAsError: true,
+    })
+    expect(args).toContain('--incomplete-analysis-as-error')
+  })
+
+  it('omits --incomplete-analysis-as-error by default', async () => {
+    const args = await coanaArgsFor(scanCwd, {})
+    expect(args).not.toContain('--incomplete-analysis-as-error')
+  })
 })
 
 describe('performReachabilityAnalysis --use-only-socket-facts-artifacts gating', () => {
