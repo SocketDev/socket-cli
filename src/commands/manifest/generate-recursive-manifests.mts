@@ -670,7 +670,10 @@ function runOptions(
       excludePaths: ctx.excludePaths,
       hints: dsiHints(ctx.hints, root.dir),
     }),
-    buildTime: rootBuildTime(ctx.buildTimeout),
+    buildTime: rootBuildTime(
+      ctx.buildTimeout,
+      dirConfig.reachability?.build === 'compile',
+    ),
     ignoreUnresolved: ctx.ignoreUnresolved ?? dirConfig.ignoreUnresolved,
     verbose: ctx.verbose || dirConfig.verbose,
   }

@@ -10,7 +10,7 @@ import {
 const DSI_FLAG = '--dynamic-sbom-inference-build-timeout'
 
 const DEFAULTS = {
-  buildTimeout: { flag: DSI_FLAG, seconds: 3600, source: 'default' },
+  buildTimeout: { flag: DSI_FLAG, source: 'default' },
   ignoreUnresolved: undefined,
   purlTypes: ['maven', 'nuget'],
 }
@@ -132,7 +132,7 @@ describe('parseBuildTimeout', () => {
     {
       name: 'the default when unset',
       value: undefined,
-      expected: { flag: '--build-timeout', seconds: 3600, source: 'default' },
+      expected: { flag: '--build-timeout', source: 'default' },
     },
     { name: 'a bare number as seconds', value: '600', expected: 600 },
     { name: 'seconds', value: '90s', expected: 90 },
@@ -169,7 +169,7 @@ describe('parseBuildTimeout', () => {
       buildTimeout: {
         type: 'string',
         description:
-          "Set the timeout for each build root's build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 3600.",
+          'Set the timeout for each build root\'s build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 for a root whose socket.json sets reachability.build to "compile".',
       },
     })
   })

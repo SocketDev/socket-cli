@@ -580,22 +580,43 @@ describe('listBuildProjects', () => {
   })
 })
 
-function timeout(source: BuildTimeout['source'], seconds = 3600): BuildTimeout {
-  return { flag: '--build-timeout', seconds, source }
+function timeout(source: BuildTimeout['source'], seconds = 600): BuildTimeout {
+  const flag = '--build-timeout'
+  return source === 'flag' ? { flag, seconds, source } : { flag, source }
 }
 
 function listSharedMembers(cwd: string, seconds: number) {
   return listDotnetSolutionMembers({
     buildOpts: [],
-    buildTime: rootBuildTime(timeout('default', seconds)),
+    buildTime: rootBuildTime(timeout('flag', seconds), false),
     cwd,
     entryFile: 'Shared.sln',
   })
 }
 
 describe('build timeout', () => {
+  it.for([
+    { compiles: false, expected: 600, name: 'the default', source: 'default' },
+    {
+      compiles: true,
+      expected: 1200,
+      name: 'the default for a root that compiles',
+      source: 'default',
+    },
+    {
+      compiles: true,
+      expected: 300,
+      name: 'a timeout the user set, even for a root that compiles',
+      source: 'flag',
+    },
+  ] as const)('gives a root $name', ({ compiles, expected, source }) => {
+    expect(rootBuildTime(timeout(source, 300), compiles)?.timeout.seconds).toBe(
+      expected,
+    )
+  })
+
   const SENT = {
-    buildTimeout: { seconds: 3600, spentMs: 0 },
+    buildTimeout: { seconds: 600, spentMs: 0 },
     buildTimeoutFlag: '--build-timeout',
   }
 
@@ -655,7 +676,7 @@ describe('build timeout', () => {
       coanaAnswers({ status: 'empty' })
       await runManifestFacts({
         ...baseArgs,
-        buildTime: rootBuildTime(buildTimeout),
+        buildTime: rootBuildTime(buildTimeout, false),
         context: { disableDependencyDownloads: offline },
         cwd,
       })
@@ -669,7 +690,7 @@ describe('build timeout', () => {
   )
 
   it("charges every Coana run for a root to the root's one timeout", async () => {
-    const buildTime = rootBuildTime(timeout('default'))
+    const buildTime = rootBuildTime(timeout('default'), false)
     const members = { buildOpts: [], buildTime, cwd, entryFile: 'App.sln' }
     runMs = 50
     coanaAnswers({ members: ['/r/A/A.csproj'], status: 'members' })
@@ -687,7 +708,7 @@ describe('build timeout', () => {
 
   it("lists a solution's members once, whichever root's timeout the listing ran in", async () => {
     coanaAnswers({ members: ['/r/A/A.csproj'], status: 'members' })
-    expect(await listSharedMembers(cwd, 3600)).toEqual(['/r/A/A.csproj'])
+    expect(await listSharedMembers(cwd, 600)).toEqual(['/r/A/A.csproj'])
     expect(await listSharedMembers(cwd, 300)).toEqual(['/r/A/A.csproj'])
     expect(spawnCoana).toHaveBeenCalledOnce()
   })

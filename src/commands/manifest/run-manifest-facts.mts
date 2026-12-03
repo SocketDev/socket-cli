@@ -52,26 +52,38 @@ const OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION = '15.15.8'
 // timeout.
 const BUILD_TIMEOUT_MIN_COANA_VERSION = '15.15.10'
 
-// How long all the build tool runs for one build root may take together.
-export type BuildTimeout = {
-  // The option that sets it.
-  flag: string
-  seconds: number
-  // A Coana too old to apply a timeout the user set fails the command; the
-  // default goes only to a Coana that applies it.
-  source: 'default' | 'flag'
-}
+// Building the project for reachability analysis takes longer than resolving
+// its dependencies.
+export const DEFAULT_BUILD_TIMEOUT_SECONDS = 600
+export const DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS = 1200
+
+// How long all the build tool runs for one build root may take together, and
+// the option that sets it. A Coana too old to apply a timeout the user set
+// fails the command; the default goes only to a Coana that applies it.
+export type BuildTimeout =
+  | { flag: string; seconds: number; source: 'flag' }
+  | { flag: string; source: 'default' }
 
 // A build root's timeout, and what its Coana runs so far took of it.
 export type RootBuildTime = {
   spentMs: number
-  timeout: BuildTimeout
+  timeout: { flag: string; seconds: number; source: BuildTimeout['source'] }
 }
 
 export function rootBuildTime(
   timeout: BuildTimeout | undefined,
+  compiles: boolean,
 ): RootBuildTime | undefined {
-  return timeout && { spentMs: 0, timeout }
+  if (!timeout) {
+    return undefined
+  }
+  const seconds =
+    timeout.source === 'flag'
+      ? timeout.seconds
+      : compiles
+        ? DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS
+        : DEFAULT_BUILD_TIMEOUT_SECONDS
+  return { spentMs: 0, timeout: { ...timeout, seconds } }
 }
 
 export const DSI_SETUP_COMMAND =

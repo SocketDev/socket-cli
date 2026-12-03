@@ -9,6 +9,10 @@ import {
 import { InputError } from '../../utils/errors.mts'
 import { camelToKebab } from '../../utils/strings.mts'
 import {
+  DEFAULT_BUILD_TIMEOUT_SECONDS,
+  DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS,
+} from '../manifest/run-manifest-facts.mts'
+import {
   FACTS_PURL_TYPES,
   buildToolLabelsFor,
 } from '../manifest/scripts/build-tool.mts'
@@ -22,8 +26,6 @@ import type { BuildTimeout } from '../manifest/run-manifest-facts.mts'
 // `scan reach`.
 export const DYNAMIC_SBOM_INFERENCE_DESCRIPTION =
   'For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root.'
-
-const DEFAULT_BUILD_TIMEOUT_SECONDS = 3600
 
 const DSI_BUILD_TIMEOUT_KEY = 'dynamicSbomInferenceBuildTimeout'
 
@@ -63,7 +65,7 @@ function parseTimeoutSeconds(flag: string, value: string): number {
 
 // The flag, under its meow key, that sets each build root's build timeout.
 export function buildTimeoutFlags(key: string, scope = ''): MeowFlags {
-  const description = `set the timeout for each build root's build tool runs, taken together, as ${TIMEOUT_FORMAT}. A root that runs past it fails, and 0 means no timeout. Defaults to ${DEFAULT_BUILD_TIMEOUT_SECONDS}.`
+  const description = `set the timeout for each build root's build tool runs, taken together, as ${TIMEOUT_FORMAT}. A root that runs past it fails, and 0 means no timeout. Defaults to ${DEFAULT_BUILD_TIMEOUT_SECONDS}, or ${DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS} for a root whose socket.json sets reachability.build to "compile".`
   return {
     [key]: {
       type: 'string',
@@ -81,11 +83,7 @@ export function parseBuildTimeout(
   const flag = `--${camelToKebab(key)}`
   const raw = flags[key]
   if (raw === undefined) {
-    return {
-      flag,
-      seconds: DEFAULT_BUILD_TIMEOUT_SECONDS,
-      source: 'default',
-    }
+    return { flag, source: 'default' }
   }
   const seconds = parseTimeoutSeconds(flag, String(raw))
   return seconds ? { flag, seconds, source: 'flag' } : undefined
