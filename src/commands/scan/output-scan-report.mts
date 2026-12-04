@@ -3,6 +3,11 @@ import path from 'node:path'
 
 import { generateReport } from './generate-report.mts'
 import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
+import { createScanNotificationReport } from './notifications/report.mts'
+import {
+  isSlackWebhookConfigured,
+  sendSlackWebhookNotifications,
+} from './notifications/slack-webhook.mts'
 import constants, {
   EXT_JSON,
   FOLD_SETTING_NONE,
@@ -21,6 +26,7 @@ import { walkNestedMap } from '../../utils/walk-nested-map.mts'
 import { pluralize } from '../../utils/words.mts'
 
 import type { ReportLeafNode, ScanReport } from './generate-report.mts'
+import type { NotificationMetadata } from './notifications/report.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { SocketArtifact } from '../../utils/alert/artifact.mts'
@@ -34,6 +40,7 @@ export type OutputScanReportConfig = {
   fold: FOLD_SETTING
   reportLevel: REPORT_LEVEL
   short: boolean
+  notificationContext?: NotificationMetadata | undefined
   enableGitlabSecurity?: boolean
   gitlabSecurityFile?: string
 }
@@ -119,6 +126,7 @@ export async function outputScanReport(
     fold,
     gitlabSecurityFile,
     includeLicensePolicy,
+    notificationContext,
     orgSlug,
     outputKind,
     reportLevel,
@@ -191,6 +199,17 @@ export async function outputScanReport(
   if (!scanReport.data.healthy) {
     // When report contains healthy: false, process should exit with non-zero code.
     setCiExitCode('blocking')
+  }
+
+  if (notificationContext && isSlackWebhookConfigured()) {
+    await sendSlackWebhookNotifications(
+      createScanNotificationReport(result.data.scan, {
+        ...notificationContext,
+        scanId,
+        scanUrl: `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`,
+        decision: scanReport.data.healthy ? 'pass' : 'fail',
+      }),
+    )
   }
 
   // I don't think we emit the default error message with banner for an unhealthy report, do we?

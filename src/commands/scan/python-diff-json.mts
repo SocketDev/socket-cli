@@ -1,7 +1,8 @@
-import type { DiffScanData } from './fetch-diff-scan.mts'
 import constants from '../../constants.mts'
-import type { CResult } from '../../types.mts'
 import { createPurlObject } from '../../utils/purl.mts'
+
+import type { DiffScanData } from './fetch-diff-scan.mts'
+import type { CResult } from '../../types.mts'
 
 type DiffScan = DiffScanData['diff_scan']
 type DiffArtifact = DiffScan['artifacts']['added'][number]
@@ -372,6 +373,29 @@ function fromFailure(
   context: PythonDiffJsonContext,
 ): PythonDiffJson {
   return createPythonDiffJsonFailure(result.message, result.cause, context)
+}
+
+/** Retain available findings for notifications while the Python verdict stays incomplete. */
+export function availableDiffAlerts(
+  diff: DiffScan,
+  strictBlocking: boolean,
+): PythonCompatibleAlert[] {
+  const alerts = (group: DiffArtifactGroup) => {
+    const artifacts = diff.artifacts?.[group]
+    if (!isArtifactArray(artifacts)) {
+      return []
+    }
+    return artifacts.flatMap(artifact =>
+      (artifact.alerts ?? [])
+        .filter(alert => alert.action === 'error' || alert.action === 'warn')
+        .map(alert => alertFromArtifact(artifact, alert, group)),
+    )
+  }
+  return selectOutputAlerts(
+    [...alerts('added'), ...alerts('updated'), ...alerts('replaced')],
+    strictBlocking ? alerts('unchanged') : [],
+    strictBlocking,
+  )
 }
 
 export function mapDiffScanToPythonJson(
