@@ -176,6 +176,7 @@ Supports version 2 format with `projectIgnorePaths` for excluding files from rep
 - `SOCKET_CLI_ORG_SLUG` - Socket organization slug
 - `SOCKET_CLI_SOCKET_PATCH_PATH` - Path to an executable socket-patch binary for standalone builds
 - `SOCKET_CLI_VIEW_ALL_RISKS` - Show all npm/npx risks
+- `SOCKET_COANA_MIRROR_URL` - https mirror to download the reachability engine from
 
 ### See also
 
