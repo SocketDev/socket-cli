@@ -5,12 +5,12 @@ import { logger } from '../../../utils/logger.mts'
 import type { NotificationFinding, NotificationReport } from './report.mts'
 
 type Destination = { name: string; url: string }
-type DestinationFilter = {
+export type DestinationFilter = {
   repos?: string[]
   alert_types?: string[]
   severities?: string[]
 }
-type SlackBlock =
+export type SlackBlock =
   | { type: 'section'; text: { type: 'mrkdwn'; text: string } }
   | { type: 'context'; elements: [{ type: 'mrkdwn'; text: string }] }
 
@@ -18,7 +18,9 @@ const MAX_FINDINGS = 40
 const MAX_TEXT_LENGTH = 2800
 const REQUEST_TIMEOUT_MS = 10_000
 
-function parseConfig(): Record<string, unknown> | undefined {
+export function getSlackNotificationConfig():
+  | Record<string, unknown>
+  | undefined {
   const raw = process.env['SOCKET_SLACK_CONFIG_JSON']
   if (!raw) {
     return undefined
@@ -28,6 +30,9 @@ function parseConfig(): Record<string, unknown> | undefined {
     if (config && typeof config === 'object' && !Array.isArray(config)) {
       return config as Record<string, unknown>
     }
+    logger.warn(
+      'Slack notification configuration must be a JSON object; skipping delivery.',
+    )
   } catch {
     logger.warn(
       'Slack notification configuration is invalid JSON; skipping delivery.',
@@ -38,6 +43,13 @@ function parseConfig(): Record<string, unknown> | undefined {
 
 export function isSlackWebhookConfigured(): boolean {
   return Boolean(process.env['SOCKET_SLACK_CONFIG_JSON'])
+}
+
+export function isSlackNotificationConfigured(): boolean {
+  return Boolean(
+    process.env['SOCKET_SLACK_CONFIG_JSON'] ||
+      process.env['SOCKET_SLACK_BOT_TOKEN'],
+  )
 }
 
 function destinations(input: unknown): Destination[] {
@@ -64,7 +76,7 @@ function destinations(input: unknown): Destination[] {
   })
 }
 
-function safeFilter(value: unknown): DestinationFilter | undefined {
+export function safeSlackFilter(value: unknown): DestinationFilter | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return undefined
   }
@@ -132,10 +144,34 @@ function matches(
   return true
 }
 
-function slackText(
+export function getAllowedSlackActions(): Set<string> {
+  const levels = (process.env['SOCKET_SLACK_LEVELS'] ?? 'block,warn')
+    .split(',')
+    .map(value => value.trim().toLowerCase())
+    .filter(Boolean)
+  return new Set(
+    levels.flatMap(level =>
+      level === 'block' ? ['error', 'block'] : level === 'warn' ? ['warn'] : [],
+    ),
+  )
+}
+
+export function filterSlackFindings(
+  report: NotificationReport,
+  filter: DestinationFilter,
+  allowedActions = getAllowedSlackActions(),
+): NotificationFinding[] {
+  return report.findings.filter(
+    finding =>
+      allowedActions.has(finding.action.toLowerCase()) &&
+      matches(finding, report, filter),
+  )
+}
+
+export function formatSlackMessage(
   report: NotificationReport,
   findings: NotificationFinding[],
-): string {
+): { text: string; blocks: SlackBlock[] } {
   const title =
     report.decision === 'fail'
       ? 'Socket security issues were found'
@@ -195,17 +231,20 @@ function slackText(
       ],
     })
   }
-  return JSON.stringify({
+  return {
     text: `${title}: ${escapeMrkdwn(summary).slice(0, 500)}`,
     blocks: blocks.slice(0, 50),
-  })
+  }
 }
 
 /** Send the completed scan report to explicitly configured Slack incoming webhooks. */
 export async function sendSlackWebhookNotifications(
   report: NotificationReport,
+  config:
+    | Record<string, unknown>
+    | null
+    | undefined = getSlackNotificationConfig(),
 ): Promise<void> {
-  const config = parseConfig()
   if (!config?.['url']) {
     return
   }
@@ -222,15 +261,7 @@ export async function sendSlackWebhookNotifications(
     return
   }
   const urlConfigs = (rawUrlConfigs ?? {}) as Record<string, unknown>
-  const levels = (process.env['SOCKET_SLACK_LEVELS'] ?? 'block,warn')
-    .split(',')
-    .map(value => value.trim().toLowerCase())
-    .filter(Boolean)
-  const allowedActions = new Set(
-    levels.flatMap(level =>
-      level === 'block' ? ['error', 'block'] : level === 'warn' ? ['warn'] : [],
-    ),
-  )
+  const allowedActions = getAllowedSlackActions()
   const configured = destinations(config['url'])
   if (!configured.length) {
     logger.warn(
@@ -246,7 +277,7 @@ export async function sendSlackWebhookNotifications(
       )
       continue
     }
-    const filter = rawFilter === undefined ? {} : safeFilter(rawFilter)
+    const filter = rawFilter === undefined ? {} : safeSlackFilter(rawFilter)
     if (!filter) {
       logger.warn(
         `Slack webhook destination "${destination.name}" has an invalid filter; skipping it.`,
@@ -265,11 +296,7 @@ export async function sendSlackWebhookNotifications(
       )
       continue
     }
-    const findings = report.findings.filter(
-      finding =>
-        allowedActions.has(finding.action.toLowerCase()) &&
-        matches(finding, report, filter),
-    )
+    const findings = filterSlackFindings(report, filter, allowedActions)
     if (!findings.length) {
       continue
     }
@@ -279,7 +306,7 @@ export async function sendSlackWebhookNotifications(
       const response = await apiFetch(target.href, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: slackText(report, findings),
+        body: JSON.stringify(formatSlackMessage(report, findings)),
         rejectRedirects: true,
         timeout: REQUEST_TIMEOUT_MS,
       })

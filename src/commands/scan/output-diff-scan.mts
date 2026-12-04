@@ -5,8 +5,10 @@ import colors from 'yoctocolors-cjs'
 
 import { getDiffScanBlocking } from './diff-scan-verdict.mts'
 import { createDiffNotificationReport } from './notifications/report.mts'
+import { sendSlackBotNotifications } from './notifications/slack-bot.mts'
 import {
-  isSlackWebhookConfigured,
+  getSlackNotificationConfig,
+  isSlackNotificationConfigured,
   sendSlackWebhookNotifications,
 } from './notifications/slack-webhook.mts'
 import {
@@ -58,24 +60,25 @@ export async function outputDiffScan(
     } else if (payload.decision === 'unknown') {
       setCiExitCode('infrastructure')
     }
-    if (result.ok && notificationContext && isSlackWebhookConfigured()) {
-      await sendSlackWebhookNotifications(
-        createDiffNotificationReport(
-          payload.comparison_status === 'incomplete'
-            ? {
-                ...payload,
-                new_alerts: availableDiffAlerts(
-                  result.data.diff_scan,
-                  strictBlocking,
-                ),
-              }
-            : payload,
-          {
-            ...notificationContext,
-            decision: payload.decision,
-          },
-        ),
+    if (result.ok && notificationContext && isSlackNotificationConfigured()) {
+      const report = createDiffNotificationReport(
+        payload.comparison_status === 'incomplete'
+          ? {
+              ...payload,
+              new_alerts: availableDiffAlerts(
+                result.data.diff_scan,
+                strictBlocking,
+              ),
+            }
+          : payload,
+        {
+          ...notificationContext,
+          decision: payload.decision,
+        },
       )
+      const slackConfig = getSlackNotificationConfig() ?? null
+      await sendSlackWebhookNotifications(report, slackConfig)
+      await sendSlackBotNotifications(report, slackConfig)
     }
     await handlePythonJson(payload, file)
     return
@@ -96,28 +99,29 @@ export async function outputDiffScan(
   if (getDiffScanBlocking(diffScan, strictBlocking)) {
     setCiExitCode('blocking')
   }
-  if (notificationContext && isSlackWebhookConfigured()) {
+  if (notificationContext && isSlackNotificationConfigured()) {
     const payload = mapDiffScanToPythonJson(result, {
       ...pythonJsonContext,
       strictBlocking,
     })
-    await sendSlackWebhookNotifications(
-      createDiffNotificationReport(
-        payload.comparison_status === 'incomplete'
-          ? {
-              ...payload,
-              new_alerts: availableDiffAlerts(
-                result.data.diff_scan,
-                strictBlocking,
-              ),
-            }
-          : payload,
-        {
-          ...notificationContext,
-          decision: payload.decision,
-        },
-      ),
+    const report = createDiffNotificationReport(
+      payload.comparison_status === 'incomplete'
+        ? {
+            ...payload,
+            new_alerts: availableDiffAlerts(
+              result.data.diff_scan,
+              strictBlocking,
+            ),
+          }
+        : payload,
+      {
+        ...notificationContext,
+        decision: payload.decision,
+      },
     )
+    const slackConfig = getSlackNotificationConfig() ?? null
+    await sendSlackWebhookNotifications(report, slackConfig)
+    await sendSlackBotNotifications(report, slackConfig)
   }
 
   const dashboardUrl = diffScan.html_url
