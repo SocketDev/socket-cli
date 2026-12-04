@@ -24,6 +24,10 @@ import {
   requireReleaseLane,
   resolveReleaseEnv,
 } from './release-branch.mts'
+import {
+  nativeReleaseVersionChanged,
+  readReleasePolicy,
+} from '../../src/sea/version.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 
@@ -38,8 +42,7 @@ const rootPath = path.join(
   '..',
 )
 
-// The only files a bump may change. Anything else in the diff means the
-// derivation job wrote something it should not have.
+// Required metadata files for each lane. Native bumps also carry rendered SVGs.
 export function bumpFiles(lane: ReleaseLane): string[] {
   return lane === 'v2-rc' ? ['package.json'] : ['CHANGELOG.md', 'package.json']
 }
@@ -64,9 +67,24 @@ export async function git(args: readonly string[]): Promise<string> {
 export function assertBumpOnly(
   changedFiles: readonly string[],
   lane: ReleaseLane,
+  nativeVersionChanged = false,
 ): void {
   const expected = bumpFiles(lane)
-  const sorted = [...changedFiles].sort()
+  const snapshotPath =
+    /^test\/snapshots\/termless\/[\w.-]+\.native\.[\w.-]+\.svg$/u
+  const sorted = changedFiles
+    .filter(file => !nativeVersionChanged || !snapshotPath.test(file))
+    .sort()
+  if (
+    nativeVersionChanged &&
+    !changedFiles.includes(
+      'test/snapshots/termless/cli.native.socket-version.svg',
+    )
+  ) {
+    throw new Error(
+      '[open-release-pr] The native version changed without its version screenshot.',
+    )
+  }
   if (
     sorted.length !== expected.length ||
     sorted.some((file, i) => file !== expected[i])
@@ -92,7 +110,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const changed = (await git(['diff', '--name-only', 'HEAD']))
     .split('\n')
     .filter(Boolean)
-  assertBumpOnly(changed, lane)
   const manifest = JSON.parse(
     readFileSync(path.join(rootPath, 'package.json'), 'utf8'),
   ) as { version?: string; socketCliPrereleaseVersion?: string }
@@ -122,7 +139,15 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const env = resolveReleaseEnv()
   const parentSha = (await git(['rev-parse', 'HEAD'])).trim()
   const baseTreeSha = (await git(['rev-parse', 'HEAD^{tree}'])).trim()
-  const files = bumpFiles(lane).map(relPath => ({
+  const previous = JSON.parse(await git(['show', 'HEAD:package.json']))
+  const policy = readReleasePolicy(rootPath)
+  const nativeVersionChanged = nativeReleaseVersionChanged(
+    previous,
+    manifest,
+    policy,
+  )
+  assertBumpOnly(changed, lane, nativeVersionChanged)
+  const files = changed.map(relPath => ({
     content: readFileSync(path.join(rootPath, relPath), 'utf8'),
     path: relPath,
   }))

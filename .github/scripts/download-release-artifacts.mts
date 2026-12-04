@@ -112,7 +112,7 @@ if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version)) {
   throw new Error('Invalid release version.')
 }
 const packages = version.includes('-') ? ['socket'] : ['socket', 'socketsecurity-cli', 'socketsecurity-cli-with-sentry']
-const releases = [{ name: process.env['ROOT_ARTIFACT'] ?? 'npm-release-tarballs', receipt: required('ROOT_RECEIPT'), files: packages.map(pkg => `${pkg}-${version}.tgz`) }]
+const releases = [{ name: process.env['ROOT_ARTIFACT'] ?? 'npm-release-tarballs', receipt: required('ROOT_RECEIPT'), files: process.env['ROOT_ARTIFACT'] === 'release-bump' ? ['release.patch'] : packages.map(pkg => `${pkg}-${version}.tgz`) }]
 if (process.env['NATIVE_RECEIPTS'] !== undefined) {
   const receipts = JSON.parse(process.env['NATIVE_RECEIPTS'])
   const targets = version.includes('-') ? ['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'] : []

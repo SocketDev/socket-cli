@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   closeSupersededPullRequests,
+  commitViaGithubApi,
   upsertPullRequest,
 } from '../../../../scripts/release/github-api.mts'
 import {
@@ -82,6 +83,23 @@ describe('release lane', () => {
 })
 
 describe('assertBumpOnly', () => {
+  it('requires the version screenshot for a native bump and rejects unrelated files', () => {
+    const screenshot = 'test/snapshots/termless/cli.native.socket-version.svg'
+    const files = [
+      'package.json',
+      screenshot,
+      'test/snapshots/termless/cli-behavior.native.config-get.svg',
+    ]
+    expect(() => assertBumpOnly(files, 'v2-rc', true)).not.toThrow()
+    expect(() => assertBumpOnly(['package.json'], 'v2-rc', true)).toThrow(
+      /version screenshot/,
+    )
+    expect(() =>
+      assertBumpOnly([...files, 'scripts/test/native.mts'], 'v2-rc', true),
+    ).toThrow()
+    expect(() => assertBumpOnly([...files, 'CHANGELOG.md'], 'v1.x')).toThrow()
+  })
+
   it('accepts exactly the changelog and the manifest in any order', () => {
     expect(() =>
       assertBumpOnly(['package.json', 'CHANGELOG.md'], 'paired'),
@@ -102,6 +120,40 @@ describe('assertBumpOnly', () => {
     expect(() =>
       assertBumpOnly(['CHANGELOG.md', 'package.json'], 'v2-rc'),
     ).toThrow(/exactly package.json/)
+  })
+})
+
+describe('release commit', () => {
+  it('includes the rendered SVG and manifest bytes in the same Git tree', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ sha: 'tree' }, 201))
+      .mockResolvedValueOnce(jsonResponse({ sha: 'commit' }, 201))
+      .mockResolvedValueOnce(jsonResponse({}))
+    vi.stubGlobal('fetch', fetchMock)
+    const files = [
+      { path: 'package.json', content: '{"version":"1.19.0"}' },
+      {
+        path: 'test/snapshots/termless/cli.native.socket-version.svg',
+        content: '<svg>2.1.1-rc.10</svg>',
+      },
+    ]
+    await expect(
+      commitViaGithubApi({
+        baseTreeSha: 'base',
+        branch: 'release',
+        parentSha: 'parent',
+        message: 'bump',
+        files,
+        repo: 'fixture/repo',
+        token: 'placeholder',
+      }),
+    ).resolves.toBe('commit')
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      base_tree: 'base',
+      tree: files.map(file => ({ ...file, mode: '100644', type: 'blob' })),
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 })
 
