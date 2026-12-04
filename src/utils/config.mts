@@ -22,7 +22,13 @@
  * - updateConfigValue: Persist configuration changes
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  fchmodSync,
+  mkdirSync,
+  openSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import config from '@socketsecurity/config'
@@ -64,6 +70,10 @@ export interface LocalConfig {
   org?: string | undefined
 }
 
+const CONFIG_FILE_MODE = 0o600
+
+const SETTINGS_DIR_MODE = 0o700
+
 const sensitiveConfigKeyLookup: Set<keyof LocalConfig> = new Set([
   CONFIG_KEY_API_TOKEN,
 ])
@@ -94,6 +104,10 @@ const supportedConfigEntries = [...supportedConfig.entries()].sort((a, b) =>
   naturalCompare(a[0], b[0]),
 )
 const supportedConfigKeys = supportedConfigEntries.map(p => p[0])
+
+function ensureSettingsDirSync(dirPath: string): void {
+  mkdirSync(dirPath, { mode: SETTINGS_DIR_MODE, recursive: true })
+}
 
 function getConfigValues(): LocalConfig {
   if (_cachedConfig === undefined) {
@@ -127,7 +141,7 @@ function getConfigValues(): LocalConfig {
           updateConfigValue(CONFIG_KEY_API_TOKEN, token)
         }
       } else {
-        mkdirSync(socketAppDataPath, { recursive: true })
+        ensureSettingsDirSync(socketAppDataPath)
       }
     }
   }
@@ -162,6 +176,20 @@ function normalizeConfigKey(
 export type FoundSocketYml = {
   path: string
   parsed: SocketYml
+}
+
+function writeConfigFileSync(filePath: string, content: string): void {
+  const fd = openSync(filePath, 'w', CONFIG_FILE_MODE)
+  try {
+    // The open mode applies only on create, so an existing file keeps its
+    // old mode unless it is tightened before the token is written.
+    if (process.platform !== 'win32') {
+      fchmodSync(fd, CONFIG_FILE_MODE)
+    }
+    writeFileSync(fd, content)
+  } finally {
+    closeSync(fd)
+  }
 }
 
 export function findSocketYmlSync(
@@ -383,7 +411,7 @@ export function updateConfigValue<Key extends keyof LocalConfig>(
       const configToSave = { ...localConfig }
       const { socketAppDataPath } = constants
       if (socketAppDataPath) {
-        mkdirSync(socketAppDataPath, { recursive: true })
+        ensureSettingsDirSync(socketAppDataPath)
         const configFilePath = path.join(socketAppDataPath, 'config.json')
         // Read existing file to preserve formatting, then update with new values.
         const existingRaw = safeReadFileSync(configFilePath)
@@ -441,7 +469,7 @@ export function updateConfigValue<Key extends keyof LocalConfig>(
           undefined,
           indent,
         ).replace(/\n/g, newline)
-        writeFileSync(
+        writeConfigFileSync(
           configFilePath,
           Buffer.from(jsonContent + newline).toString('base64'),
         )

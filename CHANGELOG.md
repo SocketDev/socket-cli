@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - `socket manifest dynamic-sbom-inference` now rejects `--dynamic-sbom-inference-build-timeout` and `--dynamic-sbom-inference-ignore-unresolved` instead of ignoring them, and names its own `--build-timeout` and `--ignore-unresolved`.
 
+### Security
+- Your saved CLI config, which holds your API token, is now readable only by you: new config files are created with owner-only permissions, and an existing file is locked down the next time the CLI saves it.
+
 ## [1.19.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.19.0) - 2026-12-04
 
 ### Added
