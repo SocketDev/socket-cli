@@ -8,6 +8,16 @@ nonzero status if the scan fails your security policy.
 socket ci
 ```
 
+On pull requests, use `--strict-blocking` to fail when a blocking alert is
+present on an unchanged dependency as well as when the PR introduces one:
+
+```sh
+socket ci --strict-blocking
+```
+
+Strict blocking is off by default. `--disable-blocking` takes precedence and
+keeps findings from failing the job.
+
 Use `--auto-manifest` to include locally generated manifests for supported
 projects. Run `socket ci --help` for all options.
 
