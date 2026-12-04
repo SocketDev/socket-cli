@@ -44,6 +44,7 @@ export async function handleDiffScan({
 }
 
 export async function handlePrDiffScan({
+  externalHref,
   id1,
   id2,
   notificationContext,
@@ -54,6 +55,7 @@ export async function handlePrDiffScan({
   pythonJsonFormat = false,
   strictBlocking = false,
 }: {
+  externalHref?: string | undefined
   id1: string
   id2: string
   onDiffReport?:
@@ -73,7 +75,12 @@ export async function handlePrDiffScan({
   notificationContext?: NotificationMetadata | undefined
   strictBlocking?: boolean | undefined
 }): Promise<void> {
-  const result = await fetchDiffScan({ id1, id2, orgSlug })
+  const result = await fetchDiffScan({
+    ...(externalHref ? { externalHref } : {}),
+    id1,
+    id2,
+    orgSlug,
+  })
   await outputDiffScan(result, {
     depth: 2,
     file: '',

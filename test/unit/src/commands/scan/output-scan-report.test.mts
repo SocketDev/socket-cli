@@ -453,6 +453,40 @@ describe('output-scan-report', () => {
       expect(process.exitCode).toBe(1)
     })
 
+    it('reports an incomplete Python diff while preserving a blocking full scan', async () => {
+      const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+      try {
+        mockGenerateReport.mockReturnValue({
+          ok: true,
+          data: getUnhealthyReport(),
+        })
+        await outputScanReport(
+          { ok: true, data: { scan: [] } },
+          {
+            orgSlug: 'test-org',
+            scanId: 'test-scan',
+            includeLicensePolicy: false,
+            outputKind: 'json',
+            filepath: '-',
+            fold: 'none',
+            reportLevel: 'error',
+            short: false,
+            incompleteDiffContext: { repo: 'example/project' },
+          },
+        )
+        expect(log).toHaveBeenCalledTimes(1)
+        expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+          schema_version: 'python-v1',
+          comparison_status: 'incomplete',
+          decision: 'unknown',
+          repo: 'example/project',
+        })
+        expect(process.exitCode).toBe(1)
+      } finally {
+        log.mockRestore()
+      }
+    })
+
     it('lets --disable-blocking make an unhealthy report non-blocking', async () => {
       setCiExitCodePolicy({ disableBlocking: true })
       mockGenerateReport.mockReturnValue({

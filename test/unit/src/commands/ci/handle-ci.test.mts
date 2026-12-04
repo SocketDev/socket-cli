@@ -10,6 +10,7 @@ const githubEnvironmentKeys = [
   'GITHUB_BASE_SHA',
   'GITHUB_EVENT_PATH',
   'GITHUB_REF',
+  'GITHUB_REPOSITORY',
 ] as const
 
 let originalGithubEnvironment: Map<string, string | undefined>
@@ -97,6 +98,8 @@ describe('detectCiPullRequestContext', () => {
 it('uses GH_TOKEN to publish the finished CI report and update comments on rerun', async () => {
   const comments: Array<{ id: number; body: string }> = []
   const writes: string[] = []
+  let reportExitCode: number | undefined
+  let baselineAvailable = true
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json')
     const list = '/repos/example/project/issues/42/comments'
@@ -161,7 +164,14 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.doMock(
       '../../../../../src/commands/ci/select-baseline-scan.mts',
       () => ({
-        selectBaselineScan: async () => ({ ok: true, data: { id: 'base' } }),
+        selectBaselineScan: async () =>
+          baselineAvailable
+            ? { ok: true, data: { id: 'base' } }
+            : {
+                ok: false,
+                message: 'No matching PR scan baseline found',
+                cause: 'No scan exists for the target commit.',
+              },
       }),
     )
     const fetchComments = vi.fn(async () => ({
@@ -209,7 +219,11 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.doMock(
       '../../../../../src/commands/scan/handle-scan-report.mts',
       () => ({
-        handleScanReport: async () => {},
+        handleScanReport: async () => {
+          if (reportExitCode !== undefined) {
+            process.exitCode = reportExitCode
+          }
+        },
       }),
     )
     vi.doMock(
@@ -251,6 +265,31 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
       expect.anything(),
     )
     expect(fetchComments).toHaveBeenCalledTimes(4)
+    expect(writes).toEqual([
+      'POST',
+      'POST',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+    ])
+    baselineAvailable = false
+    process.exitCode = 0
+    vi.stubEnv('GITHUB_REF', '')
+    vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTNUMBER', '42')
+    vi.stubEnv('SYSTEM_PULLREQUEST_TARGETBRANCH', 'refs/heads/main')
+    vi.stubEnv(
+      'BUILD_REPOSITORY_URI',
+      'https://dev.azure.com/acme/platform/_git/project',
+    )
+    await handleCi(false)
+    expect(fetchComments).toHaveBeenCalledTimes(4)
+    expect(process.exitCode).toBe(3)
+    reportExitCode = 2
+    await handleCi(false)
+    expect(process.exitCode).toBe(2)
+    process.exitCode = 0
     expect(writes).toEqual([
       'POST',
       'POST',

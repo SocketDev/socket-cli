@@ -134,9 +134,12 @@ export type HandleCreateNewScanConfig = {
   // name; none by default.
   hints?: CommandHints | undefined
   interactive: boolean
+  integrationType?: 'azure' | 'github' | 'gitlab' | undefined
+  integrationOrgSlug?: string | undefined
   orgSlug: string
   pendingHead: boolean
   pullRequest: number
+  pullRequestUrl?: string | undefined
   outputKind: OutputKind
   reach: Remap<
     ReachabilityOptions & {
@@ -197,12 +200,15 @@ async function createNewScan(
     cwd,
     defaultBranch,
     hints = { flags: new Set() },
+    integrationOrgSlug,
+    integrationType,
     interactive,
     onDiffReport,
     orgSlug,
     outputKind,
     pendingHead,
     pullRequest,
+    pullRequestUrl,
     pythonJsonContext,
     pythonJsonFormat = false,
     reach: requestedReach,
@@ -555,6 +561,8 @@ async function createNewScan(
           commitMessage,
           committers,
           pullRequest,
+          integrationType,
+          integrationOrgSlug,
           repoName,
           branchName,
           scanType:
@@ -638,6 +646,7 @@ async function createNewScan(
       if (scanId) {
         if (baselineScanId) {
           await handlePrDiffScan({
+            externalHref: pullRequestUrl,
             id1: baselineScanId,
             id2: scanId,
             onDiffReport,
@@ -662,6 +671,9 @@ async function createNewScan(
             includeLicensePolicy: true,
             orgSlug,
             outputKind,
+            incompleteDiffContext: pythonJsonFormat
+              ? (pythonJsonContext ?? {})
+              : undefined,
             reportLevel,
             scanId,
             short: false,

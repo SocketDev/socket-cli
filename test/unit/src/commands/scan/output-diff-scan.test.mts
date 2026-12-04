@@ -149,6 +149,36 @@ describe('outputDiffScan strict blocking', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it('passes the PR URL to diff scan creation', async () => {
+    fetchDiffScan.mockResolvedValue({
+      ok: true,
+      data: {
+        diff_scan: {
+          id: 'diff-id',
+          before_full_scan: { id: 'before' },
+          after_full_scan: { id: 'after' },
+          artifacts: { added: [], updated: [], replaced: [] },
+          html_url: null,
+        },
+      },
+    })
+
+    await handlePrDiffScan({
+      externalHref: 'https://github.com/example/project/pull/42',
+      id1: 'before',
+      id2: 'after',
+      orgSlug: 'example',
+      outputKind: 'json',
+    })
+
+    expect(fetchDiffScan).toHaveBeenCalledWith({
+      externalHref: 'https://github.com/example/project/pull/42',
+      id1: 'before',
+      id2: 'after',
+      orgSlug: 'example',
+    })
+  })
+
   it('fails when an unchanged alert blocks under strict mode', async () => {
     await outputDiffScan({ ok: true, data: diff } as never, {
       depth: 0,
