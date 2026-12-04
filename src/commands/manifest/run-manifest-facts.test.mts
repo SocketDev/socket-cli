@@ -713,7 +713,14 @@ describe('build timeout', () => {
     expect(spawnCoana).toHaveBeenCalledOnce()
   })
 
-  it("lists a solution again in another root's timeout after a listing failed", async () => {
+  it.for([
+    { listings: 1, name: 'shares a failed listing', spent: false },
+    {
+      listings: 2,
+      name: "lists a solution again in another root's timeout after it ran out of one",
+      spent: true,
+    },
+  ])('$name', async ({ listings, spent }) => {
     const twin = (buildTime: ReturnType<typeof rootBuildTime>) =>
       listDotnetSolutionMembers({
         buildOpts: [],
@@ -721,16 +728,19 @@ describe('build timeout', () => {
         cwd,
         entryFile: 'App.slnx',
       })
-    const failedIn = rootBuildTime(timeout('default'), false)
-    coanaAnswers({ blame: 'user', reason: 'timed out', status: 'failed' })
+    const failedIn = rootBuildTime(timeout('default'), false)!
+    if (spent) {
+      failedIn.spentMs = 600_000
+    }
+    coanaAnswers({ blame: 'customer', reason: 'failed', status: 'failed' })
     expect(await twin(failedIn)).toEqual([])
     expect(await twin(failedIn)).toEqual([])
     expect(spawnCoana).toHaveBeenCalledOnce()
 
     coanaAnswers({ members: ['/r/A/A.csproj'], status: 'members' })
-    const own = rootBuildTime(timeout('default'), false)
-    expect(await twin(own)).toEqual(['/r/A/A.csproj'])
-    expect(await twin(failedIn)).toEqual(['/r/A/A.csproj'])
-    expect(spawnCoana).toHaveBeenCalledTimes(2)
+    expect(await twin(rootBuildTime(timeout('default'), false))).toEqual(
+      spent ? ['/r/A/A.csproj'] : [],
+    )
+    expect(spawnCoana).toHaveBeenCalledTimes(listings)
   })
 })

@@ -15,7 +15,6 @@ import { spawnCoana } from '../../utils/coana/release.mts'
 import { DISABLE_DEPENDENCY_DOWNLOADS_FLAG } from '../../utils/coana.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
-import { getOrInsert } from '../../utils/get-or-insert.mts'
 import { logger } from '../../utils/logger.mts'
 
 import type { BuildRoot } from './discover-manifest-roots.mts'
@@ -463,14 +462,21 @@ export async function keepFacts(
   }
 }
 
-type MemberListing = Promise<string[] | undefined>
+type MemberListing = { members: string[] | undefined; timedOut: boolean }
 
-// Every build root shares a listing that succeeded.
-const membersByRequest = new Map<string, MemberListing>()
-// A failed listing may have run out of its root's build time, so only that
-// root reuses it.
-const UNTIMED = {}
-const attemptsByBuildTime = new WeakMap<object, Map<string, MemberListing>>()
+// Shared by every build root, pending listings included.
+const listingsByRequest = new Map<string, Promise<MemberListing>>()
+// Listings that ran out of a root's build time, which only that root reuses.
+const timedOutByBuildTime = new WeakMap<RootBuildTime, Set<string>>()
+
+// Coana counts less of a run than socket-cli does, so a run Coana stopped at
+// the timeout always leaves the root's time spent.
+function isSpent(
+  buildTime: RootBuildTime | undefined,
+): buildTime is RootBuildTime {
+  const seconds = buildTime?.timeout.seconds
+  return !!seconds && buildTime.spentMs >= seconds * 1000
+}
 
 // The projects a dotnet solution builds. Undefined when the SDK cannot read
 // it, so a readable twin may stand in; empty when the listing fails, which the
@@ -489,32 +495,36 @@ export async function listDotnetSolutionMembers({
     // Left for the build itself to report.
     return []
   }
+  const { buildTime } = options
   // Different Coana releases can list the same solution differently.
   const key = JSON.stringify([context.coanaVersion, request.data])
-  const listed = membersByRequest.get(key)
-  if (listed) {
-    return await listed
+  if (buildTime && timedOutByBuildTime.get(buildTime)?.has(key)) {
+    return []
   }
-  const scope = options.buildTime ?? UNTIMED
-  let attempts = attemptsByBuildTime.get(scope)
-  if (!attempts) {
-    attempts = new Map()
-    attemptsByBuildTime.set(scope, attempts)
+  const pending = listingsByRequest.get(key)
+  const listed = pending && (await pending)
+  if (listed && !listed.timedOut) {
+    return listed.members
   }
-  return await getOrInsert(attempts, key, async () => {
+  const listing = (async (): Promise<MemberListing> => {
     const { result } = await runGenerateSocketFacts<SolutionMembers>(
       request.data,
       ['--list-members'],
       context,
-      options.buildTime,
+      buildTime,
     )
-    if (result?.status !== 'members') {
-      return []
+    if (result?.status === 'members') {
+      return { members: result.members ?? undefined, timedOut: false }
     }
-    const members = result.members ?? undefined
-    membersByRequest.set(key, Promise.resolve(members))
-    return members
-  })
+    if (isSpent(buildTime)) {
+      const timedOut = timedOutByBuildTime.get(buildTime) ?? new Set()
+      timedOutByBuildTime.set(buildTime, timedOut.add(key))
+      return { members: [], timedOut: true }
+    }
+    return { members: [], timedOut: false }
+  })()
+  listingsByRequest.set(key, listing)
+  return (await listing).members
 }
 
 // Lists projects without resolving dependencies.
