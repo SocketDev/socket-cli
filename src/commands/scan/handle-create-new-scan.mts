@@ -43,8 +43,8 @@ import {
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
-import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
+import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
@@ -119,6 +119,7 @@ export type HandleCreateNewScanConfig = {
     | undefined
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
+  strictBlocking?: boolean | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -207,6 +208,7 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    strictBlocking = false,
     targets,
     tmp,
     workspace,
@@ -604,6 +606,7 @@ async function createNewScan(
             outputKind,
             pythonJsonFormat,
             pythonJsonContext,
+            strictBlocking,
           })
         } else {
           await handleScanReport({

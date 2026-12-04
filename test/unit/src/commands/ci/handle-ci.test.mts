@@ -143,6 +143,14 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', '')
     vi.stubEnv('SOCKET_CLI_DISABLE_SECURITY_COMMENT', '')
     vi.resetModules()
+    vi.doMock('../../../../../src/utils/spawn.mts', () => ({
+      spawn: vi.fn(async (_command: string, args: string[]) => ({
+        stdout:
+          args?.[0] === 'symbolic-ref'
+            ? 'feature-branch'
+            : 'git@github.com:example/project.git',
+      })),
+    }))
     vi.doMock(
       '../../../../../src/commands/ci/fetch-default-org-slug.mts',
       () => ({
@@ -177,7 +185,21 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
             id: 'diff-id',
             before_full_scan: { id: 'base' },
             after_full_scan: { id: 'test-scan' },
-            artifacts: { added: [], updated: [], replaced: [] },
+            artifacts: {
+              added: [],
+              updated: [],
+              replaced: [],
+              unchanged: [
+                {
+                  type: 'npm',
+                  name: 'left-pad',
+                  version: '1.0.0',
+                  alerts: [
+                    { action: 'error', type: 'test-alert', key: 'alert-1' },
+                  ],
+                },
+              ],
+            },
             html_url: null,
           },
         },
@@ -210,7 +232,12 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     const { handleCi } = await import(
       '../../../../../src/commands/ci/handle-ci.mts'
     )
+    process.exitCode = 0
     await handleCi(false)
+    expect(process.exitCode).toBe(0)
+    await handleCi(false, false, true)
+    expect(process.exitCode).toBe(1)
+    process.exitCode = 0
     expect(comments.map(c => c.body)).toEqual([
       expect.stringContaining('API overview'),
       expect.stringContaining('API alerts'),
@@ -220,13 +247,22 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     await handleCi(false)
     vi.stubEnv('GITHUB_REF', 'refs/heads/main')
     await handleCi(false)
-    expect(fetchComments).toHaveBeenCalledTimes(3)
-    expect(writes).toEqual(['POST', 'POST', 'PATCH', 'PATCH', 'PATCH'])
+    expect(fetchComments).toHaveBeenCalledTimes(4)
+    expect(writes).toEqual([
+      'POST',
+      'POST',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+    ])
     expect(comments).toHaveLength(2)
   } finally {
     vi.unstubAllEnvs()
     vi.doUnmock('../../../../../src/commands/ci/fetch-default-org-slug.mts')
     vi.doUnmock('../../../../../src/commands/ci/select-baseline-scan.mts')
+    vi.doUnmock('../../../../../src/utils/spawn.mts')
     vi.doUnmock('../../../../../src/utils/api.mts')
     vi.doUnmock('../../../../../src/commands/scan/fetch-diff-scan.mts')
     vi.doUnmock('../../../../../src/commands/scan/handle-scan-report.mts')
