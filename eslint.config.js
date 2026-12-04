@@ -220,7 +220,7 @@ module.exports = [
             '*.config.mts',
             '.config/*.config.mts',
             '.config/snapshot-path.mts',
-            '.github/actions/repo/cache-downloads/*.mts',
+            '.github/actions/cache-downloads/*.mts',
             // Allow paths like src/utils/*.test.mts.
             'src/*/*.test.mts',
             // Allow paths like src/commands/optimize/*.test.mts.
@@ -244,7 +244,7 @@ module.exports = [
             'test/e2e/*.test.mts',
             'test/termless/utils/*.test.mts',
             'test/unit/utils/*.test.mts',
-            'test/unit/github/actions/repo/cache-downloads/*.test.mts',
+            'test/unit/github/actions/cache-downloads/*.test.mts',
             'test/lib/native/*.mts',
             'test/lib/terminal/*.mts',
             'test/lib/termless/*.mts',

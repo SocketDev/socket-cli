@@ -15,7 +15,7 @@ import {
   resolveBlobPath,
   runCacheAction,
   seaDownloadBlobPath,
-} from '../../../../../../.github/actions/repo/cache-downloads/index.mts'
+} from '../../../../../.github/actions/cache-downloads/index.mts'
 
 const reporter = () => ({
   warning: vi.fn(),

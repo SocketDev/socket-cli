@@ -37,7 +37,6 @@ export default {
       // contain full repo copies populated by `socket optimize` runs; their .test.mts
       // files would otherwise be globbed and run as if they were the real suite.
       'test/fixtures/**',
-      'test/fleet/**',
       'upstream/**',
     ],
     coverage: {
