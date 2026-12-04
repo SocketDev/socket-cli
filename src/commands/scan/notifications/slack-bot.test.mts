@@ -11,6 +11,7 @@ const report: NotificationReport = {
   kind: 'diff',
   repository: 'example',
   branch: 'feature',
+  reachabilityEnabled: true,
   decision: 'fail',
   summary: '2 findings (1 blocking, 1 warning)',
   findings: [
@@ -22,6 +23,8 @@ const report: NotificationReport = {
       severity: 'high',
       action: 'error',
       advisoryId: 'GHSA-1234',
+      reachability: 'reachable',
+      reachabilityTrace: 'src/index.js:7',
     },
     {
       packageName: 'safe-lib',
@@ -30,6 +33,7 @@ const report: NotificationReport = {
       alertType: 'license',
       severity: 'low',
       action: 'warn',
+      reachability: 'unreachable',
     },
   ],
 }
@@ -47,7 +51,12 @@ describe('Slack bot notifications', () => {
       'SOCKET_SLACK_CONFIG_JSON',
       JSON.stringify({
         bot_configs: [
-          { name: 'security', channels: ['C123456'], alert_types: ['cve'] },
+          {
+            name: 'security',
+            channels: ['C123456'],
+            alert_types: ['cve'],
+            reachability_alerts_only: true,
+          },
         ],
       }),
     )
@@ -73,6 +82,8 @@ describe('Slack bot notifications', () => {
     expect(JSON.stringify(payload)).toContain('GHSA-1234')
     expect(JSON.stringify(payload)).not.toContain('safe-lib')
     expect(JSON.stringify(payload)).not.toContain(token)
+    expect(JSON.stringify(payload)).toContain('Reachability: reachable')
+    expect(JSON.stringify(payload)).toContain('src/index.js:7')
   })
 
   it('checks the Slack JSON ok flag even when HTTP status is successful', async () => {
@@ -90,6 +101,59 @@ describe('Slack bot notifications', () => {
 
     await expect(sendSlackBotNotifications(report)).resolves.toBeUndefined()
     expect(post).toHaveBeenCalledOnce()
+  })
+
+  it('sends reachability facts even when there are no matching diff alerts', async () => {
+    vi.stubEnv('SOCKET_SLACK_BOT_TOKEN', 'xoxb-fake-token')
+    vi.stubEnv(
+      'SOCKET_SLACK_CONFIG_JSON',
+      JSON.stringify({
+        bot_configs: [{ channels: ['C123456'], severities: ['critical'] }],
+      }),
+    )
+    const post = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })
+    vi.mocked(apiFetch).mockImplementation(post)
+    const factsOnlyReport: NotificationReport = {
+      ...report,
+      findings: [],
+      summary: '0 findings (0 blocking, 0 warning)',
+      reachabilitySummary:
+        '2 reachability findings (1 reachable, 0 potentially reachable, 1 unreachable, 0 unclassified)',
+      reachabilityFindings: [
+        {
+          packageName: 'shared-package',
+          ecosystem: 'npm',
+          version: '1.0.0',
+          alertType: 'vulnerability',
+          severity: 'critical',
+          action: 'reachability',
+          advisoryId: 'GHSA-REACH',
+          reachability: 'reachable',
+        },
+        {
+          packageName: 'shared-package',
+          ecosystem: 'npm',
+          version: '1.0.0',
+          alertType: 'vulnerability',
+          severity: 'low',
+          action: 'reachability',
+          advisoryId: 'CVE-2025-0001',
+          reachability: 'unreachable',
+        },
+      ],
+    }
+
+    await sendSlackBotNotifications(factsOnlyReport)
+
+    expect(post).toHaveBeenCalledOnce()
+    const body = JSON.parse(String(post.mock.calls[0]?.[1]?.body))
+    expect(JSON.stringify(body)).toContain('GHSA-REACH')
+    expect(JSON.stringify(body)).not.toContain('CVE-2025-0001')
+    expect(JSON.stringify(body)).toContain('1 reachable')
   })
 
   it('reports HTTP rate limits and returns without retrying or throwing', async () => {
