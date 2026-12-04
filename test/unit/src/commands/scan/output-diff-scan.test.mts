@@ -8,6 +8,12 @@ import { handlePrDiffScan } from '../../../../../src/commands/scan/handle-diff-s
 import { outputDiffScan } from '../../../../../src/commands/scan/output-diff-scan.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
+const { postSlack } = vi.hoisted(() => ({ postSlack: vi.fn() }))
+vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../src/utils/api.mts')>()),
+  apiFetch: postSlack,
+}))
+
 const fetchDiffScan = vi.hoisted(() => vi.fn())
 
 vi.mock('../../../../../src/commands/scan/fetch-diff-scan.mts', () => ({
@@ -61,6 +67,8 @@ describe('outputDiffScan strict blocking', () => {
   afterEach(() => {
     process.exitCode = 0
     vi.clearAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 
   it('evaluates the server-side PR diff created from the exact scan IDs', async () => {
@@ -368,4 +376,61 @@ describe('diff scan report formats', () => {
       expect.stringContaining('use the --json flag'),
     )
   })
+  it('sends an opted-in PR report with caller-provided repository and branch metadata', async () => {
+    vi.stubEnv(
+      'SOCKET_SLACK_CONFIG_JSON',
+      JSON.stringify({ url: 'https://hooks.example.invalid/secret' }),
+    )
+    const post = postSlack
+      .mockReset()
+      .mockResolvedValue({ ok: true, status: 200 })
+
+    fetchDiffScan.mockResolvedValue({
+      ok: true,
+      data: {
+        diff_scan: {
+          ...diff.diff_scan,
+          id: 'diff-id',
+          html_url: 'https://socket.dev/scan/diff',
+          artifacts: {
+            ...diff.diff_scan.artifacts,
+            added: [
+              {
+                type: 'npm',
+                name: 'left-pad',
+                version: '1.0.0',
+                alerts: [
+                  {
+                    action: 'error',
+                    type: 'test-alert',
+                    key: 'alert-1',
+                    severity: 'high',
+                  },
+                ],
+              },
+            ],
+            unchanged: [],
+          },
+        },
+      },
+    })
+
+    await handlePrDiffScan({
+      id1: 'before',
+      id2: 'after',
+      orgSlug: 'example',
+      outputKind: 'json',
+      notificationContext: {
+        repository: 'socket-cli',
+        branch: 'feature/security',
+      },
+    })
+
+    expect(post).toHaveBeenCalledOnce()
+    const body = JSON.stringify(post.mock.calls[0]?.[1]?.body)
+    expect(body).toContain('socket-cli')
+    expect(body).toContain('feature/security')
+    expect(body).toContain('left-pad')
+  })
+
 })
