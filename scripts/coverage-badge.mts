@@ -40,7 +40,7 @@ export async function updateCoverageBadge({
     throw new Error('README is missing the coverage badge markers')
   }
 
-  const updated = `${readme.slice(0, badgeStart)}\n${formatCoverageBadge(estimate.lines.pct)}\n${readme.slice(end)}`
+  const updated = `${readme.slice(0, badgeStart)}${formatCoverageBadge(estimate.lines.pct)}${readme.slice(end)}`
   await writeFile(readmePath, updated)
 }
 
