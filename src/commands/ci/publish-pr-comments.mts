@@ -1,5 +1,8 @@
 import { queryApiSafeJson } from '../../utils/api.mts'
 import { upsertPullRequestComment } from '../../utils/github.mts'
+import { filterPrAlertComment } from './pr-ignore-commands.mts'
+
+import type { PrIgnoreCommand } from './pr-ignore-commands.mts'
 
 export const PR_OVERVIEW_COMMENT_MARKER =
   '<!-- socket-overview-comment-actions -->'
@@ -8,6 +11,7 @@ export const PR_SECURITY_COMMENT_MARKER =
 
 export async function fetchRenderedPullRequestComments({
   diffScanId,
+  includeIgnoreCommands = true,
   orgSlug,
   platform,
   pullRequestUrl,
@@ -16,11 +20,12 @@ export async function fetchRenderedPullRequestComments({
   orgSlug: string
   platform: 'github' | 'gitlab'
   pullRequestUrl: string
+  includeIgnoreCommands?: boolean | undefined
 }): Promise<{ overview: string; alerts: string }> {
   const query = new URLSearchParams({
     platform,
     pull_request_url: pullRequestUrl,
-    bot_commands: 'false',
+    bot_commands: String(includeIgnoreCommands),
   })
   // SDK 4.3.0 does not expose this operation yet.
   const result = await queryApiSafeJson<{
@@ -41,8 +46,10 @@ export async function fetchRenderedPullRequestComments({
 
 export async function publishPullRequestComments({
   diffScanId,
+  disableIgnore = false,
   disableOverview,
   disableSecurity,
+  ignoreCommands = [],
   orgSlug,
   owner,
   pullRequest,
@@ -50,9 +57,11 @@ export async function publishPullRequestComments({
   serverUrl,
 }: {
   diffScanId: string
+  disableIgnore?: boolean | undefined
   disableOverview: boolean
   disableSecurity: boolean
   orgSlug: string
+  ignoreCommands?: PrIgnoreCommand[] | undefined
   owner: string
   pullRequest: number
   repo: string
@@ -70,7 +79,12 @@ export async function publishPullRequestComments({
     orgSlug,
     platform: 'github',
     pullRequestUrl: pullRequestUrl.href,
+    includeIgnoreCommands: !disableIgnore,
   })
+  const alerts = filterPrAlertComment(
+    comments.alerts,
+    disableIgnore ? [] : ignoreCommands,
+  )
 
   if (!disableOverview && comments.overview.trim()) {
     await upsertPullRequestComment({
@@ -82,9 +96,12 @@ export async function publishPullRequestComments({
     })
   }
 
-  if (!disableSecurity && comments.alerts.trim()) {
+  if (
+    !disableSecurity &&
+    (alerts.trim() || (!disableIgnore && ignoreCommands.length > 0))
+  ) {
     await upsertPullRequestComment({
-      body: `${PR_SECURITY_COMMENT_MARKER}\n${comments.alerts}`,
+      body: `${PR_SECURITY_COMMENT_MARKER}${alerts ? `\n${alerts}` : ''}`,
       marker: PR_SECURITY_COMMENT_MARKER,
       owner,
       pullRequest,

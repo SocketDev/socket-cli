@@ -1,10 +1,12 @@
 import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
+import { applyPrIgnoreCommands } from '../ci/pr-ignore-commands.mts'
 
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { OutputKind } from '../../types.mts'
+import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 
 export async function handleDiffScan({
   depth,
@@ -48,6 +50,7 @@ export async function handlePrDiffScan({
   id1,
   id2,
   notificationContext,
+  ignoreCommands = [],
   onDiffReport,
   orgSlug,
   outputKind,
@@ -56,6 +59,7 @@ export async function handlePrDiffScan({
   strictBlocking = false,
 }: {
   externalHref?: string | undefined
+  ignoreCommands?: PrIgnoreCommand[] | undefined
   id1: string
   id2: string
   onDiffReport?:
@@ -75,12 +79,13 @@ export async function handlePrDiffScan({
   notificationContext?: NotificationMetadata | undefined
   strictBlocking?: boolean | undefined
 }): Promise<void> {
-  const result = await fetchDiffScan({
+  const fetched = await fetchDiffScan({
     ...(externalHref ? { externalHref } : {}),
     id1,
     id2,
     orgSlug,
   })
+  const result = applyPrIgnoreCommands(fetched, ignoreCommands)
   await outputDiffScan(result, {
     depth: 2,
     file: '',
