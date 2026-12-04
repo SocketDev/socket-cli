@@ -47,6 +47,7 @@ import {
   resolveDefaultApiToken,
 } from '../sdk.mts'
 import { spawn } from '../spawn.mts'
+import { parseUrl } from '../url.mts'
 
 import type { CResult } from '../../types.mts'
 import type { SpawnOptions } from '../spawn.mts'
@@ -66,16 +67,16 @@ type CoanaCacheResult = {
 type CoanaComponent = {
   sha256: string
   size: number
-  url: string
+  url: URL
 }
 
 type CoanaDownload = { ok: true } | { ok: false; status: number }
 
 /**
- * The URL to download a signed URL from, or `undefined` when it lies outside
- * the bucket that SOCKET_COANA_MIRROR_URL mirrors.
+ * The URL to download a signed URL from. Throws when it lies outside the
+ * bucket that SOCKET_COANA_MIRROR_URL mirrors.
  */
-type CoanaDownloadUrl = (signedUrl: string) => string | undefined
+type CoanaDownloadUrl = (signedUrl: URL) => URL
 
 type CoanaSpawnOptions = {
   coanaVersion?: string | undefined
@@ -177,7 +178,7 @@ async function downloadComponent(
   component: CoanaComponent,
   destDir: string,
 ): Promise<CoanaDownload> {
-  const response = await apiFetch(component.url, {
+  const response = await apiFetch(component.url.href, {
     headers: { 'User-Agent': getCliUserAgent() },
   })
   if (!response.ok || !response.body) {
@@ -252,20 +253,9 @@ async function getCoanaCliDir(
     }
     const orgSlug = org.data
     const downloadUrl = parseCoanaMirror(process.env['SOCKET_COANA_MIRROR_URL'])
-    if (!downloadUrl) {
-      // The value may carry credentials.
-      return {
-        ok: false,
-        message: `Failed to get the Coana CLI ${versionSpec}`,
-        cause:
-          'SOCKET_COANA_MIRROR_URL must be an https URL without a query or fragment.',
-      }
-    }
-    const artifacts = await requestArtifacts(
-      exactVersion ?? versionSpec,
-      orgSlug,
-      downloadUrl,
-    )
+    const request = (spec: string) =>
+      requestArtifacts(spec, orgSlug, downloadUrl)
+    const artifacts = await request(exactVersion ?? versionSpec)
     if (!artifacts.ok) {
       return artifacts
     }
@@ -285,7 +275,7 @@ async function getCoanaCliDir(
     }
     try {
       return withVersion(
-        await installComponent(artifacts.data, orgSlug, downloadUrl, env),
+        await installComponent(artifacts.data, request, env),
         artifacts.data.version,
       )
     } finally {
@@ -312,8 +302,7 @@ async function getCoanaCliDir(
 
 async function installComponent(
   artifacts: CoanaArtifacts,
-  orgSlug: string,
-  downloadUrl: CoanaDownloadUrl,
+  request: (versionSpec: string) => Promise<CResult<CoanaArtifacts>>,
   env: NodeJS.ProcessEnv,
 ): Promise<CResult<string>> {
   return await withTmpDir('socket-coana-cli-', async extractDir => {
@@ -322,11 +311,7 @@ async function installComponent(
     // A 4xx means the signed URL expired or was otherwise refused.
     if (!download.ok && download.status >= 400 && download.status < 500) {
       // Pin the new request to the resolved version, which a range is not.
-      const renewed = await requestArtifacts(
-        current.version,
-        orgSlug,
-        downloadUrl,
-      )
+      const renewed = await request(current.version)
       if (!renewed.ok) {
         return renewed
       }
@@ -337,7 +322,7 @@ async function installComponent(
       return {
         ok: false,
         message: `Failed to download the Coana CLI ${current.version}`,
-        cause: `${new URL(current.cli.url).host} responded with status ${download.status}.`,
+        cause: `${current.cli.url.host} responded with status ${download.status}.`,
       }
     }
     return cacheResultToCResult(
@@ -359,6 +344,7 @@ function parseCoanaArtifacts(value: unknown): CoanaArtifacts | undefined {
     size?: unknown
     url?: unknown
   }
+  const parsedUrl = typeof url === 'string' ? parseUrl(url) : null
   if (
     typeof version !== 'string' ||
     !semver.valid(version) ||
@@ -367,43 +353,44 @@ function parseCoanaArtifacts(value: unknown): CoanaArtifacts | undefined {
     typeof size !== 'number' ||
     !Number.isSafeInteger(size) ||
     size <= 0 ||
-    typeof url !== 'string' ||
     // apiFetch speaks only https.
-    !url.startsWith('https://') ||
-    !URL.canParse(url)
+    parsedUrl?.protocol !== 'https:'
   ) {
     return undefined
   }
-  return { cli: { sha256, size, url }, version }
+  return { cli: { sha256, size, url: parsedUrl }, version }
 }
 
 /**
- * Where to download signed URLs from, given SOCKET_COANA_MIRROR_URL's value,
- * or `undefined` when the value is invalid. "Downloading through a mirror" in
+ * Where to download signed URLs from, given SOCKET_COANA_MIRROR_URL's value.
+ * Throws when the value is invalid. "Downloading through a mirror" in
  * coana-package-manager's packages/cli/docs/gcs-releases.md specifies the rule.
  * The mirror must be https, the only protocol apiFetch speaks.
  */
-function parseCoanaMirror(
-  value: string | undefined,
-): CoanaDownloadUrl | undefined {
+function parseCoanaMirror(value: string | undefined): CoanaDownloadUrl {
   if (!value) {
     return signedUrl => signedUrl
   }
-  if (!URL.canParse(value)) {
-    return undefined
-  }
-  const { href, protocol } = new URL(value)
+  const mirrorUrl = parseUrl(value)
   // `search` and `hash` are empty for a bare `?` or `#`.
-  if (protocol !== 'https:' || /[?#]/.test(href)) {
-    return undefined
+  if (mirrorUrl?.protocol !== 'https:' || /[?#]/.test(mirrorUrl.href)) {
+    // Leaves out the value, which may carry credentials.
+    throw new Error(
+      'SOCKET_COANA_MIRROR_URL must be an https URL without a query or fragment.',
+    )
   }
-  const base = href.endsWith('/') ? href : `${href}/`
-  return signedUrl => {
-    // Normalized first, so that `..` segments can't climb out of the bucket.
-    const normalized = new URL(signedUrl).href
-    return normalized.startsWith(COANA_BUCKET_URL)
-      ? base + normalized.slice(COANA_BUCKET_URL.length)
-      : undefined
+  const base = mirrorUrl.href.endsWith('/')
+    ? mirrorUrl.href
+    : `${mirrorUrl.href}/`
+  return ({ href, origin, pathname }) => {
+    // `href` is normalized, so `..` segments can't climb out of the bucket.
+    if (!href.startsWith(COANA_BUCKET_URL)) {
+      // Leaves out the query, which holds the signature.
+      throw new Error(
+        `Socket provided the Coana CLI at ${origin}${pathname}, outside ${COANA_BUCKET_URL}, which SOCKET_COANA_MIRROR_URL mirrors`,
+      )
+    }
+    return new URL(base + href.slice(COANA_BUCKET_URL.length))
   }
 }
 
@@ -431,19 +418,12 @@ async function requestArtifacts(
       cause: `Unexpected response to a request for the Coana CLI ${versionSpec}`,
     }
   }
-  const url = downloadUrl(artifacts.cli.url)
-  if (url === undefined) {
-    // Leaves out the query, which holds the signature.
-    const { origin, pathname } = new URL(artifacts.cli.url)
-    return {
-      ok: false,
-      message: 'Socket API error',
-      cause: `Socket provided the Coana CLI ${versionSpec} at ${origin}${pathname}, outside ${COANA_BUCKET_URL}, which SOCKET_COANA_MIRROR_URL mirrors`,
-    }
-  }
   return {
     ok: true,
-    data: { ...artifacts, cli: { ...artifacts.cli, url } },
+    data: {
+      ...artifacts,
+      cli: { ...artifacts.cli, url: downloadUrl(artifacts.cli.url) },
+    },
   }
 }
 
