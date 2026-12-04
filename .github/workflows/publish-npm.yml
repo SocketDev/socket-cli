@@ -9,7 +9,7 @@ name: Publish to npm registry
 #      CHANGELOG's `## [Unreleased]` section as they land.
 #   2. Dispatch with mode=release-pr. The `prepare` job runs
 #      scripts/release/prepare.mts to pick the next versions and rewrite
-#      package.json + CHANGELOG.md. With dry-run=true (the default) it only
+#      the manifest, stable changelog, and screenshots for a new native version. With dry-run=true (the default) it only
 #      prints the versions. With dry-run=false the `release-pr` job commits the
 #      release files via the release App onto `npm-publish-v<X.Y.Z>` and opens a
 #      `chore(release)` PR naming the prepared versions into this branch.
@@ -673,8 +673,7 @@ jobs:
           echo "Approve each staged package with: pnpm run approve:npm <stage-id>"
 
   # Prepare the next version and changelog. This job runs the installed
-  # toolchain without write credentials and changes only package.json and
-  # CHANGELOG.md.
+  # toolchain without write credentials, including native screenshot generation.
   prepare:
     name: Prepare the release version
     if: ${{ inputs.mode == 'release-pr' }}
@@ -684,7 +683,7 @@ jobs:
       contents: read
 
     outputs:
-      patch: ${{ steps.patch.outputs.patch }}
+      patch-receipt: ${{ steps.patch.outputs.artifact-id }}:${{ steps.patch.outputs.artifact-digest }}
       version: ${{ steps.bump.outputs.version }}
       paired-version: ${{ steps.bump.outputs.paired-version }}
 
@@ -706,10 +705,18 @@ jobs:
 
       - name: Export the bump as a patch
         if: ${{ inputs.dry-run == false }}
-        id: patch
         run: |
-          echo "patch=$(git diff --binary HEAD -- CHANGELOG.md package.json | base64 -w0)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/release-bump"
+          git diff --binary HEAD -- CHANGELOG.md package.json test/snapshots/termless > "$RUNNER_TEMP/release-bump/release.patch"
           git diff --stat HEAD
+
+      - name: Upload the prepared release patch
+        if: ${{ inputs.dry-run == false }}
+        id: patch
+        uses: ./.github/actions/repo/upload-artifact
+        with:
+          name: release-bump-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-bump
 
   # Commit the bump via the release App and open the release PR. This job
   # installs nothing, so no third-party code shares a job with the App token.
@@ -721,6 +728,7 @@ jobs:
 
     permissions:
       contents: read
+      actions: read
 
     steps:
       # The bump commit's parent is github.sha, so a shallow checkout of it is
@@ -736,8 +744,16 @@ jobs:
 
       - name: Apply the bump
         env:
-          PATCH_B64: ${{ needs.prepare.outputs.patch }}
-        run: printf '%s' "$PATCH_B64" | base64 -d | git apply
+          ROOT_ARTIFACT: release-bump
+          ROOT_RECEIPT: ${{ needs.prepare.outputs.patch-receipt }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          DIST_DIRECTORY: ${{ runner.temp }}/release-bump
+        run: |
+          node .github/scripts/download-release-artifacts.mts
+          git apply --index --include=package.json --include=CHANGELOG.md --include='test/snapshots/termless/*.svg' "$DIST_DIRECTORY/release.patch"
+          # Release bumps may only edit existing regular files.
+          test -z "$(git diff --cached --summary HEAD)"
 
       - name: Mint release App token
         id: release-app

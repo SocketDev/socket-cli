@@ -18,6 +18,8 @@ packageExtensions:
     dependencies:
       "@protobuf-ts/runtime": "^2.11.1"
 overrides:
+  # The Actions glob walker calls Minimatch.matchOne, which v11 removed.
+  "@actions/glob@0.7.0>minimatch": "10.2.6"
   "@humanfs/node": "0.16.8"
   "@octokit/graphql": "$@octokit/graphql"
   "@octokit/request-error": "$@octokit/request-error"
