@@ -71,6 +71,11 @@ async function run(
         description:
           'Fail when unchanged blocking alerts are present in the scan diff',
       },
+      jsonFormat: {
+        type: 'string',
+        description:
+          'Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.',
+      },
     },
     help: (command, config) => `
     Usage
@@ -112,6 +117,7 @@ async function run(
     dryRun,
     file,
     json,
+    jsonFormat,
     markdown,
     org: orgFlag,
     strictBlocking,
@@ -123,7 +129,9 @@ async function run(
     markdown: boolean
     org: string
     strictBlocking: boolean
+    jsonFormat: string
   }
+  const pythonJsonFormat = jsonFormat === 'python-v1'
 
   const interactive = !!cli.flags['interactive']
 
@@ -144,7 +152,7 @@ async function run(
     dryRun,
   )
 
-  const outputKind = getOutputKind(json, markdown)
+  const outputKind = pythonJsonFormat ? 'json' : getOutputKind(json, markdown)
 
   const wasValidInput = checkCommandInput(
     outputKind,
@@ -173,6 +181,18 @@ async function run(
     },
     {
       nook: true,
+      test: !jsonFormat || pythonJsonFormat,
+      message: 'Supported versioned JSON format: python-v1',
+      fail: `unsupported format ${jsonFormat}`,
+    },
+    {
+      nook: true,
+      test: !pythonJsonFormat || !markdown,
+      message: '--json-format python-v1 cannot be combined with --markdown',
+      fail: 'bad',
+    },
+    {
+      nook: true,
       test: dryRun || hasApiToken,
       message: 'This command requires a Socket API token for access',
       fail: 'try `socket login`',
@@ -195,5 +215,6 @@ async function run(
     outputKind,
     file,
     strictBlocking,
+    pythonJsonFormat,
   })
 }

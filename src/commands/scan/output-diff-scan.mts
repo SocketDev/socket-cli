@@ -4,6 +4,10 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import { getDiffScanBlocking } from './diff-scan-verdict.mts'
+import {
+  type PythonDiffJsonContext,
+  mapDiffScanToPythonJson,
+} from './python-diff-json.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -20,14 +24,34 @@ export async function outputDiffScan(
     depth,
     file,
     outputKind,
+    pythonJsonContext = {},
+    pythonJsonFormat = false,
     strictBlocking,
   }: {
     depth: number
     file: string
     outputKind: OutputKind
     strictBlocking: boolean
+    pythonJsonFormat?: boolean | undefined
+    pythonJsonContext?: PythonDiffJsonContext | undefined
   },
 ): Promise<void> {
+  if (pythonJsonFormat) {
+    const payload = mapDiffScanToPythonJson(result, {
+      ...pythonJsonContext,
+      strictBlocking,
+    })
+    if (!result.ok) {
+      setCiExitCode('api', result.code ?? 1)
+    } else if (payload.decision === 'fail') {
+      setCiExitCode('blocking')
+    } else if (payload.decision === 'unknown') {
+      setCiExitCode('infrastructure')
+    }
+    await handlePythonJson(payload, file)
+    return
+  }
+
   if (!result.ok) {
     setCiExitCode('api', result.code ?? 1)
     if (outputKind === 'json') {
@@ -78,6 +102,25 @@ export async function outputDiffScan(
     `\n 📝 To display the detailed report in the terminal, use the --json flag. For a friendlier report, use the --markdown flag.\n`,
   )
   logger.info(dashboardMessage)
+}
+
+async function handlePythonJson(
+  payload: ReturnType<typeof mapDiffScanToPythonJson>,
+  file: string,
+): Promise<void> {
+  const json = `${JSON.stringify(payload, null, 2)}\n`
+  if (file && file !== '-') {
+    try {
+      await fs.promises.writeFile(file, json)
+      logger.success(`Data successfully written to \`${fileLink(file)}\``)
+    } catch (error) {
+      setCiExitCode('infrastructure')
+      logger.fail(`Writing to \`${file}\` failed...`)
+      logger.error(error)
+    }
+    return
+  }
+  logger.log(json)
 }
 
 async function handleJson(

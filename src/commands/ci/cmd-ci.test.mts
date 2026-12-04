@@ -26,6 +26,7 @@ describe('socket ci', async () => {
             --auto-manifest     Auto generate manifest files where detected? See autoManifest flag in \`socket scan create\`
             --disable-blocking  Return success for findings and infrastructure failures, but keep usage errors non-zero.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
+            --json-format       Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).
 
           This command is intended to use in CI runs to allow automated systems to
           accept or reject a current build. It will use the default org of the
@@ -74,6 +75,33 @@ describe('socket ci', async () => {
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
+    },
+  )
+
+  cmdit(
+    ['ci', '--json-format', 'python-v1'],
+    'should reject Python diff JSON outside a pull request',
+    async cmd => {
+      const { code, stdout } = await spawnSocketCli(binCliPath, cmd, {
+        env: {
+          GITHUB_REF: '',
+          GITHUB_BASE_REF: '',
+          GITHUB_EVENT_PATH: '',
+          CI_MERGE_REQUEST_IID: '',
+          SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: '',
+          SYSTEM_PULLREQUEST_PULLREQUESTID: '',
+        },
+      })
+      expect(code).toBe(2)
+      expect(JSON.parse(stdout)).toMatchObject({
+        schema_version: 'python-v1',
+        comparison_status: 'unsupported',
+        decision: 'unknown',
+        error: {
+          message:
+            'Python-compatible diff JSON requires a pull request comparison.',
+        },
+      })
     },
   )
 })

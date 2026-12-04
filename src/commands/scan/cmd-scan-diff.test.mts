@@ -42,6 +42,7 @@ describe('socket scan diff', async () => {
             --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
                                 defaulting them to cancel/no.
             --json              Output as JSON
+            --json-format       Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
             --strict-blocking   Fail when unchanged blocking alerts are present in the scan diff
@@ -121,6 +122,54 @@ describe('socket scan diff', async () => {
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
+    },
+  )
+
+  cmdit(
+    [
+      'scan',
+      'diff',
+      '--json-format',
+      'python-v1',
+      FLAG_ORG,
+      'fakeOrg',
+      FLAG_DRY_RUN,
+      FLAG_CONFIG,
+      '{"apiToken":"fakeToken"}',
+      'before-id',
+      'after-id',
+    ],
+    'should select Python JSON without requiring --json',
+    async cmd => {
+      const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(0)
+      expect(stdout).toBe('[DryRun]: Bailing now')
+    },
+  )
+
+  cmdit(
+    [
+      'scan',
+      'diff',
+      '--json-format',
+      'python-v1',
+      FLAG_MARKDOWN,
+      FLAG_ORG,
+      'fakeOrg',
+      FLAG_DRY_RUN,
+      FLAG_CONFIG,
+      '{"apiToken":"fakeToken"}',
+      'before-id',
+      'after-id',
+    ],
+    'should reject Python JSON with Markdown output',
+    async cmd => {
+      const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stdout).toContain('Input error')
+      expect(stdout).toContain(
+        '--json-format python-v1 cannot be combined with --markdown',
+      )
     },
   )
 })
