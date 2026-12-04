@@ -630,6 +630,22 @@ describe('apiFetch with extra CA certificates', () => {
     )
   })
 
+  it('accepts a 204 response to a Jira issue update', async () => {
+    const resume = vi.fn()
+    mockHttpsRequest.mockImplementationOnce((_url, _options, callback) => {
+      callback({ statusCode: 204, headers: {}, resume })
+      return { on: vi.fn(), end: vi.fn() }
+    })
+    const { apiFetch } = await import('../../../../src/utils/api.mts')
+    const response = await apiFetch(
+      'https://jira.example/rest/api/3/issue/SEC-1',
+      { method: 'PUT' },
+    )
+    expect(response.status).toBe(204)
+    expect(response.body).toBeNull()
+    expect(resume).toHaveBeenCalledOnce()
+  })
+
   it('should follow redirects in https.request path', async () => {
     const caCerts = ['ROOT_CERT', 'EXTRA_CERT']
     mockGetExtraCaCerts.mockReturnValue(caCerts)

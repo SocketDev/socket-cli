@@ -25,6 +25,7 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { spawn } from '../../utils/spawn.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
 import {
@@ -247,12 +248,30 @@ async function runCiScan({
   )
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
+  // Branch builds also carry a revision, even without a PR context.
+  let commitHash =
+    pythonJsonContext.commitSha ||
+    process.env['GITHUB_SHA'] ||
+    process.env['CI_COMMIT_SHA'] ||
+    process.env['BUILD_SOURCEVERSION'] ||
+    ''
+  if (!commitHash) {
+    try {
+      const revision = await spawn('git', ['rev-parse', '--verify', 'HEAD'], {
+        cwd,
+      })
+      commitHash = revision.stdout.trim()
+    } catch {
+      debugFn('notice', 'No Git revision is available for this scan')
+    }
+  }
+
   const [owner, repo] = constants.ENV.GITHUB_REPOSITORY.split('/')
   await handleCreateNewScan({
     autoManifest,
     branchName,
     commitMessage: '',
-    commitHash: '',
+    commitHash,
     committers: '',
     cwd,
     defaultBranch: false,
