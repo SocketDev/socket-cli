@@ -20,3 +20,21 @@ and `diff-scans:list` for the diff and its comments.
 
 Set `SOCKET_CLI_DISABLE_OVERVIEW_COMMENT=true` or
 `SOCKET_CLI_DISABLE_SECURITY_COMMENT=true` to skip either comment.
+
+GitLab merge request notes are opt-in. Set
+`SOCKET_CLI_ENABLE_GITLAB_MR_NOTES=true` in a GitLab merge request pipeline to
+let `socket ci` publish and update the same overview and security notes. This
+opt-in avoids duplicate notes when a managed Socket integration already posts
+them. The pipeline needs `CI_SERVER_URL`, `CI_API_V4_URL`,
+`CI_MERGE_REQUEST_IID`, `CI_MERGE_REQUEST_PROJECT_ID`, and
+`CI_MERGE_REQUEST_PROJECT_URL`. Notes are written to the target project,
+including for merge requests from forks.
+
+For a personal or project access token, set `SOCKET_CLI_GITLAB_TOKEN` (or
+`GITLAB_TOKEN`) to a token with the `api` scope and at least Developer access
+to the target project. `CI_JOB_TOKEN` cannot create merge request notes through
+GitLab's [Notes API](https://docs.gitlab.com/api/notes/) (job-token access is
+limited to selected endpoints), so it is not sufficient for publishing. Do not
+expose a long-lived access token to untrusted fork pipelines.
+The Socket API token still needs `full-scans:list`, `diff-scans:create`, and
+`diff-scans:list` to fetch the diff and rendered comments.

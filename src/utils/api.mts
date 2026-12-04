@@ -120,6 +120,7 @@ export type ApiFetchInit = {
   body?: string | undefined
   headers?: Record<string, string> | undefined
   method?: string | undefined
+  rejectRedirects?: boolean | undefined
   timeout?: number | undefined
 }
 
@@ -162,6 +163,10 @@ function _httpsRequestFetch(
         ) {
           // Consume the response body to free up memory.
           res.resume()
+          if (init.rejectRedirects) {
+            reject(new Error('Redirects are not allowed for this request'))
+            return
+          }
           if (redirectCount >= MAX_REDIRECTS) {
             reject(new Error('Maximum redirect limit reached'))
             return

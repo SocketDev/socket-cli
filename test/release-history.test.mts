@@ -400,6 +400,8 @@ describe('selecting a publish lane from merged release history', () => {
         commits[expectedCommit as keyof typeof commits],
       )
     },
+    // Each lane builds a five-commit Git history and runs the publish checkout in Bash.
+    30_000,
   )
 
   it('allows an independent publish from a paired preparation', () => {
