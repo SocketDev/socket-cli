@@ -5,13 +5,16 @@ export type GitLabApiResponse<T> = {
   nextPage?: string
 }
 
-function getGitLabAuth(): { header: string; value: string } {
+function getGitLabAuth(readOnly = false): { header: string; value: string } {
   const token =
     process.env['SOCKET_CLI_GITLAB_TOKEN'] || process.env['GITLAB_TOKEN']
   if (token) {
     return { header: 'PRIVATE-TOKEN', value: token }
   }
   if (process.env['CI_JOB_TOKEN']) {
+    if (readOnly) {
+      return { header: 'JOB-TOKEN', value: process.env['CI_JOB_TOKEN'] }
+    }
     throw new Error(
       'GitLab CI_JOB_TOKEN cannot write merge request notes. Set SOCKET_CLI_GITLAB_TOKEN to a project access token with api scope and Developer access.',
     )
@@ -63,13 +66,18 @@ export async function gitLabApiRequest<T>({
   body,
   method = 'GET',
   path,
+  readOnly = false,
 }: {
   body?: unknown
   method?: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT'
   path: string
+  readOnly?: boolean | undefined
 }): Promise<GitLabApiResponse<T>> {
   const apiUrl = getGitLabApiUrl()
-  const token = getGitLabAuth()
+  if (readOnly && method !== 'GET') {
+    throw new Error('Read-only GitLab API requests must use GET')
+  }
+  const token = getGitLabAuth(readOnly)
   const safePath = path.replace(/^\/+/, '')
   const url = new URL(safePath, `${apiUrl.href.replace(/\/$/u, '')}/`)
   if (

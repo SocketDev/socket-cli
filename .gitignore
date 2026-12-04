@@ -371,6 +371,8 @@
 !/src/commands/ci/fetch-default-org-slug.test.mts
 !/src/commands/ci/handle-ci.mts
 !/src/commands/ci/handle-ci.test.mts
+!/src/commands/ci/pr-ignore-commands.test.mts
+!/src/commands/ci/handle-ci-skip.test.mts
 !/src/commands/ci/detect-ci-pull-request-context.test.mts
 !/src/commands/ci/select-baseline-scan.mts
 !/src/commands/ci/select-baseline-scan.test.mts

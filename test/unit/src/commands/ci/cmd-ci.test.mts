@@ -25,7 +25,9 @@ describe('socket ci', async () => {
           Options
             --auto-manifest     Auto generate manifest files where detected? See autoManifest flag in \`socket scan create\`
             --disable-blocking  Return success for findings and infrastructure failures, but keep usage errors non-zero.
+            --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
+            --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
             --json-format       Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
 
@@ -47,6 +49,8 @@ describe('socket ci', async () => {
             $ socket ci --auto-manifest
             $ socket ci --disable-blocking
             $ socket ci --strict-blocking
+            $ socket ci --disable-ignore
+            $ socket ci --ignore-authorization strict
             $ socket ci --exit-code-on-api-error 5"
       `,
       )

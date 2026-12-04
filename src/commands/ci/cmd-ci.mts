@@ -40,11 +40,23 @@ const config: CliCommandConfig = {
       description:
         'Fail for existing blocking alerts as well as alerts introduced by this PR.',
     },
+    disableIgnore: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Ignore no PR comments and do not show @SocketSecurity ignore instructions.',
+    },
     exitCodeOnApiError: {
       type: 'number',
       default: 3,
       description:
         'Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.',
+    },
+    ignoreAuthorization: {
+      type: 'string',
+      default: 'enforce',
+      description:
+        'Authorization policy for PR ignore commands: enforce (default), strict, or off.',
     },
     jsonFormat: {
       type: 'string',
@@ -77,6 +89,8 @@ const config: CliCommandConfig = {
       $ ${command} --auto-manifest
       $ ${command} --disable-blocking
       $ ${command} --strict-blocking
+      $ ${command} --disable-ignore
+      $ ${command} --ignore-authorization strict
       $ ${command} --exit-code-on-api-error 5
   `,
 }
@@ -129,9 +143,20 @@ async function run(
     return
   }
 
+  const ignoreAuthorization = String(cli.flags['ignoreAuthorization'] ?? 'enforce')
+  if (!['enforce', 'strict', 'off'].includes(ignoreAuthorization)) {
+    logger.fail('--ignore-authorization must be enforce, strict, or off.')
+    setCiExitCode('usage')
+    return
+  }
+
   await handleCi(
     Boolean(cli.flags['autoManifest']),
     jsonFormat === 'python-v1',
     Boolean(cli.flags['strictBlocking']),
+    {
+      authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
+      disabled: Boolean(cli.flags['disableIgnore']),
+    },
   )
 }
