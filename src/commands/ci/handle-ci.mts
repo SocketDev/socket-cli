@@ -7,8 +7,13 @@ import {
 import { publishGitLabMergeRequestNotes } from './publish-gitlab-mr-notes.mts'
 import { publishPullRequestComments } from './publish-pr-comments.mts'
 import { selectBaselineScan } from './select-baseline-scan.mts'
+import {
+  checkCiManifestChanges,
+  hasTrackedManifestInputs,
+} from './skip-unchanged-manifests.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
+import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { envAsBoolean } from '../../utils/env.mts'
 import { errorMessage } from '../../utils/errors.mts'
@@ -18,7 +23,9 @@ import {
   gitBranch,
 } from '../../utils/git.mts'
 import { logger } from '../../utils/logger.mts'
+import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
 
 export async function handleCi(autoManifest: boolean): Promise<void> {
@@ -42,6 +49,59 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
 
   const orgSlug = orgSlugCResult.data
   const cwd = process.cwd()
+
+  // Only skip when a clean checkout and an authoritative supported-file list
+  // prove this PR has no dependency manifest changes. Auto-manifest generation
+  // can derive dependencies from source/build inputs, so it always scans.
+  if (pullRequestContext.number && !autoManifest) {
+    const supportedFilesCResult = await fetchSupportedScanFileNames({
+      orgSlug,
+      silence: true,
+    })
+    if (supportedFilesCResult.ok) {
+      const check = await checkCiManifestChanges({
+        baseCommitHash: pullRequestContext.baseCommitHash,
+        cwd,
+        supportedFiles: supportedFilesCResult.data,
+      })
+      if (check.decision === 'skip') {
+        try {
+          const socketYmlResult = findSocketYmlSync(cwd)
+          const discoveredFiles = await getPackageFilesForScan(
+            ['.'],
+            supportedFilesCResult.data,
+            {
+              cwd,
+              config: socketYmlResult.ok
+                ? socketYmlResult.data?.parsed
+                : undefined,
+            },
+          )
+          if (await hasTrackedManifestInputs(cwd, discoveredFiles)) {
+            logger.log(
+              `${JSON.stringify(
+                {
+                  ok: true,
+                  skipped: true,
+                  reason: 'no-manifest-changes',
+                },
+                null,
+                2,
+              )}\n`,
+            )
+            return
+          }
+        } catch (error) {
+          debugFn(
+            'warn',
+            'Manifest discovery failed during CI skip check',
+            error,
+          )
+        }
+      }
+    }
+  }
+
   const branchName = (await gitBranch(cwd)) || (await detectDefaultBranch(cwd))
   const repoName = await getRepoName(cwd)
   await withGitLabCommitStatus(pullRequestContext, async onDiffOutcome => {
