@@ -67,6 +67,12 @@ filters:
 Delivery errors are reported as warnings and do not change the scan decision.
 Existing report viewing commands do not send notifications.
 
+When the scan creation flow runs with `--reach`, Slack findings include the
+matching reachability state and a bounded call trace for confirmed reachable
+findings. Unknown or malformed facts are marked unclassified. Set
+`reachability_alerts_only: true` on a destination to send only findings whose
+facts confirm they are reachable.
+
 Slack bot delivery is available when the job also supplies a bot token and
 channel configuration. Create a Slack app with the `chat:write` bot token scope,
 install it in the workspace, and invite it to each target channel. Keep the bot
