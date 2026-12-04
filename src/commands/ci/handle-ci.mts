@@ -175,11 +175,11 @@ export async function handleCi(
       autoManifest,
       branchName,
       cwd,
-      pythonJsonContext,
-      pythonJsonFormat,
       onDiffOutcome,
       orgSlug,
       pullRequestContext,
+      pythonJsonContext,
+      pythonJsonFormat,
       repoName,
     })
   })
@@ -189,18 +189,16 @@ async function runCiScan({
   autoManifest,
   branchName,
   cwd,
-  pythonJsonContext,
-  pythonJsonFormat,
   onDiffOutcome,
   orgSlug,
   pullRequestContext,
+  pythonJsonContext,
+  pythonJsonFormat,
   repoName,
 }: {
   autoManifest: boolean
   branchName: string
   cwd: string
-  pythonJsonContext: PythonDiffJsonContext
-  pythonJsonFormat: boolean
   onDiffOutcome: (outcome: {
     blocking: boolean
     incomplete: boolean
@@ -208,6 +206,8 @@ async function runCiScan({
   }) => void
   orgSlug: string
   pullRequestContext: Awaited<ReturnType<typeof detectCiPullRequestContext>>
+  pythonJsonContext: PythonDiffJsonContext
+  pythonJsonFormat: boolean
   repoName: string
 }): Promise<void> {
   const { number: pullRequest } = pullRequestContext
