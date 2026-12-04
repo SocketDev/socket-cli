@@ -8,7 +8,9 @@ import { setupSdk } from '../../utils/sdk.mts'
 
 import type { CResult } from '../../types.mts'
 import type { SetupSdkOptions } from '../../utils/sdk.mts'
-import type { FullScanResult } from '@socketsecurity/sdk'
+import type { FullScanResult, SocketSdk } from '@socketsecurity/sdk'
+
+type FullScanCreateOptions = Parameters<SocketSdk['createFullScan']>[2]
 
 export type FetchCreateOrgFullScanConfigs = {
   branchName: string
@@ -16,6 +18,8 @@ export type FetchCreateOrgFullScanConfigs = {
   commitMessage: string
   committers: string
   pullRequest: number
+  integrationType?: FullScanCreateOptions['integration_type']
+  integrationOrgSlug?: string | undefined
   repoName: string
   scanType: string | undefined
   workspace?: string | undefined
@@ -40,6 +44,8 @@ export async function fetchCreateOrgFullScan(
     commitHash,
     commitMessage,
     committers,
+    integrationOrgSlug,
+    integrationType,
     pullRequest,
     repoName,
     scanType,
@@ -73,25 +79,26 @@ export async function fetchCreateOrgFullScan(
     )
   }
 
+  const createParams: FullScanCreateOptions = {
+    pathsRelativeTo: cwd,
+    ...(branchName ? { branch: branchName } : {}),
+    ...(commitHash ? { commit_hash: commitHash } : {}),
+    ...(commitMessage ? { commit_message: commitMessage } : {}),
+    ...(committers ? { committers } : {}),
+    ...(defaultBranch !== undefined
+      ? { make_default_branch: defaultBranch }
+      : {}),
+    ...(pullRequest ? { pull_request: pullRequest } : {}),
+    ...(integrationType ? { integration_type: integrationType } : {}),
+    ...(integrationOrgSlug ? { integration_org_slug: integrationOrgSlug } : {}),
+    ...(scanType ? { scan_type: scanType } : {}),
+    repo: repoName,
+    ...(workspace ? { workspace } : {}),
+    ...(pendingHead !== undefined ? { set_as_pending_head: pendingHead } : {}),
+    ...(tmp !== undefined ? { tmp } : {}),
+  }
   return await handleApiCall(
-    sockSdk.createFullScan(orgSlug, packagePaths, {
-      pathsRelativeTo: cwd,
-      ...(branchName ? { branch: branchName } : {}),
-      ...(commitHash ? { commit_hash: commitHash } : {}),
-      ...(commitMessage ? { commit_message: commitMessage } : {}),
-      ...(committers ? { committers } : {}),
-      ...(defaultBranch !== undefined
-        ? { make_default_branch: defaultBranch }
-        : {}),
-      ...(pullRequest ? { pull_request: pullRequest } : {}),
-      ...(scanType ? { scan_type: scanType } : {}),
-      repo: repoName,
-      ...(workspace ? { workspace } : {}),
-      ...(pendingHead !== undefined
-        ? { set_as_pending_head: pendingHead }
-        : {}),
-      ...(tmp !== undefined ? { tmp } : {}),
-    }),
+    sockSdk.createFullScan(orgSlug, packagePaths, createParams),
     { description: 'to create a scan' },
   )
 }

@@ -36,10 +36,12 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function fetchDiffScan({
+  externalHref,
   id1,
   id2,
   orgSlug,
 }: {
+  externalHref?: string | undefined
   id1: string
   id2: string
   orgSlug: string
@@ -57,6 +59,7 @@ export async function fetchDiffScan({
     `orgs/${encodeURIComponent(orgSlug)}/diff-scans/from-ids?${createQuery}`,
     {
       method: 'POST',
+      ...(externalHref ? { body: { external_href: externalHref } } : {}),
       description: 'a scan diff creation',
     },
   )

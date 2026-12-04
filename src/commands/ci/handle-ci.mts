@@ -226,24 +226,37 @@ async function runCiScan({
       repo: repoName,
     })
     if (!baselineCResult.ok) {
-      process.exitCode = baselineCResult.code ?? 1
-      logger.log(
-        pythonJsonFormat
-          ? `${JSON.stringify(
-              createPythonDiffJsonFailure(
-                baselineCResult.message,
-                baselineCResult.cause,
-                pythonJsonContext,
-              ),
-              null,
-              2,
-            )}\n`
-          : serializeResultJson(baselineCResult),
+      const canScanWithoutAzureBaseline =
+        pullRequestContext.provider === 'azure' &&
+        baselineCResult.code === undefined &&
+        (baselineCResult.message === 'Cannot select PR scan baseline' ||
+          baselineCResult.message === 'No matching PR scan baseline found')
+      if (!canScanWithoutAzureBaseline) {
+        process.exitCode = baselineCResult.code ?? 1
+        logger.log(
+          pythonJsonFormat
+            ? `${JSON.stringify(
+                createPythonDiffJsonFailure(
+                  baselineCResult.message,
+                  baselineCResult.cause,
+                  pythonJsonContext,
+                ),
+                null,
+                2,
+              )}\n`
+            : serializeResultJson(baselineCResult),
+        )
+        return
+      }
+      // A later scan error or blocking verdict takes precedence.
+      setCiExitCode('infrastructure', 3)
+      logger.warn(
+        `Socket could not find a reliable Azure PR base scan (${baselineCResult.cause}). Continuing with a scan-only result; the PR verdict is incomplete.`,
       )
-      return
+    } else {
+      baselineScanId = baselineCResult.data.id
+      debugFn('notice', `Selected PR baseline scan ${baselineScanId}`)
     }
-    baselineScanId = baselineCResult.data.id
-    debugFn('notice', `Selected PR baseline scan ${baselineScanId}`)
   }
 
   debugFn(
@@ -252,7 +265,7 @@ async function runCiScan({
   )
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
-  const [owner, repo] = constants.ENV.GITHUB_REPOSITORY.split('/')
+  const [owner, repo] = (constants.ENV.GITHUB_REPOSITORY || '').split('/')
   await handleCreateNewScan({
     autoManifest,
     branchName,
@@ -263,6 +276,8 @@ async function runCiScan({
     defaultBranch: false,
     interactive: false,
     orgSlug,
+    integrationType: pullRequestContext.provider,
+    integrationOrgSlug: orgSlug,
     outputKind: 'json',
     pythonJsonFormat,
     strictBlocking,
@@ -270,6 +285,7 @@ async function runCiScan({
     // When 'pendingHead' is true, it requires 'branchName' set and 'tmp' false.
     pendingHead: true,
     pullRequest,
+    pullRequestUrl: pullRequestContext.url,
     baselineScanId,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)
