@@ -96,7 +96,6 @@ describe('spawnCoana', () => {
   let tarballSha256: string
   let tmpDir: string
 
-  /** The Socket API's answer to a request for `version` of the tarball at `url`. */
   function artifactsResponse(version: string, url: string) {
     return {
       ok: true as const,

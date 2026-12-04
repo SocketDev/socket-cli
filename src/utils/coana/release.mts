@@ -73,8 +73,8 @@ type CoanaComponent = {
 type CoanaDownload = { ok: true } | { ok: false; status: number }
 
 /**
- * The URL to download a signed URL from. Throws when it lies outside the
- * bucket that SOCKET_COANA_MIRROR_URL mirrors.
+ * The URL to download a signed URL from. Throws when SOCKET_COANA_MIRROR_URL
+ * is set and the signed URL lies outside the bucket it mirrors.
  */
 type CoanaDownloadUrl = (signedUrl: URL) => URL
 
@@ -364,8 +364,8 @@ function parseCoanaArtifacts(value: unknown): CoanaArtifacts | undefined {
 /**
  * Where to download signed URLs from, given SOCKET_COANA_MIRROR_URL's value.
  * Throws when the value is invalid. "Downloading through a mirror" in
- * coana-package-manager's packages/cli/docs/gcs-releases.md specifies the rule.
- * The mirror must be https, the only protocol apiFetch speaks.
+ * coana-package-manager's packages/cli/docs/gcs-releases.md specifies the rule,
+ * which allows http too. apiFetch speaks only https.
  */
 function parseCoanaMirror(value: string | undefined): CoanaDownloadUrl {
   if (!value) {
@@ -374,7 +374,7 @@ function parseCoanaMirror(value: string | undefined): CoanaDownloadUrl {
   const mirrorUrl = parseUrl(value)
   // `search` and `hash` are empty for a bare `?` or `#`.
   if (mirrorUrl?.protocol !== 'https:' || /[?#]/.test(mirrorUrl.href)) {
-    // Leaves out the value, which may carry credentials.
+    // The value may carry credentials.
     throw new Error(
       'SOCKET_COANA_MIRROR_URL must be an https URL without a query or fragment.',
     )
@@ -385,7 +385,7 @@ function parseCoanaMirror(value: string | undefined): CoanaDownloadUrl {
   return ({ href, origin, pathname }) => {
     // `href` is normalized, so `..` segments can't climb out of the bucket.
     if (!href.startsWith(COANA_BUCKET_URL)) {
-      // Leaves out the query, which holds the signature.
+      // The query holds the signature.
       throw new Error(
         `Socket provided the Coana CLI at ${origin}${pathname}, outside ${COANA_BUCKET_URL}, which SOCKET_COANA_MIRROR_URL mirrors`,
       )
