@@ -99,6 +99,39 @@ describe('outputDiffScan strict blocking', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it('applies strict blocking to the PR gate, provider outcome, and Python JSON', async () => {
+    fetchDiffScan.mockResolvedValue({
+      ok: true,
+      data: {
+        diff_scan: { ...diff.diff_scan, id: 'diff-id' },
+      },
+    })
+    const onDiffReport = vi.fn()
+
+    await handlePrDiffScan({
+      id1: 'before',
+      id2: 'after',
+      onDiffReport,
+      orgSlug: 'example',
+      outputKind: 'json',
+      pythonJsonFormat: true,
+      strictBlocking: true,
+    })
+
+    expect(process.exitCode).toBe(1)
+    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
+      blocking: true,
+      incomplete: false,
+      reportUrl: '',
+    })
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('"decision": "fail"'),
+    )
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('"unchanged_alerts": ['),
+    )
+  })
+
   it('fails for new blocking alerts in ordinary diff mode', async () => {
     const changed = structuredClone(diff)
     changed.diff_scan.artifacts.added.push({

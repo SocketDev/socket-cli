@@ -62,4 +62,17 @@ describe('getDiffScanBlocking', () => {
       reportUrl: 'https://dashboard.test/diff/diff-id',
     })
   })
+
+  it('includes unchanged blockers in the strict provider verdict', () => {
+    const diff = {
+      ...cleanDiff,
+      artifacts: {
+        ...cleanDiff.artifacts,
+        unchanged: [{ alerts: [{ action: 'error' }] }],
+      },
+    } as unknown as DiffScanData['diff_scan']
+
+    expect(getDiffScanVerdict(diff, true)).toMatchObject({ blocking: true })
+    expect(getDiffScanVerdict(diff)).toMatchObject({ blocking: false })
+  })
 })
