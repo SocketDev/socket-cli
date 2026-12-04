@@ -14,8 +14,8 @@ import type { MeowFlags } from '../../../../../src/flags.mts'
 
 const JSON_FLAG: MeowFlags = { json: { type: 'boolean', description: '' } }
 
-// The manifest command declares these; the scan commands do not, so their
-// parser does not coerce them to booleans.
+// As the manifest command declares them. The scan commands do not, so their
+// parser reads `--ignore-unresolved=false` as a string.
 const MANIFEST_FLAGS: MeowFlags = {
   ...JSON_FLAG,
   ...buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY),
