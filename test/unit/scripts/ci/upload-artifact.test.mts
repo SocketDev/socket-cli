@@ -57,14 +57,15 @@ function runtimeToken(
   return `header.${Buffer.from(JSON.stringify({ scp: scope })).toString('base64url')}.signature`
 }
 
-async function createUploadFixture() {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'release-artifact-test-'))
-  directories.push(root)
-  const files = [
+async function createUploadFixture(
+  files = [
     'socket-1.1.177.tgz',
     'socketsecurity-cli-1.1.177.tgz',
     'socketsecurity-cli-with-sentry-1.1.177.tgz',
-  ]
+  ],
+) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'release-artifact-test-'))
+  directories.push(root)
   const directory = path.join(root, 'tarballs')
   await mkdir(directory)
   await Promise.all(
@@ -129,6 +130,24 @@ afterEach(async () => {
 })
 
 describe('release artifact protocol', () => {
+  it('transfers only the patch in a release-bump artifact', async () => {
+    const fixture = await createUploadFixture(['release.patch'])
+    fixture.env.INPUT_NAME = 'release-bump-1'
+    const dependencies = {
+      execFile: fixture.execute,
+      fetch: uploadFetch('12345'),
+    }
+    const result = await artifact.runArtifactUploadAction(
+      fixture.env,
+      dependencies,
+    )
+    expect(result.artifactDigest).toBe(archiveDigest)
+    await writeFile(path.join(fixture.directory, 'extra.patch'), 'extra')
+    await expect(
+      artifact.runArtifactUploadAction(fixture.env, dependencies),
+    ).rejects.toThrow()
+  })
+
   it('hashes the uploaded bytes and emits outputs only after finalization', async () => {
     const fixture = await createUploadFixture()
     const fetcher = uploadFetch('9007199254740993')

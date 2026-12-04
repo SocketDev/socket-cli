@@ -110,6 +110,18 @@ const collect = (steps: DownloadStep[]) =>
   steps.find(step => step.name === 'Download verified tarballs')
 
 describe('verified release artifact download', () => {
+  it('collects the release patch by receipt for the App job', () => {
+    const fixture = downloadFixture(['release.patch'], 'release-bump')
+    const result = spawnSync('bash', ['-c', download], {
+      env: { ...fixture.env, ROOT_ARTIFACT: 'release-bump' },
+      encoding: 'utf8',
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(
+      readFileSync(path.join(fixture.destination, 'release.patch'), 'utf8'),
+    ).toBe('verified package bytes')
+  })
+
   it('rehearses the same checkout-free artifact collection used for staging', () => {
     expect(collect(workflow.jobs.rehearse.steps)).toEqual(
       collect(workflow.jobs.publish.steps),

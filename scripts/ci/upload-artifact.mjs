@@ -82,13 +82,21 @@ function artifactHttpsUrl(value) {
   }
 }
 
-export async function readReleaseTarballs(directory, single = false) {
+export async function readReleaseTarballs(
+  directory,
+  single = false,
+  releasePatch = false,
+) {
   try {
     if (!(await lstat(directory)).isDirectory()) {
       throw new Error('invalid directory')
     }
     const names = (await readdir(directory)).sort()
-    if (
+    if (releasePatch) {
+      if (names.length !== 1 || names[0] !== 'release.patch') {
+        throw new Error('invalid release patch')
+      }
+    } else if (
       (single
         ? names.length !== 1
         : names.length !== 3 &&
@@ -165,7 +173,11 @@ export async function uploadReleaseArtifact(config, dependencies = {}) {
   const ids = readArtifactBackendIds(token)
   const baseUrl = artifactHttpsUrl(env.ACTIONS_RESULTS_URL)
   const expiresAt = artifactExpiration(env.GITHUB_RETENTION_DAYS)
-  const names = await readReleaseTarballs(directory, name.startsWith('native-'))
+  const names = await readReleaseTarballs(
+    directory,
+    name.startsWith('native-'),
+    /^release-bump-[1-9]\d*$/u.test(name),
+  )
   const scratch = await mkdtemp(
     path.join(env.RUNNER_TEMP ?? os.tmpdir(), 'release-artifact-'),
   )

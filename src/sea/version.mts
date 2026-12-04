@@ -111,6 +111,35 @@ export function seaVersionForManifestVersion(
   return `${policy.versionHint}-${policy.identifier}.0`
 }
 
+/** Release preparation and the App writer must agree on which binary changed. */
+export function nativeReleaseVersionChanged(
+  before: {
+    version?: string | undefined
+    socketCliPrereleaseVersion?: unknown
+  },
+  after: { version?: string | undefined; socketCliPrereleaseVersion?: unknown },
+  policy: ReleasePolicy,
+): boolean {
+  if (policy.mode !== 'prerelease-only') {
+    return false
+  }
+  if (!before.version || !after.version) {
+    throw new Error('Expected a version in both release manifests.')
+  }
+  return (
+    seaVersionForManifestVersion(
+      before.version,
+      policy,
+      before.socketCliPrereleaseVersion,
+    ) !==
+    seaVersionForManifestVersion(
+      after.version,
+      policy,
+      after.socketCliPrereleaseVersion,
+    )
+  )
+}
+
 export function releasePolicyPath(root = REPOSITORY_ROOT): string {
   const candidates = [
     path.join(root, '.config/release.json'),

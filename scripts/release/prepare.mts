@@ -8,6 +8,7 @@
  *     node scripts/release/prepare.mts [--dry-run] [--release-as major|minor|patch]
  */
 
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -34,7 +35,10 @@ import {
   parseConventionalCommits,
   releaseVersionsForLine,
 } from './version.mts'
-import { readReleasePolicy } from '../../src/sea/version.mts'
+import {
+  nativeReleaseVersionChanged,
+  readReleasePolicy,
+} from '../../src/sea/version.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 
@@ -153,9 +157,18 @@ export function prepareStableChangelog(opts: {
   })
 }
 
+export function refreshReleaseSnapshots(root: string): void {
+  execFileSync(
+    process.execPath,
+    ['scripts/test/native.mts', '--build', '.native.test.mts', '--update'],
+    { cwd: root, stdio: 'inherit' },
+  )
+}
+
 async function main(
   argv = process.argv.slice(2),
   root = rootPath,
+  refreshSnapshots = refreshReleaseSnapshots,
 ): Promise<void> {
   const { dryRun, releaseAs } = parseArgs(argv)
   const laneValue = process.env['SOCKET_CLI_RELEASE_LANE']
@@ -327,6 +340,12 @@ async function main(
     log(`paired native prerelease ${pairedVersion}.`)
   }
 
+  const nextManifest: PackageJsonShape = JSON.parse(rawManifest)
+  const nativeVersionChanged = nativeReleaseVersionChanged(
+    manifest.parsed,
+    nextManifest,
+    releasePolicy,
+  )
   const outputs = {
     version: derived.version,
     ...(pairedVersion ? { 'paired-version': pairedVersion } : {}),
@@ -336,6 +355,9 @@ async function main(
     if (promoted) {
       process.stdout.write(`${promoted.section}\n`)
     }
+    if (nativeVersionChanged) {
+      log('Would build the native CLI and refresh its terminal snapshots.')
+    }
     emitOutputs(outputs)
     return
   }
@@ -343,6 +365,9 @@ async function main(
   writeFileSync(path.join(root, 'package.json'), rawManifest)
   if (promoted) {
     writeFileSync(changelogPath, promoted.changelog)
+  }
+  if (nativeVersionChanged) {
+    refreshSnapshots(root)
   }
   log(
     `wrote ${derived.version} to package.json${promoted ? ' and CHANGELOG.md' : ''}.`,

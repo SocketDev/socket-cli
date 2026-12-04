@@ -168,32 +168,13 @@ export async function commitViaGithubApi(
 ): Promise<string> {
   const cfg = { __proto__: null, ...config } as CommitViaGithubApiConfig
   const gitPath = `/repos/${cfg.repo}/git`
-  const tree: Array<{
-    mode: string
-    path: string
-    sha: string
-    type: string
-  }> = []
-  for (let i = 0, { length } = cfg.files; i < length; i += 1) {
-    const file = cfg.files[i]!
-    // eslint-disable-next-line no-await-in-loop
-    const blob = await githubRequest<{ sha: string }>({
-      apiUrl: cfg.apiUrl,
-      body: {
-        content: Buffer.from(file.content, 'utf8').toString('base64'),
-        encoding: 'base64',
-      },
-      method: 'POST',
-      path: `${gitPath}/blobs`,
-      token: cfg.token,
-    })
-    tree.push({
-      mode: '100644',
-      path: file.path,
-      sha: blob!.sha,
-      type: 'blob',
-    })
-  }
+  // The tree API creates UTF-8 blobs inline, including the native SVGs.
+  const tree = cfg.files.map(({ content, path }) => ({
+    content,
+    mode: '100644',
+    path,
+    type: 'blob',
+  }))
   const newTree = await githubRequest<{ sha: string }>({
     apiUrl: cfg.apiUrl,
     body: { base_tree: cfg.baseTreeSha, tree },
