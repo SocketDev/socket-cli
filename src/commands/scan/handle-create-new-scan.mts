@@ -9,6 +9,7 @@ import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.m
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { handlePrDiffScan } from './handle-diff-scan.mts'
 import { handleScanReport } from './handle-scan-report.mts'
+import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
 import {
@@ -576,6 +577,27 @@ async function createNewScan(
 
     // A scan without --reach would upload a leftover report as an SBOM with
     // stale reachability results; a failed scan keeps it for debugging.
+    const reachabilityEnabled =
+      reach.runReachabilityAnalysis && !reachabilityFallback
+    let notificationReachabilityFacts: unknown
+    if (
+      report &&
+      fullScanCResult.ok &&
+      reachabilityEnabled &&
+      reachabilityReport &&
+      isSlackNotificationConfigured()
+    ) {
+      try {
+        notificationReachabilityFacts = JSON.parse(
+          await fs.readFile(path.resolve(cwd, reachabilityReport), 'utf8'),
+        ) as unknown
+      } catch {
+        logger.warn(
+          'Reachability facts could not be read for Slack notifications; findings will be marked unclassified.',
+        )
+      }
+    }
+
     if (
       fullScanCResult.ok &&
       scanId &&
@@ -604,7 +626,12 @@ async function createNewScan(
             outputKind,
             pythonJsonFormat,
             pythonJsonContext,
-            notificationContext: { repository: repoName, branch: branchName },
+            notificationContext: {
+              repository: repoName,
+              branch: branchName,
+              reachabilityEnabled,
+              reachabilityFacts: notificationReachabilityFacts,
+            },
           })
         } else {
           await handleScanReport({
@@ -616,7 +643,12 @@ async function createNewScan(
             reportLevel,
             scanId,
             short: false,
-            notificationContext: { repository: repoName, branch: branchName },
+            notificationContext: {
+              repository: repoName,
+              branch: branchName,
+              reachabilityEnabled,
+              reachabilityFacts: notificationReachabilityFacts,
+            },
           })
         }
       } else {

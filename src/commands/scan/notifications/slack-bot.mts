@@ -1,5 +1,6 @@
 import {
   filterSlackFindings,
+  filterSlackReachabilityFindings,
   formatSlackMessage,
   getAllowedSlackActions,
   getSlackNotificationConfig,
@@ -97,11 +98,10 @@ export async function sendSlackBotNotifications(
   }
   const allowedActions = getAllowedSlackActions()
   for (const destination of destinations) {
-    const findings = filterSlackFindings(
-      report,
-      destination.filter ?? {},
-      allowedActions,
-    )
+    const findings = [
+      ...filterSlackFindings(report, destination.filter ?? {}, allowedActions),
+      ...filterSlackReachabilityFindings(report, destination.filter ?? {}),
+    ]
     if (!findings.length) {
       continue
     }
