@@ -126,6 +126,13 @@ describe('parseDynamicSbomInferenceFlags', () => {
   })
 })
 
+function parse(value: string | undefined) {
+  return parseBuildTimeout(
+    { [MANIFEST_BUILD_TIMEOUT_KEY]: value },
+    MANIFEST_BUILD_TIMEOUT_KEY,
+  )
+}
+
 describe('parseBuildTimeout', () => {
   // As Coana's parseAnalysisTimeoutSeconds reads --analysis-timeout.
   it.for([
@@ -143,12 +150,7 @@ describe('parseBuildTimeout', () => {
     { name: 'none for 0', value: '0', expected: undefined },
     { name: 'none for 0 with a unit', value: '0h', expected: undefined },
   ])('reads $name', ({ expected, value }) => {
-    expect(
-      parseBuildTimeout(
-        { [MANIFEST_BUILD_TIMEOUT_KEY]: value },
-        MANIFEST_BUILD_TIMEOUT_KEY,
-      ),
-    ).toEqual(
+    expect(parse(value)).toEqual(
       typeof expected === 'number'
         ? { flag: '--build-timeout', seconds: expected, source: 'flag' }
         : expected,
@@ -156,22 +158,16 @@ describe('parseBuildTimeout', () => {
   })
 
   it.for(['', '-5', '10ms', '1.5h', 'abc', 'm'])('rejects %j', value => {
-    expect(() =>
-      parseBuildTimeout(
-        { [MANIFEST_BUILD_TIMEOUT_KEY]: value },
-        MANIFEST_BUILD_TIMEOUT_KEY,
-      ),
-    ).toThrow(`Invalid --build-timeout value "${value}". ${EXPECTED_FORMAT}`)
+    expect(() => parse(value)).toThrow(
+      `Invalid --build-timeout value "${value}". ${EXPECTED_FORMAT}`,
+    )
   })
 
   it('rejects a number too large to send', () => {
     const value = '9'.repeat(400)
-    expect(() =>
-      parseBuildTimeout(
-        { [MANIFEST_BUILD_TIMEOUT_KEY]: value },
-        MANIFEST_BUILD_TIMEOUT_KEY,
-      ),
-    ).toThrow(`--build-timeout value "${value}" is too large.`)
+    expect(() => parse(value)).toThrow(
+      `--build-timeout value "${value}" is too large.`,
+    )
   })
 
   it('describes the flag in plain seconds', () => {
