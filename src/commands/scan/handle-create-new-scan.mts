@@ -621,6 +621,7 @@ async function createNewScan(
             outputKind,
             pythonJsonFormat,
             pythonJsonContext,
+            notificationContext: { repository: repoName, branch: branchName },
           })
         } else {
           await handleScanReport({
@@ -632,6 +633,7 @@ async function createNewScan(
             reportLevel,
             scanId,
             short: false,
+            notificationContext: { repository: repoName, branch: branchName },
           })
         }
       } else {

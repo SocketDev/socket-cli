@@ -1,11 +1,13 @@
 import { fetchScanData } from './fetch-report-data.mts'
 import { outputScanReport } from './output-scan-report.mts'
 
+import type { NotificationMetadata } from './notifications/report.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
 
 export type HandleScanReportConfig = {
   orgSlug: string
+  notificationContext?: NotificationMetadata | undefined
   scanId: string
   includeLicensePolicy: boolean
   outputKind: OutputKind
@@ -23,6 +25,7 @@ export async function handleScanReport({
   fold,
   gitlabSecurityFile,
   includeLicensePolicy,
+  notificationContext,
   orgSlug,
   outputKind,
   reportLevel,
@@ -42,6 +45,7 @@ export async function handleScanReport({
     outputKind,
     reportLevel,
     short,
+    notificationContext,
     enableGitlabSecurity: enableGitlabSecurity ?? false,
     gitlabSecurityFile:
       gitlabSecurityFile ?? 'gl-dependency-scanning-report.json',
