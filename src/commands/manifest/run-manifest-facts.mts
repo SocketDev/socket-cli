@@ -50,7 +50,7 @@ const OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION = '15.15.8'
 
 // The first Coana release whose `generate-socket-facts` request takes a build
 // timeout.
-const BUILD_TIMEOUT_MIN_COANA_VERSION = '15.15.10'
+const BUILD_TIMEOUT_MIN_COANA_VERSION = '15.15.11'
 
 // Building the project for reachability analysis takes longer than resolving
 // its dependencies.
