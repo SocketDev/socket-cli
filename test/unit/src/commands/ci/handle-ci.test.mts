@@ -137,6 +137,7 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.stubEnv('GH_TOKEN', 'synthetic')
     vi.stubEnv('GITHUB_BASE_REF', 'main')
     vi.stubEnv('GITHUB_BASE_SHA', 'base-sha')
+    vi.stubEnv('GITHUB_SHA', 'd'.repeat(40))
     vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com')
     vi.stubEnv('GITHUB_REF', 'refs/pull/42/merge')
     vi.stubEnv('GITHUB_REPOSITORY', 'example/project')
@@ -198,14 +199,10 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.doMock('../../../../../src/utils/path-resolve.mts', () => ({
       getPackageFilesForScan: async () => ['package.json'],
     }))
+    const upload = vi.fn(async () => ({ ok: true, data: { id: 'test-scan' } }))
     vi.doMock(
       '../../../../../src/commands/scan/fetch-create-org-full-scan.mts',
-      () => ({
-        fetchCreateOrgFullScan: async () => ({
-          ok: true,
-          data: { id: 'test-scan' },
-        }),
-      }),
+      () => ({ fetchCreateOrgFullScan: upload }),
     )
     const { handleCi } = await import(
       '../../../../../src/commands/ci/handle-ci.mts'
@@ -220,6 +217,12 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     await handleCi(false)
     vi.stubEnv('GITHUB_REF', 'refs/heads/main')
     await handleCi(false)
+    expect(upload).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ commitHash: 'd'.repeat(40), pullRequest: 0 }),
+      expect.anything(),
+    )
     expect(fetchComments).toHaveBeenCalledTimes(3)
     expect(writes).toEqual(['POST', 'POST', 'PATCH', 'PATCH', 'PATCH'])
     expect(comments).toHaveLength(2)
