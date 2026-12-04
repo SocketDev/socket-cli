@@ -4,10 +4,14 @@ import {
   findBaselineScan,
   selectBaselineScan,
 } from '../../../../../src/commands/ci/select-baseline-scan.mts'
+import { spawn } from '../../../../../src/utils/spawn.mts'
 import { fetchOrgFullScanList } from '../../../../../src/commands/scan/fetch-list-scans.mts'
 
 vi.mock('../../../../../src/commands/scan/fetch-list-scans.mts', () => ({
   fetchOrgFullScanList: vi.fn(),
+}))
+vi.mock('../../../../../src/utils/spawn.mts', () => ({
+  spawn: vi.fn(),
 }))
 
 const scan = {
@@ -30,6 +34,7 @@ const scan = {
 describe('selectBaselineScan', () => {
   beforeEach(() => {
     vi.mocked(fetchOrgFullScanList).mockReset()
+    vi.mocked(spawn).mockReset()
   })
 
   it('selects the exact commit when the scan list includes nearby scans', () => {
@@ -58,7 +63,7 @@ describe('selectBaselineScan', () => {
       expect.objectContaining({
         branch: 'main',
         commitHash: 'base-sha',
-        perPage: 1,
+        perPage: 100,
         repo: 'test-repo',
       }),
     )
@@ -76,7 +81,8 @@ describe('selectBaselineScan', () => {
     expect(fetchOrgFullScanList).not.toHaveBeenCalled()
   })
 
-  it('fails closed when the exact commit has no scan', async () => {
+  it('fails closed when the base is a root commit without a scan', async () => {
+    vi.mocked(spawn).mockResolvedValue({ stdout: 'unknown-sha' } as never)
     vi.mocked(fetchOrgFullScanList).mockResolvedValue({
       ok: true,
       data: { results: [scan] },
@@ -92,5 +98,160 @@ describe('selectBaselineScan', () => {
       ok: false,
       message: 'No matching PR scan baseline found',
     })
+  })
+
+  it('asks for base history when the checkout cannot resolve the base commit', async () => {
+    vi.mocked(fetchOrgFullScanList).mockResolvedValueOnce({
+      ok: true,
+      data: { results: [] },
+    })
+    vi.mocked(spawn).mockRejectedValueOnce(new Error('missing object'))
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'base-sha',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'Cannot read PR base commit history',
+      cause: expect.stringContaining('Fetch the base commit base-sha'),
+    })
+    expect(fetchOrgFullScanList).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the nearest scanned first-parent ancestor when the exact commit is unscanned', async () => {
+    vi.mocked(spawn)
+      .mockResolvedValueOnce({ stdout: 'head-sha' } as never)
+      .mockResolvedValueOnce({
+        stdout: 'head-sha\nparent-1\nparent-2',
+      } as never)
+    vi.mocked(fetchOrgFullScanList)
+      .mockResolvedValueOnce({ ok: true, data: { results: [] } })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          results: [
+            { ...scan, id: 'parent-2-scan', commit_hash: 'parent-2' },
+            { ...scan, id: 'parent-1-scan', commit_hash: 'parent-1' },
+          ],
+        },
+      })
+
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'head-sha',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      data: { ...scan, id: 'parent-1-scan', commit_hash: 'parent-1' },
+    })
+    expect(fetchOrgFullScanList).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ branch: 'main', commitHash: 'parent-1' }),
+    )
+    expect(spawn).toHaveBeenCalledWith(
+      'git',
+      [
+        'rev-list',
+        '--first-parent',
+        '--max-count=100',
+        '--end-of-options',
+        'head-sha',
+      ],
+      { cwd: process.cwd() },
+    )
+  })
+
+  it('skips temporary and unusable scans when selecting a baseline', async () => {
+    vi.mocked(spawn)
+      .mockResolvedValueOnce({ stdout: 'head-sha' } as never)
+      .mockResolvedValueOnce({ stdout: 'head-sha\nparent-sha' } as never)
+    vi.mocked(fetchOrgFullScanList)
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          results: [
+            { ...scan, id: 'temporary', commit_hash: 'head-sha', tmp: true },
+            { ...scan, id: '', commit_hash: 'head-sha' },
+          ],
+        },
+      } as never)
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          results: [
+            { ...scan, id: 'persisted-parent', commit_hash: 'parent-sha' },
+          ],
+        },
+      })
+
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'head-sha',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toMatchObject({ ok: true, data: { id: 'persisted-parent' } })
+  })
+
+  it('preserves scan-list API failures during ancestor lookup', async () => {
+    vi.mocked(spawn)
+      .mockResolvedValueOnce({ stdout: 'head-sha' } as never)
+      .mockResolvedValueOnce({ stdout: 'head-sha\nparent-sha' } as never)
+    vi.mocked(fetchOrgFullScanList)
+      .mockResolvedValueOnce({ ok: true, data: { results: [] } })
+      .mockResolvedValueOnce({
+        ok: false,
+        message: 'Cannot list scans',
+        cause: 'API unavailable',
+      })
+
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'head-sha',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'Cannot list scans',
+      cause: 'API unavailable',
+    })
+  })
+
+  it('fails instead of following a repeated scan-list page', async () => {
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue({
+      ok: true,
+      data: {
+        results: Array.from({ length: 100 }, (_, index) => ({
+          ...scan,
+          id: `temporary-${index}`,
+          commit_hash: 'base-sha',
+          tmp: true,
+        })),
+        nextPage: 1,
+      },
+    } as never)
+
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'base-sha',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'Cannot select PR scan baseline',
+      cause: expect.stringContaining('did not advance'),
+    })
+    expect(spawn).not.toHaveBeenCalled()
   })
 })
