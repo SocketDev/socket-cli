@@ -182,7 +182,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@actions/glob@0.7.0>minimatch': 10.2.6
   '@humanfs/node': 0.16.8
   '@octokit/graphql': 9.0.1
   '@octokit/request-error': 7.0.0
@@ -254,6 +253,7 @@ overrides:
 packageExtensionsChecksum: sha256-t7aflKaC02sLz7XiRIHwrlU+oApOY93sNAwB8C1uD5c=
 
 patchedDependencies:
+  '@actions/glob@0.7.0': c98651b472ee70df5121412c73bec2164802396f761e0c8f9e40fa957f6a5b5e
   '@cyclonedx/cdxgen@12.9.2': ea8b0d76a1f95182f5ca3612360ca194dd1d34acc7d11e9179f4a809c72868d6
   '@rollup/plugin-commonjs@28.0.6': 4d412c02fa3df1b1f5b29b135bd3f0997f85248ceb3a578d01e7f40fba27c21b
   '@socketregistry/packageurl-js@1.7.0': d7dfd1df1887f1b1c7f7f623f4030a1a0533dc7b0ec6aafaf1936fe3ad36864a
@@ -4662,10 +4662,6 @@ packages:
     resolution: {integrity: sha512-I9jwMn07Sy/IwOj3zVkVik2JTvgpaykDZEigL6Rx6N9LbMywwUSMtxET+7lVoDLLd3O3IXwJwvuuns8UB/HeAg==}
     engines: {node: '>=4'}
 
-  minimatch@10.2.6:
-    resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
-    engines: {node: 18 || 20 || >=22}
-
   minimatch@11.0.9:
     resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
     engines: {node: 20 || >=22}
@@ -6036,7 +6032,7 @@ snapshots:
     dependencies:
       '@actions/core': 3.0.1
       '@actions/exec': 3.0.0
-      '@actions/glob': 0.7.0
+      '@actions/glob': 0.7.0(patch_hash=c98651b472ee70df5121412c73bec2164802396f761e0c8f9e40fa957f6a5b5e)
       '@actions/http-client': 4.0.1
       '@actions/io': 3.0.2
       '@azure/core-rest-pipeline': 1.23.0(supports-color@7.2.0)
@@ -6057,10 +6053,10 @@ snapshots:
     dependencies:
       '@actions/io': 3.0.2
 
-  '@actions/glob@0.7.0':
+  '@actions/glob@0.7.0(patch_hash=c98651b472ee70df5121412c73bec2164802396f761e0c8f9e40fa957f6a5b5e)':
     dependencies:
       '@actions/core': 3.0.1
-      minimatch: 10.2.6
+      minimatch: 11.0.9
 
   '@actions/http-client@4.0.1':
     dependencies:
@@ -10256,10 +10252,6 @@ snapshots:
   mimic-function@5.0.1: {}
 
   min-indent@1.0.1: {}
-
-  minimatch@10.2.6:
-    dependencies:
-      brace-expansion: 5.0.13
 
   minimatch@11.0.9:
     dependencies:

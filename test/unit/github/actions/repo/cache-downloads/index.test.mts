@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -47,6 +47,32 @@ describe('SEA download cache action', () => {
       expect(await readFile(output, 'utf8')).toBe('cache-hit=true\n')
     } finally {
       await rm(directory, { force: true, recursive: true })
+    }
+  })
+
+  it('resolves cache directories and nested files with the installed Actions glob', async () => {
+    // Exercise the same resolver that saveCache uses before it uploads an archive.
+    const { resolvePaths } = await import(
+      new URL('./internal/cacheUtils.js', import.meta.resolve('@actions/cache'))
+        .href
+    )
+    const workspace = await mkdtemp(path.join(tmpdir(), 'sea-cache-paths-'))
+    vi.stubEnv('GITHUB_WORKSPACE', workspace)
+    try {
+      const blobs = path.join(workspace, 'blobs')
+      const shard = path.join(blobs, 'shard')
+      await mkdir(shard, { recursive: true })
+      await writeFile(path.join(shard, 'entry'), '')
+      await writeFile(path.join(shard, 'skip'), '')
+      expect(await resolvePaths([blobs])).toEqual(['blobs'])
+      expect(
+        await resolvePaths([
+          path.join(blobs, '*', '*'),
+          '!' + path.join(shard, 'skip'),
+        ]),
+      ).toEqual(['blobs/shard/entry'])
+    } finally {
+      await rm(workspace, { force: true, recursive: true })
     }
   })
 
