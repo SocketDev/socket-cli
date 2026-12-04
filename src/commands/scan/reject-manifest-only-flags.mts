@@ -14,12 +14,12 @@ const RENAMED_FLAGS: ReadonlyArray<{
   manifest: string
   scan: string
 }> = [
+  { manifest: MANIFEST_BUILD_TIMEOUT_KEY, scan: DSI_BUILD_TIMEOUT_KEY },
   {
     boolean: true,
     manifest: 'ignoreUnresolved',
     scan: 'dynamicSbomInferenceIgnoreUnresolved',
   },
-  { manifest: MANIFEST_BUILD_TIMEOUT_KEY, scan: DSI_BUILD_TIMEOUT_KEY },
 ]
 
 // Build options the scan commands read from each build's socket.json.

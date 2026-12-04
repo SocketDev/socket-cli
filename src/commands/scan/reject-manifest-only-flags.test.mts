@@ -4,19 +4,28 @@ import {
   rejectManifestOnlyFlags,
   rejectScanOnlyFlags,
 } from './reject-manifest-only-flags.mts'
+import {
+  MANIFEST_BUILD_TIMEOUT_KEY,
+  buildTimeoutFlags,
+} from './reachability-flags.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 
-// The flags as the scan commands' parser reads them: undeclared, so not
-// coerced to booleans.
-function parse(argv: string[]) {
+import type { MeowFlags } from '../../flags.mts'
+
+const JSON_FLAG: MeowFlags = { json: { type: 'boolean', description: '' } }
+
+// The manifest command declares these; the scan commands do not, so their
+// parser does not coerce them to booleans.
+const MANIFEST_FLAGS: MeowFlags = {
+  ...JSON_FLAG,
+  ...buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY),
+  ignoreUnresolved: { type: 'boolean', description: '' },
+}
+
+function parse(argv: string[], flags = JSON_FLAG) {
   return meowOrExit({
     argv: [...argv, '--json', '.'],
-    config: {
-      commandName: 'create',
-      description: '',
-      flags: { json: { type: 'boolean', description: '' } },
-      help: () => '',
-    },
+    config: { commandName: 'create', description: '', flags, help: () => '' },
     importMeta: import.meta,
     parentName: 'socket scan',
   }).flags
@@ -111,6 +120,10 @@ describe('rejectScanOnlyFlags', () => {
       error: `\`${command}\` takes --build-timeout in place of --dynamic-sbom-inference-build-timeout.`,
     },
     {
+      argv: ['--dynamic-sbom-inference-build-timeout', '300'],
+      error: `\`${command}\` takes --build-timeout in place of --dynamic-sbom-inference-build-timeout.`,
+    },
+    {
       argv: ['--dynamic-sbom-inference-ignore-unresolved'],
       error: `\`${command}\` takes --ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
     },
@@ -123,6 +136,8 @@ describe('rejectScanOnlyFlags', () => {
       error: `\`${command}\` takes --no-ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
     },
   ])('rejects $argv', ({ argv, error }) => {
-    expect(() => rejectScanOnlyFlags(parse(argv), command)).toThrow(error)
+    expect(() =>
+      rejectScanOnlyFlags(parse(argv, MANIFEST_FLAGS), command),
+    ).toThrow(error)
   })
 })
