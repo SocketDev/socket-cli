@@ -463,7 +463,14 @@ export async function keepFacts(
   }
 }
 
-const membersByRequest = new Map<string, Promise<string[] | undefined>>()
+type MemberListing = Promise<string[] | undefined>
+
+// Every build root shares a listing that succeeded.
+const membersByRequest = new Map<string, MemberListing>()
+// A failed listing may have run out of its root's build time, so only that
+// root reuses it.
+const UNTIMED = {}
+const attemptsByBuildTime = new WeakMap<object, Map<string, MemberListing>>()
 
 // The projects a dotnet solution builds. Undefined when the SDK cannot read
 // it, so a readable twin may stand in; empty when the listing fails, which the
@@ -482,23 +489,32 @@ export async function listDotnetSolutionMembers({
     // Left for the build itself to report.
     return []
   }
-  return await getOrInsert(
-    membersByRequest,
-    // Different Coana releases can list the same solution differently.
-    JSON.stringify([context.coanaVersion, request.data]),
-    async () => {
-      const { result } = await runGenerateSocketFacts<SolutionMembers>(
-        request.data,
-        ['--list-members'],
-        context,
-        options.buildTime,
-      )
-      if (result?.status !== 'members') {
-        return []
-      }
-      return result.members ?? undefined
-    },
-  )
+  // Different Coana releases can list the same solution differently.
+  const key = JSON.stringify([context.coanaVersion, request.data])
+  const listed = membersByRequest.get(key)
+  if (listed) {
+    return await listed
+  }
+  const scope = options.buildTime ?? UNTIMED
+  let attempts = attemptsByBuildTime.get(scope)
+  if (!attempts) {
+    attempts = new Map()
+    attemptsByBuildTime.set(scope, attempts)
+  }
+  return await getOrInsert(attempts, key, async () => {
+    const { result } = await runGenerateSocketFacts<SolutionMembers>(
+      request.data,
+      ['--list-members'],
+      context,
+      options.buildTime,
+    )
+    if (result?.status !== 'members') {
+      return []
+    }
+    const members = result.members ?? undefined
+    membersByRequest.set(key, Promise.resolve(members))
+    return members
+  })
 }
 
 // Lists projects without resolving dependencies.
