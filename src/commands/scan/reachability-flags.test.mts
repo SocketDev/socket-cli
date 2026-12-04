@@ -164,12 +164,22 @@ describe('parseBuildTimeout', () => {
     ).toThrow(`Invalid --build-timeout value "${value}". ${EXPECTED_FORMAT}`)
   })
 
+  it('rejects a number too large to send', () => {
+    const value = '9'.repeat(400)
+    expect(() =>
+      parseBuildTimeout(
+        { [MANIFEST_BUILD_TIMEOUT_KEY]: value },
+        MANIFEST_BUILD_TIMEOUT_KEY,
+      ),
+    ).toThrow(`--build-timeout value "${value}" is too large.`)
+  })
+
   it('describes the flag in plain seconds', () => {
     expect(buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY)).toEqual({
       buildTimeout: {
         type: 'string',
         description:
-          'Set the timeout for each build root\'s build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 for a root whose socket.json sets reachability.build to "compile".',
+          'Set the timeout for each build root\'s build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 on a reachability scan of a root whose socket.json sets reachability.build to "compile".',
       },
     })
   })

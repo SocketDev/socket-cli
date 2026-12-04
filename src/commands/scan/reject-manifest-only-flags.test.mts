@@ -41,6 +41,12 @@ describe('rejectManifestOnlyFlags', () => {
     },
     {
       error:
+        '`socket scan create` takes --dynamic-sbom-inference-build-timeout, with --dynamic-sbom-inference, in place of --build-timeout.',
+      flags: { buildTimeout: 1800 },
+      name: '--build-timeout',
+    },
+    {
+      error:
         "`socket scan create` reads --verbose from each build's socket.json instead of taking it as a flag. Set it there, for example with `socket manifest setup --dynamic-sbom-inference`.",
       flags: { verbose: false },
       name: '--no-verbose',

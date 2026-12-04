@@ -27,7 +27,7 @@ import type { BuildTimeout } from '../manifest/run-manifest-facts.mts'
 export const DYNAMIC_SBOM_INFERENCE_DESCRIPTION =
   'For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root.'
 
-const DSI_BUILD_TIMEOUT_KEY = 'dynamicSbomInferenceBuildTimeout'
+export const DSI_BUILD_TIMEOUT_KEY = 'dynamicSbomInferenceBuildTimeout'
 
 export const MANIFEST_BUILD_TIMEOUT_KEY = 'buildTimeout'
 
@@ -60,12 +60,16 @@ function parseTimeoutSeconds(flag: string, value: string): number {
       `Invalid ${flag} value "${value}". Expected ${TIMEOUT_FORMAT}.`,
     )
   }
-  return Number(match[1]) * SECONDS_BY_UNIT[unit]!
+  const seconds = Number(match[1]) * SECONDS_BY_UNIT[unit]!
+  if (!Number.isSafeInteger(seconds)) {
+    throw new InputError(`${flag} value "${value}" is too large.`)
+  }
+  return seconds
 }
 
 // The flag, under its meow key, that sets each build root's build timeout.
 export function buildTimeoutFlags(key: string, scope = ''): MeowFlags {
-  const description = `set the timeout for each build root's build tool runs, taken together, as ${TIMEOUT_FORMAT}. A root that runs past it fails, and 0 means no timeout. Defaults to ${DEFAULT_BUILD_TIMEOUT_SECONDS}, or ${DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS} for a root whose socket.json sets reachability.build to "compile".`
+  const description = `set the timeout for each build root's build tool runs, taken together, as ${TIMEOUT_FORMAT}. A root that runs past it fails, and 0 means no timeout. Defaults to ${DEFAULT_BUILD_TIMEOUT_SECONDS}, or ${DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS} on a reachability scan of a root whose socket.json sets reachability.build to "compile".`
   return {
     [key]: {
       type: 'string',
