@@ -2,32 +2,58 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { detectCiPullRequestContext } from '../../../../../src/commands/ci/detect-ci-pull-request-context.mts'
 
+const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }))
+vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
+
 afterEach(() => {
   vi.unstubAllEnvs()
 })
 
 beforeEach(() => {
   vi.stubEnv('GITHUB_REF', '')
+  vi.stubEnv('GITHUB_REPOSITORY', '')
+  vi.stubEnv('GITHUB_SERVER_URL', '')
   vi.stubEnv('CI_MERGE_REQUEST_IID', '')
+  vi.stubEnv('CI_PROJECT_URL', '')
   vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTNUMBER', '')
   vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTID', '')
+  vi.stubEnv('BUILD_REPOSITORY_URI', '')
+  vi.stubEnv('SYSTEM_PULLREQUEST_TARGETREPOSITORYURI', '')
 })
 
 describe('detectCiPullRequestContext', () => {
   it('detects GitHub pull requests', async () => {
     vi.stubEnv('GITHUB_REF', 'refs/pull/42/merge')
+    vi.stubEnv('GITHUB_REPOSITORY', 'octo/project')
     await expect(detectCiPullRequestContext()).resolves.toMatchObject({
       number: 42,
       provider: 'github',
+      url: 'https://github.com/octo/project/pull/42',
     })
   })
 
   it('detects GitLab merge requests', async () => {
     vi.stubEnv('CI_MERGE_REQUEST_IID', '17')
+    vi.stubEnv('CI_PROJECT_URL', 'https://gitlab.example.com/group/project')
     await expect(detectCiPullRequestContext()).resolves.toMatchObject({
       number: 17,
       provider: 'gitlab',
+      url: 'https://gitlab.example.com/group/project/-/merge_requests/17',
     })
+  })
+
+  it('uses the target parent only for a verified Azure validation merge', async () => {
+    const target = 'a'.repeat(40)
+    const source = 'b'.repeat(40)
+    const merge = 'c'.repeat(40)
+    vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTID', '9')
+    vi.stubEnv('BUILD_SOURCEVERSION', merge)
+    vi.stubEnv('BUILD_SOURCEBRANCH', 'refs/pull/9/merge')
+    vi.stubEnv('SYSTEM_PULLREQUEST_SOURCECOMMITID', source)
+    spawn.mockResolvedValue({ stdout: `${target} ${source}\n` })
+    expect((await detectCiPullRequestContext()).baseCommitHash).toBe(target)
+    vi.stubEnv('SYSTEM_PULLREQUEST_SOURCECOMMITID', target)
+    expect((await detectCiPullRequestContext()).baseCommitHash).toBeUndefined()
   })
 
   it.each(['refs/heads/release/v1', 'release/v1'])(
@@ -35,11 +61,34 @@ describe('detectCiPullRequestContext', () => {
     async target => {
       vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTNUMBER', '9')
       vi.stubEnv('SYSTEM_PULLREQUEST_TARGETBRANCH', target)
+      vi.stubEnv(
+        'BUILD_REPOSITORY_URI',
+        'https://dev.azure.com/acme/platform/_git/widgets',
+      )
       await expect(detectCiPullRequestContext()).resolves.toMatchObject({
         baseBranch: 'release/v1',
         number: 9,
         provider: 'azure',
+        url: 'https://dev.azure.com/acme/platform/_git/widgets/pullrequest/9',
       })
+    },
+  )
+
+  it.each([
+    [
+      'https://github.com/acme/widgets',
+      'https://github.com/acme/widgets/pull/9',
+    ],
+    [
+      'https://github.com.attacker.invalid/acme/widgets',
+      'https://github.com.attacker.invalid/acme/widgets/pullrequest/9',
+    ],
+  ])(
+    'uses the Azure repository host to choose its PR URL',
+    async (repository, url) => {
+      vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTNUMBER', '9')
+      vi.stubEnv('BUILD_REPOSITORY_URI', repository)
+      await expect(detectCiPullRequestContext()).resolves.toMatchObject({ url })
     },
   )
 
