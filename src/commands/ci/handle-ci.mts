@@ -1,6 +1,10 @@
 import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
 import {
+  markPrIgnoreCommandsProcessed,
+  readPrIgnoreCommands,
+} from './pr-ignore-commands.mts'
+import {
   reportGitLabCommitStatusFailure,
   withGitLabCommitStatus,
 } from './publish-gitlab-commit-status.mts'
@@ -34,11 +38,16 @@ import {
 } from '../scan/python-diff-json.mts'
 
 import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
+import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
 
 export async function handleCi(
   autoManifest: boolean,
   pythonJsonFormat = false,
   strictBlocking = false,
+  ignoreSettings: {
+    authorization?: IgnoreAuthorization | undefined
+    disabled?: boolean | undefined
+  } = {},
 ): Promise<void> {
   debugFn('notice', 'Starting CI scan')
   debugDir('inspect', { autoManifest, pythonJsonFormat })
@@ -183,6 +192,8 @@ export async function handleCi(
       pullRequestContext,
       pythonJsonContext,
       pythonJsonFormat,
+      ignoreAuthorization: ignoreSettings.authorization ?? 'enforce',
+      disableIgnore: ignoreSettings.disabled ?? false,
       repoName,
     })
   })
@@ -192,6 +203,8 @@ async function runCiScan({
   autoManifest,
   branchName,
   cwd,
+  disableIgnore,
+  ignoreAuthorization,
   onDiffOutcome,
   orgSlug,
   pullRequestContext,
@@ -213,6 +226,8 @@ async function runCiScan({
   pullRequestContext: Awaited<ReturnType<typeof detectCiPullRequestContext>>
   pythonJsonContext: PythonDiffJsonContext
   pythonJsonFormat: boolean
+  ignoreAuthorization: IgnoreAuthorization
+  disableIgnore: boolean
   repoName: string
 }): Promise<void> {
   const { number: pullRequest } = pullRequestContext
@@ -266,6 +281,13 @@ async function runCiScan({
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
   const [owner, repo] = (constants.ENV.GITHUB_REPOSITORY || '').split('/')
+  const ignoreCommands = baselineScanId
+    ? await readPrIgnoreCommands({
+        authorization: ignoreAuthorization,
+        context: pullRequestContext,
+        disabled: disableIgnore,
+      })
+    : []
   await handleCreateNewScan({
     autoManifest,
     branchName,
@@ -286,6 +308,7 @@ async function runCiScan({
     pendingHead: true,
     pullRequest,
     pullRequestUrl: pullRequestContext.url,
+    prIgnoreCommands: ignoreCommands,
     baselineScanId,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)
@@ -302,6 +325,10 @@ async function runCiScan({
           console.error(
             'Socket could not publish GitLab merge request notes: missing target project metadata. Check CI_MERGE_REQUEST_PROJECT_ID, CI_MERGE_REQUEST_PROJECT_URL, and CI_SERVER_URL.',
           )
+          await markPrIgnoreCommandsProcessed({
+            commands: ignoreCommands,
+            context: pullRequestContext,
+          })
           return
         }
         try {
@@ -314,6 +341,8 @@ async function runCiScan({
               process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
             ),
             orgSlug,
+            ignoreCommands,
+            disableIgnore,
             mergeRequestIid: pullRequest,
             projectId,
             projectUrl,
@@ -326,6 +355,10 @@ async function runCiScan({
             errorMessage(error),
           )
         }
+        await markPrIgnoreCommandsProcessed({
+          commands: ignoreCommands,
+          context: pullRequestContext,
+        })
         return
       }
       if (
@@ -334,6 +367,10 @@ async function runCiScan({
         !repo ||
         !constants.ENV.SOCKET_CLI_GITHUB_TOKEN
       ) {
+        await markPrIgnoreCommandsProcessed({
+          commands: ignoreCommands,
+          context: pullRequestContext,
+        })
         return
       }
       try {
@@ -346,6 +383,8 @@ async function runCiScan({
             process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
           ),
           orgSlug,
+          ignoreCommands,
+          disableIgnore,
           owner,
           pullRequest,
           repo,
@@ -357,6 +396,10 @@ async function runCiScan({
           'Socket could not publish the scan comments. Check the Socket API scopes and GitHub pull request write permission.\n',
         )
       }
+      await markPrIgnoreCommandsProcessed({
+        commands: ignoreCommands,
+        context: pullRequestContext,
+      })
     },
     reach: {
       dynamicSbomInference: undefined,

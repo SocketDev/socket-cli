@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   handleCreateNewScan: vi.fn(),
   publishPullRequestComments: vi.fn(),
   publishGitLabMergeRequestNotes: vi.fn(),
+  readPrIgnoreCommands: vi.fn(),
   selectBaselineScan: vi.fn(),
   setCiExitCode: vi.fn(),
   loggerLog: vi.fn(),
@@ -40,6 +41,10 @@ vi.mock('../../../../../src/commands/ci/publish-pr-comments.mts', () => ({
 }))
 vi.mock('../../../../../src/commands/ci/publish-gitlab-mr-notes.mts', () => ({
   publishGitLabMergeRequestNotes: mocks.publishGitLabMergeRequestNotes,
+}))
+vi.mock('../../../../../src/commands/ci/pr-ignore-commands.mts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../src/commands/ci/pr-ignore-commands.mts')>()),
+  readPrIgnoreCommands: mocks.readPrIgnoreCommands,
 }))
 vi.mock('../../../../../src/commands/ci/select-baseline-scan.mts', () => ({
   selectBaselineScan: mocks.selectBaselineScan,
@@ -102,6 +107,7 @@ beforeEach(() => {
   mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = ''
   mocks.getDefaultOrgSlug.mockResolvedValue({ ok: true, data: 'socket' })
   mocks.detectCiPullRequestContext.mockResolvedValue({ number: 0 })
+  mocks.readPrIgnoreCommands.mockResolvedValue([])
   mocks.gitBranch.mockResolvedValue('feature/test')
   mocks.getRepoName.mockResolvedValue('socket-cli')
   mocks.selectBaselineScan.mockResolvedValue({ ok: true, data: { id: 'base' } })
@@ -186,6 +192,7 @@ describe('CI scan orchestration', () => {
         baselineScanId: 'base',
         branchName: 'feature/test',
         pendingHead: true,
+        prIgnoreCommands: [],
         pullRequest: 42,
       })
       await scanOptions.onDiffReport('diff-123', cleanOutcome)

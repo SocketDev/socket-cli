@@ -1,0 +1,461 @@
+import { getOctokit } from '../../utils/github.mts'
+import { gitLabApiRequest } from '../../utils/gitlab.mts'
+import { logger } from '../../utils/logger.mts'
+import { isValidEcosystem } from '../../utils/ecosystem.mts'
+
+import type { CResult } from '../../types.mts'
+import type { CiPullRequestContext } from './detect-ci-pull-request-context.mts'
+import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
+
+export type IgnoreAuthorization = 'enforce' | 'strict' | 'off'
+
+export type PrIgnoreCommand = {
+  commentId: number
+  ignoreAll: boolean
+  packageName?: string | undefined
+  version?: string | undefined
+  author: string
+}
+
+type IgnoreComment = {
+  id: number
+  body: string
+  author: string
+  authorId: number
+  authorAssociation?: string | undefined
+}
+
+type ParsedCommand = Omit<PrIgnoreCommand, 'commentId' | 'author'>
+
+const GITHUB_WRITE_PERMISSIONS = new Set(['admin', 'maintain', 'write'])
+const GITLAB_MEMBER_PAGE_SIZE = 100
+const GITLAB_MEMBER_PAGE_LIMIT = 10
+const GITLAB_MIN_WRITE_ACCESS = 30
+
+export function parsePrIgnoreCommand(
+  body: string,
+): ParsedCommand[] | undefined {
+  const firstLine = body.split(/\r?\n/u, 1)[0]?.trim()
+  if (!firstLine) return undefined
+
+  if (/^@SocketSecurity ignore-all$/iu.test(firstLine)) {
+    return [{ ignoreAll: true }]
+  }
+
+  const [mention, action, ...targets] = firstLine.split(/\s+/u)
+  if (
+    mention?.toLowerCase() !== '@socketsecurity' ||
+    action?.toLowerCase() !== 'ignore' ||
+    !targets.length
+  )
+    return undefined
+  const commands: ParsedCommand[] = []
+  for (const target of targets) {
+    const separator = target.lastIndexOf('@')
+    if (separator <= 0 || separator === target.length - 1) return undefined
+    commands.push({
+      ignoreAll: false,
+      packageName: target.slice(0, separator),
+      version: target.slice(separator + 1),
+    })
+  }
+  return commands
+}
+
+function githubContext(context: CiPullRequestContext):
+  | {
+      owner: string
+      repo: string
+    }
+  | undefined {
+  const [owner, repo, ...extra] = (
+    process.env['GITHUB_REPOSITORY'] || ''
+  ).split('/')
+  if (
+    context.provider !== 'github' ||
+    !context.number ||
+    !owner ||
+    !repo ||
+    extra.length
+  ) {
+    return undefined
+  }
+  return { owner, repo }
+}
+
+async function githubIgnoreComments(
+  context: CiPullRequestContext,
+): Promise<IgnoreComment[]> {
+  const repository = githubContext(context)
+  if (!repository) return []
+  try {
+    const octokit = getOctokit()
+    const comments = await octokit.paginate(octokit.issues.listComments, {
+      ...repository,
+      issue_number: context.number,
+      per_page: 100,
+    })
+    return comments.flatMap(comment => {
+      const parsed = parsePrIgnoreCommand(comment.body ?? '')
+      const author = comment.user?.login
+      const authorId = comment.user?.id
+      if (!parsed || !author || !Number.isSafeInteger(authorId) || !authorId) {
+        return []
+      }
+      return [
+        {
+          id: comment.id,
+          body: comment.body ?? '',
+          author,
+          authorId,
+          authorAssociation: comment.author_association,
+        },
+      ]
+    })
+  } catch {
+    logger.warn(
+      'Could not read GitHub PR ignore comments; no commands were applied.',
+    )
+    return []
+  }
+}
+
+async function gitLabIgnoreComments(
+  context: CiPullRequestContext,
+): Promise<IgnoreComment[]> {
+  const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+  if (context.provider !== 'gitlab' || !context.number || !projectId) return []
+  const comments: IgnoreComment[] = []
+  let page = '1'
+  try {
+    for (let count = 0; page && count < 100; count++) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await gitLabApiRequest<
+        Array<{
+          id: number
+          body?: string
+          author?: { id?: number; username?: string }
+        }>
+      >({
+        path: `projects/${encodeURIComponent(projectId)}/merge_requests/${context.number}/notes?per_page=100&page=${page}`,
+        readOnly: true,
+      })
+      for (const note of result.data) {
+        const author = note.author?.username
+        const authorId = note.author?.id
+        if (
+          parsePrIgnoreCommand(note.body ?? '') &&
+          author &&
+          Number.isSafeInteger(authorId) &&
+          authorId
+        ) {
+          comments.push({
+            id: note.id,
+            body: note.body ?? '',
+            author,
+            authorId,
+          })
+        }
+      }
+      if (!result.nextPage) return comments
+      page = result.nextPage
+    }
+    if (page) {
+      logger.warn(
+        'GitLab returned more than 100 pages of MR notes; ignore commands were skipped.',
+      )
+    }
+  } catch {
+    logger.warn(
+      'Could not read GitLab MR ignore comments; no commands were applied.',
+    )
+  }
+  return []
+}
+
+async function githubPermission(
+  context: CiPullRequestContext,
+  author: string,
+): Promise<boolean | undefined> {
+  const repository = githubContext(context)
+  if (!repository) return false
+  try {
+    const result = await getOctokit().repos.getCollaboratorPermissionLevel({
+      ...repository,
+      username: author,
+    })
+    return GITHUB_WRITE_PERMISSIONS.has(
+      String(result.data.permission).toLowerCase(),
+    )
+  } catch (error) {
+    const status = (error as { status?: number } | undefined)?.status
+    if (status === 404) return false
+    logger.warn(
+      `Could not verify GitHub repository permission for ${author}; ignore command rejected${status === 401 || status === 403 ? ` (HTTP ${status})` : ''}.`,
+    )
+    return undefined
+  }
+}
+
+async function gitLabMemberAccess(
+  context: CiPullRequestContext,
+): Promise<Map<number, number> | undefined> {
+  const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+  if (context.provider !== 'gitlab' || !projectId) return undefined
+  const access = new Map<number, number>()
+  try {
+    for (let page = 1; page <= GITLAB_MEMBER_PAGE_LIMIT; page++) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await gitLabApiRequest<
+        Array<{ id?: number; access_level?: number }>
+      >({
+        path: `projects/${encodeURIComponent(projectId)}/members/all?per_page=${GITLAB_MEMBER_PAGE_SIZE}&page=${page}`,
+        readOnly: true,
+      })
+      for (const member of result.data) {
+        if (Number.isSafeInteger(member.id) && member.id) {
+          access.set(member.id, member.access_level ?? 0)
+        }
+      }
+      if (result.data.length < GITLAB_MEMBER_PAGE_SIZE) return access
+    }
+    logger.warn(
+      'GitLab project member list exceeded the verification limit; ignore commands were rejected.',
+    )
+  } catch {
+    logger.warn(
+      'Could not verify GitLab project members; ignore commands were rejected.',
+    )
+  }
+  return undefined
+}
+
+export async function readPrIgnoreCommands({
+  authorization,
+  context,
+  disabled,
+}: {
+  authorization: IgnoreAuthorization
+  context: CiPullRequestContext
+  disabled: boolean
+}): Promise<PrIgnoreCommand[]> {
+  if (disabled || !context.number) return []
+  const comments =
+    context.provider === 'github'
+      ? await githubIgnoreComments(context)
+      : context.provider === 'gitlab'
+        ? await gitLabIgnoreComments(context)
+        : []
+  if (!comments.length) return []
+
+  const access =
+    context.provider === 'gitlab' && authorization !== 'off'
+      ? await gitLabMemberAccess(context)
+      : undefined
+  const commands: PrIgnoreCommand[] = []
+  for (const comment of comments) {
+    let authorized = authorization === 'off'
+    if (authorization !== 'off' && context.provider === 'github') {
+      // eslint-disable-next-line no-await-in-loop
+      const permission = await githubPermission(context, comment.author)
+      authorized =
+        permission === true ||
+        (permission === undefined &&
+          authorization === 'enforce' &&
+          comment.authorAssociation === 'OWNER')
+    } else if (authorization !== 'off' && access) {
+      authorized =
+        (access.get(comment.authorId) ?? 0) >= GITLAB_MIN_WRITE_ACCESS
+    }
+    if (!authorized) {
+      logger.warn(
+        `Skipping @SocketSecurity ignore command from ${comment.author}; write access could not be verified.`,
+      )
+      continue
+    }
+    const parsed = parsePrIgnoreCommand(comment.body)
+    for (const command of parsed ?? []) {
+      commands.push({
+        commentId: comment.id,
+        author: comment.author,
+        ...command,
+      })
+    }
+  }
+  return commands
+}
+
+function parsePackageReference(reference: string): {
+  type?: string
+  name: string
+} {
+  const separator = reference.indexOf('/')
+  if (separator > 0) {
+    const type = reference.slice(0, separator)
+    if (isValidEcosystem(type)) {
+      return { type, name: reference.slice(separator + 1) }
+    }
+  }
+  return { name: reference }
+}
+
+function ignoreMatchesReference(
+  reference: string,
+  version: string | undefined,
+  command: PrIgnoreCommand,
+): boolean {
+  if (command.ignoreAll) return true
+  const target = parsePackageReference(reference)
+  const selector = parsePackageReference(command.packageName ?? '')
+  return (
+    target.name === selector.name &&
+    (!selector.type || selector.type === target.type) &&
+    (command.version === '*' || version === command.version)
+  )
+}
+
+export function applyPrIgnoreCommands(
+  data: CResult<DiffScanData>,
+  commands: PrIgnoreCommand[],
+): CResult<DiffScanData> {
+  if (!commands.length || !data.ok) return data
+  const diffScan = data.data.diff_scan
+  const filterArtifacts = <T extends (typeof diffScan.artifacts.added)[number]>(
+    artifacts: T[],
+  ): T[] =>
+    artifacts.map(artifact => {
+      const namespace = artifact.namespace?.replace(/^\/+|\/+$/gu, '')
+      const packageName = namespace
+        ? `${namespace}/${artifact.name ?? ''}`
+        : (artifact.name ?? '')
+      const reference = artifact.type
+        ? `${artifact.type}/${packageName}`
+        : packageName
+      if (!artifact.alerts) return artifact
+      return {
+        ...artifact,
+        alerts: commands.some(command =>
+          ignoreMatchesReference(reference, artifact.version, command),
+        )
+          ? []
+          : artifact.alerts,
+      }
+    })
+  const artifacts = diffScan.artifacts
+  return {
+    ...data,
+    data: {
+      ...data.data,
+      diff_scan: {
+        ...diffScan,
+        artifacts: {
+          ...artifacts,
+          added: filterArtifacts(artifacts.added),
+          removed: filterArtifacts(artifacts.removed),
+          replaced: filterArtifacts(artifacts.replaced),
+          ...(artifacts.unchanged === undefined
+            ? {}
+            : {
+                unchanged:
+                  artifacts.unchanged === null
+                    ? null
+                    : filterArtifacts(artifacts.unchanged),
+              }),
+          updated: filterArtifacts(artifacts.updated),
+        },
+      },
+    },
+  }
+}
+
+export function filterPrAlertComment(
+  body: string,
+  commands: PrIgnoreCommand[],
+): string {
+  if (!commands.length) return body
+  const lines = body.split(/\r?\n/u)
+  const output: string[] = []
+  let ignoredSection = false
+  for (const line of lines) {
+    const marker = line.trim()
+    if (marker.startsWith('<!-- start-socket-alert-')) {
+      const packageVersion = marker.slice('<!-- start-socket-alert-'.length, -4)
+      const separator = packageVersion.lastIndexOf('@')
+      const packageName =
+        separator > 0 ? packageVersion.slice(0, separator) : ''
+      const version = separator > 0 ? packageVersion.slice(separator + 1) : ''
+      ignoredSection = commands.some(command =>
+        ignoreMatchesReference(packageName, version, command),
+      )
+      if (!ignoredSection) output.push(line)
+      continue
+    }
+    if (marker.startsWith('<!-- end-socket-alert-')) {
+      if (!ignoredSection) output.push(line)
+      ignoredSection = false
+      continue
+    }
+    if (!ignoredSection) output.push(line)
+  }
+  return output.join('\n').trim()
+}
+
+export async function markPrIgnoreCommandsProcessed({
+  commands,
+  context,
+}: {
+  commands: PrIgnoreCommand[]
+  context: CiPullRequestContext
+}): Promise<void> {
+  if (!commands.length) return
+  if (context.provider === 'github') {
+    const repository = githubContext(context)
+    if (!repository) return
+    for (const command of commands) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const existing = await getOctokit().reactions.listForIssueComment({
+          ...repository,
+          comment_id: command.commentId,
+          per_page: 100,
+        })
+        if (existing.data.some(reaction => reaction.content === '+1')) continue
+        // eslint-disable-next-line no-await-in-loop
+        await getOctokit().reactions.createForIssueComment({
+          ...repository,
+          comment_id: command.commentId,
+          content: '+1',
+        })
+      } catch {
+        logger.warn(
+          `Could not mark GitHub ignore comment ${command.commentId} as handled.`,
+        )
+      }
+    }
+    return
+  }
+  if (context.provider !== 'gitlab') return
+  const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+  if (!projectId) return
+  for (const command of commands) {
+    const path = `projects/${encodeURIComponent(projectId)}/merge_requests/${context.number}/notes/${command.commentId}/award_emoji`
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const existing = await gitLabApiRequest<Array<{ name: string }>>({
+        path,
+        readOnly: true,
+      })
+      if (existing.data.some(reaction => reaction.name === 'thumbsup')) continue
+      // eslint-disable-next-line no-await-in-loop
+      await gitLabApiRequest({
+        path,
+        method: 'POST',
+        body: { name: 'thumbsup' },
+      })
+    } catch {
+      logger.warn(
+        `Could not mark GitLab ignore note ${command.commentId} as handled.`,
+      )
+    }
+  }
+}
