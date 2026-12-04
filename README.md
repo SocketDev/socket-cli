@@ -131,8 +131,6 @@ Full application reachability (`socket scan reach`, `socket scan create --reach`
 
 The engine comes from Socket, not npm, so an npm mirror or registry proxy does not cover the engine download. The registry row does not apply when your dependencies are already installed in the scanned directory, for example a `node_modules` directory from an earlier `npm ci`.
 
-**When `storage.googleapis.com` is blocked**, mirror `https://storage.googleapis.com/socket-coana-cli/`, for example with an Artifactory generic remote repository that has "Propagate Query Params" turned on, and set `SOCKET_COANA_MIRROR_URL` to the mirror's https URL. The engine is then downloaded from the mirror, with the same paths and signed query strings as in the bucket. Coana versions that support the variable download their analyzers through it too.
-
 The engine is cached in `$XDG_CACHE_HOME/socket/coana` (`~/.cache/socket/coana` by default). Persist that directory between CI runs to skip the download; with a warm cache, `storage.googleapis.com` is not contacted.
 
 **Behind an HTTP(S) proxy**, set `NODE_USE_ENV_PROXY=1` along with `HTTPS_PROXY`. The CLI does not currently route its own requests through `HTTPS_PROXY` or `SOCKET_CLI_API_PROXY`, and fails with `getaddrinfo EAI_AGAIN api.socket.dev`. `NODE_USE_ENV_PROXY=1` (Node.js 22.21 or later) makes Node.js send them through the proxy:
@@ -178,7 +176,7 @@ Supports version 2 format with `projectIgnorePaths` for excluding files from rep
 - `SOCKET_CLI_ORG_SLUG` - Socket organization slug
 - `SOCKET_CLI_SOCKET_PATCH_PATH` - Path to an executable socket-patch binary for standalone builds
 - `SOCKET_CLI_VIEW_ALL_RISKS` - Show all npm/npx risks
-- `SOCKET_COANA_MIRROR_URL` - https mirror to download the reachability engine from; see [Network access](#network-access)
+- `SOCKET_COANA_MIRROR_URL` - https mirror to download the reachability engine from
 
 ### See also
 
