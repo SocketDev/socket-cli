@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { coanaFix } from '../../../../../src/commands/fix/coana-fix.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
-import { makeDynamicSbomInference } from '../../../../reachability-options.mts'
+import {
+  BUILD_TIMEOUT,
+  makeDynamicSbomInference,
+} from '../../../../reachability-options.mts'
 
 import type { FixConfig } from '../../../../../src/commands/fix/types.mts'
 
@@ -123,7 +126,10 @@ describe('socket fix --dynamic-sbom-inference', () => {
     debug: false,
     disableExternalToolChecks: false,
     disableMajorUpdates: false,
-    dynamicSbomInference: makeDynamicSbomInference({ purlTypes: ['maven'] }),
+    dynamicSbomInference: makeDynamicSbomInference({
+      buildTimeout: BUILD_TIMEOUT,
+      purlTypes: ['maven'],
+    }),
     ecosystems: [],
     exclude: [],
     excludePaths: [],
@@ -169,7 +175,10 @@ describe('socket fix --dynamic-sbom-inference', () => {
 
     expect(result.ok).toBe(true)
     expect(mockGenerateSocketFactsForFix).toHaveBeenCalledWith(
-      expect.objectContaining({ purlTypes: ['maven'] }),
+      expect.objectContaining({
+        buildTimeout: BUILD_TIMEOUT,
+        purlTypes: ['maven'],
+      }),
     )
     expect(uploadManifestFiles).toHaveBeenCalledWith(
       'test-org',

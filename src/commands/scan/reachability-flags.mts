@@ -7,6 +7,11 @@ import {
   parseEcosystemChoices,
 } from '../../utils/ecosystem.mts'
 import { InputError } from '../../utils/errors.mts'
+import { camelToKebab } from '../../utils/strings.mts'
+import {
+  DEFAULT_BUILD_TIMEOUT_SECONDS,
+  DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS,
+} from '../manifest/run-manifest-facts.mts'
 import {
   FACTS_PURL_TYPES,
   buildToolLabelsFor,
@@ -14,6 +19,7 @@ import {
 
 import type { MeowFlags } from '../../flags.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
+import type { BuildTimeout } from '../manifest/run-manifest-facts.mts'
 
 // Shared prefix so each command can append what the SBOMs are used for, which
 // differs: reachability is optional on `scan create` and always on for
@@ -21,8 +27,76 @@ import type { FactsOnlyTypes } from '../../utils/coana.mts'
 export const DYNAMIC_SBOM_INFERENCE_DESCRIPTION =
   'For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root.'
 
+export const DSI_BUILD_TIMEOUT_KEY = 'dynamicSbomInferenceBuildTimeout'
+
+export const MANIFEST_BUILD_TIMEOUT_KEY = 'buildTimeout'
+
+const SECONDS_BY_UNIT: Record<string, number> = {
+  __proto__: null,
+  h: 3600,
+  m: 60,
+  s: 1,
+} as unknown as Record<string, number>
+
+const TIMEOUT_FORMAT =
+  'a whole number of seconds (e.g. 1800), optionally followed by s, m or h'
+
+// Meow leaves an unset flag undefined, and an unset list empty.
+function isGiven(value: unknown): boolean {
+  return Array.isArray(value)
+    ? !!cmdFlagValueToArray(value).length
+    : value !== undefined
+}
+
+// Takes what Coana's `parseAnalysisTimeoutSeconds` (packages/cli/src/internal/
+// parse-cli-units.ts) takes for the --analysis-timeout that
+// --reach-analysis-timeout is passed on as, short of numbers too large to
+// send. The request carries whole seconds, so socket-cli parses the flag
+// itself.
+function parseTimeoutSeconds(flag: string, value: string): number {
+  const match = /^(\d+)([a-zA-Z]*)$/.exec(value.trim())
+  const unit = match ? (match[2] || 's').toLowerCase() : ''
+  if (!match || !(unit in SECONDS_BY_UNIT)) {
+    throw new InputError(
+      `Invalid ${flag} value "${value}". Expected ${TIMEOUT_FORMAT}.`,
+    )
+  }
+  const seconds = Number(match[1]) * SECONDS_BY_UNIT[unit]!
+  if (!Number.isSafeInteger(seconds)) {
+    throw new InputError(`${flag} value "${value}" is too large.`)
+  }
+  return seconds
+}
+
+// The flag, under its meow key, that sets each build root's build timeout.
+export function buildTimeoutFlags(key: string, scope = ''): MeowFlags {
+  const description = `set the timeout for each build root's build tool runs, taken together, as ${TIMEOUT_FORMAT}. A root that runs past it fails, and 0 means no timeout. Defaults to ${DEFAULT_BUILD_TIMEOUT_SECONDS}, or ${DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS} on a reachability scan of a root whose socket.json sets reachability.build to "compile".`
+  return {
+    [key]: {
+      type: 'string',
+      description: scope
+        ? `${scope}: ${description}`
+        : `${description[0]!.toUpperCase()}${description.slice(1)}`,
+    },
+  }
+}
+
+export function parseBuildTimeout(
+  flags: { [flag: string]: unknown },
+  key: string,
+): BuildTimeout | undefined {
+  const flag = `--${camelToKebab(key)}`
+  const raw = flags[key]
+  if (raw === undefined) {
+    return { flag, source: 'default' }
+  }
+  const seconds = parseTimeoutSeconds(flag, String(raw))
+  return seconds ? { flag, seconds, source: 'flag' } : undefined
+}
+
 // Not in reachabilityFlags: they apply to a `scan create` without --reach too.
 export const dynamicSbomInferenceFlags: MeowFlags = {
+  ...buildTimeoutFlags(DSI_BUILD_TIMEOUT_KEY, 'With --dynamic-sbom-inference'),
   dynamicSbomInferenceEcosystems: {
     type: 'string',
     isMultiple: true,
@@ -36,6 +110,8 @@ export const dynamicSbomInferenceFlags: MeowFlags = {
 }
 
 export type DynamicSbomInference = {
+  // Unset for none.
+  buildTimeout: BuildTimeout | undefined
   // Unset leaves it to each build's socket.json.
   ignoreUnresolved: boolean | undefined
   purlTypes: FactsOnlyTypes
@@ -44,26 +120,25 @@ export type DynamicSbomInference = {
 export function parseDynamicSbomInferenceFlags(flags: {
   [flag: string]: unknown
 }): DynamicSbomInference | undefined {
-  const raw = cmdFlagValueToArray(flags['dynamicSbomInferenceEcosystems'])
-  const ignoreUnresolved = flags['dynamicSbomInferenceIgnoreUnresolved'] as
-    | boolean
-    | undefined
   if (!flags['dynamicSbomInference']) {
-    if (raw.length) {
-      throw new InputError(
-        '--dynamic-sbom-inference-ecosystems requires --dynamic-sbom-inference',
-      )
-    }
-    if (ignoreUnresolved !== undefined) {
-      throw new InputError(
-        '--dynamic-sbom-inference-ignore-unresolved requires --dynamic-sbom-inference',
-      )
+    for (const key of Object.keys(dynamicSbomInferenceFlags)) {
+      if (isGiven(flags[key])) {
+        throw new InputError(
+          `--${camelToKebab(key)} requires --dynamic-sbom-inference`,
+        )
+      }
     }
     return undefined
   }
-  const selected = parseEcosystemChoices(raw, FACTS_PURL_TYPES)
+  const selected = parseEcosystemChoices(
+    cmdFlagValueToArray(flags['dynamicSbomInferenceEcosystems']),
+    FACTS_PURL_TYPES,
+  )
   return {
-    ignoreUnresolved,
+    buildTimeout: parseBuildTimeout(flags, DSI_BUILD_TIMEOUT_KEY),
+    ignoreUnresolved: flags['dynamicSbomInferenceIgnoreUnresolved'] as
+      | boolean
+      | undefined,
     purlTypes: isFactsOnlyTypes(selected) ? selected : FACTS_PURL_TYPES,
   }
 }

@@ -15,6 +15,7 @@ import { handleCreateNewScan } from '../../../../../src/commands/scan/handle-cre
 import { outputCreateNewScan } from '../../../../../src/commands/scan/output-create-new-scan.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 import {
+  BUILD_TIMEOUT,
   makeDynamicSbomInference,
   makeReachabilityOptions,
 } from '../../../../reachability-options.mts'
@@ -513,13 +514,17 @@ describe('handleCreateNewScan excludePaths', () => {
 
     const config = createConfig({ autoManifest: true, targets: ['/repo'] })
     config.reach.dynamicSbomInference = makeDynamicSbomInference({
+      buildTimeout: BUILD_TIMEOUT,
       purlTypes: ['nuget'],
     })
 
     await handleCreateNewScan(config)
 
     expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
-      expect.objectContaining({ purlTypes: ['nuget'] }),
+      expect.objectContaining({
+        buildTimeout: BUILD_TIMEOUT,
+        purlTypes: ['nuget'],
+      }),
     )
     expect(mockGenerateAutoManifest).toHaveBeenCalledWith(
       expect.objectContaining({ detected: { count: 0, dotnet: false } }),

@@ -831,6 +831,49 @@ describe('generateRecursiveManifests', () => {
       })
     })
 
+    it.for([
+      {
+        context: () => ({ workDir: newWorkDir() }),
+        expected: { dotnet: 600, gradle: 1200, maven: 600, sbt: 600 },
+        name: 'longer for a root that compiles on a reachability scan',
+      },
+      {
+        context: () => undefined,
+        expected: { dotnet: 600, gradle: 600, maven: 600, sbt: 600 },
+        name: 'the same for every root without a reachability scan',
+      },
+    ])(
+      'makes the default build timeout $name',
+      async ({ context, expected }) => {
+        mockCascade(() => ({
+          defaults: {
+            manifest: {
+              gradle: { reachability: { build: 'compile' } },
+              maven: { reachability: { build: 'none' } },
+            },
+          },
+        }))
+
+        await generateRecursiveManifests({
+          buildTimeout: { flag: '--build-timeout', source: 'default' },
+          context: context(),
+          cwd: outer,
+          verbose: false,
+        })
+
+        expect(
+          Object.fromEntries(
+            vi
+              .mocked(runManifestFacts)
+              .mock.calls.map(({ 0: opts }) => [
+                opts.ecosystem,
+                opts.buildTime?.timeout.seconds,
+              ]),
+          ),
+        ).toStrictEqual(expected)
+      },
+    )
+
     it('neither sends nor checks them without a reachability scan', async () => {
       mockCascade(() => ({
         defaults: {

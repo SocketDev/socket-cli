@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EXCLUDE_PATHS_HINTS } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
 import { handleScanReach } from '../../../../../src/commands/scan/handle-scan-reach.mts'
 import {
+  BUILD_TIMEOUT,
   makeDynamicSbomInference,
   makeReachabilityOptions,
 } from '../../../../reachability-options.mts'
@@ -358,7 +359,9 @@ describe('handleScanReach', () => {
   describe('dynamic SBOM inference', () => {
     const baseReachabilityOptions = {
       ...makeReachabilityOptions(),
-      dynamicSbomInference: makeDynamicSbomInference(),
+      dynamicSbomInference: makeDynamicSbomInference({
+        buildTimeout: BUILD_TIMEOUT,
+      }),
       excludePaths: ['vendor/**'],
     }
 
@@ -405,7 +408,7 @@ describe('handleScanReach', () => {
         cwd: '/repo',
         excludePaths: ['vendor/**'],
         hints: EXCLUDE_PATHS_HINTS,
-        ...makeDynamicSbomInference(),
+        ...makeDynamicSbomInference({ buildTimeout: BUILD_TIMEOUT }),
       })
       expect(mockGetPackageFilesForScan).toHaveBeenCalledWith(
         [

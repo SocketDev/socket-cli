@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest'
 
-import { rejectManifestOnlyFlags } from '../../../../../src/commands/scan/reject-manifest-only-flags.mts'
+import {
+  rejectManifestOnlyFlags,
+  rejectScanOnlyFlags,
+} from '../../../../../src/commands/scan/reject-manifest-only-flags.mts'
+import {
+  MANIFEST_BUILD_TIMEOUT_KEY,
+  buildTimeoutFlags,
+} from '../../../../../src/commands/scan/reachability-flags.mts'
 import { meowOrExit } from '../../../../../src/utils/meow-with-subcommands.mts'
 
-// The flags as the scan commands' parser reads them: undeclared, so not
-// coerced to booleans.
-function parse(argv: string[]) {
+import type { MeowFlags } from '../../../../../src/flags.mts'
+
+const JSON_FLAG: MeowFlags = { json: { type: 'boolean', description: '' } }
+
+// As the manifest command declares them. The scan commands do not, so their
+// parser reads `--ignore-unresolved=false` as a string.
+const MANIFEST_FLAGS: MeowFlags = {
+  ...JSON_FLAG,
+  ...buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY),
+  ignoreUnresolved: { type: 'boolean', description: '' },
+}
+
+function parse(argv: string[], flags = JSON_FLAG) {
   return meowOrExit({
     argv: [...argv, '--json', '.'],
-    config: {
-      commandName: 'create',
-      description: '',
-      flags: { json: { type: 'boolean', description: '' } },
-      help: () => '',
-    },
+    config: { commandName: 'create', description: '', flags, help: () => '' },
     importMeta: import.meta,
     parentName: 'socket scan',
   }).flags
@@ -38,6 +50,12 @@ describe('rejectManifestOnlyFlags', () => {
         '`socket scan create` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.',
       flags: { ignoreUnresolved: true },
       name: '--ignore-unresolved',
+    },
+    {
+      error:
+        '`socket scan create` takes --dynamic-sbom-inference-build-timeout, with --dynamic-sbom-inference, in place of --build-timeout.',
+      flags: { buildTimeout: 1800 },
+      name: '--build-timeout',
     },
     {
       error:
@@ -84,5 +102,42 @@ describe('rejectManifestOnlyFlags', () => {
     ).toThrow(
       `takes ${flag}, with --dynamic-sbom-inference, in place of --ignore-unresolved.`,
     )
+  })
+})
+
+describe('rejectScanOnlyFlags', () => {
+  const command = 'socket manifest dynamic-sbom-inference'
+
+  it('passes flags the manifest command takes', () => {
+    expect(() =>
+      rejectScanOnlyFlags({ buildTimeout: 0, ignoreUnresolved: true }, command),
+    ).not.toThrow()
+  })
+
+  it.for([
+    {
+      argv: ['--dynamic-sbom-inference-build-timeout=0'],
+      error: `\`${command}\` takes --build-timeout in place of --dynamic-sbom-inference-build-timeout.`,
+    },
+    {
+      argv: ['--dynamic-sbom-inference-build-timeout', '300'],
+      error: `\`${command}\` takes --build-timeout in place of --dynamic-sbom-inference-build-timeout.`,
+    },
+    {
+      argv: ['--dynamic-sbom-inference-ignore-unresolved'],
+      error: `\`${command}\` takes --ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+    {
+      argv: ['--no-dynamic-sbom-inference-ignore-unresolved'],
+      error: `\`${command}\` takes --no-ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+    {
+      argv: ['--dynamic-sbom-inference-ignore-unresolved=false'],
+      error: `\`${command}\` takes --no-ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+  ])('rejects $argv', ({ argv, error }) => {
+    expect(() =>
+      rejectScanOnlyFlags(parse(argv, MANIFEST_FLAGS), command),
+    ).toThrow(error)
   })
 })

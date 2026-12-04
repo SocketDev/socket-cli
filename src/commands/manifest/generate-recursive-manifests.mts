@@ -27,6 +27,7 @@ import {
   createSocketFactsWorkDir,
   keepFacts,
   readsReachabilitySettings,
+  rootBuildTime,
   runManifestFacts,
 } from './run-manifest-facts.mts'
 import {
@@ -45,6 +46,7 @@ import type { BuildRoot, Membership } from './discover-manifest-roots.mts'
 import type { LoadedBuild } from './load-build.mts'
 import type {
   BuildOptionHints,
+  BuildTimeout,
   CommandHints,
   RunManifestFactsOutcome,
   RunManifestFactsResult,
@@ -146,6 +148,7 @@ type Run = Candidate & {
 type Load = Candidate & LoadedBuild
 
 type WalkContext = {
+  buildTimeout: BuildTimeout | undefined
   // Every run writes into the work dir, so a dropped run leaves the facts
   // file at its target as it was.
   context: SocketFactsContext & { workDir: SocketFactsWorkDir }
@@ -650,7 +653,8 @@ async function warnUnappliedEntry(
   )
 }
 
-// Shared by listing and generation, so both run the same Coana, org and hints.
+// Shared by a build root's listings and generation, so they run the same Coana,
+// org and hints, and draw on one build time.
 function runOptions(
   ctx: WalkContext,
   ecosystem: BuildTool,
@@ -666,6 +670,10 @@ function runOptions(
       excludePaths: ctx.excludePaths,
       hints: dsiHints(ctx.hints, root.dir),
     }),
+    buildTime: rootBuildTime(
+      ctx.buildTimeout,
+      dirConfig.reachability?.build === 'compile',
+    ),
     ignoreUnresolved: ctx.ignoreUnresolved ?? dirConfig.ignoreUnresolved,
     verbose: ctx.verbose || dirConfig.verbose,
   }
@@ -736,6 +744,7 @@ export async function buildUncoveredRoot({
 
 // A failure fails the walk only when no kept or skipped build loads it.
 export async function generateRecursiveManifests({
+  buildTimeout,
   context = {},
   cwd,
   excludePaths,
@@ -744,6 +753,8 @@ export async function generateRecursiveManifests({
   purlTypes,
   verbose,
 }: {
+  // Every build root's, unset for none.
+  buildTimeout: BuildTimeout | undefined
   // Without a work dir, the walk writes into one of its own.
   context?: SocketFactsContext | undefined
   cwd: string
@@ -782,6 +793,7 @@ export async function generateRecursiveManifests({
 
   const walk = async (workDir: SocketFactsWorkDir) => {
     const ctx: WalkContext = {
+      buildTimeout,
       context: { ...context, workDir },
       excludePaths,
       hints,
