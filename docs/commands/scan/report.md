@@ -35,9 +35,9 @@ or policy-level filtering is applied.
 
 ## Slack CI notifications
 
-The scan creation report flow can send an opt-in Slack summary after it evaluates
-the report. Store the webhook URL in your CI secret store and expose the JSON
-configuration only to trusted jobs:
+The scan creation and diff report flows can send an opt-in Slack summary after
+they evaluate the report. Store the webhook URL in your CI secret store and
+expose the JSON configuration only to trusted jobs:
 
 ```sh
 export SOCKET_SLACK_CONFIG_JSON='{"url":"https://hooks.slack.com/services/..."}'
@@ -90,16 +90,16 @@ printing the token or changing the scan decision.
 
 ## Jira CI tasks
 
-The scan creation report flow can create one Jira Task per report with findings.
-Reruns for the same repository, branch, pull request, and commit update the
-existing task. If CI cannot provide a commit SHA, reruns use the stable
-repository, branch, and pull request identity instead. Store the API token in
-your CI secret store and enable Jira only for trusted jobs:
+The scan creation and diff report flows can create one Jira Task per report with
+findings. Reruns for the same repository, branch, pull request, and commit
+update the existing task. If CI cannot provide a commit SHA, reruns use the
+stable repository, branch, and pull request identity instead. Store the API
+token in your CI secret store and enable Jira only for trusted jobs:
 
 ```sh
 export SOCKET_JIRA_ENABLED=true
 # Set SOCKET_JIRA_CONFIG_JSON from your CI secret store.
-socket ci
+socket scan create --report
 ```
 
 Store a JSON value like this in `SOCKET_JIRA_CONFIG_JSON`:
@@ -112,3 +112,19 @@ Store a JSON value like this in `SOCKET_JIRA_CONFIG_JSON`:
 email, an API token, and a Jira project key. Notifications include the Socket
 report link, package, alert, source, and manifest details. Jira lookup or
 delivery failures are reported as warnings and do not change the scan result.
+
+## Managed integrations and per-run notifications
+
+Socket managed organization notifications track alert lifecycle events such as
+alert creation, changes, and clearing. Managed Slack webhooks are sent
+immediately, managed email is batched, and managed Jira creates tickets for
+alert lifecycle changes. The CI notifications above instead summarize findings
+from an individual CLI scan report: Slack can send that run to incoming webhooks
+or bot channels, and Jira creates or updates one task for the repository,
+branch, pull request, and commit.
+
+These delivery paths can overlap. A default-branch CI scan may report a finding
+that also causes a managed alert notification. Enable the per-run settings only
+for CI jobs that need scan-level summaries, and configure the Jira and Slack
+credentials in trusted CI secret storage. Managed notification settings remain
+configured in Socket organization integrations.
