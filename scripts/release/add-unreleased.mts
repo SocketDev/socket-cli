@@ -66,12 +66,12 @@ export function parseArgs(
         const legacy = arg === '--replace'
         const prefix = legacy && value.startsWith('^') ? value.slice(1) : value
         if (!prefix.trim()) {
-          throw new Error(
-            `[add-unreleased] ${arg} needs nonblank text.`,
-          )
+          throw new Error(`[add-unreleased] ${arg} needs nonblank text.`)
         }
         if (legacy) {
-          warn?.('--replace is deprecated. Use --replace-prefix with literal text.')
+          warn?.(
+            '--replace is deprecated. Use --replace-prefix with literal text.',
+          )
         }
         replacePrefix = prefix
       } else if (arg === '--section') {

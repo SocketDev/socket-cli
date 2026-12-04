@@ -4,15 +4,17 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+
 import { SEA_VERSION } from '../../src/sea/version.mts'
-import { isMainModule } from '../lib/is-main-module.mts'
-import type { ScriptMeta } from '../lib/run-main.mts'
-import { runMain } from '../lib/run-main.mts'
-import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
 import {
   persistNativeSigningReceipt,
   prepareNativeTestBinary,
 } from '../lib/apple-signing.mts'
+import { isMainModule } from '../lib/is-main-module.mts'
+import { runMain } from '../lib/run-main.mts'
+import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
+
+import type { ScriptMeta } from '../lib/run-main.mts'
 import type { SpawnSyncOptions } from 'node:child_process'
 
 type NativeManifest = {
@@ -24,6 +26,11 @@ type NativeManifest = {
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const PACKAGE_PATH = path.join(ROOT, 'package.json')
+const DEFAULT_NATIVE_TESTS = [
+  'test/integration/src/commands/cli.native.test.mts',
+  'test/integration/src/commands/cli-behavior.native.test.mts',
+  'test/integration/src/commands/tui.native.test.mts',
+] as const
 type PackageMetadata = {
   name: string
   version: string
@@ -130,7 +137,7 @@ async function main(): Promise<number> {
     arg => arg !== '--build' && arg !== '--require-apple-signature',
   )
   if (vitestArgs.length === 0) {
-    vitestArgs.push('test/native')
+    vitestArgs.push(...DEFAULT_NATIVE_TESTS)
   }
   const updatesSnapshots = vitestArgs.some(
     arg => arg === '-u' || arg === '--update',
@@ -138,7 +145,10 @@ async function main(): Promise<number> {
   if (
     !updatesSnapshots &&
     vitestArgs.some(
-      arg => arg === 'test/native' || arg.endsWith('cli.native.test.mts'),
+      arg =>
+        DEFAULT_NATIVE_TESTS.includes(
+          arg as (typeof DEFAULT_NATIVE_TESTS)[number],
+        ) || arg.endsWith('cli.native.test.mts'),
     )
   ) {
     await assertSnapshotDependenciesCurrent()

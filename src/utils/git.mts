@@ -250,7 +250,7 @@ export async function gitCreateBranch(
   branch: string,
   cwd = process.cwd(),
 ): Promise<boolean> {
-  if (await gitLocalBranchExists(branch)) {
+  if (await gitLocalBranchExists(branch, cwd)) {
     return true
   }
   const stdioIgnoreOptions: SpawnOptions = {

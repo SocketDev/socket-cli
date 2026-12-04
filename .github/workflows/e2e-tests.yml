@@ -65,7 +65,7 @@ jobs:
         run: pnpm install --loglevel error
 
       - name: Build
-        run: pnpm run build
+        run: pnpm run build:dist:src
 
       - name: Run e2e tests
         env:

@@ -54,7 +54,7 @@ describe('native snapshot runner', () => {
   it('selects only the Coana help snapshots for a dependency refresh', () => {
     expect(dependencySnapshotArgs('coana')).toEqual([
       '--build',
-      'test/native/commands/cli.native.test.mts',
+      'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
       'captures native help for (fix|scan create|scan reach)',
       '--update',
@@ -64,7 +64,7 @@ describe('native snapshot runner', () => {
   it('selects patch help and version snapshots for a socket-patch refresh', () => {
     const patchArgs = [
       '--build',
-      'test/native/commands/cli.native.test.mts',
+      'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
       'captures bundled patch help for (apply|rollback|get|scan|list|remove|setup|repair)|captures bundled socket-patch version',
       '--update',
@@ -76,15 +76,15 @@ describe('native snapshot runner', () => {
   it('builds and runs only the native screenshot suites', () => {
     expect(nativeSnapshotArgs(false)).toEqual([
       '--build',
-      'test/native/commands/cli.native.test.mts',
-      'test/native/commands/cli-behavior.native.test.mts',
-      'test/native/commands/tui.native.test.mts',
+      'test/integration/src/commands/cli.native.test.mts',
+      'test/integration/src/commands/cli-behavior.native.test.mts',
+      'test/integration/src/commands/tui.native.test.mts',
     ])
     expect(nativeSnapshotArgs(true)).toEqual([
       '--build',
-      'test/native/commands/cli.native.test.mts',
-      'test/native/commands/cli-behavior.native.test.mts',
-      'test/native/commands/tui.native.test.mts',
+      'test/integration/src/commands/cli.native.test.mts',
+      'test/integration/src/commands/cli-behavior.native.test.mts',
+      'test/integration/src/commands/tui.native.test.mts',
       '--update',
     ])
   })
@@ -96,7 +96,7 @@ describe('native snapshot runner', () => {
       '--config',
       '.config/vitest.terminal.config.mts',
       'test/e2e/termless.test.mts',
-      'test/termless/utils/self-update.test.mts',
+      'test/e2e/src/utils/self-update.e2e.test.mts',
     ])
     expect(terminalSnapshotArgs(true)).toEqual([
       ...terminalSnapshotArgs(false),

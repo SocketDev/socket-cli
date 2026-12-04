@@ -17,8 +17,13 @@ import { escapeRegExp } from './escape-regexp.mts'
 import constants from '../constants.mts'
 
 export function tildify(cwd: string) {
-  return cwd.replace(
-    new RegExp(`^${escapeRegExp(constants.homePath)}(?:${path.sep}|$)`, 'i'),
-    '~/',
+  const homePrefix = new RegExp(
+    `^${escapeRegExp(constants.homePath)}(?:${escapeRegExp(path.sep)}|$)`,
+    'i',
   )
+  const match = homePrefix.exec(cwd)
+  if (!match) {
+    return cwd
+  }
+  return `~/${cwd.slice(match[0].length).split(path.sep).join('/')}`
 }

@@ -19,9 +19,9 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 const ARTIFACTS_ROOT = path.join(ROOT, 'build/native-test-artifacts')
 const LOCK_DIR = path.join(ARTIFACTS_ROOT, '.snapshot-run-lock')
 const SNAPSHOT_TESTS = [
-  'test/native/commands/cli.native.test.mts',
-  'test/native/commands/cli-behavior.native.test.mts',
-  'test/native/commands/tui.native.test.mts',
+  'test/integration/src/commands/cli.native.test.mts',
+  'test/integration/src/commands/cli-behavior.native.test.mts',
+  'test/integration/src/commands/tui.native.test.mts',
 ] as const
 
 export interface SnapshotOptions {
@@ -81,7 +81,7 @@ export function dependencySnapshotArgs(
     snapshotDependencies[normalizeSnapshotDependencyName(dependencyName)!]
   return [
     '--build',
-    'test/native/commands/cli.native.test.mts',
+    'test/integration/src/commands/cli.native.test.mts',
     '--testNamePattern',
     config.testNamePattern,
     '--update',
@@ -95,7 +95,7 @@ export function terminalSnapshotArgs(update: boolean): string[] {
     '--config',
     '.config/vitest.terminal.config.mts',
     'test/e2e/termless.test.mts',
-    'test/termless/utils/self-update.test.mts',
+    'test/e2e/src/utils/self-update.e2e.test.mts',
     ...(update ? ['--update'] : []),
   ]
 }

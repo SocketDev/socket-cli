@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url'
 
-import type { UserConfig } from 'vitest/config'
-
 import { resolveSnapshotPath } from './snapshot-path.mts'
+
+import type { UserConfig } from 'vitest/config'
 
 export default {
   root: fileURLToPath(new URL('../', import.meta.url)),
@@ -17,11 +17,11 @@ export default {
     // The integration files already execute complete CLI processes through
     // spawnSocketCli, which switches to the SEA binary in this lane.
     include: [
-      '**/*.native.test.mts',
-      '**/*.integration.test.mts',
-      'src/commands/cli.test.mts',
-      'src/commands/json/cmd-json.test.mts',
-      'src/commands/manifest/cmd-manifest-auto.test.mts',
+      'test/integration/**/*.native.test.mts',
+      'test/integration/**/*.integration.test.mts',
+      'test/integration/src/commands/cli.test.mts',
+      'test/integration/src/commands/json/cmd-json.test.mts',
+      'test/integration/src/commands/manifest/cmd-manifest-auto.test.mts',
     ],
     exclude: [
       '**/node_modules/**',

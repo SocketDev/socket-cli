@@ -309,8 +309,9 @@ export function overrideCachedConfig(jsonConfig: unknown): CResult<undefined> {
       logger.warn(
         'Note: The config override had both apiToken and apiKey. Using the apiToken value. Remove the apiKey to get rid of this message.',
       )
+    } else {
+      _cachedConfig['apiToken'] = _cachedConfig['apiKey']
     }
-    _cachedConfig['apiToken'] = _cachedConfig['apiKey']
     delete _cachedConfig['apiKey']
   }
 
