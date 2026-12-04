@@ -1,5 +1,9 @@
 import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
+import {
+  reportGitLabCommitStatusFailure,
+  withGitLabCommitStatus,
+} from './publish-gitlab-commit-status.mts'
 import { publishGitLabMergeRequestNotes } from './publish-gitlab-mr-notes.mts'
 import { publishPullRequestComments } from './publish-pr-comments.mts'
 import { selectBaselineScan } from './select-baseline-scan.mts'
@@ -18,6 +22,7 @@ import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
 
 export async function handleCi(autoManifest: boolean): Promise<void> {
+  const pullRequestContext = await detectCiPullRequestContext()
   debugFn('notice', 'Starting CI scan')
   debugDir('inspect', { autoManifest })
 
@@ -28,15 +33,52 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
     setCiExitCode('api', orgSlugCResult.code ?? 1)
     // Always assume json mode.
     logger.log(serializeResultJson(orgSlugCResult))
+    await reportGitLabCommitStatusFailure(
+      pullRequestContext,
+      'Socket API unavailable; scan did not complete',
+    )
     return
   }
 
   const orgSlug = orgSlugCResult.data
-  const pullRequestContext = await detectCiPullRequestContext()
-  const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
   const branchName = (await gitBranch(cwd)) || (await detectDefaultBranch(cwd))
   const repoName = await getRepoName(cwd)
+  await withGitLabCommitStatus(pullRequestContext, async onDiffOutcome => {
+    await runCiScan({
+      autoManifest,
+      branchName,
+      cwd,
+      onDiffOutcome,
+      orgSlug,
+      pullRequestContext,
+      repoName,
+    })
+  })
+}
+
+async function runCiScan({
+  autoManifest,
+  branchName,
+  cwd,
+  onDiffOutcome,
+  orgSlug,
+  pullRequestContext,
+  repoName,
+}: {
+  autoManifest: boolean
+  branchName: string
+  cwd: string
+  onDiffOutcome: (outcome: {
+    blocking: boolean
+    incomplete: boolean
+    reportUrl: string | null
+  }) => void
+  orgSlug: string
+  pullRequestContext: Awaited<ReturnType<typeof detectCiPullRequestContext>>
+  repoName: string
+}): Promise<void> {
+  const { number: pullRequest } = pullRequestContext
   let baselineScanId: string | undefined
 
   if (pullRequest) {
@@ -77,7 +119,8 @@ export async function handleCi(autoManifest: boolean): Promise<void> {
     pendingHead: true,
     pullRequest,
     baselineScanId,
-    onDiffReport: async diffScanId => {
+    onDiffReport: async (diffScanId, outcome) => {
+      onDiffOutcome(outcome)
       if (
         pullRequestContext.provider === 'gitlab' &&
         envAsBoolean(process.env['SOCKET_CLI_ENABLE_GITLAB_MR_NOTES'])

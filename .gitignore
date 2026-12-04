@@ -882,6 +882,12 @@
 !/src/utils/github-errors.test.mts
 !/src/utils/github.mts
 !/src/utils/gitlab.mts
+!/src/commands/ci/gitlab-commit-status-context.mts
+!/src/commands/ci/gitlab-commit-status-context.test.mts
+!/src/commands/ci/publish-gitlab-commit-status.mts
+!/src/commands/ci/publish-gitlab-commit-status.test.mts
+!/src/commands/scan/diff-scan-verdict.mts
+!/src/commands/scan/diff-scan-verdict.test.mts
 !/src/commands/ci/publish-gitlab-mr-notes.mts
 !/src/commands/ci/publish-gitlab-mr-notes.test.mts
 !/src/commands/ci/publish-pr-comments.mts
