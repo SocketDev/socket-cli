@@ -1,6 +1,9 @@
 # Socket CLI
 
 [![Socket Badge](https://socket.dev/api/badge/npm/package/socket)](https://socket.dev/npm/package/socket)
+<!-- coverage-badge:start -->
+[![Coverage](https://img.shields.io/badge/coverage-95%25-brightgreen)](https://github.com/SocketDev/socket-cli/actions)
+<!-- coverage-badge:end -->
 [![Follow @SocketSecurity](assets/fleet/badge-follow-x.svg)](https://twitter.com/SocketSecurity)
 [![Follow @socket.dev on Bluesky](assets/fleet/badge-follow-bluesky.svg)](https://bsky.app/profile/socket.dev)
 
@@ -176,6 +179,7 @@ Supports version 2 format with `projectIgnorePaths` for excluding files from rep
 - `SOCKET_CLI_ORG_SLUG` - Socket organization slug
 - `SOCKET_CLI_SOCKET_PATCH_PATH` - Path to an executable socket-patch binary for standalone builds
 - `SOCKET_CLI_VIEW_ALL_RISKS` - Show all npm/npx risks
+- `SOCKET_COANA_MIRROR_URL` - https mirror to download the reachability engine from
 
 ### See also
 

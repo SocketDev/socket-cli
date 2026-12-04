@@ -141,7 +141,6 @@ export async function validatePrivateVirtualStore(
 }
 
 export function createPrivatePnpmEnvironment(
-  workspace: string,
   source: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   const privateKeys = new Set([
@@ -158,9 +157,9 @@ export function createPrivatePnpmEnvironment(
   return {
     ...environment,
     npm_config_enable_global_virtual_store: 'false',
-    npm_config_virtual_store_dir: path.join(workspace, 'node_modules/.pnpm'),
+    npm_config_virtual_store_dir: 'node_modules/.pnpm',
     pnpm_config_enable_global_virtual_store: 'false',
-    pnpm_config_virtual_store_dir: path.join(workspace, 'node_modules/.pnpm'),
+    pnpm_config_virtual_store_dir: 'node_modules/.pnpm',
   }
 }
 
@@ -341,7 +340,7 @@ async function main(): Promise<void> {
   )
   const workspace = path.join(temporary, 'workspace')
   const stagedOutput = path.join(temporary, 'artifacts')
-  const privateEnv = createPrivatePnpmEnvironment(workspace, process.env)
+  const privateEnv = createPrivatePnpmEnvironment(process.env)
   await fs.mkdir(stagedOutput)
   try {
     await copyTrackedSource(workspace)

@@ -227,6 +227,15 @@ module.exports = [
             'src/*/*/*.test.mts',
             // Allow paths like src/commands/manifest/bazel/*.test.mts.
             'src/*/*/*/*.test.mts',
+            // Allow scenario tests mirrored across test/unit, test/e2e, and
+            // test/integration, including deeper source and script paths.
+            'test/*/*.test.mts',
+            'test/*/*/*.test.mts',
+            'test/*/*/*/*.test.mts',
+            'test/*/*/*/*/*.test.mts',
+            'test/*/*/*/*/*/*.test.mts',
+            'test/*/*/*/*/*/*/*.test.mts',
+            'test/*/*/*/*/*/*/*/*.test.mts',
             'test/patches/*.test.mts',
             'test/unit/*.test.mts',
             'test/*.mts',

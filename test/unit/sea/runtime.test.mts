@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -25,11 +27,13 @@ import {
   SEA_CAPABILITIES_PATH,
   SEA_RESOURCES_DIRECTORY,
 } from '../../../src/sea/paths/archive.mts'
+import { SEA_COANA_CACHE_PATH } from '../../../src/sea/paths/coana-cache.mts'
 import { seaNativeToolPaths } from '../../../src/sea/paths/native-tools.mts'
 import {
   assertEmbeddedToolAvailable,
   cleanupBundledTool,
   getBundledTool,
+  getEmbeddedVfsPath,
   runEmbeddedJsTool,
 } from '../../../src/sea/runtime.mts'
 
@@ -106,6 +110,140 @@ describe('embedded SEA tool capabilities', () => {
       unavailable: [],
     })
     expect(() => assertEmbeddedToolAvailable('cdxgen')).not.toThrow()
+  })
+
+  it('resolves paths within the VFS and rejects paths escaping the archive root', async () => {
+    await setup()
+    expect(getEmbeddedVfsPath('dist/socket.js')).toBe(
+      path.join(root!, 'dist/socket.js'),
+    )
+    expect(() => getEmbeddedVfsPath('../outside')).toThrow(
+      'outside the archive root',
+    )
+  })
+
+  it('runs an allowlisted Worker with isolated env, piped input, and captured output', async () => {
+    await setup()
+    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
+    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
+    await fs.writeFile(entrypoint, '')
+    let workerInput = ''
+    mockWorker.mockImplementation(function (filename, options) {
+      const worker = new EventEmitter() as EventEmitter & {
+        stdin: PassThrough
+        stdout: PassThrough
+        stderr: PassThrough
+        terminate: () => Promise<number>
+      }
+      worker.stdin = new PassThrough()
+      worker.stdout = new PassThrough()
+      worker.stderr = new PassThrough()
+      worker.stdin.on('data', chunk => {
+        workerInput += chunk.toString()
+      })
+      worker.terminate = vi.fn(async () => 1)
+      expect(filename).toBe(entrypoint)
+      expect(options).toMatchObject({
+        argv: ['--version'],
+        env: { INCLUDED: 'yes' },
+        execArgv: [],
+        workerData: { socketIpc: { source: 'coverage-test' } },
+      })
+      setImmediate(() => {
+        worker.stdout.end('uv stdout')
+        worker.stderr.end('uv stderr')
+        worker.emit('exit', 0)
+      })
+      return worker
+    })
+
+    const result = await runEmbeddedJsTool('coana-cache', ['--version'], {
+      env: { INCLUDED: 'yes', OMITTED: undefined },
+      inheritEnv: false,
+      ipc: { source: 'coverage-test' },
+      stdio: 'pipe',
+      stdin: 'input bytes',
+    })
+
+    expect(result).toEqual({
+      code: 0,
+      signal: null,
+      stdout: 'uv stdout',
+      stderr: 'uv stderr',
+    })
+    expect(workerInput).toBe('input bytes')
+    expect(mockWorker).toHaveBeenCalledOnce()
+  })
+
+  it('rejects unallowlisted tools, missing VFS entrypoints, and unsupported stdio', async () => {
+    await setup()
+    await expect(runEmbeddedJsTool('npm', [])).rejects.toThrow(
+      'not allowlisted',
+    )
+    await expect(runEmbeddedJsTool('coana-cache', [])).rejects.toThrow(
+      'entrypoint is not bundled',
+    )
+    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
+    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
+    await fs.writeFile(entrypoint, '')
+    await expect(
+      runEmbeddedJsTool('coana-cache', [], { stdio: 'ipc' as never }),
+    ).rejects.toThrow('supports only inherit, ignore, or pipe')
+    expect(mockWorker).not.toHaveBeenCalled()
+  })
+
+  it('rejects a different worker cwd and returns early for an already-aborted signal', async () => {
+    await setup()
+    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
+    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
+    await fs.writeFile(entrypoint, '')
+    await expect(
+      runEmbeddedJsTool('coana-cache', [], { cwd: path.dirname(root!) }),
+    ).rejects.toThrow('cannot change cwd')
+
+    const controller = new AbortController()
+    controller.abort(Object.assign(new Error('cancelled'), { code: 'SIGTERM' }))
+    await expect(
+      runEmbeddedJsTool('coana-cache', [], { signal: controller.signal }),
+    ).resolves.toEqual({ code: null, signal: 'SIGTERM', cancelled: true })
+    expect(mockWorker).not.toHaveBeenCalled()
+  })
+
+  it('terminates an active Worker and reports a supported abort signal', async () => {
+    await setup()
+    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
+    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
+    await fs.writeFile(entrypoint, '')
+    const worker = new EventEmitter() as EventEmitter & {
+      stdin: PassThrough
+      stdout: PassThrough
+      stderr: PassThrough
+      terminate: () => Promise<number>
+    }
+    worker.stdin = new PassThrough()
+    worker.stdout = new PassThrough()
+    worker.stderr = new PassThrough()
+    worker.terminate = vi.fn(async () => {
+      setImmediate(() => worker.emit('exit', 1))
+      return 1
+    })
+    mockWorker.mockImplementation(function () {
+      return worker
+    })
+    const controller = new AbortController()
+
+    const pending = runEmbeddedJsTool('coana-cache', [], {
+      signal: controller.signal,
+      stdio: 'ignore',
+    })
+    controller.abort(Object.assign(new Error('cancelled'), { code: 'SIGTERM' }))
+
+    await expect(pending).resolves.toEqual({
+      code: null,
+      signal: 'SIGTERM',
+      cancelled: true,
+    })
+    expect(worker.terminate).toHaveBeenCalledOnce()
   })
 
   it.each(['node', 'uv', 'socket-patch'] as const)(

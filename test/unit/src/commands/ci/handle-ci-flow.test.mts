@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  detectCiPullRequestContext: vi.fn(),
+  getDefaultOrgSlug: vi.fn(),
+  handleCreateNewScan: vi.fn(),
+  publishPullRequestComments: vi.fn(),
+  publishGitLabMergeRequestNotes: vi.fn(),
+  selectBaselineScan: vi.fn(),
+  setCiExitCode: vi.fn(),
+  loggerLog: vi.fn(),
+  debugDir: vi.fn(),
+  debugFn: vi.fn(),
+  gitBranch: vi.fn(),
+  detectDefaultBranch: vi.fn(),
+  getRepoName: vi.fn(),
+  envAsBoolean: vi.fn((value: string | undefined) => value === 'true'),
+  serializeResultJson: vi.fn((value: unknown) => JSON.stringify(value)),
+  constants: {
+    ENV: {
+      GITHUB_REPOSITORY: 'SocketDev/socket-cli',
+      GITHUB_SERVER_URL: 'https://github.com',
+      SOCKET_CLI_GITHUB_TOKEN: '',
+    },
+    REPORT_LEVEL_ERROR: 'error',
+  },
+}))
+
+vi.mock(
+  '../../../../../src/commands/ci/detect-ci-pull-request-context.mts',
+  () => ({
+    detectCiPullRequestContext: mocks.detectCiPullRequestContext,
+  }),
+)
+vi.mock('../../../../../src/commands/ci/fetch-default-org-slug.mts', () => ({
+  getDefaultOrgSlug: mocks.getDefaultOrgSlug,
+}))
+vi.mock('../../../../../src/commands/ci/publish-pr-comments.mts', () => ({
+  publishPullRequestComments: mocks.publishPullRequestComments,
+}))
+vi.mock('../../../../../src/commands/ci/publish-gitlab-mr-notes.mts', () => ({
+  publishGitLabMergeRequestNotes: mocks.publishGitLabMergeRequestNotes,
+}))
+vi.mock('../../../../../src/commands/ci/select-baseline-scan.mts', () => ({
+  selectBaselineScan: mocks.selectBaselineScan,
+}))
+vi.mock('../../../../../src/commands/scan/handle-create-new-scan.mts', () => ({
+  handleCreateNewScan: mocks.handleCreateNewScan,
+}))
+vi.mock('../../../../../src/constants.mts', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../../../../src/constants.mts')>()
+  return {
+    ...actual,
+    default: new Proxy(actual.default, {
+      get(target, key) {
+        return key === 'ENV' ? mocks.constants.ENV : Reflect.get(target, key)
+      },
+    }),
+  }
+})
+vi.mock(
+  '../../../../../src/commands/scan/fetch-supported-scan-file-names.mts',
+  () => ({
+    fetchSupportedScanFileNames: async () => ({
+      ok: false,
+      message: 'unavailable',
+    }),
+  }),
+)
+vi.mock('../../../../../src/utils/ci-exit-code.mts', () => ({
+  setCiExitCode: mocks.setCiExitCode,
+}))
+vi.mock('../../../../../src/utils/debug.mts', () => ({
+  debugDir: mocks.debugDir,
+  debugFn: mocks.debugFn,
+}))
+vi.mock('../../../../../src/utils/env.mts', () => ({
+  envAsBoolean: mocks.envAsBoolean,
+}))
+vi.mock('../../../../../src/utils/git.mts', () => ({
+  detectDefaultBranch: mocks.detectDefaultBranch,
+  getRepoName: mocks.getRepoName,
+  gitBranch: mocks.gitBranch,
+}))
+vi.mock('../../../../../src/utils/logger.mts', () => ({
+  logger: { log: mocks.loggerLog },
+}))
+vi.mock('../../../../../src/utils/serialize-result-json.mts', () => ({
+  serializeResultJson: mocks.serializeResultJson,
+}))
+
+import { handleCi } from '../../../../../src/commands/ci/handle-ci.mts'
+
+const cleanOutcome = { blocking: false, incomplete: false, reportUrl: null }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  process.exitCode = 0
+  mocks.constants.ENV.GITHUB_REPOSITORY = 'SocketDev/socket-cli'
+  mocks.constants.ENV.GITHUB_SERVER_URL = 'https://github.com'
+  mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = ''
+  mocks.getDefaultOrgSlug.mockResolvedValue({ ok: true, data: 'socket' })
+  mocks.detectCiPullRequestContext.mockResolvedValue({ number: 0 })
+  mocks.gitBranch.mockResolvedValue('feature/test')
+  mocks.getRepoName.mockResolvedValue('socket-cli')
+  mocks.selectBaselineScan.mockResolvedValue({ ok: true, data: { id: 'base' } })
+  mocks.handleCreateNewScan.mockResolvedValue(undefined)
+  mocks.publishPullRequestComments.mockResolvedValue(undefined)
+})
+
+async function reportDiff() {
+  await handleCi(true)
+  await mocks.handleCreateNewScan.mock.calls[0]![0].onDiffReport(
+    'diff-17',
+    cleanOutcome,
+  )
+}
+
+describe('CI scan orchestration', () => {
+  it('returns a Python-compatible usage error on a branch pipeline', async () => {
+    await handleCi(true, true)
+    expect(mocks.setCiExitCode).toHaveBeenCalledWith('usage')
+    expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
+      comparison_status: 'unsupported',
+      error: { message: expect.stringContaining('pull request comparison') },
+    })
+    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('reports an organization lookup failure and stops before scanning', async () => {
+    const failure = {
+      ok: false,
+      code: 403,
+      message: 'organization access denied',
+    }
+    mocks.getDefaultOrgSlug.mockResolvedValue(failure)
+
+    await handleCi(true)
+
+    expect(mocks.setCiExitCode).toHaveBeenCalledWith('api', 403)
+    expect(mocks.loggerLog).toHaveBeenCalledWith(JSON.stringify(failure))
+    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('returns the baseline lookup failure without creating the PR scan', async () => {
+    const failure = { ok: false, code: 404, message: 'baseline scan missing' }
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      baseBranch: 'main',
+      baseCommitHash: 'abc123',
+      provider: 'github',
+    })
+    mocks.selectBaselineScan.mockResolvedValue(failure)
+
+    await handleCi(false)
+
+    expect(process.exitCode).toBe(404)
+    expect(mocks.loggerLog).toHaveBeenCalledWith(JSON.stringify(failure))
+    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('selects a PR baseline and publishes comments only after a GitHub diff scan', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      baseBranch: 'main',
+      baseCommitHash: 'abc123',
+      provider: 'github',
+    })
+    mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = 'test-token'
+    const previousOverviewSetting =
+      process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT']
+    process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'] = 'true'
+
+    try {
+      await handleCi(false)
+      const scanOptions = mocks.handleCreateNewScan.mock.calls[0]?.[0]
+
+      expect(mocks.selectBaselineScan).toHaveBeenCalledWith({
+        branch: 'main',
+        commitHash: 'abc123',
+        orgSlug: 'socket',
+        repo: 'socket-cli',
+      })
+      expect(scanOptions).toMatchObject({
+        baselineScanId: 'base',
+        branchName: 'feature/test',
+        pendingHead: true,
+        pullRequest: 42,
+      })
+      await scanOptions.onDiffReport('diff-123', cleanOutcome)
+      expect(mocks.publishPullRequestComments).toHaveBeenCalledWith(
+        expect.objectContaining({
+          diffScanId: 'diff-123',
+          disableOverview: true,
+          orgSlug: 'socket',
+          owner: 'SocketDev',
+          pullRequest: 42,
+          repo: 'socket-cli',
+        }),
+      )
+    } finally {
+      if (previousOverviewSetting === undefined) {
+        delete process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT']
+      } else {
+        process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'] =
+          previousOverviewSetting
+      }
+    }
+  })
+
+  it('continues the scan when publishing the GitHub comments fails', async () => {
+    const stderr = vi
+      .spyOn(process.stderr, 'write')
+      .mockImplementation((() => true) as typeof process.stderr.write)
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 7,
+      provider: 'github',
+    })
+    mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = 'test-token'
+    mocks.publishPullRequestComments.mockRejectedValue(new Error('API denied'))
+
+    try {
+      await handleCi(false)
+      const scanOptions = mocks.handleCreateNewScan.mock.calls[0]?.[0]
+      await scanOptions.onDiffReport('diff-456', cleanOutcome)
+
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining('Socket could not publish the scan comments'),
+      )
+    } finally {
+      stderr.mockRestore()
+    }
+  })
+
+  describe('GitLab merge request notes', () => {
+    beforeEach(() => {
+      mocks.detectCiPullRequestContext.mockResolvedValue({
+        provider: 'gitlab',
+        number: 17,
+      })
+      vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MR_NOTES', 'true')
+      vi.stubEnv('CI_MERGE_REQUEST_PROJECT_ID', '123')
+      vi.stubEnv(
+        'CI_MERGE_REQUEST_PROJECT_URL',
+        'https://gitlab.example/target/repo',
+      )
+      vi.stubEnv('CI_SERVER_URL', 'https://gitlab.example')
+    })
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('publishes the diff to the target project for a fork merge request', async () => {
+      vi.stubEnv('CI_PROJECT_ID', '456')
+      await reportDiff()
+      expect(mocks.publishGitLabMergeRequestNotes).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: '123',
+          projectUrl: 'https://gitlab.example/target/repo',
+          serverUrl: 'https://gitlab.example',
+          mergeRequestIid: 17,
+          orgSlug: 'socket',
+          diffScanId: 'diff-17',
+        }),
+      )
+    })
+
+    it.each(['missing metadata', 'publication error'])(
+      'reports %s without failing the scan',
+      async scenario => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+          if (scenario === 'missing metadata') {
+            vi.stubEnv('CI_MERGE_REQUEST_PROJECT_ID', undefined)
+          } else {
+            mocks.publishGitLabMergeRequestNotes.mockRejectedValueOnce(
+              new Error('not authorized'),
+            )
+          }
+          await reportDiff()
+          expect(error.mock.calls.flat().join(' ')).toContain(
+            scenario === 'missing metadata'
+              ? 'missing target project metadata'
+              : 'not authorized',
+          )
+        } finally {
+          error.mockRestore()
+        }
+      },
+    )
+  })
+})

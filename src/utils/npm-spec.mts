@@ -22,10 +22,11 @@
  */
 
 import npmPackageArg from 'npm-package-arg'
-import type { AliasResult } from 'npm-package-arg'
 
 import { NPM } from '../constants.mts'
 import { createPurlObject } from './purl.mts'
+
+import type { AliasResult } from 'npm-package-arg'
 
 // @ts-expect-error - Result is re-exported below.
 import type { Result } from 'npm-package-arg'
@@ -125,10 +126,15 @@ export function safeParseNpmSpec(
   } else if (
     spec.type === 'git' ||
     spec.type === 'remote' ||
-    spec.type === 'file'
+    spec.type === 'file' ||
+    spec.type === 'directory'
   ) {
     // For non-registry specs, use rawSpec if different from name.
-    if (spec.rawSpec && spec.rawSpec !== spec.name) {
+    if (
+      spec.type !== 'directory' &&
+      spec.rawSpec &&
+      spec.rawSpec !== spec.name
+    ) {
       version = spec.rawSpec
     }
   }

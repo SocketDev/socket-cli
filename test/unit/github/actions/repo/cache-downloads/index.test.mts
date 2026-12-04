@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+
+import { restoreCache } from '@actions/cache'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@actions/cache', () => ({
   restoreCache: vi.fn(),
@@ -7,6 +11,7 @@ vi.mock('@actions/cache', () => ({
 }))
 
 import {
+  main,
   resolveBlobPath,
   runCacheAction,
   seaDownloadBlobPath,
@@ -22,6 +27,29 @@ afterEach(() => {
 })
 
 describe('SEA download cache action', () => {
+  it('reads workflow inputs and appends the exact-key result to GITHUB_OUTPUT', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'sea-cache-action-'))
+    const output = path.join(directory, 'output')
+    vi.stubEnv('GITHUB_OUTPUT', output)
+    vi.stubEnv('INPUT_MODE', 'restore')
+    vi.stubEnv('INPUT_KEY', 'build-key')
+    vi.stubEnv('INPUT_PATH', seaDownloadBlobPath())
+    vi.stubEnv('INPUT_RESTORE-KEYS', ' prefix-a  \r\n\r\n prefix-b\n')
+    vi.stubEnv('ACTIONS_CACHE_MODE', 'read')
+    vi.mocked(restoreCache).mockResolvedValueOnce('build-key')
+    try {
+      await main()
+      expect(restoreCache).toHaveBeenCalledWith(
+        [seaDownloadBlobPath()],
+        'build-key',
+        ['prefix-a', 'prefix-b'],
+      )
+      expect(await readFile(output, 'utf8')).toBe('cache-hit=true\n')
+    } finally {
+      await rm(directory, { force: true, recursive: true })
+    }
+  })
+
   it('limits the cache path to content-addressed blobs', () => {
     const home = path.join(path.parse(process.cwd()).root, 'home', 'runner')
     const blobs = path.join(

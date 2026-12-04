@@ -37,6 +37,8 @@
 !/patches/
 !/scripts/
 !/scripts/build-package-matrix.mts
+!/scripts/coverage-focused.mts
+!/scripts/estimate-coverage.mts
 !/scripts/babel/
 !/scripts/ci/
 !/scripts/lib/
@@ -369,7 +371,6 @@
 !/src/commands/ci/fetch-default-org-slug.test.mts
 !/src/commands/ci/handle-ci.mts
 !/src/commands/ci/handle-ci.test.mts
-!/src/commands/ci/handle-ci-skip.test.mts
 !/src/commands/ci/detect-ci-pull-request-context.test.mts
 !/src/commands/ci/select-baseline-scan.mts
 !/src/commands/ci/select-baseline-scan.test.mts
@@ -715,7 +716,6 @@
 !/src/commands/scan/output-delete-scan.mts
 !/src/commands/scan/output-diff-scan.mts
 !/src/commands/scan/python-diff-json.mts
-!/src/commands/scan/python-diff-json.test.mts
 !/src/commands/scan/output-diff-scan.test.mts
 !/src/commands/scan/output-list-scans.mts
 !/src/commands/scan/output-scan-config-result.mts
@@ -862,6 +862,7 @@
 !/src/utils/config.test.mts
 !/src/utils/cve-to-ghsa.mts
 !/src/utils/debug.mts
+!/src/utils/debug.test.mts
 !/src/utils/determine-org-slug.mts
 !/src/utils/dlx-detection.mts
 !/src/utils/dlx.mts
@@ -886,17 +887,12 @@
 !/src/utils/github.mts
 !/src/utils/gitlab.mts
 !/src/commands/ci/gitlab-commit-status-context.mts
-!/src/commands/ci/gitlab-commit-status-context.test.mts
 !/src/commands/ci/publish-gitlab-commit-status.mts
-!/src/commands/ci/publish-gitlab-commit-status.test.mts
 !/src/commands/scan/diff-scan-verdict.mts
-!/src/commands/scan/diff-scan-verdict.test.mts
 !/src/commands/ci/publish-gitlab-mr-notes.mts
-!/src/commands/ci/publish-gitlab-mr-notes.test.mts
 !/src/commands/ci/publish-pr-comments.mts
 !/src/commands/ci/publish-pr-comments.test.mts
 !/src/commands/ci/skip-unchanged-manifests.mts
-!/src/commands/ci/skip-unchanged-manifests.test.mts
 !/src/utils/glob-content-dedup.test.mts
 !/src/utils/glob.mts
 !/src/utils/glob.test.mts
@@ -983,6 +979,7 @@
 /coverage/
 /coverage-e2e/
 /coverage-unit/
+/coverage-granular/
 /external/
 **/.cache/
 **/dist/

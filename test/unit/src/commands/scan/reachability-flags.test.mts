@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  MANIFEST_BUILD_TIMEOUT_KEY,
+  buildTimeoutFlags,
+  parseBuildTimeout,
+  parseDynamicSbomInferenceFlags,
+} from '../../../../../src/commands/scan/reachability-flags.mts'
+
+const DSI_FLAG = '--dynamic-sbom-inference-build-timeout'
+
+const DEFAULTS = {
+  buildTimeout: { flag: DSI_FLAG, source: 'default' },
+  ignoreUnresolved: undefined,
+  purlTypes: ['maven', 'nuget'],
+}
+
+const EXPECTED_FORMAT =
+  'Expected a whole number of seconds (e.g. 1800), optionally followed by s, m or h.'
+
+describe('parseDynamicSbomInferenceFlags', () => {
+  it.for([
+    { name: 'off', flags: {}, expected: undefined },
+    {
+      name: 'every ecosystem by default',
+      flags: { dynamicSbomInference: true },
+      expected: DEFAULTS,
+    },
+    {
+      name: 'one ecosystem, deduplicated',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceEcosystems: ['NuGet,nuget'],
+      },
+      expected: { ...DEFAULTS, purlTypes: ['nuget'] },
+    },
+    {
+      name: 'ecosystems across flags',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceEcosystems: ['maven', 'Maven,NUGET'],
+      },
+      expected: DEFAULTS,
+    },
+    {
+      name: 'ignoring unresolved dependencies',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceIgnoreUnresolved: true,
+      },
+      expected: { ...DEFAULTS, ignoreUnresolved: true },
+    },
+    {
+      name: 'failing on unresolved dependencies',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceIgnoreUnresolved: false,
+      },
+      expected: { ...DEFAULTS, ignoreUnresolved: false },
+    },
+    {
+      name: 'a build timeout',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceBuildTimeout: '900',
+      },
+      expected: {
+        ...DEFAULTS,
+        buildTimeout: { flag: DSI_FLAG, seconds: 900, source: 'flag' },
+      },
+    },
+    {
+      name: 'no build timeout',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceBuildTimeout: '0',
+      },
+      expected: { ...DEFAULTS, buildTimeout: undefined },
+    },
+  ])('reads $name', ({ expected, flags }) => {
+    expect(parseDynamicSbomInferenceFlags(flags)).toEqual(expected)
+  })
+
+  it.for([
+    {
+      name: 'ecosystems without --dynamic-sbom-inference',
+      flags: { dynamicSbomInferenceEcosystems: ['maven'] },
+      error:
+        '--dynamic-sbom-inference-ecosystems requires --dynamic-sbom-inference',
+    },
+    {
+      name: 'ignoring unresolved dependencies without --dynamic-sbom-inference',
+      flags: { dynamicSbomInferenceIgnoreUnresolved: true },
+      error:
+        '--dynamic-sbom-inference-ignore-unresolved requires --dynamic-sbom-inference',
+    },
+    {
+      name: 'failing on unresolved dependencies without --dynamic-sbom-inference',
+      flags: { dynamicSbomInferenceIgnoreUnresolved: false },
+      error:
+        '--dynamic-sbom-inference-ignore-unresolved requires --dynamic-sbom-inference',
+    },
+    {
+      name: 'a build timeout without --dynamic-sbom-inference',
+      flags: { dynamicSbomInferenceBuildTimeout: '0' },
+      error: `${DSI_FLAG} requires --dynamic-sbom-inference`,
+    },
+    {
+      name: 'an unknown ecosystem',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceEcosystems: ['maven,npm'],
+      },
+      error: 'Invalid ecosystem: "npm". Valid values are: maven and nuget',
+    },
+    {
+      name: 'a build timeout that is no whole number',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceBuildTimeout: '1.5',
+      },
+      error: `Invalid ${DSI_FLAG} value "1.5". ${EXPECTED_FORMAT}`,
+    },
+  ])('rejects $name', ({ error, flags }) => {
+    expect(() => parseDynamicSbomInferenceFlags(flags)).toThrow(error)
+  })
+})
+
+function parse(value: string | undefined) {
+  return parseBuildTimeout(
+    { [MANIFEST_BUILD_TIMEOUT_KEY]: value },
+    MANIFEST_BUILD_TIMEOUT_KEY,
+  )
+}
+
+describe('parseBuildTimeout', () => {
+  // As Coana's parseAnalysisTimeoutSeconds reads --analysis-timeout.
+  it.for([
+    {
+      name: 'the default when unset',
+      value: undefined,
+      expected: { flag: '--build-timeout', source: 'default' },
+    },
+    { name: 'a bare number as seconds', value: '600', expected: 600 },
+    { name: 'seconds', value: '90s', expected: 90 },
+    { name: 'minutes', value: '10m', expected: 600 },
+    { name: 'hours', value: '2h', expected: 7200 },
+    { name: 'a unit in capitals', value: '10M', expected: 600 },
+    { name: 'surrounding whitespace', value: ' 300 ', expected: 300 },
+    { name: 'none for 0', value: '0', expected: undefined },
+    { name: 'none for 0 with a unit', value: '0h', expected: undefined },
+  ])('reads $name', ({ expected, value }) => {
+    expect(parse(value)).toEqual(
+      typeof expected === 'number'
+        ? { flag: '--build-timeout', seconds: expected, source: 'flag' }
+        : expected,
+    )
+  })
+
+  it.for(['', '-5', '10ms', '1.5h', 'abc', 'm'])('rejects %j', value => {
+    expect(() => parse(value)).toThrow(
+      `Invalid --build-timeout value "${value}". ${EXPECTED_FORMAT}`,
+    )
+  })
+
+  it('rejects a number too large to send', () => {
+    const value = '9'.repeat(400)
+    expect(() => parse(value)).toThrow(
+      `--build-timeout value "${value}" is too large.`,
+    )
+  })
+
+  it('describes the flag in plain seconds', () => {
+    expect(buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY)).toEqual({
+      buildTimeout: {
+        type: 'string',
+        description:
+          'Set the timeout for each build root\'s build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 on a reachability scan of a root whose socket.json sets reachability.build to "compile".',
+      },
+    })
+  })
+})

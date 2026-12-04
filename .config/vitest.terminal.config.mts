@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url'
 
-import type { UserConfig } from 'vitest/config'
-
 import { resolveSnapshotPath } from './snapshot-path.mts'
+
+import type { UserConfig } from 'vitest/config'
 
 export default {
   root: fileURLToPath(new URL('../', import.meta.url)),
@@ -15,7 +15,7 @@ export default {
       : {},
     include: [
       'test/e2e/termless.test.mts',
-      'test/termless/**/*.test.mts',
+      'test/e2e/src/utils/self-update.e2e.test.mts',
       'test/unit/lib/native/cli-harness.test.mts',
       'test/unit/lib/terminal/output.test.mts',
       'test/unit/lib/termless/animation.test.mts',

@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url'
 
-import type { UserConfig } from 'vitest/config'
-
 import { resolveSnapshotPath } from './snapshot-path.mts'
+
+import type { UserConfig } from 'vitest/config'
 
 export default {
   root: fileURLToPath(new URL('../', import.meta.url)),
@@ -14,7 +14,7 @@ export default {
     // Serialize test files to prevent concurrent npx --force invocations
     // from racing on the npm _npx cache directory.
     fileParallelism: false,
-    include: ['**/*.e2e.test.mts'],
+    include: ['test/e2e/**/*.e2e.test.mts'],
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
@@ -23,6 +23,8 @@ export default {
       '**/.{idea,git,cache,output,temp}/**',
     ],
     coverage: {
+      reportsDirectory: 'coverage-e2e',
+      include: ['src/**/*.mts'],
       exclude: [
         '**/{eslint,vitest}.config.*',
         '**/node_modules/**',
@@ -34,6 +36,7 @@ export default {
         'scripts/**',
         'src/**/types.mts',
         'test/**',
+        '**/*.test.mts',
       ],
     },
   },

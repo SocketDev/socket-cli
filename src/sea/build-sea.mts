@@ -8,6 +8,8 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 
+import { errorMessage } from '../utils/errors.mts'
+import { quotePowerShell } from '../utils/quote-powershell.mts'
 import { acquireBuildLock } from './build/lock.mts'
 import { publishArtifactPair } from './build/publish.mts'
 import { smokeTestSea } from './build/smoke-test.mts'
@@ -31,8 +33,6 @@ import { stageSynp } from './stage/synp.mts'
 import { stageUv } from './stage/uv.mts'
 import { SEA_VERSION } from './version.mts'
 import { digestVfs } from './vfs-digest.mts'
-import { errorMessage } from '../utils/errors.mts'
-import { quotePowerShell } from '../utils/quote-powershell.mts'
 
 const SEA_DIRECTORY = path.dirname(fileURLToPath(import.meta.url))
 const REPOSITORY_ROOT = path.resolve(SEA_DIRECTORY, '../..')
@@ -80,7 +80,8 @@ async function digestFile(filename: string): Promise<string> {
   return sha256(await fs.readFile(filename))
 }
 
-async function stageNodeRuntime(
+/** @internal Exposed for focused Node payload staging tests. */
+export async function stageNodeRuntime(
   stage: string,
   platform: string,
   executable: string,
@@ -95,7 +96,8 @@ async function stageNodeRuntime(
   return { file: paths.binary, sha256, size }
 }
 
-async function digestTree(directory: string): Promise<string> {
+/** @internal Exposed for focused deterministic payload hashing tests. */
+export async function digestTree(directory: string): Promise<string> {
   const entries: Array<{
     path: string
     type: 'file' | 'symlink'
@@ -140,7 +142,8 @@ async function digestTree(directory: string): Promise<string> {
   return sha256(Buffer.from(JSON.stringify(entries)))
 }
 
-async function listThirdPartyArtifacts(
+/** @internal Exposed for focused notice inventory tests. */
+export async function listThirdPartyArtifacts(
   directory: string,
   vfsPrefix: string,
 ): Promise<{
@@ -178,7 +181,10 @@ async function listThirdPartyArtifacts(
   return { inventories, documents }
 }
 
-async function normalizeTreeTimestamps(directory: string): Promise<void> {
+/** @internal Exposed for reproducible payload timestamp tests. */
+export async function normalizeTreeTimestamps(
+  directory: string,
+): Promise<void> {
   const fixedTimestamp = Date.UTC(1980, 0, 1) / 1000
   const visit = async (current: string): Promise<void> => {
     const names = (await fs.readdir(current)).sort()
@@ -230,7 +236,8 @@ export function findNodeArchiveSha256(
 
 export { findLockedPackageIntegrity } from './pnpm-lock.mts'
 
-function readTarEntries(
+/** @internal Exposed for focused socket-patch archive validation tests. */
+export function readTarEntries(
   archive: Buffer,
   binaryEntry: string,
 ): Map<string, Buffer> {
@@ -297,7 +304,8 @@ function readTarEntries(
   return files
 }
 
-function validateNativeBinary(
+/** @internal Exposed for focused native binary validation tests. */
+export function validateNativeBinary(
   bytes: Buffer,
   platform: string,
   arch: string,
@@ -336,21 +344,25 @@ function validateNativeBinary(
   }
 }
 
-async function stageSocketPatch(
+export async function stageSocketPatch(
   target: readonly [string, string, string],
   stage: string,
   version: string,
   parentLicense: string,
+  options: StageSocketPatchOptions = {},
 ): Promise<
   | { packageName: string; integrity: string; digest: string; license: string }
   | undefined
 > {
   const [platform, arch] = target
   const packageName = getSocketPatchPackageName(platform, arch, {
-    libc: platform === 'linux' ? detectLinuxLibc() : undefined,
+    libc:
+      platform === 'linux' ? (options.libc ?? detectLinuxLibc()) : undefined,
   })
+  const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
+  const seaDirectory = options.seaDirectory ?? SEA_DIRECTORY
   const lock = await fs.readFile(
-    path.join(REPOSITORY_ROOT, 'pnpm-lock.yaml'),
+    path.join(repositoryRoot, 'pnpm-lock.yaml'),
     'utf8',
   )
   const integrity = findLockedPackageIntegrity(lock, packageName, version)
@@ -364,7 +376,7 @@ async function stageSocketPatch(
       `${packageName}@${version} has an invalid sha512 lockfile integrity value`,
     )
   }
-  const tarball = await cachedDownload(
+  const tarball = await (options.cachedDownload ?? cachedDownload)(
     url,
     {
       algorithm: 'sha512',
@@ -372,7 +384,7 @@ async function stageSocketPatch(
       maxBytes: MAX_PINNED_ARCHIVE_BYTES,
     },
     () =>
-      downloadBytes(url, {
+      (options.download ?? downloadBytes)(url, {
         maxBytes: MAX_PINNED_ARCHIVE_BYTES,
       }),
   )
@@ -412,7 +424,7 @@ async function stageSocketPatch(
     flag: 'wx',
   })
   await fs.copyFile(
-    path.join(SEA_DIRECTORY, 'licenses/socket-patch-MIT.txt'),
+    path.join(seaDirectory, 'licenses/socket-patch-MIT.txt'),
     path.join(stage, SEA_SOCKET_PATCH_LICENSE_PATH),
   )
   return {
@@ -438,15 +450,33 @@ type StagedCdxgenApi = {
   noticeDocuments: Array<{ path: string; sha256: string }>
 }
 
-async function stageCdxgenApi(
+type StageSocketPatchOptions = {
+  repositoryRoot?: string
+  seaDirectory?: string
+  libc?: 'glibc' | 'musl'
+  download?: typeof downloadBytes
+  cachedDownload?: typeof cachedDownload
+}
+
+type StageCdxgenOptions = {
+  packageRoot?: string
+  repositoryRoot?: string
+  runRollup?: (args: {
+    packageRoot: string
+    payloadRoot: string
+  }) => Promise<void>
+}
+
+export async function stageCdxgenApi(
   stage: string,
   version: string,
+  options: StageCdxgenOptions = {},
 ): Promise<StagedCdxgenApi> {
   const packageName = '@cyclonedx/cdxgen'
-  const packageRoot = path.join(
-    REPOSITORY_ROOT,
-    'node_modules/@cyclonedx/cdxgen',
-  )
+  const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
+  const packageRoot =
+    options.packageRoot ??
+    path.join(repositoryRoot, 'node_modules/@cyclonedx/cdxgen')
   const packagePath = path.join(packageRoot, 'package.json')
   if (!existsSync(packagePath)) {
     throw new Error(
@@ -470,7 +500,7 @@ async function stageCdxgenApi(
   }
 
   const lock = await fs.readFile(
-    path.join(REPOSITORY_ROOT, 'pnpm-lock.yaml'),
+    path.join(repositoryRoot, 'pnpm-lock.yaml'),
     'utf8',
   )
   const integrity = findLockedPackageIntegrity(lock, packageName, version)
@@ -482,14 +512,18 @@ async function stageCdxgenApi(
 
   const payloadRoot = path.join(stage, 'tools/cdxgen')
   await fs.mkdir(payloadRoot, { recursive: true })
-  await run(
-    'pnpm',
-    ['exec', 'rollup', '-c', '.config/rollup.cdxgen-sea.config.mjs'],
-    {
-      SEA_CDXGEN_INPUT: path.join(packageRoot, 'lib/cli/index.js'),
-      SEA_CDXGEN_OUTPUT: payloadRoot,
-    },
-  )
+  if (options.runRollup) {
+    await options.runRollup({ packageRoot, payloadRoot })
+  } else {
+    await run(
+      'pnpm',
+      ['exec', 'rollup', '-c', '.config/rollup.cdxgen-sea.config.mjs'],
+      {
+        SEA_CDXGEN_INPUT: path.join(packageRoot, 'lib/cli/index.js'),
+        SEA_CDXGEN_OUTPUT: payloadRoot,
+      },
+    )
+  }
   const entrypoint = path.join(payloadRoot, 'lib/cli/index.js')
   const entryStat = await fs.stat(entrypoint).catch(() => undefined)
   if (!entryStat?.isFile() || entryStat.size === 0) {
@@ -602,17 +636,39 @@ async function stageCdxgenApi(
   }
 }
 
-async function pinnedNode(target: string): Promise<{
+type PinnedNodeOptions = {
+  cacheRoot?: string
+  download?: typeof downloadBytes
+  cachedDownload?: typeof cachedDownload
+  rename?: typeof fs.rename
+  extract?: (args: {
+    archive: string
+    extracted: string
+    owned: string
+    platform: string
+    arch: string
+  }) => Promise<void>
+}
+
+async function pinnedNode(
+  target: string,
+  options: PinnedNodeOptions = {},
+): Promise<{
   executable: string
   licenseFile: string
   temporaryDirectory?: string
 }> {
+  const download = options.download ?? downloadBytes
+  const downloadCached = options.cachedDownload ?? cachedDownload
   const base = `https://nodejs.org/dist/v${NODE_VERSION}`
   const platform = target.startsWith('win-') ? 'win' : target.split('-')[0]
   const arch = target.split('-')[1]
+  if (!platform || !arch) {
+    throw new Error(`Invalid Node runtime target: ${target}`)
+  }
   const ext = platform === 'win' ? 'zip' : 'tar.gz'
   const archive = `node-v${NODE_VERSION}-${platform}-${arch}.${ext}`
-  const sums = await downloadBytes(`${base}/SHASUMS256.txt`, {
+  const sums = await download(`${base}/SHASUMS256.txt`, {
     maxBytes: MAX_NODE_SUMS_BYTES,
   })
   const expected = findNodeArchiveSha256(sums.toString('utf8'), archive)
@@ -622,7 +678,7 @@ async function pinnedNode(target: string): Promise<{
     )
   }
   const archiveUrl = `${base}/${archive}`
-  const bytes = await cachedDownload(
+  const bytes = await downloadCached(
     archiveUrl,
     {
       algorithm: 'sha256',
@@ -630,7 +686,7 @@ async function pinnedNode(target: string): Promise<{
       maxBytes: MAX_PINNED_ARCHIVE_BYTES,
     },
     () =>
-      downloadBytes(archiveUrl, {
+      download(archiveUrl, {
         maxBytes: MAX_PINNED_ARCHIVE_BYTES,
       }),
   )
@@ -646,8 +702,8 @@ async function pinnedNode(target: string): Promise<{
   // full-tree validation is left untouched; this build uses its own verified
   // extraction instead of racing another process to repair shared state.
   const cache = path.join(
-    os.homedir(),
-    '.cache/socket-sea/node',
+    options.cacheRoot ?? os.homedir(),
+    ...(options.cacheRoot ? [] : ['.cache/socket-sea/node']),
     NODE_VERSION,
     target,
     expected,
@@ -666,7 +722,15 @@ async function pinnedNode(target: string): Promise<{
     await fs.writeFile(archivePath, bytes)
     const extracted = path.join(owned, 'unpacked')
     await fs.mkdir(extracted)
-    if (platform === 'win') {
+    if (options.extract) {
+      await options.extract({
+        archive: archivePath,
+        extracted,
+        owned,
+        platform,
+        arch,
+      })
+    } else if (platform === 'win') {
       const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory(${quotePowerShell(archivePath)}, ${quotePowerShell(extracted)})`
       await run('powershell', ['-NoProfile', '-Command', ps])
       const extractedRoot = path.join(
@@ -682,7 +746,13 @@ async function pinnedNode(target: string): Promise<{
         path.join(owned, 'LICENSE'),
       )
     } else {
-      await run('tar', [
+      // Git Bash's GNU tar treats Windows drive-letter paths as remote hosts.
+      // Use Windows' bsdtar for archive extraction on Windows runners.
+      const tarCommand =
+        process.platform === 'win32'
+          ? path.join(process.env['SystemRoot']!, 'System32', 'tar.exe')
+          : 'tar'
+      await run(tarCommand, [
         '-xzf',
         archivePath,
         '-C',
@@ -742,7 +812,7 @@ async function pinnedNode(target: string): Promise<{
       }
     }
     try {
-      await fs.rename(owned, cache)
+      await (options.rename ?? fs.rename)(owned, cache)
     } catch (error) {
       // A concurrent build may have promoted first. Accept it only if its
       // complete runtime tree matches the verified extraction owned here.
@@ -840,8 +910,38 @@ export function parseArgs(
   return result
 }
 
-async function main(): Promise<void> {
-  const options = parseArgs()
+type MainOptions = {
+  argv?: string[]
+  env?: NodeJS.ProcessEnv
+  hostPlatform?: string
+  hostArch?: string
+  repositoryRoot?: string
+  seaDirectory?: string
+  updateReadme?: typeof updateSeaReadmeVersion
+  pinnedNode?: typeof pinnedNode
+  acquireLock?: typeof acquireBuildLock
+  stageCdxgenApi?: typeof stageCdxgenApi
+  stageSynp?: typeof stageSynp
+  stageUv?: typeof stageUv
+  stageSocketPatch?: typeof stageSocketPatch
+  stageNodeRuntime?: typeof stageNodeRuntime
+  run?: typeof run
+  smokeTest?: typeof smokeTestSea
+  publish?: typeof publishArtifactPair
+  digestVfs?: typeof digestVfs
+  archiveOutput?: 'default' | 'win32'
+  windowsTarPath?: string
+  readmeUpdateAlreadyDone?: boolean
+  lockAlreadyAcquired?: boolean
+  lockRelease?: () => Promise<void>
+}
+
+async function main(mainOptions: MainOptions = {}): Promise<void> {
+  const options = parseArgs(mainOptions.argv, mainOptions.env)
+  const hostPlatform = mainOptions.hostPlatform ?? process.platform
+  const hostArch = mainOptions.hostArch ?? process.arch
+  const repositoryRoot = mainOptions.repositoryRoot ?? REPOSITORY_ROOT
+  const seaDirectory = mainOptions.seaDirectory ?? SEA_DIRECTORY
   const target = TARGETS.find(
     ([platform, arch]) =>
       (options.platform ?? process.platform) === platform &&
@@ -852,18 +952,20 @@ async function main(): Promise<void> {
       'No matching supported target; pass --platform and --arch explicitly for cross builds',
     )
   }
-  await updateSeaReadmeVersion(
-    path.join(SEA_DIRECTORY, 'README.md'),
-    NODE_VERSION,
-  )
+  if (!mainOptions.readmeUpdateAlreadyDone) {
+    await (mainOptions.updateReadme ?? updateSeaReadmeVersion)(
+      path.join(seaDirectory, 'README.md'),
+      NODE_VERSION,
+    )
+  }
   const [, , triple] = target
-  if (target[0] !== process.platform || target[1] !== process.arch) {
+  if (target[0] !== hostPlatform || target[1] !== hostArch) {
     throw new Error(
-      `SEA prototype builds require a native host (${process.platform}-${process.arch}); requested ${triple}`,
+      `SEA prototype builds require a native host (${hostPlatform}-${hostArch}); requested ${triple}`,
     )
   }
   const packageJson = JSON.parse(
-    await fs.readFile(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
+    await fs.readFile(path.join(repositoryRoot, 'package.json'), 'utf8'),
   ) as {
     version?: string
     dependencies?: Record<string, string>
@@ -884,7 +986,7 @@ async function main(): Promise<void> {
   const socketPatchPackage = JSON.parse(
     await fs.readFile(
       path.join(
-        REPOSITORY_ROOT,
+        repositoryRoot,
         'node_modules/@socketsecurity/socket-patch/package.json',
       ),
       'utf8',
@@ -913,14 +1015,17 @@ async function main(): Promise<void> {
   }
   const out = path.resolve(options.outputDir)
   await fs.mkdir(out, { recursive: true })
-  const releaseOutputLock = await acquireBuildLock(
-    path.join(out, '.socket-sea.lock'),
-  )
+  const releaseOutputLock = mainOptions.lockAlreadyAcquired
+    ? (mainOptions.lockRelease ?? (async () => {}))
+    : await (mainOptions.acquireLock ?? acquireBuildLock)(
+        path.join(out, '.socket-sea.lock'),
+      )
   let nodeRuntime: Awaited<ReturnType<typeof pinnedNode>> | undefined
   let node = ''
   let stageDirectory: string | undefined
   try {
-    node = (nodeRuntime = await pinnedNode(triple)).executable
+    node = (nodeRuntime = await (mainOptions.pinnedNode ?? pinnedNode)(triple))
+      .executable
     const stage = (stageDirectory = await fs.mkdtemp(
       path.join(os.tmpdir(), `socket-sea-${process.pid}-`),
     ))
@@ -946,16 +1051,31 @@ async function main(): Promise<void> {
       )
     }
     const prepTasks = [
-      stageSocketPatch(target, stage, socketPatchVersion, socketPatchLicense),
+      (mainOptions.stageSocketPatch ?? stageSocketPatch)(
+        target,
+        stage,
+        socketPatchVersion,
+        socketPatchLicense,
+      ),
       (async () => {
-        const cdxgenApi = await stageCdxgenApi(stage, cdxgenVersion)
-        const synpPayload = await stageSynp(stage, synpVersion)
+        const cdxgenApi = await (mainOptions.stageCdxgenApi ?? stageCdxgenApi)(
+          stage,
+          cdxgenVersion,
+        )
+        const synpPayload = await (mainOptions.stageSynp ?? stageSynp)(
+          stage,
+          synpVersion,
+        )
         return { cdxgenApi, synpPayload }
       })(),
-      stageNodeRuntime(stage, target[0], node),
-      stageUv(stage, target[0], target[1]),
+      (mainOptions.stageNodeRuntime ?? stageNodeRuntime)(
+        stage,
+        target[0],
+        node,
+      ),
+      (mainOptions.stageUv ?? stageUv)(stage, target[0], target[1]),
       // Rollup only writes dist and external while native payloads are staged.
-      run(
+      (mainOptions.run ?? run)(
         'pnpm',
         [
           'exec',
@@ -1106,31 +1226,39 @@ async function main(): Promise<void> {
     // Native tools belong in the archive too, then are read from the VFS and
     // materialized only at invocation time.
     const archivePaths = seaArchivePaths(rootFiles)
-    if (process.platform === 'win32') {
+    if ((mainOptions.archiveOutput ?? process.platform) === 'win32') {
       // Windows PowerShell's Compress-Archive may emit backslashes in ZIP
       // entry names. Node's VFS resolves POSIX paths such as dist/cli.js.
       // Git Bash also ships GNU tar, which cannot write ZIP archives.
-      await run(
-        path.join(process.env['SystemRoot']!, 'System32', 'tar.exe'),
+      const windowsTar =
+        mainOptions.windowsTarPath ??
+        path.join(process.env['SystemRoot']!, 'System32', 'tar.exe')
+      await (mainOptions.run ?? run)(
+        windowsTar,
         ['--format', 'zip', '-cf', archive, ...archivePaths],
         undefined,
         stage,
       )
     } else {
-      await run('zip', ['-q', '-r', archive, ...archivePaths], undefined, stage)
+      await (mainOptions.run ?? run)(
+        'zip',
+        ['-q', '-r', archive, ...archivePaths],
+        undefined,
+        stage,
+      )
     }
     const archiveStat = await fs.stat(archive).catch(() => undefined)
     if (!archiveStat?.isFile() || archiveStat.size === 0) {
       throw new Error('SEA VFS archive was not created or is empty')
     }
-    await run(
+    await (mainOptions.run ?? run)(
       'pnpm',
       ['exec', 'rollup', '-c', '.config/rollup.sea.config.mjs'],
       {
         SEA_BOOTSTRAP: path.join(SEA_DIRECTORY, 'bootstrap.mts'),
         SEA_OUTPUT: bootstrap,
         SEA_SMOKE_TEST: JSON.stringify({
-          digest: digestVfs(stage, archivePaths),
+          digest: (mainOptions.digestVfs ?? digestVfs)(stage, archivePaths),
           nodeVersion: NODE_VERSION,
           uvVersion: uvPayload?.version,
         }),
@@ -1150,16 +1278,16 @@ async function main(): Promise<void> {
       execArgvExtension: 'none',
     }
     await fs.writeFile(seaConfig, JSON.stringify(config, null, 2))
-    await run(node, ['--build-sea', seaConfig])
+    await (mainOptions.run ?? run)(node, ['--build-sea', seaConfig])
     const output = config.output
     if (!triple.startsWith('win-')) {
       await fs.chmod(output, 0o755)
     }
     if (triple.startsWith('darwin-')) {
-      await run('codesign', ['--sign', '-', output])
+      await (mainOptions.run ?? run)('codesign', ['--sign', '-', output])
     }
 
-    await smokeTestSea(
+    await (mainOptions.smokeTest ?? smokeTestSea)(
       output,
       path.join(stage, 'smoke-test'),
       SEA_VERSION,
@@ -1229,7 +1357,7 @@ async function main(): Promise<void> {
             path: SEA_SOCKET_PATCH_LICENSE_PATH,
           },
         ],
-        file: `SEA asset: socket-patch`,
+        file: 'SEA asset: socket-patch',
         source: patchPaths.binary,
         digestFile: patchPaths.digest,
         sha256: socketPatch.digest,
@@ -1375,7 +1503,7 @@ async function main(): Promise<void> {
     }
     const manifestStage = path.join(stage, 'artifact.manifest.json')
     await fs.writeFile(manifestStage, `${JSON.stringify(manifest, null, 2)}\n`)
-    await publishArtifactPair({
+    await (mainOptions.publish ?? publishArtifactPair)({
       stagedBinary: output,
       stagedManifest: manifestStage,
       outputBinary: path.join(out, path.basename(output)),

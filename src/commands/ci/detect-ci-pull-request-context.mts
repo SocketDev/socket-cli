@@ -15,7 +15,8 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
     envAsString(environment['GITHUB_REF']),
   )
   if (githubMatch) {
-    let baseCommitHash = envAsString(environment['GITHUB_BASE_SHA']) || undefined
+    let baseCommitHash =
+      envAsString(environment['GITHUB_BASE_SHA']) || undefined
     const eventPath = envAsString(environment['GITHUB_EVENT_PATH'])
     if (!baseCommitHash && eventPath) {
       try {
@@ -60,8 +61,7 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
         envAsString(environment['SYSTEM_PULLREQUEST_TARGETBRANCH']).replace(
           /^refs\/heads\//u,
           '',
-        ) ||
-        undefined,
+        ) || undefined,
       baseCommitHash: undefined,
       number: azureNumber,
       provider: 'azure',

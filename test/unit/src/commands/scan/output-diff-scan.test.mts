@@ -1,0 +1,371 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { handlePrDiffScan } from '../../../../../src/commands/scan/handle-diff-scan.mts'
+import { outputDiffScan } from '../../../../../src/commands/scan/output-diff-scan.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
+
+const fetchDiffScan = vi.hoisted(() => vi.fn())
+
+vi.mock('../../../../../src/commands/scan/fetch-diff-scan.mts', () => ({
+  fetchDiffScan,
+}))
+
+vi.mock('../../../../../src/utils/logger.mts', () => ({
+  logger: {
+    error: vi.fn(),
+    fail: vi.fn(),
+    group: vi.fn(),
+    groupEnd: vi.fn(),
+    info: vi.fn(),
+    log: vi.fn(),
+    success: vi.fn(),
+  },
+}))
+
+function createManyArtifacts() {
+  return Array.from({ length: 12 }, (_, i) => ({
+    type: 'npm',
+    name: `package-${i}`,
+    version: '1.0.0',
+  }))
+}
+
+const diff = {
+  diff_scan: {
+    id: 'diff-id',
+    after_full_scan: { id: 'after' },
+    artifacts: {
+      added: [],
+      removed: [],
+      replaced: [],
+      unchanged: [
+        {
+          type: 'npm',
+          name: 'left-pad',
+          version: '1.0.0',
+          alerts: [{ action: 'error', type: 'test-alert', key: 'alert-1' }],
+        },
+      ],
+      updated: [],
+    },
+    before_full_scan: { id: 'before' },
+    html_url: '',
+  },
+}
+
+describe('outputDiffScan strict blocking', () => {
+  afterEach(() => {
+    process.exitCode = 0
+    vi.clearAllMocks()
+  })
+
+  it('evaluates the server-side PR diff created from the exact scan IDs', async () => {
+    fetchDiffScan.mockResolvedValue({
+      ok: true,
+      data: {
+        diff_scan: {
+          ...diff.diff_scan,
+          artifacts: {
+            ...diff.diff_scan.artifacts,
+            added: diff.diff_scan.artifacts.unchanged,
+            unchanged: [],
+          },
+        },
+      },
+    })
+    await handlePrDiffScan({
+      id1: 'before',
+      id2: 'after',
+      orgSlug: 'example',
+      outputKind: 'json',
+    })
+    expect(fetchDiffScan).toHaveBeenCalledWith({
+      id1: 'before',
+      id2: 'after',
+      orgSlug: 'example',
+    })
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('fails for new blocking alerts in ordinary diff mode', async () => {
+    const changed = structuredClone(diff)
+    changed.diff_scan.artifacts.added.push({
+      type: 'npm',
+      name: 'new-package',
+      version: '1.0.0',
+      alerts: [{ action: 'error', type: 'test-alert', key: 'alert-2' }],
+    })
+    await outputDiffScan({ ok: true, data: changed } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'json',
+      strictBlocking: false,
+    })
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('fails when an unchanged alert blocks under strict mode', async () => {
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'json',
+      strictBlocking: true,
+    })
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('does not fail on unchanged blocking alerts by default', async () => {
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'json',
+      strictBlocking: false,
+    })
+    expect(process.exitCode).toBe(0)
+  })
+
+  it('does not fail when unchanged alerts are nonblocking', async () => {
+    const nonBlocking = structuredClone(diff)
+    nonBlocking.diff_scan.artifacts.unchanged[0]!.alerts![0]!.action = 'warn'
+    await outputDiffScan({ ok: true, data: nonBlocking } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'json',
+      strictBlocking: true,
+    })
+    expect(process.exitCode).toBe(0)
+  })
+})
+
+describe('diff scan report formats', () => {
+  let temporaryDirectory: string | undefined
+
+  afterEach(async () => {
+    process.exitCode = 0
+    vi.clearAllMocks()
+    if (temporaryDirectory) {
+      await rm(temporaryDirectory, { force: true, recursive: true })
+      temporaryDirectory = undefined
+    }
+  })
+
+  const pythonOptions = {
+    depth: 0,
+    file: '-',
+    outputKind: 'json',
+    pythonJsonFormat: true,
+    strictBlocking: true,
+  } as const
+
+  it('writes a blocking Python comparison to the requested file', async () => {
+    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'socket-diff-'))
+    const file = path.join(temporaryDirectory, 'diff.json')
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      ...pythonOptions,
+      file,
+    })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
+      schema_version: 'python-v1',
+      decision: 'fail',
+      scan_failed: true,
+    })
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('reports when the Python comparison destination is a directory', async () => {
+    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'socket-diff-'))
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      ...pythonOptions,
+      strictBlocking: false,
+      file: temporaryDirectory,
+    })
+    expect(logger.fail).toHaveBeenCalledWith(
+      expect.stringContaining(temporaryDirectory),
+    )
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('emits an incomplete Python comparison when the API fails', async () => {
+    await outputDiffScan(
+      { ok: false, code: 7, message: 'service unavailable' },
+      pythonOptions,
+    )
+    expect(
+      JSON.parse(String(vi.mocked(logger.log).mock.lastCall?.[0])),
+    ).toMatchObject({
+      decision: 'unknown',
+      error: { message: 'service unavailable' },
+    })
+    expect(process.exitCode).toBe(7)
+  })
+
+  it('prints API failures as JSON while preserving the server exit code', async () => {
+    await outputDiffScan(
+      { ok: false, code: 7, message: 'scan diff unavailable' },
+      { depth: 0, file: '', outputKind: 'json', strictBlocking: false },
+    )
+
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('scan diff unavailable'),
+    )
+    expect(process.exitCode).toBe(7)
+  })
+
+  it('prints API failures with the Socket badge in text mode', async () => {
+    await outputDiffScan(
+      { ok: false, message: 'scan diff unavailable', cause: 'try again' },
+      { depth: 0, file: '', outputKind: 'text', strictBlocking: false },
+    )
+
+    expect(logger.fail).toHaveBeenCalledWith(
+      expect.stringContaining('scan diff unavailable'),
+    )
+  })
+
+  it('renders changed packages and scan metadata in Markdown mode', async () => {
+    const markdownDiff = structuredClone(diff)
+    markdownDiff.diff_scan.html_url = 'https://socket.dev/diff/123'
+    markdownDiff.diff_scan.before_full_scan = {
+      id: 'before',
+      repository_slug: 'example/repo',
+      organization_slug: 'example',
+      pull_request: 0,
+      organization_id: 'org-id',
+      repository_id: 'repo-id',
+    }
+    markdownDiff.diff_scan.after_full_scan = {
+      id: 'after',
+      repository_slug: 'example/repo',
+      organization_slug: 'example',
+      pull_request: 42,
+      organization_id: 'org-id',
+      repository_id: 'repo-id',
+    }
+    markdownDiff.diff_scan.artifacts.added = [
+      {
+        type: 'npm',
+        name: 'new-package',
+        version: '1.2.3',
+      },
+    ]
+    markdownDiff.diff_scan.artifacts.removed = [
+      {
+        type: 'npm',
+        name: 'old-package',
+        version: '1.0.0',
+      },
+    ]
+    markdownDiff.diff_scan.artifacts.replaced = [
+      {
+        type: 'npm',
+        name: 'replaced-package',
+        version: '3.0.0',
+      },
+    ]
+    markdownDiff.diff_scan.artifacts.updated = [
+      {
+        type: 'npm',
+        name: 'updated-package',
+        version: '2.0.0',
+      },
+    ]
+
+    await outputDiffScan({ ok: true, data: markdownDiff } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'markdown',
+      strictBlocking: false,
+    })
+
+    const rendered = vi.mocked(logger.log).mock.calls.flat().join('\n')
+    expect(rendered).toContain('- npm new-package@1.2.3')
+    expect(rendered).toContain('- npm old-package@1.0.0')
+    expect(rendered).toContain('- npm replaced-package@3.0.0')
+    expect(rendered).toContain('- npm updated-package@2.0.0')
+    expect(logger.group).toHaveBeenCalledWith('- repo: example/repo')
+    expect(logger.group).toHaveBeenCalledWith('- org: example')
+    expect(rendered).toContain('https://socket.dev/diff/123')
+  })
+
+  it('limits each Markdown package category to ten entries and reports the remainder', async () => {
+    const manyAdded = structuredClone(diff)
+    manyAdded.diff_scan.artifacts.added = createManyArtifacts()
+    manyAdded.diff_scan.artifacts.removed = createManyArtifacts()
+    manyAdded.diff_scan.artifacts.replaced = createManyArtifacts()
+    manyAdded.diff_scan.artifacts.updated = createManyArtifacts()
+    manyAdded.diff_scan.artifacts.unchanged = createManyArtifacts()
+    manyAdded.diff_scan.after_full_scan = { id: 'after', pull_request: 0 }
+
+    await outputDiffScan({ ok: true, data: manyAdded } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'markdown',
+      strictBlocking: false,
+    })
+
+    const rendered = vi.mocked(logger.log).mock.calls.flat().join('\n')
+    expect(rendered).toContain('- npm package-9@1.0.0')
+    expect(rendered).not.toContain('- npm package-10@1.0.0')
+    expect(rendered.match(/\.\.\. and 2 more/gu)).toHaveLength(5)
+    expect(logger.group).not.toHaveBeenCalledWith('- pull_request: 0')
+  })
+
+  it('writes complete JSON reports to a file and reports successful completion', async () => {
+    temporaryDirectory = await mkdtemp(
+      path.join(os.tmpdir(), 'socket-diff-output-'),
+    )
+    const filepath = path.join(temporaryDirectory, 'diff.json')
+
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      depth: 0,
+      file: filepath,
+      outputKind: 'json',
+      strictBlocking: false,
+    })
+    await vi.waitFor(() => expect(logger.success).toHaveBeenCalledOnce())
+
+    const result = JSON.parse(await readFile(filepath, 'utf8'))
+    expect(result.data.diff_scan.before_full_scan.id).toBe('before')
+    expect(logger.log).toHaveBeenCalledWith(`Writing json to \`${filepath}\``)
+  })
+
+  it('reports file write errors instead of claiming the report was saved', async () => {
+    temporaryDirectory = await mkdtemp(
+      path.join(os.tmpdir(), 'socket-diff-output-error-'),
+    )
+    const filepath = path.join(temporaryDirectory, 'missing', 'diff.json')
+
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      depth: 0,
+      file: filepath,
+      outputKind: 'json',
+      strictBlocking: false,
+    })
+    await vi.waitFor(() =>
+      expect(logger.fail).toHaveBeenCalledWith(
+        `Writing to \`${filepath}\` failed...`,
+      ),
+    )
+
+    expect(logger.success).not.toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalledWith(expect.any(Error))
+  })
+
+  it('prints inspected results with the requested depth in terminal mode', async () => {
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      depth: 2,
+      file: '',
+      outputKind: 'text',
+      strictBlocking: false,
+    })
+
+    expect(logger.log).toHaveBeenCalledWith('Diff scan result:')
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringContaining('use the --json flag'),
+    )
+  })
+})

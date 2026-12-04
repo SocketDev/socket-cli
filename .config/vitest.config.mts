@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url'
 
-import type { UserConfig } from 'vitest/config'
-
 import { resolveSnapshotPath } from './snapshot-path.mts'
+
+import type { UserConfig } from 'vitest/config'
 
 export default {
   root: fileURLToPath(new URL('../', import.meta.url)),
@@ -14,7 +14,7 @@ export default {
     // Keep the package unit lane scoped to this CLI. The checkout also contains
     // ignored upstream repositories and fleet tooling with independent deps and
     // Vitest configs; those are exercised by their own workflows.
-    include: ['src/**/*.test.mts', 'test/**/*.test.mts'],
+    include: ['test/unit/**/*.test.mts'],
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
@@ -27,14 +27,10 @@ export default {
       'test/e2e/**',
       // Process-level CLI tests run in the serialized integration lane.
       '**/*.integration.test.mts',
-      'src/commands/cli.test.mts',
-      'src/commands/json/cmd-json.test.mts',
-      'src/commands/manifest/cmd-manifest-auto.test.mts',
       // Native process tests require the explicitly built SEA artifact.
       '**/*.native.test.mts',
       // Termless requires Node 23.6+; these focused UI captures run in the Node 26 lane.
       'test/unit/lib/termless/animation.test.mts',
-      'test/termless/**',
       'test/unit/lib/termless/svgo.test.mts',
       'test/unit/lib/native/cli-harness.test.mts',
       // Exclude test fixtures — directories like test/fixtures/commands/optimize/pnpm{8,9}/
@@ -45,6 +41,9 @@ export default {
       'upstream/**',
     ],
     coverage: {
+      reportsDirectory: 'coverage-unit',
+      reporter: ['text', 'json', 'json-summary'],
+      reportOnFailure: true,
       exclude: [
         '**/{eslint,vitest}.config.*',
         '**/node_modules/**',

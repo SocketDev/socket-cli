@@ -1,0 +1,185 @@
+import { createHash } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('node:module', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:module')>()
+  return {
+    ...actual,
+    createRequire: (url: string | URL) => {
+      const require = actual.createRequire(url)
+      return (specifier: string) =>
+        specifier === 'node:sea' ? { isSea: () => true } : require(specifier)
+    },
+  }
+})
+
+import { SEA_CAPABILITIES_PATH } from '../../../../src/sea/paths/archive.mts'
+import { seaNativeToolPaths } from '../../../../src/sea/paths/native-tools.mts'
+import {
+  assertEmbeddedToolAvailable,
+  cleanupBundledTool,
+  getBundledTool,
+  getEmbeddedVfsPath,
+  isSea,
+  runEmbeddedJsTool,
+} from '../../../../src/sea/runtime.mts'
+
+const originalVfsRoot = (
+  globalThis as typeof globalThis & {
+    __socketSeaVfsRoot?: string
+  }
+).__socketSeaVfsRoot
+
+describe('standalone SEA runtime adapters', () => {
+  let root: string
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-sea-runtime-'))
+    ;(
+      globalThis as typeof globalThis & { __socketSeaVfsRoot?: string }
+    ).__socketSeaVfsRoot = root
+  })
+
+  afterEach(async () => {
+    const global = globalThis as typeof globalThis & {
+      __socketSeaVfsRoot?: string
+    }
+    if (originalVfsRoot === undefined) {
+      delete global.__socketSeaVfsRoot
+    } else {
+      global.__socketSeaVfsRoot = originalVfsRoot
+    }
+    await fs.rm(root, { recursive: true, force: true })
+  })
+
+  it('requires an available standalone VFS root and confines resolved paths to it', () => {
+    expect(isSea()).toBe(true)
+    expect(getEmbeddedVfsPath('tools/synp/bin/synp.js')).toBe(
+      path.join(root, 'tools/synp/bin/synp.js'),
+    )
+    expect(() => getEmbeddedVfsPath('../outside')).toThrow(
+      'Embedded VFS path is outside the archive root',
+    )
+  })
+
+  it('checks the build capability manifest and reports an unavailable tool reason', async () => {
+    await fs.mkdir(path.dirname(path.join(root, SEA_CAPABILITIES_PATH)), {
+      recursive: true,
+    })
+    await fs.writeFile(
+      path.join(root, SEA_CAPABILITIES_PATH),
+      JSON.stringify({
+        available: ['manifest-cdxgen-npm-lock-v3'],
+        unavailable: [
+          { id: 'synp', reason: 'Yarn Classic payload was omitted.' },
+        ],
+      }),
+    )
+
+    expect(() => assertEmbeddedToolAvailable('cdxgen')).not.toThrow()
+    expect(() =>
+      assertEmbeddedToolAvailable('cdxgen', 'manifest-cdxgen-yarn-classic'),
+    ).toThrow('Embedded cdxgen is unavailable in this standalone build.')
+    expect(() => assertEmbeddedToolAvailable('synp')).toThrow(
+      'Yarn Classic payload was omitted.',
+    )
+  })
+
+  it('materializes only a digest-verified native tool and removes it on cleanup', async () => {
+    const paths = seaNativeToolPaths('node', process.platform)
+    const binary = Buffer.from('verified native payload')
+    await fs.mkdir(path.dirname(path.join(root, paths.binary)), {
+      recursive: true,
+    })
+    await fs.writeFile(path.join(root, paths.binary), binary)
+    await fs.writeFile(
+      path.join(root, paths.digest),
+      `${createHash('sha256').update(binary).digest('hex')}\n`,
+    )
+
+    const executable = await getBundledTool('node')
+    await expect(fs.readFile(executable)).resolves.toEqual(binary)
+    await cleanupBundledTool(executable)
+    await expect(fs.stat(executable)).rejects.toMatchObject({ code: 'ENOENT' })
+    await cleanupBundledTool(executable)
+  })
+
+  it('rejects a tampered native payload before materializing it', async () => {
+    const paths = seaNativeToolPaths('node', process.platform)
+    await fs.mkdir(path.dirname(path.join(root, paths.binary)), {
+      recursive: true,
+    })
+    await fs.writeFile(path.join(root, paths.binary), 'tampered')
+    await fs.writeFile(path.join(root, paths.digest), '0'.repeat(64))
+
+    await expect(getBundledTool('node')).rejects.toThrow(
+      'Embedded node payload failed SHA-256 verification',
+    )
+  })
+
+  it('runs an allowlisted Worker tool with isolated env and captured output', async () => {
+    const entry = path.join(root, 'tools/synp/bin/synp.js')
+    await fs.mkdir(path.dirname(entry), { recursive: true })
+    await fs.writeFile(
+      entry,
+      "process.stdout.write(process.env['SEA_TEST_VALUE'] ?? 'missing'); process.stderr.write(process.argv[2] ?? '')",
+    )
+    await fs.mkdir(path.dirname(path.join(root, SEA_CAPABILITIES_PATH)), {
+      recursive: true,
+    })
+    await fs.writeFile(
+      path.join(root, SEA_CAPABILITIES_PATH),
+      JSON.stringify({ available: ['synp'], unavailable: [] }),
+    )
+
+    const result = await runEmbeddedJsTool('synp', ['worker-arg'], {
+      cwd: process.cwd(),
+      env: { SEA_TEST_VALUE: 'isolated' },
+      inheritEnv: false,
+      stdio: 'pipe',
+    })
+
+    expect(result).toEqual({
+      code: 0,
+      signal: null,
+      stdout: 'isolated',
+      stderr: 'worker-arg',
+    })
+  })
+
+  it('rejects unknown tools, cwd changes, and missing Worker entrypoints', async () => {
+    await expect(runEmbeddedJsTool('unknown', [])).rejects.toThrow(
+      "Embedded JavaScript tool 'unknown' is not allowlisted",
+    )
+    await expect(
+      runEmbeddedJsTool('coana-cache', [], {
+        cwd: path.dirname(process.cwd()),
+      }),
+    ).rejects.toThrow('cannot change cwd in a VFS Worker')
+    await fs.mkdir(path.dirname(path.join(root, SEA_CAPABILITIES_PATH)), {
+      recursive: true,
+    })
+    await fs.writeFile(
+      path.join(root, SEA_CAPABILITIES_PATH),
+      JSON.stringify({ available: ['synp'], unavailable: [] }),
+    )
+    await expect(
+      runEmbeddedJsTool('synp', [], { stdio: 'inherit', cwd: process.cwd() }),
+    ).rejects.toThrow(
+      'is unavailable because its VFS entrypoint is not bundled',
+    )
+  })
+
+  it('returns an abort outcome without starting a Worker for an already-aborted signal', async () => {
+    const controller = new AbortController()
+    controller.abort(Object.assign(new Error('stopped'), { code: 'SIGTERM' }))
+
+    await expect(
+      runEmbeddedJsTool('coana-cache', [], { signal: controller.signal }),
+    ).resolves.toEqual({ code: null, signal: 'SIGTERM', cancelled: true })
+  })
+})

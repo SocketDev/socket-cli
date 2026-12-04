@@ -26,7 +26,7 @@ jobs:
   lint:
     name: 🧹 Lint Check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read
@@ -285,7 +285,7 @@ jobs:
 
       - name: Build for E2E tests
         if: matrix.suite == 'e2e'
-        run: pnpm run build
+        run: pnpm run build:dist:src
 
       - name: Run E2E tests
         if: matrix.suite == 'e2e'
@@ -373,7 +373,7 @@ jobs:
           SFW_CUSTOM_REGISTRIES: 'bypass:bcr.bazel.build,bypass:release-assets.githubusercontent.com,bypass:repo.maven.apache.org,bypass:repo1.maven.org'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          pnpm exec vitest run --config .config/vitest.e2e.config.mts src/commands/manifest/bazel/bazel-native.e2e.test.mts
+          pnpm exec vitest run --config .config/vitest.e2e.config.mts test/e2e/src/commands/manifest/bazel/bazel-native.e2e.test.mts
 
       - *cancel_workflow_on_failure
 
@@ -492,7 +492,7 @@ jobs:
           export SOCKET_CLI_NATIVE_TEST_ARTIFACTS
           rm -rf "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
           mkdir -p "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
-          pnpm run test:sea test/native/commands/cli.native.test.mts test/native/commands/cli-behavior.native.test.mts test/native/commands/tui.native.test.mts
+          pnpm run test:sea test/integration/src/commands/cli.native.test.mts test/integration/src/commands/cli-behavior.native.test.mts test/integration/src/commands/tui.native.test.mts
 
       - *cancel_workflow_on_failure
 
