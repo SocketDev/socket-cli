@@ -16,6 +16,7 @@ import {
   buildTimeoutFlags,
   parseBuildTimeout,
 } from '../scan/reachability-flags.mts'
+import { rejectScanOnlyFlags } from '../scan/reject-manifest-only-flags.mts'
 
 import type {
   CliCommandConfig,
@@ -77,12 +78,18 @@ async function run(
   importMeta: ImportMeta,
   { parentName }: CliCommandContext,
 ): Promise<void> {
-  const cli = meowOrExit({
-    argv,
-    config,
-    importMeta,
-    parentName,
-  })
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      importMeta,
+      parentName,
+    },
+    {
+      checkFlags: flags =>
+        rejectScanOnlyFlags(flags, `${parentName} ${config.commandName}`),
+    },
+  )
 
   const {
     dryRun,

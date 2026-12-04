@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
+import {
+  rejectManifestOnlyFlags,
+  rejectScanOnlyFlags,
+} from './reject-manifest-only-flags.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 
 // The flags as the scan commands' parser reads them: undeclared, so not
@@ -90,5 +93,36 @@ describe('rejectManifestOnlyFlags', () => {
     ).toThrow(
       `takes ${flag}, with --dynamic-sbom-inference, in place of --ignore-unresolved.`,
     )
+  })
+})
+
+describe('rejectScanOnlyFlags', () => {
+  const command = 'socket manifest dynamic-sbom-inference'
+
+  it('passes flags the manifest command takes', () => {
+    expect(() =>
+      rejectScanOnlyFlags({ buildTimeout: 0, ignoreUnresolved: true }, command),
+    ).not.toThrow()
+  })
+
+  it.for([
+    {
+      argv: ['--dynamic-sbom-inference-build-timeout=0'],
+      error: `\`${command}\` takes --build-timeout in place of --dynamic-sbom-inference-build-timeout.`,
+    },
+    {
+      argv: ['--dynamic-sbom-inference-ignore-unresolved'],
+      error: `\`${command}\` takes --ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+    {
+      argv: ['--no-dynamic-sbom-inference-ignore-unresolved'],
+      error: `\`${command}\` takes --no-ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+    {
+      argv: ['--dynamic-sbom-inference-ignore-unresolved=false'],
+      error: `\`${command}\` takes --no-ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+  ])('rejects $argv', ({ argv, error }) => {
+    expect(() => rejectScanOnlyFlags(parse(argv), command)).toThrow(error)
   })
 })
