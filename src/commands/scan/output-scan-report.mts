@@ -4,8 +4,10 @@ import path from 'node:path'
 import { generateReport } from './generate-report.mts'
 import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
 import { createScanNotificationReport } from './notifications/report.mts'
+import { sendSlackBotNotifications } from './notifications/slack-bot.mts'
 import {
-  isSlackWebhookConfigured,
+  getSlackNotificationConfig,
+  isSlackNotificationConfigured,
   sendSlackWebhookNotifications,
 } from './notifications/slack-webhook.mts'
 import constants, {
@@ -201,15 +203,16 @@ export async function outputScanReport(
     setCiExitCode('blocking')
   }
 
-  if (notificationContext && isSlackWebhookConfigured()) {
-    await sendSlackWebhookNotifications(
-      createScanNotificationReport(result.data.scan, {
-        ...notificationContext,
-        scanId,
-        scanUrl: `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`,
-        decision: scanReport.data.healthy ? 'pass' : 'fail',
-      }),
-    )
+  if (notificationContext && isSlackNotificationConfigured()) {
+    const notificationReport = createScanNotificationReport(result.data.scan, {
+      ...notificationContext,
+      scanId,
+      scanUrl: `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`,
+      decision: scanReport.data.healthy ? 'pass' : 'fail',
+    })
+    const slackConfig = getSlackNotificationConfig() ?? null
+    await sendSlackWebhookNotifications(notificationReport, slackConfig)
+    await sendSlackBotNotifications(notificationReport, slackConfig)
   }
 
   // I don't think we emit the default error message with banner for an unhealthy report, do we?

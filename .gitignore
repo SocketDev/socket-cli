@@ -889,6 +889,8 @@
 !/src/commands/scan/diff-scan-verdict.test.mts
 !/src/commands/scan/notifications/
 !/src/commands/scan/notifications/report.mts
+!/src/commands/scan/notifications/slack-bot.mts
+!/src/commands/scan/notifications/slack-bot.test.mts
 !/src/commands/scan/notifications/slack-webhook.mts
 !/src/commands/scan/notifications/slack-webhook.test.mts
 !/src/commands/ci/publish-gitlab-mr-notes.mts
