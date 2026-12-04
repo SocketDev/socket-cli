@@ -50,8 +50,9 @@ function isGiven(value: unknown): boolean {
 
 // Takes what Coana's `parseAnalysisTimeoutSeconds` (packages/cli/src/internal/
 // parse-cli-units.ts) takes for the --analysis-timeout that
-// --reach-analysis-timeout is passed on as. The request carries whole seconds,
-// so socket-cli parses the flag itself.
+// --reach-analysis-timeout is passed on as, short of numbers too large to
+// send. The request carries whole seconds, so socket-cli parses the flag
+// itself.
 function parseTimeoutSeconds(flag: string, value: string): number {
   const match = /^(\d+)([a-zA-Z]*)$/.exec(value.trim())
   const unit = match ? (match[2] || 's').toLowerCase() : ''
