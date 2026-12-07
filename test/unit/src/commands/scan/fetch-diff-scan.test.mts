@@ -89,4 +89,34 @@ describe('fetchDiffScan', () => {
     expect(result).toEqual({ ok: true, data: DIFF_SCAN })
     expect(nock.isDone()).toBe(true)
   })
+
+  it('associates a pull request URL with the diff scan', async () => {
+    nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids', {
+        external_href:
+          'https://dev.azure.com/acme/platform/_git/widgets/pullrequest/17',
+      })
+      .query({
+        before: 'scan-before',
+        after: 'scan-after',
+        on_duplicate: 'update',
+      })
+      .reply(200, { diff_scan: { id: 'diff-1' } })
+
+    nock(BASE_HOST)
+      .get('/v0/orgs/test-org/diff-scans/diff-1')
+      .query({ cached: 'true' })
+      .reply(200, DIFF_SCAN)
+
+    const result = await fetchDiffScan({
+      externalHref:
+        'https://dev.azure.com/acme/platform/_git/widgets/pullrequest/17',
+      id1: 'scan-before',
+      id2: 'scan-after',
+      orgSlug: 'test-org',
+    })
+
+    expect(result).toEqual({ ok: true, data: DIFF_SCAN })
+    expect(nock.isDone()).toBe(true)
+  })
 })

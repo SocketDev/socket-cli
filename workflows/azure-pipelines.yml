@@ -1,0 +1,28 @@
+# Socket scan-only example for Azure Pipelines.
+# Azure Repos PR validation is configured with a branch policy; the `pr` trigger
+# below applies to GitHub repositories hosted by Azure Pipelines.
+trigger:
+  branches:
+    include:
+      - '*'
+
+pr:
+  branches:
+    include:
+      - '*'
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+
+  - script: npx --yes socket ci
+    displayName: Socket dependency scan
+    env:
+      SOCKET_CLI_API_TOKEN: $(SOCKET_CLI_API_TOKEN)

@@ -5,6 +5,7 @@ import { generateReport } from './generate-report.mts'
 import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createScanNotificationReport } from './notifications/report.mts'
+import { createPythonDiffJsonFailure } from './python-diff-json.mts'
 import constants, {
   EXT_JSON,
   FOLD_SETTING_NONE,
@@ -24,11 +25,13 @@ import { pluralize } from '../../utils/words.mts'
 
 import type { ReportLeafNode, ScanReport } from './generate-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
+import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { SocketArtifact } from '../../utils/alert/artifact.mts'
 
 export type OutputScanReportConfig = {
+  incompleteDiffContext?: PythonDiffJsonContext | undefined
   orgSlug: string
   scanId: string
   includeLicensePolicy: boolean
@@ -124,6 +127,7 @@ export async function outputScanReport(
     gitlabSecurityFile,
     includeLicensePolicy,
     notificationContext,
+    incompleteDiffContext,
     orgSlug,
     outputKind,
     reportLevel,
@@ -137,7 +141,19 @@ export async function outputScanReport(
 
   if (!result.ok) {
     if (outputKind === OUTPUT_JSON) {
-      logger.log(serializeResultJson(result))
+      logger.log(
+        incompleteDiffContext
+          ? JSON.stringify(
+              createPythonDiffJsonFailure(
+                result.message,
+                result.cause,
+                incompleteDiffContext,
+              ),
+              null,
+              2,
+            )
+          : serializeResultJson(result),
+      )
       return
     }
     logger.fail(failMsgWithBadge(result.message, result.cause))
@@ -186,7 +202,19 @@ export async function outputScanReport(
 
     // If report generation somehow failed then .data should not be set.
     if (outputKind === OUTPUT_JSON) {
-      logger.log(serializeResultJson(scanReport))
+      logger.log(
+        incompleteDiffContext
+          ? JSON.stringify(
+              createPythonDiffJsonFailure(
+                scanReport.message,
+                scanReport.cause,
+                incompleteDiffContext,
+              ),
+              null,
+              2,
+            )
+          : serializeResultJson(scanReport),
+      )
       return
     }
     logger.fail(failMsgWithBadge(scanReport.message, scanReport.cause))
@@ -207,6 +235,21 @@ export async function outputScanReport(
         decision: scanReport.data.healthy ? 'pass' : 'fail',
       }),
     )
+  }
+
+  if (incompleteDiffContext) {
+    logger.log(
+      JSON.stringify(
+        createPythonDiffJsonFailure(
+          'Scan comparison could not be completed',
+          'No reliable PR baseline was available.',
+          incompleteDiffContext,
+        ),
+        null,
+        2,
+      ),
+    )
+    return
   }
 
   // I don't think we emit the default error message with banner for an unhealthy report, do we?

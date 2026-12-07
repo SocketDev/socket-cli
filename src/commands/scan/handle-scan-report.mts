@@ -2,10 +2,12 @@ import { fetchScanData } from './fetch-report-data.mts'
 import { outputScanReport } from './output-scan-report.mts'
 
 import type { NotificationMetadata } from './notifications/report.mts'
+import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
 
 export type HandleScanReportConfig = {
+  incompleteDiffContext?: PythonDiffJsonContext | undefined
   orgSlug: string
   notificationContext?: NotificationMetadata | undefined
   scanId: string
@@ -26,6 +28,7 @@ export async function handleScanReport({
   gitlabSecurityFile,
   includeLicensePolicy,
   notificationContext,
+  incompleteDiffContext,
   orgSlug,
   outputKind,
   reportLevel,
@@ -38,6 +41,7 @@ export async function handleScanReport({
 
   await outputScanReport(scanDataCResult, {
     filepath,
+    incompleteDiffContext,
     fold,
     scanId: scanId,
     includeLicensePolicy,
