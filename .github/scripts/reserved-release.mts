@@ -71,31 +71,28 @@ if (refs.length) {
           )
         )
           continue
-        const log = gh(
-          'run',
-          'view',
-          String(run.id),
-          '--repo',
-          repo,
-          '--job',
-          String(job.id),
-          '--attempt',
-          String(attempt),
-          '--log',
+        // The human-readable gh run view output can omit step names. Read
+        // the selected job's runner log and keep its environment blocks intact.
+        const response = await fetch(
+          `https://api.github.com/repos/${repo}/actions/jobs/${job.id}/logs`,
+          { headers: { Authorization: `Bearer ${process.env.GH_TOKEN}` } },
         )
-        const fields = (step: string) =>
-          log
-            .split('\n')
-            .filter(line => line.startsWith('Mark and stage\t' + step + '\t'))
-            .map(line =>
-              line
-                .split('\t')
-                .slice(2)
-                .join('\t')
-                .replace(/^\S+Z /u, ''),
-            )
-            .join('\n')
-        const reservation = fields('Reserve release tags once')
+        if (!response.ok) {
+          throw new Error(`Cannot read staging job ${job.id}: HTTP ${response.status}`)
+        }
+        const log = (await response.text())
+          .replace(/\r\n/gu, '\n')
+          .replace(/^\uFEFF?\d{4}-\d{2}-\d{2}T[\d:.]+Z /gmu, '')
+        const environments = [...log.matchAll(/^env:\n([\s\S]*?)^##\[endgroup\]/gmu)]
+          .map(match => match[1]!)
+        const environmentFor = (key: string) => {
+          const matches = environments.filter(block => block.includes('  ' + key + ': '))
+          if (matches.length !== 1) {
+            throw new Error(`Expected one ${key} environment in staging job ${job.id}.`)
+          }
+          return matches[0]!
+        }
+        const reservation = environmentFor('PUBLISHED_SHA')
         const field = (block: string, key: string) =>
           block.match(new RegExp('^  ' + key + ': ([^\\n]*)$', 'mu'))?.[1]
         if (
@@ -104,7 +101,7 @@ if (refs.length) {
           field(reservation, 'NATIVE_VERSION') !== (NATIVE_VERSION ?? '')
         )
           continue
-        const inputs = fields('Download verified tarballs')
+        const inputs = environmentFor('ROOT_RECEIPT')
         const receipt = (value: unknown) =>
           typeof value === 'string' && /^[1-9]\d*:[a-f0-9]{64}$/u.test(value)
         const root = field(inputs, 'ROOT_RECEIPT')
