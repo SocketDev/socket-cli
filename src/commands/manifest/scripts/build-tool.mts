@@ -162,6 +162,14 @@ export const BUILD_FILES: Record<BuildTool, BuildFiles> = {
   sbt: { byFile: false, names: ['build.sbt'], rootMarkers: ['project'] },
 } as unknown as Record<BuildTool, BuildFiles>
 
+// Where Coana writes a build root's Socket facts (`socketFactsFileName`).
+export function socketFactsPath(tool: BuildTool, root: BuildRoot): string {
+  return join(
+    root.dir,
+    `${BUILD_FILES[tool].byFile ? root.entryFile : tool}.socket.facts.json`,
+  )
+}
+
 // sbt happily runs in any directory, synthesizing a default project from its
 // name, so an sbt run outside a build yields a plausible but bogus SBOM. Maven
 // and Gradle refuse such a directory themselves.

@@ -83,7 +83,10 @@ vi.mock('../../../../../src/utils/path-resolve.mts', () => ({
   getPackageFilesForScan: mockGetPackageFilesForScan,
 }))
 
-vi.mock('../../../../../src/utils/socket-json.mts', () => ({
+vi.mock('../../../../../src/utils/socket-json.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/socket-json.mts')
+  >()),
   readOrDefaultSocketJson: mockReadOrDefaultSocketJson,
 }))
 
@@ -96,7 +99,10 @@ vi.mock(
 
 vi.mock(
   '../../../../../src/commands/manifest/generate-recursive-manifests.mts',
-  () => ({
+  async importOriginal => ({
+    ...(await importOriginal<
+      typeof import('../../../../../src/commands/manifest/generate-recursive-manifests.mts')
+    >()),
     generateRecursiveManifests: mockGenerateRecursiveManifests,
   }),
 )
@@ -146,6 +152,17 @@ function createConfig(
     tmp: false,
     ...overrides,
   }
+}
+
+// A reachability scan going on past a build root that fails.
+function dsiConfig(): HandleCreateNewScanConfig {
+  const config = createConfig()
+  config.reach.dynamicSbomInference = makeDynamicSbomInference({
+    continueOnResolutionErrors: true,
+    purlTypes: ['maven'],
+  })
+  config.reach.runReachabilityAnalysis = true
+  return config
 }
 
 describe('handleCreateNewScan excludePaths', () => {
@@ -1105,6 +1122,119 @@ describe('handleCreateNewScan reachability fallback', () => {
       expect.anything(),
     )
     expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  describe('going on past a build root that failed', () => {
+    const failed = {
+      blame: 'project',
+      dir: '/repo/app',
+      ecosystem: 'maven',
+      skipped: true,
+      status: 'failed',
+    }
+    const generated = {
+      dir: '/repo/lib',
+      ecosystem: 'maven',
+      factsPath: '/repo/lib/pom.xml.socket.facts.json',
+      status: 'generated',
+    }
+
+    it('falls back to a regular scan of the POM when no build root produced facts', async () => {
+      mockGenerateRecursiveManifests.mockResolvedValueOnce([failed])
+      mockGetPackageFilesForScan.mockResolvedValueOnce(['/repo/app/pom.xml'])
+      const config = dsiConfig()
+      config.reach.reachFallbackToRegularScan = true
+
+      await handleCreateNewScan(config)
+
+      const message =
+        'No build root produced Socket facts, which reachability analysis with --dynamic-sbom-inference needs'
+      expect(mockPerformReachabilityAnalysis).not.toHaveBeenCalled()
+      expect(mockFetchCreateOrgFullScan).toHaveBeenCalledWith(
+        ['/repo/app/pom.xml'],
+        'fakeOrg',
+        expect.objectContaining({ scanType: 'socket' }),
+        expect.anything(),
+      )
+      expect(outputCreateNewScan).toHaveBeenCalledWith(
+        expect.objectContaining({ ok: true }),
+        expect.objectContaining({
+          reachabilityFallback: {
+            cause: expect.stringMatching(/^- Fix the build roots/),
+            message,
+          },
+        }),
+      )
+      expect(warnSpy.mock.calls.map(({ 0: m }) => m)).toEqual([
+        expect.stringMatching(
+          new RegExp(
+            `^${message}\\. Falling back to a regular SCA scan without reachability results\\.\\n- Fix the build roots`,
+          ),
+        ),
+        expect.stringMatching(/^The scan reads the manifest files/),
+      ])
+    })
+
+    it('fails when no build root produced facts, without the fallback flag', async () => {
+      mockGenerateRecursiveManifests.mockResolvedValueOnce([failed])
+
+      await expect(handleCreateNewScan(dsiConfig())).rejects.toThrow(
+        /No build root produced Socket facts/,
+      )
+      expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+    })
+
+    it.for([
+      {
+        reachUseOnlyPregeneratedSboms: false,
+        uploaded: [generated.factsPath, '/repo/app/pom.xml'],
+        warning: /^The scan reads the manifest files/,
+      },
+      {
+        reachUseOnlyPregeneratedSboms: true,
+        uploaded: [generated.factsPath],
+        warning: /^The scan leaves out the build roots that failed/,
+      },
+    ])(
+      'says what the upload does with the manifests of the roots it left out (only SBOMs: $reachUseOnlyPregeneratedSboms)',
+      async ({ reachUseOnlyPregeneratedSboms, uploaded, warning }) => {
+        mockGenerateRecursiveManifests.mockResolvedValueOnce([
+          generated,
+          failed,
+        ])
+        mockGetPackageFilesForScan.mockResolvedValueOnce([
+          generated.factsPath,
+          '/repo/app/pom.xml',
+        ])
+        mockFetchSupportedScanFileNames.mockResolvedValueOnce({
+          data: { socket: { facts: { pattern: '*.socket.facts.json' } } },
+          ok: true,
+        })
+        mockPerformReachabilityAnalysis.mockResolvedValueOnce({
+          data: {
+            reachabilityReport: '.socket.facts.json',
+            tier1ReachabilityScanId: 'tier1-id',
+          },
+          ok: true,
+        })
+        const config = dsiConfig()
+        config.reach.reachUseOnlyPregeneratedSboms =
+          reachUseOnlyPregeneratedSboms
+
+        await handleCreateNewScan(config)
+
+        expect(mockFetchCreateOrgFullScan).toHaveBeenCalledWith(
+          [...uploaded, '.socket.facts.json'],
+          'fakeOrg',
+          expect.anything(),
+          expect.anything(),
+        )
+        expect(warnSpy.mock.calls.map(({ 0: m }) => m)).toEqual([
+          expect.stringMatching(/^The analysis leaves out/),
+          expect.stringMatching(warning),
+        ])
+      },
+    )
   })
 })
 

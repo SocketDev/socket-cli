@@ -7,6 +7,36 @@ import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
 
+function writeRequirements(out: string, contents: string): void {
+  const stat = fs.lstatSync(out, { bigint: true, throwIfNoEntry: false })
+  if (!stat) {
+    fs.writeFileSync(out, contents, { flag: 'wx' })
+    return
+  }
+  if (!stat.isFile()) {
+    throw new Error(`Expected a regular output file at ${out}`)
+  }
+
+  // Open without truncating. On platforms without O_NOFOLLOW, verify the
+  // opened file still matches the regular file we inspected before writing.
+  const { O_NOFOLLOW, O_NONBLOCK, O_WRONLY } = fs.constants
+  const fd = fs.openSync(out, O_WRONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0))
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true })
+    if (
+      opened.dev !== stat.dev ||
+      opened.ino !== stat.ino ||
+      !opened.isFile()
+    ) {
+      throw new Error(`Output file changed while opening ${out}`)
+    }
+    fs.ftruncateSync(fd)
+    fs.writeFileSync(fd, contents, 'utf8')
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 export async function outputRequirements(
   result: CResult<{ content: string; pip: string }>,
   outputKind: OutputKind,
@@ -31,7 +61,7 @@ export async function outputRequirements(
     if (out === '-') {
       logger.log(json)
     } else {
-      fs.writeFileSync(out, json, 'utf8')
+      writeRequirements(out, json)
     }
 
     return
@@ -54,7 +84,7 @@ export async function outputRequirements(
     if (out === '-') {
       logger.log(md)
     } else {
-      fs.writeFileSync(out, md, 'utf8')
+      writeRequirements(out, md)
     }
     return
   }
@@ -63,6 +93,6 @@ export async function outputRequirements(
     logger.log(result.data.pip)
     logger.log('')
   } else {
-    fs.writeFileSync(out, result.data.pip, 'utf8')
+    writeRequirements(out, result.data.pip)
   }
 }

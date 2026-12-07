@@ -60,7 +60,7 @@ import {
   JDK_QUESTION,
   answerPrompts,
 } from '../../../../setup-prompts.mts'
-import { mavenProject } from '../../../../socket-facts-projects.mts'
+import { mavenProject, unlistable } from '../../../../socket-facts-projects.mts'
 
 import type { BuildRoot } from '../../../../../src/commands/manifest/discover-manifest-roots.mts'
 import type { SocketJson } from '../../../../../src/utils/socket-json.mts'
@@ -239,7 +239,7 @@ describe('setupRecursiveManifestConfig', () => {
           .split(path.sep)
           .join('/')
         if (rel in modules && !modules[rel]) {
-          return undefined
+          return unlistable()
         }
         return [
           mavenProject(cwd, '.', entryFile),
@@ -443,7 +443,7 @@ describe('setupRecursiveManifestConfig', () => {
     let attempts = 0
     vi.mocked(listBuildProjects).mockImplementation(async ({ cwd }) => {
       if (cwd === file('legacy') && (attempts += 1) === 1) {
-        return undefined
+        return unlistable()
       }
       return [mavenProject(cwd, '.')]
     })
