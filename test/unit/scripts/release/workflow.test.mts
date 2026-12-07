@@ -480,11 +480,6 @@ describe('v1 release workflow contract', () => {
         }
         const firstPackage = nativePackages[0]!
         writeFileSync(
-          path.join(directory, 'curl'),
-          '#!/bin/sh\ncase "$*" in *socket-cli-darwin-arm64) printf 404 ;; *) printf 200 ;; esac\n',
-          { mode: 0o700 },
-        )
-        writeFileSync(
           path.join(directory, 'verify-release.mts'),
           readFileSync(
             new URL(
@@ -516,6 +511,12 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
 `,
         )
         if (includeNative) {
+          // Node can preload the stub on Windows, where it finds curl.exe
+          // instead of an extensionless shell script on PATH.
+          const registryStub = new URL(
+            './fixtures/first-release-registry.mjs',
+            import.meta.url,
+          )
           const preflight = workflow.jobs.publish.steps.find(
             step => step.name === 'Check first-release authentication',
           )!
@@ -523,7 +524,8 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
             encoding: 'utf8',
             env: {
               ...process.env,
-              PATH: directory + path.delimiter + process.env['PATH'],
+              NODE_OPTIONS: `--import ${registryStub.href}`,
+              // The check writes the missing package list for staging to read.
               RUNNER_TEMP: directory,
               BOOTSTRAP_AVAILABLE: 'true',
             },
