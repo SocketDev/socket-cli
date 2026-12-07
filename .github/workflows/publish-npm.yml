@@ -698,14 +698,24 @@ jobs:
         env:
           RELEASE_AS: ${{ inputs.release-as }}
           SOCKET_CLI_RELEASE_LANE: ${{ env.RELEASE_LANE }}
+          # Native API fixtures bind an ephemeral port on IPv4 loopback.
+          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
         run: |
-          node scripts/release/prepare.mts \
+          # Enter the firewall wrapper before native snapshot tests clear credentials.
+          pnpm exec node scripts/release/prepare.mts \
             ${RELEASE_AS:+--release-as "$RELEASE_AS"} \
             ${{ inputs.dry-run && '--dry-run' || '' }}
 
       - name: Export the bump as a patch
         if: ${{ inputs.dry-run == false }}
         run: |
+          set -euo pipefail
+          new_snapshots=$(git ls-files --others -- 'test/snapshots/termless/*.svg')
+          if [[ -n "$new_snapshots" ]]; then
+            echo "::error::Commit new snapshot baselines before preparing a release."
+            printf '%s\n' "$new_snapshots"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/release-bump"
           git diff --binary HEAD -- CHANGELOG.md package.json test/snapshots/termless > "$RUNNER_TEMP/release-bump/release.patch"
           git diff --stat HEAD
