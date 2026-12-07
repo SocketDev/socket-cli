@@ -9,6 +9,7 @@ import { commonFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { debugFn } from '../../utils/debug.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -376,7 +377,7 @@ async function run(
       excludePaths,
       ignoreUnresolved: Boolean(ignoreUnresolved),
       includeConfigs: String(includeConfigs || ''),
-      includeTooling: Boolean(includeTooling),
+      includeTooling: envAsBoolean(includeTooling),
       javaHome,
       verbose: Boolean(verbose),
     })

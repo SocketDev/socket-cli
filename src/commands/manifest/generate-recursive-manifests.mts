@@ -38,6 +38,7 @@ import {
   socketFactsPath,
 } from './scripts/build-tool.mts'
 import { loadSocketConfig } from '../../utils/config.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { realpathOrResolved, withTmpDir } from '../../utils/fs.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
 import { logger } from '../../utils/logger.mts'
@@ -984,7 +985,7 @@ export function resolveEcosystemConfig(
       excludeConfigs: config?.excludeConfigs ?? '',
       ignoreUnresolved: Boolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
-      includeTooling: Boolean(config?.includeTooling),
+      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: undefined,
       skipReason: getSkipReason(ecosystem, config),
       verbose: Boolean(config?.verbose),
@@ -999,7 +1000,7 @@ export function resolveEcosystemConfig(
       excludeConfigs: config?.excludeConfigs ?? '',
       ignoreUnresolved: Boolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
-      includeTooling: Boolean(config?.includeTooling),
+      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
       verbose: Boolean(config?.verbose),
@@ -1014,7 +1015,7 @@ export function resolveEcosystemConfig(
       excludeConfigs: config?.excludeConfigs ?? '',
       ignoreUnresolved: Boolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
-      includeTooling: Boolean(config?.includeTooling),
+      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
       verbose: Boolean(config?.verbose),
@@ -1028,7 +1029,7 @@ export function resolveEcosystemConfig(
     excludeConfigs: config?.excludeConfigs ?? '',
     ignoreUnresolved: Boolean(config?.ignoreUnresolved),
     includeConfigs: config?.includeConfigs ?? '',
-    includeTooling: Boolean(config?.includeTooling),
+    includeTooling: envAsBoolean(config?.includeTooling),
     javaHome: config?.javaHome ?? undefined,
     skipReason: getSkipReason(ecosystem, config),
     verbose: Boolean(config?.verbose),

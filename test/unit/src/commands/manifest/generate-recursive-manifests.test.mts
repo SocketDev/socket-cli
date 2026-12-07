@@ -28,6 +28,7 @@ vi.mock(
 import {
   buildUncoveredRoot,
   generateRecursiveManifests,
+  resolveEcosystemConfig,
 } from '../../../../../src/commands/manifest/generate-recursive-manifests.mts'
 import {
   EXCLUDE_PATHS_HINTS,
@@ -2505,4 +2506,28 @@ describe('buildUncoveredRoot', () => {
     ).resolves.toBeUndefined()
     expect(covered.dirs).toEqual(new Set())
   })
+})
+
+describe('resolveEcosystemConfig', () => {
+  it.for(
+    (['dotnet', 'gradle', 'maven', 'sbt'] as const).flatMap(ecosystem =>
+      [
+        { expected: true, value: 'true' },
+        { expected: false, value: 'false' },
+        { expected: true, value: true },
+        { expected: false, value: false },
+      ].map(row => ({ ...row, ecosystem })),
+    ),
+  )(
+    'reads $ecosystem includeTooling $value as $expected',
+    ({ ecosystem, expected, value }) => {
+      const sockJson = {
+        defaults: { manifest: { [ecosystem]: { includeTooling: value } } },
+      } as unknown as SocketJson
+
+      expect(
+        resolveEcosystemConfig(ecosystem, monorepo, sockJson).includeTooling,
+      ).toBe(expected)
+    },
+  )
 })
