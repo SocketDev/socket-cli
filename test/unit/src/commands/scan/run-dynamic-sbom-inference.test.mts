@@ -68,8 +68,6 @@ function run(
   })
 }
 
-// Coana marks a left-out root's file skip only when a kept build's facts hold
-// its dependencies.
 const SCANS_MANIFESTS =
   /^The scan reads the manifest files [^]*, except a file whose dependencies another build's Socket facts hold\.$/
 
