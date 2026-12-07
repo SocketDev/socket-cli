@@ -19,7 +19,7 @@ export function disallowedActionReferences(document: unknown): string[] {
     if (
       key === 'uses' &&
       typeof value === 'string' &&
-      !/^\.\/\.github\/actions\/repo\/[\da-z][\w.-]*(?:\/[\da-z][\w.-]*)*$/i.test(
+      !/^\.\/\.github\/actions\/[\da-z][\w.-]*(?:\/[\da-z][\w.-]*)*$/i.test(
         value,
       )
     ) {
@@ -60,7 +60,7 @@ if (isMainModule(import.meta.url)) {
         process.stdout.write(`${JSON.stringify({ findings })}\n`)
       } else if (findings.length) {
         process.stderr.write(
-          `Disallowed actions or symbolic links found: ${findings.join(', ')}. Use steps under ./.github/actions/repo/ without traversal or symbolic links.\n`,
+          `Disallowed actions or symbolic links found: ${findings.join(', ')}. Use steps under ./.github/actions/ without traversal or symbolic links.\n`,
         )
       }
       return findings.length ? 1 : 0

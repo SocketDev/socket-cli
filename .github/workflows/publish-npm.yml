@@ -327,7 +327,7 @@ jobs:
       - name: Upload verified tarballs
         if: steps.release-meta.outputs.version != ''
         id: upload
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: npm-release-tarballs-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dist
@@ -345,7 +345,7 @@ jobs:
       - name: Upload verified launcher
         if: steps.native-meta.outputs.version != ''
         id: upload-native
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: npm-native-launcher-${{ github.run_attempt }}
           path: ${{ runner.temp }}/launcher
@@ -434,7 +434,7 @@ jobs:
 
       - name: Upload tested platform package
         id: upload
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: native-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/platform
@@ -713,7 +713,7 @@ jobs:
       - name: Upload the prepared release patch
         if: ${{ inputs.dry-run == false }}
         id: patch
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: release-bump-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-bump
