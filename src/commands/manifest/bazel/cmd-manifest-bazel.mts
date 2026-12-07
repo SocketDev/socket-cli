@@ -8,6 +8,7 @@ import { DRY_RUN_BAILING_NOW, SOCKET_JSON } from '../../../constants.mts'
 import { commonFlags } from '../../../flags.mts'
 import { checkCommandInput } from '../../../utils/check-input.mts'
 import { debugFn } from '../../../utils/debug.mts'
+import { envAsBoolean } from '../../../utils/env.mts'
 import { InputError } from '../../../utils/errors.mts'
 import { failMsgWithBadge } from '../../../utils/fail-msg-with-badge.mts'
 import { getOutputKind } from '../../../utils/get-output-kind.mts'
@@ -320,7 +321,7 @@ async function run(
   }
   bazelFlags ??= ''
   if (verbose === undefined) {
-    verbose = sockJson.defaults?.manifest?.bazel?.verbose ?? false
+    verbose = envAsBoolean(sockJson.defaults?.manifest?.bazel?.verbose)
     if (sockJson.defaults?.manifest?.bazel?.verbose !== undefined) {
       logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
     }

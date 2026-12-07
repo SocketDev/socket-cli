@@ -180,7 +180,9 @@ async function run(
   }
   if (ignoreUnresolved === undefined) {
     if (sockJson.defaults?.manifest?.maven?.ignoreUnresolved !== undefined) {
-      ignoreUnresolved = sockJson.defaults?.manifest?.maven?.ignoreUnresolved
+      ignoreUnresolved = envAsBoolean(
+        sockJson.defaults?.manifest?.maven?.ignoreUnresolved,
+      )
       logger.info(
         `Using default --ignore-unresolved from ${SOCKET_JSON}:`,
         ignoreUnresolved,
@@ -191,7 +193,9 @@ async function run(
   }
   if (includeTooling === undefined) {
     if (sockJson.defaults?.manifest?.maven?.includeTooling !== undefined) {
-      includeTooling = sockJson.defaults.manifest.maven.includeTooling
+      includeTooling = envAsBoolean(
+        sockJson.defaults.manifest.maven.includeTooling,
+      )
       logger.info(
         `Using default --include-tooling from ${SOCKET_JSON}:`,
         includeTooling,
@@ -202,7 +206,7 @@ async function run(
   }
   if (verbose === undefined) {
     if (sockJson.defaults?.manifest?.maven?.verbose !== undefined) {
-      verbose = sockJson.defaults?.manifest?.maven?.verbose
+      verbose = envAsBoolean(sockJson.defaults?.manifest?.maven?.verbose)
       logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
     } else {
       verbose = false
@@ -256,7 +260,7 @@ async function run(
     excludePaths,
     ignoreUnresolved: Boolean(ignoreUnresolved),
     includeConfigs: String(includeConfigs || ''),
-    includeTooling: envAsBoolean(includeTooling),
+    includeTooling: Boolean(includeTooling),
     javaHome,
     verbose: Boolean(verbose),
   })

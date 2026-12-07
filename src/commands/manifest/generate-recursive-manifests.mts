@@ -983,12 +983,12 @@ export function resolveEcosystemConfig(
       bin: config?.bin || resolveBuildToolBin('dotnet', dir),
       buildOpts: parseBuildToolOpts(config?.dotnetOpts ?? undefined),
       excludeConfigs: config?.excludeConfigs ?? '',
-      ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+      ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
       includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: undefined,
       skipReason: getSkipReason(ecosystem, config),
-      verbose: Boolean(config?.verbose),
+      verbose: envAsBoolean(config?.verbose),
     }
   }
   if (ecosystem === 'sbt') {
@@ -998,12 +998,12 @@ export function resolveEcosystemConfig(
       bin: bin ?? 'sbt',
       buildOpts: parseBuildToolOpts(config?.sbtOpts ?? undefined),
       excludeConfigs: config?.excludeConfigs ?? '',
-      ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+      ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
       includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
-      verbose: Boolean(config?.verbose),
+      verbose: envAsBoolean(config?.verbose),
     }
   }
   if (ecosystem === 'gradle') {
@@ -1013,12 +1013,12 @@ export function resolveEcosystemConfig(
       bin: bin ? path.resolve(dir, bin) : resolveBuildToolBin('gradle', dir),
       buildOpts: parseBuildToolOpts(config?.gradleOpts ?? undefined),
       excludeConfigs: config?.excludeConfigs ?? '',
-      ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+      ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
       includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
-      verbose: Boolean(config?.verbose),
+      verbose: envAsBoolean(config?.verbose),
     }
   }
   const config = sockJson.defaults?.manifest?.maven
@@ -1027,12 +1027,12 @@ export function resolveEcosystemConfig(
     bin: bin ?? resolveBuildToolBin('maven', dir),
     buildOpts: parseBuildToolOpts(config?.mavenOpts ?? undefined),
     excludeConfigs: config?.excludeConfigs ?? '',
-    ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+    ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
     includeConfigs: config?.includeConfigs ?? '',
     includeTooling: envAsBoolean(config?.includeTooling),
     javaHome: config?.javaHome ?? undefined,
     skipReason: getSkipReason(ecosystem, config),
-    verbose: Boolean(config?.verbose),
+    verbose: envAsBoolean(config?.verbose),
   }
 }
 

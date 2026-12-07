@@ -2511,22 +2511,25 @@ describe('buildUncoveredRoot', () => {
 describe('resolveEcosystemConfig', () => {
   it.for(
     (['dotnet', 'gradle', 'maven', 'sbt'] as const).flatMap(ecosystem =>
-      [
-        { expected: true, value: 'true' },
-        { expected: false, value: 'false' },
-        { expected: true, value: true },
-        { expected: false, value: false },
-      ].map(row => ({ ...row, ecosystem })),
+      (['ignoreUnresolved', 'includeTooling', 'verbose'] as const).flatMap(
+        option =>
+          [
+            { expected: true, value: 'true' },
+            { expected: false, value: 'false' },
+            { expected: true, value: true },
+            { expected: false, value: false },
+          ].map(row => ({ ...row, ecosystem, option })),
+      ),
     ),
   )(
-    'reads $ecosystem includeTooling $value as $expected',
-    ({ ecosystem, expected, value }) => {
+    'reads $ecosystem $option $value as $expected',
+    ({ ecosystem, expected, option, value }) => {
       const sockJson = {
-        defaults: { manifest: { [ecosystem]: { includeTooling: value } } },
+        defaults: { manifest: { [ecosystem]: { [option]: value } } },
       } as unknown as SocketJson
 
       expect(
-        resolveEcosystemConfig(ecosystem, monorepo, sockJson).includeTooling,
+        resolveEcosystemConfig(ecosystem, monorepo, sockJson)[option],
       ).toBe(expected)
     },
   )

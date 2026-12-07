@@ -183,7 +183,7 @@ async function run(
   }
   if (verbose === undefined) {
     if (sockJson.defaults?.manifest?.gradle?.verbose !== undefined) {
-      verbose = sockJson.defaults?.manifest?.gradle?.verbose
+      verbose = envAsBoolean(sockJson.defaults?.manifest?.gradle?.verbose)
       logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
     } else {
       verbose = false
@@ -233,7 +233,9 @@ async function run(
   }
   if (ignoreUnresolved === undefined) {
     if (sockJson.defaults?.manifest?.gradle?.ignoreUnresolved !== undefined) {
-      ignoreUnresolved = sockJson.defaults?.manifest?.gradle?.ignoreUnresolved
+      ignoreUnresolved = envAsBoolean(
+        sockJson.defaults?.manifest?.gradle?.ignoreUnresolved,
+      )
       logger.info(
         `Using default --ignore-unresolved from ${SOCKET_JSON}:`,
         ignoreUnresolved,
@@ -244,7 +246,9 @@ async function run(
   }
   if (includeTooling === undefined) {
     if (sockJson.defaults?.manifest?.gradle?.includeTooling !== undefined) {
-      includeTooling = sockJson.defaults.manifest.gradle.includeTooling
+      includeTooling = envAsBoolean(
+        sockJson.defaults.manifest.gradle.includeTooling,
+      )
       logger.info(
         `Using default --include-tooling from ${SOCKET_JSON}:`,
         includeTooling,
@@ -323,7 +327,7 @@ async function run(
       excludePaths,
       ignoreUnresolved: Boolean(ignoreUnresolved),
       includeConfigs: String(includeConfigs || ''),
-      includeTooling: envAsBoolean(includeTooling),
+      includeTooling: Boolean(includeTooling),
       javaHome,
       verbose: Boolean(verbose),
     })
