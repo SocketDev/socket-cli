@@ -70,6 +70,9 @@ jobs:
       - name: Lint
         run: pnpm run check:ci
 
+      - name: Check rendered README badges
+        run: pnpm run test:integration:readme
+
       - &cancel_workflow_on_failure
         name: Cancel remaining CI jobs after failure
         if: ${{ failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}

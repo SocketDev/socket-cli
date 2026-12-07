@@ -538,6 +538,9 @@ importers:
       magic-string:
         specifier: 0.30.19
         version: 0.30.19
+      marked:
+        specifier: 18.4.0
+        version: 18.4.0
       mdast-util-from-markdown:
         specifier: 2.0.3
         version: 2.0.3(supports-color@7.2.0)
@@ -577,6 +580,9 @@ importers:
       parse5:
         specifier: 8.0.1
         version: 8.0.1
+      playwright:
+        specifier: 1.65.0
+        version: 1.65.0
       pony-cause:
         specifier: 2.1.11
         version: 2.1.11
@@ -4479,6 +4485,11 @@ packages:
     engines: {node: '>=14.13.1 || >=16.0.0'}
     peerDependencies:
       marked: ^1.0.0 || ^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0
+
+  marked@18.4.0:
+    resolution: {integrity: sha512-evbvoaiBPFO2lk2kSkIbrwjPMuX/HjKyefPdZbtwccsJWY91xlLF/SzB5hRsAOwStztmKC09i+IGsUcTYMt//A==}
+    engines: {node: '>= 20'}
+    hasBin: true
 
   marked@4.3.0:
     resolution: {integrity: sha512-PRsaiG84bK+AMvxziE/lCFss8juXjNaWzVbN5tXAm4XjeaS9NAHhop+PjQxz2A9h8Q4M/xGmzP8vqNwy6JeK0A==}
@@ -9914,6 +9925,8 @@ snapshots:
       node-emoji: 1.11.0
       supports-hyperlinks: 2.3.0
 
+  marked@18.4.0: {}
+
   marked@4.3.0: {}
 
   mdast-util-find-and-replace@3.0.2:
@@ -10783,13 +10796,11 @@ snapshots:
       mlly: 1.8.0
       pathe: 2.0.3
 
-  playwright-core@1.65.0:
-    optional: true
+  playwright-core@1.65.0: {}
 
   playwright@1.65.0:
     dependencies:
       playwright-core: 1.65.0
-    optional: true
 
   pluralize@8.0.0: {}
 
