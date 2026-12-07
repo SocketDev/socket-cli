@@ -16,6 +16,7 @@ import { DISABLE_DEPENDENCY_DOWNLOADS_FLAG } from '../../utils/coana.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
+import { isRecord } from '../../utils/objects.mts'
 
 import type { BuildRoot } from './discover-manifest-roots.mts'
 import type { BuildTool } from './scripts/build-tool.mts'
@@ -85,6 +86,11 @@ export function rootBuildTime(
   return { spentMs: 0, timeout: { ...timeout, seconds } }
 }
 
+// The first Coana that reports what a failed build read, and that marks for
+// depscan only the files each build read, so a left-out root's manifest files
+// are still scanned.
+export const CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION = '15.15.13'
+
 export const DSI_SETUP_COMMAND =
   'socket manifest setup --dynamic-sbom-inference'
 
@@ -140,6 +146,9 @@ type SocketFactsPurpose = 'upload' | 'fix' | 'reachability'
 export type SocketFactsContext = {
   // The Coana that reads `workDir` must be the one that wrote it.
   coanaVersion?: string | undefined
+  // The run goes on past a build root whose own build fails, so Coana must
+  // report what the build's tool read of it.
+  continueOnResolutionErrors?: boolean | undefined
   disableDependencyDownloads?: boolean | undefined
   orgSlug?: string | undefined
   workDir?: SocketFactsWorkDir | undefined
@@ -148,6 +157,22 @@ export type SocketFactsContext = {
 // A project the build loaded, with absolute paths. Gradle reports a project's
 // build file even when absent.
 export type SocketFactsProject = { buildFiles: string[]; dir: string }
+
+// A project of a failed build, and whether its build tool read the modules it
+// aggregates.
+export type FailedBuildProject = SocketFactsProject & {
+  modules: 'known' | 'unknown'
+}
+
+// `project`: the build's own failure, with what its tool read (unreported by an
+// older Coana); `other`: a failure of Coana, Socket's backend or the CLI.
+export type ResolutionFailure =
+  | {
+      blame: 'project'
+      projects: FailedBuildProject[] | 'unreported'
+      reason: string
+    }
+  | { blame: 'other'; reason: string }
 
 export type RunManifestFactsResult = {
   // Where Coana wrote the facts: in the work dir with one, else `targetPath`.
@@ -193,10 +218,25 @@ type SocketFactsRequest = {
 
 const SOCKET_FACTS_REQUEST_CONTRACT = 1
 
+type CoanaFailure = {
+  blame: 'backend' | 'coana' | 'customer'
+  // Only of a customer's failure, from a Coana that reports what a failed
+  // build read; read as FailedBuildProject[] once checked.
+  projects?: unknown
+  reason: string
+  status: 'failed'
+}
+
 type SocketFactsResult =
   | (RunManifestFactsResult & { status: 'generated' })
   | { status: 'empty' }
-  | { status: 'failed' }
+  | CoanaFailure
+
+// What a build root's run gave: its facts, nothing to resolve, or a failure.
+export type ManifestFactsRun =
+  | { facts: RunManifestFactsResult; status: 'generated' }
+  | { status: 'empty' }
+  | { failure: ResolutionFailure; status: 'failed' }
 
 type SolutionMembers =
   | { members: string[] | null; status: 'members' }
@@ -204,7 +244,7 @@ type SolutionMembers =
 
 type ProjectList =
   | { projects: SocketFactsProject[]; status: 'listed' }
-  | { status: 'failed' }
+  | CoanaFailure
 
 function purposeOf({ workDir }: SocketFactsContext): SocketFactsPurpose {
   return workDir?.purpose ?? 'upload'
@@ -237,15 +277,44 @@ async function readResult<T>(
   }
 }
 
+function cliFailed(reason: string): ManifestFactsRun {
+  process.exitCode = 1
+  return { ...logCliFailure(reason), status: 'failed' }
+}
+
+function isFailedBuildProject(value: unknown): value is FailedBuildProject {
+  if (!isRecord(value)) {
+    return false
+  }
+  const { buildFiles, dir, modules } = value
+  return (
+    typeof dir === 'string' &&
+    Array.isArray(buildFiles) &&
+    buildFiles.every(file => typeof file === 'string') &&
+    (modules === 'known' || modules === 'unknown')
+  )
+}
+
+// Logs a failure of the CLI or Coana that Coana could not report.
+function logCliFailure(reason: string): { failure: ResolutionFailure } {
+  logger.fail(reason)
+  return { failure: { blame: 'other', reason } }
+}
+
 function minimumCoanaVersion(
-  offline: boolean,
+  context: SocketFactsContext,
   buildTime: RootBuildTime | undefined,
 ): string {
   return [
     SOCKET_FACTS_MIN_COANA_VERSION,
-    ...(offline ? [OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION] : []),
+    ...(context.disableDependencyDownloads
+      ? [OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION]
+      : []),
     ...(buildTime?.timeout.source === 'flag'
       ? [BUILD_TIMEOUT_MIN_COANA_VERSION]
+      : []),
+    ...(context.continueOnResolutionErrors
+      ? [CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION]
       : []),
   ].reduce((a, b) => (semver.gt(b, a) ? b : a))
 }
@@ -264,6 +333,26 @@ function requestFor(
     buildTimeout: { seconds: timeout.seconds, spentMs },
     hints: { ...request.hints, buildTimeoutFlag: timeout.flag },
   }
+}
+
+// What a failed build read decides which build roots it holds back, so a list
+// that is not Coana's documented shape is Coana's failure, not the project's.
+function resolutionFailureOf(result: CoanaFailure): ResolutionFailure {
+  if (result.blame !== 'customer') {
+    return { blame: 'other', reason: result.reason }
+  }
+  const { projects } = result
+  if (projects === undefined || (Array.isArray(projects) && !projects.length)) {
+    return { blame: 'project', projects: 'unreported', reason: result.reason }
+  }
+  if (!Array.isArray(projects) || !projects.every(isFailedBuildProject)) {
+    // Coana logged its reason.
+    logger.fail(
+      'Coana reported the projects of a failed build in a form the CLI cannot read. This is a Coana bug; please report it to Socket.',
+    )
+    return { blame: 'other', reason: result.reason }
+  }
+  return { blame: 'project', projects, reason: result.reason }
 }
 
 // Each run for a root draws on the root's build time, which socket-cli counts
@@ -300,7 +389,7 @@ async function runGenerateSocketFacts<T>(
           started = performance.now()
         },
         coanaVersion: context.coanaVersion,
-        minimumVersion: minimumCoanaVersion(offline, buildTime),
+        minimumVersion: minimumCoanaVersion(context, buildTime),
         // Redirect Coana's logs to stderr to keep the command's stdout
         // machine-readable.
         stdio: ['inherit', 2, 'inherit'],
@@ -528,16 +617,16 @@ export async function listDotnetSolutionMembers({
 }
 
 // Lists projects without resolving dependencies.
-// A failed listing reports the reason and returns undefined.
 export async function listBuildProjects({
   context = {},
   ...options
-}: SocketFactsRunOptions): Promise<SocketFactsProject[] | undefined> {
+}: SocketFactsRunOptions): Promise<
+  SocketFactsProject[] | { failure: ResolutionFailure }
+> {
   const { cwd, ecosystem, entryFile } = options
   const request = toSocketFactsRequest(options, context)
   if (!request.ok) {
-    logger.fail(`${request.message}: ${request.cause}`)
-    return undefined
+    return logCliFailure(`${request.message}: ${request.cause}`)
   }
   const { message, result } = await runGenerateSocketFacts<ProjectList>(
     request.data,
@@ -546,12 +635,14 @@ export async function listBuildProjects({
     options.buildTime,
   )
   if (!result) {
-    logger.fail(
+    return logCliFailure(
       `Could not list the projects of the ${ecosystem} build at \`${buildRootPath({ dir: cwd, entryFile })}\`${message ? `: ${message}` : '.'}`,
     )
-    return undefined
   }
-  return result.status === 'listed' ? result.projects : undefined
+  // Coana logged the reason of a failure.
+  return result.status === 'listed'
+    ? result.projects
+    : { failure: resolutionFailureOf(result) }
 }
 
 // Failures set a nonzero exit code. Coana reports build failures.
@@ -563,7 +654,7 @@ async function runSocketFactsRequest(
   context: SocketFactsContext,
   staged: boolean,
   buildTime: RootBuildTime | undefined,
-): Promise<RunManifestFactsOutcome> {
+): Promise<ManifestFactsRun> {
   const { workDir } = context
   const { message, result } = await runGenerateSocketFacts<SocketFactsResult>(
     request,
@@ -576,24 +667,23 @@ async function runSocketFactsRequest(
     buildTime,
   )
 
-  if (!result || result.status === 'failed') {
+  if (!result) {
+    return cliFailed(
+      `Could not generate Socket facts for ${build}${message ? `: ${message}` : '.'}`,
+    )
+  }
+  if (result.status === 'failed') {
+    // Coana logged the reason.
     process.exitCode = 1
-    if (!result) {
-      logger.fail(
-        `Could not generate Socket facts for ${build}${message ? `: ${message}` : '.'}`,
-      )
-    }
-    return null
+    return { failure: resolutionFailureOf(result), status: 'failed' }
   }
   if (result.status === 'empty') {
-    return undefined
+    return { status: 'empty' }
   }
   if (coanaReadsFacts(context) && !result.sidecarEntry) {
-    process.exitCode = 1
-    logger.fail(
+    return cliFailed(
       `Coana returned no sidecar entry for \`${result.targetPath}\`, which reachability analysis and socket fix need. This is a Coana bug; please report it to Socket.`,
     )
-    return null
   }
   const facts: RunManifestFactsResult = {
     factsPath: result.factsPath,
@@ -604,30 +694,27 @@ async function runSocketFactsRequest(
   if (!staged) {
     await keepFacts(workDir, facts)
   }
-  return facts
+  return { facts, status: 'generated' }
 }
 
-export async function runManifestFacts({
+// runManifestFacts, with why a failed run failed.
+export async function generateManifestFacts({
   context = {},
   staged = false,
   ...options
 }: SocketFactsRunOptions & {
   staged?: boolean | undefined
-}): Promise<RunManifestFactsOutcome> {
+}): Promise<ManifestFactsRun> {
   const { cwd, ecosystem, entryFile } = options
   if (ecosystem === 'sbt' && !looksLikeSbtBuild(cwd)) {
-    process.exitCode = 1
-    logger.fail(
+    return cliFailed(
       `No sbt build found at \`${cwd}\` (expected a build.sbt file or a project directory).`,
     )
-    return null
   }
 
   const request = toSocketFactsRequest(options, context)
   if (!request.ok) {
-    process.exitCode = 1
-    logger.fail(`${request.message}: ${request.cause}`)
-    return null
+    return cliFailed(`${request.message}: ${request.cause}`)
   }
   return await runSocketFactsRequest(
     request.data,
@@ -636,6 +723,17 @@ export async function runManifestFacts({
     staged,
     options.buildTime,
   )
+}
+
+export async function runManifestFacts(
+  options: SocketFactsRunOptions & { staged?: boolean | undefined },
+): Promise<RunManifestFactsOutcome> {
+  const run = await generateManifestFacts(options)
+  return run.status === 'generated'
+    ? run.facts
+    : run.status === 'empty'
+      ? undefined
+      : null
 }
 
 // For reachability the targets are compiled, as Bazel makes their jars only
@@ -659,7 +757,7 @@ export async function runBazelFacts({
     return null
   }
   const dir = path.resolve(root)
-  const result = await runSocketFactsRequest(
+  const run = await runSocketFactsRequest(
     socketFactsRequest(
       {
         bin,
@@ -681,14 +779,14 @@ export async function runBazelFacts({
     false,
     undefined,
   )
-  if (result === undefined) {
+  if (run.status === 'empty') {
     process.exitCode = 1
     logger.fail(
       `Coana found no projects or dependencies in the Bazel targets ${targets.join(' ')}.`,
     )
     return null
   }
-  return result
+  return run.status === 'generated' ? run.facts : null
 }
 
 // What `--socket-facts-sidecar` reads for the kept build roots.

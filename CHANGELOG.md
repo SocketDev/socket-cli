@@ -8,9 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - `--dynamic-sbom-inference` no longer waits indefinitely on a hung build: a build root whose build tool runs take longer than 10 minutes in all, or 20 minutes when `reachability.build` compiles it, fails with a message saying so. Set the limit in seconds (e.g. `1800`) with `--dynamic-sbom-inference-build-timeout` on `socket scan create`, `socket scan reach` and `socket fix`, or `--build-timeout` on `socket manifest dynamic-sbom-inference`, and turn it off with `0`. The timeout needs Coana 15.15.11 or newer.
+- Keep `--dynamic-sbom-inference` scans going when a project's own build fails with the new `--dynamic-sbom-inference-continue-on-resolution-errors` option (`--continue-on-resolution-errors` on `socket manifest dynamic-sbom-inference`): the failed build and the modules it would have covered are left out with a warning, their manifest files are scanned as without `--dynamic-sbom-inference` (unless `--reach-use-only-pregenerated-sboms` uploads only SBOMs), and every other build root still produces its Socket facts. The option needs Coana 15.15.13 or newer.
 
 ### Changed
-- `socket manifest dynamic-sbom-inference` now rejects `--dynamic-sbom-inference-build-timeout` and `--dynamic-sbom-inference-ignore-unresolved` instead of ignoring them, and names its own `--build-timeout` and `--ignore-unresolved`.
+- `socket manifest dynamic-sbom-inference` now rejects `--dynamic-sbom-inference-build-timeout`, `--dynamic-sbom-inference-continue-on-resolution-errors` and `--dynamic-sbom-inference-ignore-unresolved` instead of ignoring them, and names its own `--build-timeout`, `--continue-on-resolution-errors` and `--ignore-unresolved`.
+- `socket scan create --reach --dynamic-sbom-inference` with `--reach-fallback-to-regular-scan` now falls back to a regular scan when no build root produces Socket facts, instead of failing.
 - Updated the Coana CLI to v `15.15.13`.
 
 ## [1.19.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.19.0) - 2026-12-04
