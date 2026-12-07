@@ -1,9 +1,12 @@
 import {
+  chmodSync,
   promises as fs,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import os from 'node:os'
@@ -48,6 +51,10 @@ import { testPath } from '../../../utils.mts'
 
 const fixtureBaseDir = path.join(testPath, 'fixtures/utils/config')
 const temporaryDirectories: string[] = []
+
+function readFileMode(filePath: string): number {
+  return statSync(filePath).mode & 0o777
+}
 
 function useIsolatedAppDataDirectory(): string {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'socket-config-home-'))
@@ -175,6 +182,49 @@ describe('utils/config', () => {
       expect(
         JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
       ).toEqual({ defaultOrg: 'socket-team', apiToken: 'legacy-token' })
+    })
+  })
+
+  describe.skipIf(process.platform === 'win32')('file permissions', () => {
+    it('creates the settings directory and config file owner-only', async () => {
+      const settingsDirectory = path.join(
+        useIsolatedAppDataDirectory(),
+        'socket',
+        'settings',
+      )
+      mockConfigDirectory.value = settingsDirectory
+      resetConfigForTesting()
+
+      updateConfigValue('defaultOrg', 'socket-team')
+      await flushConfigWrites()
+
+      expect(readFileMode(settingsDirectory)).toBe(0o700)
+      expect(readFileMode(path.join(settingsDirectory, 'config.json'))).toBe(
+        0o600,
+      )
+    })
+
+    it('tightens an existing world-readable config file on save', async () => {
+      const configDirectory = useIsolatedAppDataDirectory()
+      const configFile = path.join(configDirectory, 'config.json')
+      writeFileSync(
+        configFile,
+        Buffer.from(JSON.stringify({ defaultOrg: 'socket-team' })).toString(
+          'base64',
+        ),
+      )
+      chmodSync(configFile, 0o644)
+      resetConfigForTesting()
+
+      updateConfigValue('defaultOrg', 'socket-docs')
+      await flushConfigWrites()
+
+      expect(readFileMode(configFile)).toBe(0o600)
+      expect(readdirSync(configDirectory)).toEqual(['config.json'])
+      const stored = readFileSync(configFile, 'utf8')
+      expect(
+        JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
+      ).toEqual({ defaultOrg: 'socket-docs' })
     })
   })
 

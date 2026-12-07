@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `socket scan create --reach --dynamic-sbom-inference` with `--reach-fallback-to-regular-scan` now falls back to a regular scan when no build root produces Socket facts, instead of failing.
 - Updated the Coana CLI to v `15.15.13`.
 
+### Security
+- Your saved CLI config, which holds your API token, is now readable only by you: new config files are created with owner-only permissions, and an existing file is locked down the next time the CLI saves it.
+
 ## [1.19.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.19.0) - 2026-12-04
 
 ### Added
