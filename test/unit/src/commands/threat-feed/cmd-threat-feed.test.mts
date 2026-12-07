@@ -1,5 +1,7 @@
-import { describe, expect } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { cmdThreatFeed } from '../../../../../src/commands/threat-feed/cmd-threat-feed.mts'
+import { handleThreatFeed } from '../../../../../src/commands/threat-feed/handle-threat-feed.mts'
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
@@ -7,6 +9,54 @@ import constants, {
   FLAG_ORG,
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
+
+vi.mock(
+  '../../../../../src/commands/threat-feed/handle-threat-feed.mts',
+  () => ({
+    handleThreatFeed: vi.fn(),
+  }),
+)
+
+vi.mock('../../../../../src/utils/sdk.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/sdk.mts')
+  >()),
+  hasDefaultApiToken: () => true,
+}))
+
+function runThreatFeed(args: string[]) {
+  return cmdThreatFeed.run(
+    [...args, '--org', 'test-org', '--json'],
+    import.meta,
+    {
+      parentName: 'socket',
+    },
+  )
+}
+
+describe('threat type selection', () => {
+  it.each([
+    'anom',
+    'c',
+    'fp',
+    'joke',
+    'mal',
+    'secret',
+    'spy',
+    'tp',
+    'typo',
+    'u',
+    'vuln',
+  ])('passes %s through for both option forms', async filter => {
+    const expected = expect.objectContaining({ filter })
+
+    await runThreatFeed(['--filter', filter])
+    expect(handleThreatFeed).toHaveBeenLastCalledWith(expected)
+
+    await runThreatFeed([filter])
+    expect(handleThreatFeed).toHaveBeenLastCalledWith(expected)
+  })
+})
 
 describe('socket threat-feed', async () => {
   const { binCliPath } = constants

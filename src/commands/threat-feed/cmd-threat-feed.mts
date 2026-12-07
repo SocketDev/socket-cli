@@ -173,15 +173,7 @@ async function run(
     parentName,
   })
 
-  const {
-    eco,
-    json,
-    markdown,
-    org: orgFlag,
-    pkg,
-    type: typef,
-    version,
-  } = cli.flags
+  const { eco, filter, json, markdown, org: orgFlag, pkg, version } = cli.flags
 
   const dryRun = !!cli.flags['dryRun']
 
@@ -189,7 +181,7 @@ async function run(
 
   let ecoFilter = String(eco || '')
   let versionFilter = String(version || '')
-  let typeFilter = String(typef || '')
+  let typeFilter = String(filter || '')
   let nameFilter = String(pkg || '')
 
   const argSet = new Set(cli.input)

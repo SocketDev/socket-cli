@@ -294,13 +294,12 @@ describe('utils/dlx', () => {
       expect(mockShadowNpxBin).not.toHaveBeenCalled()
     })
 
-    it('pins cdxgen and synp helper versions and defaults both to silent mode', async () => {
+    it('pins helper versions and leaves npm errors visible for cdxgen', async () => {
       await spawnCdxgenDlx(['bom'], { agent: 'npm' })
       await spawnSynpDlx(['--help'], { agent: 'npm' })
 
       expect(mockShadowNpxBin.mock.calls[0][0]).toEqual([
         '--yes',
-        '--silent',
         `@cyclonedx/cdxgen@${constants.ENV.INLINED_SOCKET_CLI_CYCLONEDX_CDXGEN_VERSION}`,
         'bom',
       ])
