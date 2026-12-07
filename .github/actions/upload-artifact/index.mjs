@@ -1,7 +1,7 @@
 import {
   ArtifactUploadError,
   runArtifactUploadAction,
-} from '../../../../scripts/ci/upload-artifact.mjs'
+} from '../../../scripts/ci/upload-artifact.mjs'
 
 try {
   await runArtifactUploadAction()

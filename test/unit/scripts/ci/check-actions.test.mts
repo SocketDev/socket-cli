@@ -1,7 +1,9 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -154,6 +156,25 @@ runs:
 
   it('enforces the policy for every repository workflow and local action', () => {
     expect(checkWorkflowActions('.github')).toEqual([])
+  })
+
+  it("resolves every relative import of a local action's entry", () => {
+    const actions = path.join('.github', 'actions')
+    const unresolved = readdirSync(actions).flatMap(action =>
+      readdirSync(path.join(actions, action))
+        .filter(file => /^index\.m?[jt]s$/.test(file))
+        .flatMap(file => {
+          const entry = path.join(actions, action, file)
+          return [...readFileSync(entry, 'utf8').matchAll(/from '(\.[^']+)'/g)]
+            .map(match => match[1]!)
+            .filter(
+              specifier =>
+                !existsSync(path.resolve(path.dirname(entry), specifier)),
+            )
+            .map(specifier => `${entry}: ${specifier}`)
+        }),
+    )
+    expect(unresolved).toEqual([])
   })
 })
 
