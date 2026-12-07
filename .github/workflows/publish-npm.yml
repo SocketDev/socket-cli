@@ -114,13 +114,15 @@ jobs:
       contents: read
 
     outputs:
-      receipt: ${{ steps.upload.outputs.artifact-id }}:${{ steps.upload.outputs.artifact-digest }}
+      artifact-run: ${{ steps.reservation.outputs.run }}
+      platforms: ${{ steps.reservation.outputs.platforms }}
+      receipt: ${{ steps.reservation.outputs.receipt || format('{0}:{1}', steps.upload.outputs.artifact-id, steps.upload.outputs.artifact-digest) }}
       sha: ${{ steps.release-meta.outputs.sha }}
       version: ${{ steps.release-meta.outputs.version }}
       dist-tag: ${{ steps.release-meta.outputs.dist-tag }}
       native-version: ${{ steps.native-meta.outputs.version }}
       native-dist-tag: ${{ steps.native-meta.outputs.dist-tag }}
-      native-receipt: ${{ steps.upload-native.outputs.artifact-id }}:${{ steps.upload-native.outputs.artifact-digest }}
+      native-receipt: ${{ steps.reservation.outputs.launcher || format('{0}:{1}', steps.upload-native.outputs.artifact-id, steps.upload-native.outputs.artifact-digest) }}
 
     steps:
       # npm trusted publishing authorizes on repository + workflow filename +
@@ -216,6 +218,17 @@ jobs:
           echo "::error::No merged release preparation for $RELEASE_LANE. Dispatch mode=release-pr for that lane and merge the PR before publishing." >&2
           exit 1
 
+      - name: Find the original release artifacts for a retry
+        id: reservation
+        if: inputs.dry-run == false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release-source.outputs.version }}
+          NATIVE_VERSION: ${{ steps.release-source.outputs.native-version }}
+        run: |
+          git show "$GITHUB_WORKFLOW_SHA:.github/scripts/reserved-release.mts" > "$RUNNER_TEMP/reserved-release.mts"
+          node "$RUNNER_TEMP/reserved-release.mts"
+
       - name: Verify the release commit before staging
         if: ${{ inputs.dry-run == false }}
         env:
@@ -306,13 +319,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NATIVE_VERSION: ${{ steps.native-meta.outputs.version }}
+          RESERVED_SHA: ${{ steps.reservation.outputs.run && steps.release-meta.outputs.sha || '' }}
         run: &check-native-sequence |
           set -euo pipefail
           cd "$(mktemp -d "$RUNNER_TEMP/native-sequence.XXXXXX")"
           for script in native-sequence npm-history packages; do
             gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/$script.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$script.mts"
           done
-          node --input-type=module -e 'import { verifyNativeSequence } from "./native-sequence.mts"; await verifyNativeSequence(process.env.NATIVE_VERSION, process.env.GITHUB_REPOSITORY)'
+          node --input-type=module -e 'import { verifyNativeSequence } from "./native-sequence.mts"; await verifyNativeSequence(process.env.NATIVE_VERSION, process.env.GITHUB_REPOSITORY, process.env.RESERVED_SHA)'
 
       - name: Restrict latest releases to v1.x
         if: ${{ inputs.dry-run == false && steps.release-meta.outputs.dist-tag == 'latest' }}
@@ -335,11 +349,11 @@ jobs:
           done
 
       - name: Pack native launcher
-        if: steps.native-meta.outputs.version != ''
+        if: steps.native-meta.outputs.version != '' && steps.reservation.outputs.run == ''
         run: pnpm pack:native root --out "$RUNNER_TEMP/launcher"
 
       - name: Build, pack, and smoke test stable packages
-        if: steps.release-meta.outputs.version != ''
+        if: steps.release-meta.outputs.version != '' && steps.reservation.outputs.run == ''
         env:
           VERSION: ${{ steps.release-meta.outputs.version }}
           SOCKET_CLI_DEBUG: ${{ inputs.debug }}
@@ -363,7 +377,7 @@ jobs:
           git restore -- package.json
 
       - name: Upload verified tarballs
-        if: steps.release-meta.outputs.version != ''
+        if: steps.release-meta.outputs.version != '' && steps.reservation.outputs.run == ''
         id: upload
         uses: ./.github/actions/upload-artifact
         with:
@@ -371,7 +385,7 @@ jobs:
           path: ${{ runner.temp }}/dist
 
       - name: Verify artifact transfer
-        if: steps.release-meta.outputs.version != ''
+        if: steps.release-meta.outputs.version != '' && steps.reservation.outputs.run == ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -381,7 +395,7 @@ jobs:
         run: node .github/scripts/download-release-artifacts.mts
 
       - name: Upload verified launcher
-        if: steps.native-meta.outputs.version != ''
+        if: steps.native-meta.outputs.version != '' && steps.reservation.outputs.run == ''
         id: upload-native
         uses: ./.github/actions/upload-artifact
         with:
@@ -390,7 +404,7 @@ jobs:
 
   native-packages:
     needs: verify
-    if: needs.verify.outputs.native-version != '' && (inputs.dry-run || github.ref == 'refs/heads/v1.x')
+    if: needs.verify.outputs.artifact-run == '' && needs.verify.outputs.native-version != '' && (inputs.dry-run || github.ref == 'refs/heads/v1.x')
     permissions:
       contents: read
       actions: read
@@ -519,12 +533,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ROOT_RECEIPT: ${{ needs.verify.outputs.receipt }}
-          NATIVE_RECEIPTS: ${{ toJSON(needs.native-packages.outputs) }}
+          NATIVE_RECEIPTS: ${{ needs.verify.outputs.platforms || toJSON(needs.native-packages.outputs) }}
+          ARTIFACT_RUN: ${{ needs.verify.outputs.artifact-run || github.run_id }}
           VERSION: ${{ needs.verify.outputs.version }}
           NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
           NATIVE_ROOT_RECEIPT: ${{ needs.verify.outputs.native-receipt }}
         run: |
           set -euo pipefail
+          export GITHUB_RUN_ID="$ARTIFACT_RUN"
           # Run the verifier from the workflow revision in the checkout-free staging job.
           gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/download-release-artifacts.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/download-release-artifacts.mts"
           gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/verify-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/verify-release.mts"
@@ -565,7 +581,7 @@ jobs:
   publish:
     name: Mark and stage
     needs: [verify, native-packages]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
     runs-on: ubuntu-latest
     # npm's trusted-publisher config pins this GitHub environment name (npm TP
     # is PER-PACKAGE, not per-branch: the socket / @socketsecurity/cli /
@@ -602,6 +618,19 @@ jobs:
         run: |
           node "$RUNNER_TEMP/verify-release.mts" first-release
 
+      - name: Check the original reservation on a failed-job rerun
+        id: retry
+        if: github.run_attempt > 1 && needs.verify.outputs.artifact-run == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.verify.outputs.sha }}
+          EXPECTED_ROOT: ${{ needs.verify.outputs.receipt }}
+          EXPECTED_LAUNCHER: ${{ needs.verify.outputs.native-receipt }}
+          EXPECTED_PLATFORMS: ${{ toJSON(needs.native-packages.outputs) }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/reserved-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/reserved-release.mts"
+          node "$RUNNER_TEMP/reserved-release.mts"
+
       - name: Recheck the native RC before reserving its tag
         shell: bash
         run: *check-native-sequence
@@ -609,8 +638,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
+          RESERVED_SHA: ${{ (needs.verify.outputs.artifact-run || steps.retry.outputs.run) && needs.verify.outputs.sha || '' }}
 
       - name: Reserve release tags once
+        if: needs.verify.outputs.artifact-run == '' && steps.retry.outputs.run == ''
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISHED_SHA: ${{ needs.verify.outputs.sha }}

@@ -226,7 +226,9 @@ describe('v1 release workflow contract', () => {
     const verify = steps[verifyIndex]
     expect(verify?.if).toBe('${{ inputs.dry-run == false }}')
     expect(verify?.run).toContain('verify-release.mts" commit')
-    expect(verifyIndex).toBe(checkoutIndex + 1)
+    const reservation = steps.findIndex(step => step.id === 'reservation')
+    expect(reservation).toBeGreaterThan(checkoutIndex)
+    expect(verifyIndex).toBeGreaterThan(reservation)
   })
 
   it('prints npm stage IDs and reserves a release tag only once', () => {
@@ -478,8 +480,9 @@ describe('v1 release workflow contract', () => {
         }
         const firstPackage = nativePackages[0]!
         writeFileSync(
-          path.join(directory, 'first-native-packages'),
-          firstPackage,
+          path.join(directory, 'curl'),
+          '#!/bin/sh\ncase "$*" in *socket-cli-darwin-arm64) printf 404 ;; *) printf 200 ;; esac\n',
+          { mode: 0o700 },
         )
         writeFileSync(
           path.join(directory, 'verify-release.mts'),
@@ -512,6 +515,21 @@ appendFileSync(process.env.STAGE_LOG, name + '@' + version + ' ' + tag + '\\n')
 console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-4123-8123-123456789abc' } }))
 `,
         )
+        if (includeNative) {
+          const preflight = workflow.jobs.publish.steps.find(
+            step => step.name === 'Check first-release authentication',
+          )!
+          const check = spawnSync('bash', ['-c', preflight.run!], {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              PATH: directory + path.delimiter + process.env['PATH'],
+              RUNNER_TEMP: directory,
+              BOOTSTRAP_AVAILABLE: 'true',
+            },
+          })
+          expect(check.status, check.stderr).toBe(0)
+        }
         const result = spawnSync('bash', ['-c', stage.run!], {
           encoding: 'utf8',
           timeout: 25_000,
@@ -643,7 +661,9 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     const stable = verifySteps.find(
       step => step.name === 'Build, pack, and smoke test stable packages',
     )
-    expect(stable?.if).toBe("steps.release-meta.outputs.version != ''")
+    expect(stable?.if).toBe(
+      "steps.release-meta.outputs.version != '' && steps.reservation.outputs.run == ''",
+    )
     expect(stable?.run?.match(/^pack .+$/gmu)).toEqual([
       'pack socket',
       'pack @socketsecurity/cli INLINED_SOCKET_CLI_LEGACY_BUILD=1',
@@ -706,7 +726,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(workflow.jobs.verify.permissions['id-token']).toBeUndefined()
     expect(workflow.on.workflow_dispatch.inputs['dry-run']?.default).toBe(true)
     expect(workflow.jobs.publish.if).toBe(
-      "${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
+      "${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
     )
   })
 

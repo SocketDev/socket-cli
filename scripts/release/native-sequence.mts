@@ -43,6 +43,7 @@ export function assertNextNativeVersion(
 export async function verifyNativeSequence(
   candidate: string,
   repository: string,
+  reservedSha?: string,
 ): Promise<void> {
   const manifest = JSON.parse(
     execFileSync(
@@ -77,9 +78,19 @@ export async function verifyNativeSequence(
     ],
     { encoding: 'utf8' },
   )
+  if (
+    reservedSha &&
+    !tagRefs.split('\n').includes(`${reservedSha}\trefs/tags/v${candidate}`)
+  ) {
+    throw new Error('The original release reservation changed.')
+  }
   const reserved = tagRefs
     .trim()
     .split('\n')
+    .filter(
+      line =>
+        !reservedSha || line !== `${reservedSha}\trefs/tags/v${candidate}`,
+    )
     .map(line => line.split('refs/tags/v')[1] ?? '')
   const published = await Promise.all(
     releasePackagesForVersion(candidate).map(name =>

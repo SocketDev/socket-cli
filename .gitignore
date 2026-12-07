@@ -21,6 +21,7 @@
 !/.github/scripts/download-release-artifacts.mts
 !/.github/scripts/pin-readme-assets.mjs
 !/.github/scripts/smoke-test-tarball.mts
+!/.github/scripts/reserved-release.mts
 !/.github/scripts/verify-release.mts
 !/.github/workflows/ci.yml
 !/.github/workflows/e2e-tests.yml
