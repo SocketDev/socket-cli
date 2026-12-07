@@ -56,6 +56,7 @@ export async function generateSocketFactsForFix({
   existingPaths,
   findFactsPaths,
   ignoreUnresolved,
+  includeTooling,
   purlTypes,
   tmpDir,
 }: DynamicSbomInference & {
@@ -92,6 +93,7 @@ export async function generateSocketFactsForFix({
       fallsBackToRegularScan: false,
       hints: EXCLUDE_PATHS_HINTS,
       ignoreUnresolved,
+      includeTooling,
       purlTypes,
     })
     if (!inferred) {

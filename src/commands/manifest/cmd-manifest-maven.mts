@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { excludePathsFlag } from './manifest-flags.mts'
+import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
@@ -49,6 +49,7 @@ const config: CliCommandConfig = {
       description:
         'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
+    includeTooling: includeToolingFlag(),
     mavenOpts: {
       type: 'string',
       description:
@@ -131,6 +132,7 @@ async function run(
     excludeConfigs,
     ignoreUnresolved,
     includeConfigs,
+    includeTooling,
     mavenOpts,
     verbose,
   } = cli.flags
@@ -184,6 +186,17 @@ async function run(
       )
     } else {
       ignoreUnresolved = false
+    }
+  }
+  if (includeTooling === undefined) {
+    if (sockJson.defaults?.manifest?.maven?.includeTooling !== undefined) {
+      includeTooling = sockJson.defaults.manifest.maven.includeTooling
+      logger.info(
+        `Using default --include-tooling from ${SOCKET_JSON}:`,
+        includeTooling,
+      )
+    } else {
+      includeTooling = false
     }
   }
   if (verbose === undefined) {
@@ -242,6 +255,7 @@ async function run(
     excludePaths,
     ignoreUnresolved: Boolean(ignoreUnresolved),
     includeConfigs: String(includeConfigs || ''),
+    includeTooling: Boolean(includeTooling),
     javaHome,
     verbose: Boolean(verbose),
   })

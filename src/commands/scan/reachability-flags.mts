@@ -8,6 +8,7 @@ import {
 } from '../../utils/ecosystem.mts'
 import { InputError } from '../../utils/errors.mts'
 import { camelToKebab } from '../../utils/strings.mts'
+import { includeToolingFlag } from '../manifest/manifest-flags.mts'
 import {
   DEFAULT_BUILD_TIMEOUT_SECONDS,
   DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS,
@@ -112,6 +113,10 @@ export const dynamicSbomInferenceFlags: MeowFlags = {
     description:
       "With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting. A build that cannot be loaded, for example over a missing imported Maven BOM, still fails.",
   },
+  dynamicSbomInferenceIncludeTooling: includeToolingFlag({
+    overridesSocketJson: true,
+    scope: 'With --dynamic-sbom-inference',
+  }),
 }
 
 export type DynamicSbomInference = {
@@ -119,8 +124,9 @@ export type DynamicSbomInference = {
   buildTimeout: BuildTimeout | undefined
   // Goes on past a build root whose own build fails.
   continueOnResolutionErrors: boolean
-  // Unset leaves it to each build's socket.json.
+  // Unset leaves these to each build's socket.json.
   ignoreUnresolved: boolean | undefined
+  includeTooling: boolean | undefined
   purlTypes: FactsOnlyTypes
 }
 
@@ -146,6 +152,9 @@ export function parseDynamicSbomInferenceFlags(flags: {
     continueOnResolutionErrors:
       !!flags['dynamicSbomInferenceContinueOnResolutionErrors'],
     ignoreUnresolved: flags['dynamicSbomInferenceIgnoreUnresolved'] as
+      | boolean
+      | undefined,
+    includeTooling: flags['dynamicSbomInferenceIncludeTooling'] as
       | boolean
       | undefined,
     purlTypes: isFactsOnlyTypes(selected) ? selected : FACTS_PURL_TYPES,

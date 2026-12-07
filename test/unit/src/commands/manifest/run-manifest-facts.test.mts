@@ -215,6 +215,22 @@ describe('runManifestFacts', () => {
     expect(calls[0]!.request.config).not.toHaveProperty('reachability')
   })
 
+  it.for([
+    { includeTooling: true, minimumVersion: '15.15.11', sent: true },
+    { includeTooling: false, minimumVersion: '15.15.4', sent: undefined },
+    { includeTooling: undefined, minimumVersion: '15.15.4', sent: undefined },
+  ])(
+    'sends includeTooling $sent for $includeTooling, on Coana $minimumVersion or later',
+    async ({ includeTooling, minimumVersion, sent }) => {
+      coanaAnswers({ status: 'empty' })
+      await runManifestFacts({ ...baseArgs, cwd, includeTooling })
+      expect(calls[0]!.request.includeTooling).toBe(sent)
+      expect(vi.mocked(spawnCoana).mock.calls[0]![2]?.minimumVersion).toBe(
+        minimumVersion,
+      )
+    },
+  )
+
   it("runs Coana in socket-cli's own cwd, so its logs show paths from there", async () => {
     coanaAnswers({ status: 'empty' })
     await runManifestFacts({ ...baseArgs, cwd })

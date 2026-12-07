@@ -30,6 +30,7 @@ describe('socket manifest kotlin', async () => {
             --gradle-opts       Additional options to pass on to ./gradlew, see \`./gradlew --help\`
             --ignore-unresolved  When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)
             --include-configs   When generating facts: comma-separated glob patterns matched against Gradle configuration names (case-sensitive; \`*\`, \`?\`, and \`[...]\` wildcards). Only configurations matching at least one pattern are resolved. e.g. \`*CompileClasspath,*RuntimeClasspath\`. Default: every resolvable configuration
+            --include-tooling   When generating facts: also resolve the build's own tooling, such as build plugins or SDKs, and report it as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
             --pom               Generate \`pom.xml\` manifest file(s) instead of the default Socket facts file (\`gradle.socket.facts.json\`)
             --verbose           Print debug messages
 

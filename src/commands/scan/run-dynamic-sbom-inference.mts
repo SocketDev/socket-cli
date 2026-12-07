@@ -107,6 +107,7 @@ export async function runDynamicSbomInference({
   fallsBackToRegularScan,
   hints,
   ignoreUnresolved,
+  includeTooling,
   purlTypes,
 }: DynamicSbomInference & {
   context: SocketFactsContext
@@ -122,6 +123,7 @@ export async function runDynamicSbomInference({
     excludePaths,
     hints,
     ignoreUnresolved,
+    includeTooling,
     purlTypes,
     verbose: false,
   })

@@ -85,6 +85,7 @@ Under `defaults.manifest.maven`, `.gradle`, `.sbt` or `.dotnet`, or inside a
 | `mavenOpts`, `gradleOpts`, `sbtOpts`, `dotnetOpts` | Arguments passed to the build tool, for example profiles or `-p:Configuration=Release`. Maven's `-f`/`--file` is ignored: each POM is built by its own file. |
 | `includeConfigs`, `excludeConfigs` | Comma-separated globs over Maven scopes, Gradle and sbt configurations, or .NET target frameworks. |
 | `ignoreUnresolved` | `true` warns about dependencies that don't resolve instead of failing. |
+| `includeTooling` | `true` also resolves the build's own tooling (build plugins and extensions, sbt meta-builds, MSBuild project SDKs, .NET local tools) and reports it as development dependencies. Tooling that doesn't resolve fails the build unless `ignoreUnresolved` is set. |
 | `disabled` | `true` skips builds; see below. |
 | `facts` | Gradle and sbt: `false` skips the build. |
 | `verbose` | `true` streams the build tool's output. |
@@ -99,13 +100,14 @@ build tool does not take fails the scan.
 ## On the command line
 
 - `socket scan create`, `socket scan reach` and `socket fix` take only
-  `ignoreUnresolved` as a flag, `--dynamic-sbom-inference-ignore-unresolved`
-  with `--dynamic-sbom-inference`; set the other fields in `socket.json`.
-- `socket manifest dynamic-sbom-inference` takes `--ignore-unresolved`, and
-  `--verbose` turns on every build's output.
-- The ignore-unresolved flag applies to every build and wins over every
-  `socket.json`, a build's own `builds` entry included. The `--no-` form sets
-  it to `false`.
+  `ignoreUnresolved` and `includeTooling` as flags,
+  `--dynamic-sbom-inference-ignore-unresolved` and
+  `--dynamic-sbom-inference-include-tooling` with `--dynamic-sbom-inference`;
+  set the other fields in `socket.json`.
+- `socket manifest dynamic-sbom-inference` takes `--ignore-unresolved` and
+  `--include-tooling`, and `--verbose` turns on every build's output.
+- These flags apply to every build and win over every `socket.json`, a
+  build's own `builds` entry included. The `--no-` form sets them to `false`.
 
 ## Skipping builds
 

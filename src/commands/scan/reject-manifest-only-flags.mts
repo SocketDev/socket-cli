@@ -25,6 +25,11 @@ const RENAMED_FLAGS: ReadonlyArray<{
     manifest: 'ignoreUnresolved',
     scan: 'dynamicSbomInferenceIgnoreUnresolved',
   },
+  {
+    boolean: true,
+    manifest: 'includeTooling',
+    scan: 'dynamicSbomInferenceIncludeTooling',
+  },
 ]
 
 // Build options the scan commands read from each build's socket.json.

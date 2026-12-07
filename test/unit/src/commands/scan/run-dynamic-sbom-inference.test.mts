@@ -97,18 +97,19 @@ describe('runDynamicSbomInference', () => {
     },
   )
 
-  it.for([true, false])(
-    'passes --dynamic-sbom-inference-ignore-unresolved (%s) on to every build',
-    async ignoreUnresolved => {
-      mockGenerateRecursiveManifests.mockResolvedValueOnce([generated])
+  it.for(
+    (['ignoreUnresolved', 'includeTooling'] as const).flatMap(option =>
+      [true, false].map(value => ({ option, value })),
+    ),
+  )('passes $option ($value) on to every build', async ({ option, value }) => {
+    mockGenerateRecursiveManifests.mockResolvedValueOnce([generated])
 
-      await run('upload', { ignoreUnresolved })
+    await run('upload', { [option]: value })
 
-      expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
-        expect.objectContaining({ ignoreUnresolved }),
-      )
-    },
-  )
+    expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+      expect.objectContaining({ [option]: value }),
+    )
+  })
 
   it('returns only the generated facts paths, ignoring empty and skipped roots', async () => {
     mockGenerateRecursiveManifests.mockResolvedValueOnce([

@@ -157,6 +157,9 @@ const pomNames = path.join(
 const reactor = path.join(monorepo, 'reactor')
 const dualMarkerDir = path.join(monorepo, 'dual-marker-dir')
 
+// Build options the walk takes for every build, over each build's socket.json.
+const SOCKET_JSON_OVERRIDES = ['ignoreUnresolved', 'includeTooling'] as const
+
 function gradleFacts(cwd: string, dirs: string[]) {
   return {
     factsPath: path.join(cwd, 'gradle.socket.facts.json'),
@@ -1397,23 +1400,25 @@ describe('generateRecursiveManifests', () => {
   })
 
   it.for(
-    [true, false].flatMap(ignoreUnresolved => [
-      {
-        ignoreUnresolved,
-        manifest: { maven: { ignoreUnresolved: !ignoreUnresolved } },
-        name: 'tool defaults',
-      },
-      {
-        ignoreUnresolved,
-        manifest: {
-          builds: { 'pom.xml': { ignoreUnresolved: !ignoreUnresolved } },
+    SOCKET_JSON_OVERRIDES.flatMap(option =>
+      [true, false].flatMap(value => [
+        {
+          manifest: { maven: { [option]: !value } },
+          name: 'tool defaults',
+          option,
+          value,
         },
-        name: "a build's own entry",
-      },
-    ]),
+        {
+          manifest: { builds: { 'pom.xml': { [option]: !value } } },
+          name: "a build's own entry",
+          option,
+          value,
+        },
+      ]),
+    ),
   )(
-    'lets an explicit ignoreUnresolved ($ignoreUnresolved) override socket.json $name',
-    async ({ ignoreUnresolved, manifest }) => {
+    'lets an explicit $option ($value) override socket.json $name',
+    async ({ manifest, option, value }) => {
       mockOwnSettings({ [dualMarkerDir]: { defaults: { manifest } } })
       mockFacts(async ({ cwd }) => ({
         factsPath: path.join(cwd, '.socket.facts.json'),
@@ -1422,7 +1427,7 @@ describe('generateRecursiveManifests', () => {
 
       await generateRecursiveManifests({
         cwd: monorepo,
-        ignoreUnresolved,
+        [option]: value,
         verbose: false,
       })
 
@@ -1430,39 +1435,40 @@ describe('generateRecursiveManifests', () => {
         .mocked(generateManifestFacts)
         .mock.calls.map(({ 0: opts }) => opts)
       expect(calls.length).toBeGreaterThan(1)
-      expect(
-        calls.every(opts => opts.ignoreUnresolved === ignoreUnresolved),
-      ).toBe(true)
+      expect(calls.every(opts => opts[option] === value)).toBe(true)
     },
   )
 
-  it("falls back to each build root's socket.json ignoreUnresolved when not overridden", async () => {
-    mockCascade(dir =>
-      dir === dualMarkerDir
-        ? { defaults: { manifest: { maven: { ignoreUnresolved: true } } } }
-        : {},
-    )
-    mockFacts(async ({ cwd }) => ({
-      factsPath: path.join(cwd, '.socket.facts.json'),
-      projects: [],
-    }))
+  it.for(SOCKET_JSON_OVERRIDES)(
+    "falls back to each build root's socket.json %s when not overridden",
+    async option => {
+      mockCascade(dir =>
+        dir === dualMarkerDir
+          ? { defaults: { manifest: { maven: { [option]: true } } } }
+          : {},
+      )
+      mockFacts(async ({ cwd }) => ({
+        factsPath: path.join(cwd, '.socket.facts.json'),
+        projects: [],
+      }))
 
-    await generateRecursiveManifests({
-      cwd: monorepo,
-      verbose: false,
-    })
+      await generateRecursiveManifests({
+        cwd: monorepo,
+        verbose: false,
+      })
 
-    const ignoreByCall = new Map(
-      vi
-        .mocked(generateManifestFacts)
-        .mock.calls.map(({ 0: opts }) => [
-          `${opts.ecosystem}:${relOf(opts.cwd)}`,
-          opts.ignoreUnresolved,
-        ]),
-    )
-    expect(ignoreByCall.get('maven:dual-marker-dir')).toBe(true)
-    expect(ignoreByCall.get('maven:reactor')).toBe(false)
-  })
+      const valueByCall = new Map(
+        vi
+          .mocked(generateManifestFacts)
+          .mock.calls.map(({ 0: opts }) => [
+            `${opts.ecosystem}:${relOf(opts.cwd)}`,
+            opts[option],
+          ]),
+      )
+      expect(valueByCall.get('maven:dual-marker-dir')).toBe(true)
+      expect(valueByCall.get('maven:reactor')).toBe(false)
+    },
+  )
 
   it('skips (with a warning) a resolved config that sets facts: false, never invoking the build tool', async () => {
     mockCascade(dir =>
@@ -2444,6 +2450,7 @@ describe('buildUncoveredRoot', () => {
       excludeConfigs: '',
       ignoreUnresolved: false,
       includeConfigs: '',
+      includeTooling: false,
       javaHome: undefined,
       skipReason: undefined,
       verbose: false,
@@ -2480,6 +2487,7 @@ describe('buildUncoveredRoot', () => {
       excludeConfigs: '',
       ignoreUnresolved: false,
       includeConfigs: '',
+      includeTooling: false,
       javaHome: undefined,
       skipReason: undefined,
       verbose: false,

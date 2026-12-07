@@ -21,6 +21,7 @@ const MANIFEST_FLAGS: MeowFlags = {
   ...buildTimeoutFlags(MANIFEST_BUILD_TIMEOUT_KEY),
   continueOnResolutionErrors: { type: 'boolean', description: '' },
   ignoreUnresolved: { type: 'boolean', description: '' },
+  includeTooling: { type: 'boolean', description: '' },
 }
 
 function parse(argv: string[], flags = JSON_FLAG) {
@@ -51,6 +52,12 @@ describe('rejectManifestOnlyFlags', () => {
         '`socket scan create` takes --dynamic-sbom-inference-ignore-unresolved, with --dynamic-sbom-inference, in place of --ignore-unresolved.',
       flags: { ignoreUnresolved: true },
       name: '--ignore-unresolved',
+    },
+    {
+      error:
+        '`socket scan create` takes --dynamic-sbom-inference-include-tooling, with --dynamic-sbom-inference, in place of --include-tooling.',
+      flags: { includeTooling: true },
+      name: '--include-tooling',
     },
     {
       error:
@@ -108,6 +115,11 @@ describe('rejectManifestOnlyFlags', () => {
       manifestFlag: '--ignore-unresolved',
     },
     {
+      argv: ['--no-include-tooling'],
+      flag: '--no-dynamic-sbom-inference-include-tooling',
+      manifestFlag: '--include-tooling',
+    },
+    {
       argv: ['--no-continue-on-resolution-errors'],
       flag: '--no-dynamic-sbom-inference-continue-on-resolution-errors',
       manifestFlag: '--continue-on-resolution-errors',
@@ -131,6 +143,7 @@ describe('rejectScanOnlyFlags', () => {
           buildTimeout: 0,
           continueOnResolutionErrors: true,
           ignoreUnresolved: true,
+          includeTooling: true,
         },
         command,
       ),
@@ -157,6 +170,10 @@ describe('rejectScanOnlyFlags', () => {
     {
       argv: ['--no-dynamic-sbom-inference-ignore-unresolved'],
       error: `\`${command}\` takes --no-ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+    },
+    {
+      argv: ['--dynamic-sbom-inference-include-tooling'],
+      error: `\`${command}\` takes --include-tooling in place of --dynamic-sbom-inference-include-tooling.`,
     },
     {
       argv: ['--dynamic-sbom-inference-ignore-unresolved=false'],

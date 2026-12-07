@@ -120,6 +120,7 @@ export interface SocketJson {
         excludeConfigs?: string | undefined | null
         includeConfigs?: string | undefined | null
         ignoreUnresolved?: boolean | undefined
+        includeTooling?: boolean | undefined
         reachability?: ReachabilityDefaults<'dotnet'> | undefined
         verbose?: boolean | undefined
       }
@@ -136,6 +137,7 @@ export interface SocketJson {
         facts?: boolean | undefined
         gradleOpts?: string | undefined | null
         ignoreUnresolved?: boolean | undefined
+        includeTooling?: boolean | undefined
         // JDK path; sets JAVA_HOME for this ecosystem's build tool. Supports
         // $VAR/${VAR} expansion against the CLI's own environment.
         javaHome?: string | undefined | null
@@ -151,6 +153,7 @@ export interface SocketJson {
         excludeConfigs?: string | undefined | null
         includeConfigs?: string | undefined | null
         ignoreUnresolved?: boolean | undefined
+        includeTooling?: boolean | undefined
         // JDK path; sets JAVA_HOME for this ecosystem's build tool. Supports
         // $VAR/${VAR} expansion against the CLI's own environment.
         javaHome?: string | undefined | null
@@ -170,6 +173,7 @@ export interface SocketJson {
         includeConfigs?: string | undefined | null
         facts?: boolean | undefined
         ignoreUnresolved?: boolean | undefined
+        includeTooling?: boolean | undefined
         // JDK path; sets JAVA_HOME for this ecosystem's build tool. Supports
         // $VAR/${VAR} expansion against the CLI's own environment.
         javaHome?: string | undefined | null

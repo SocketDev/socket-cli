@@ -1,7 +1,7 @@
 import path from 'node:path'
 
 import { convertGradleToMaven } from './convert_gradle_to_maven.mts'
-import { excludePathsFlag } from './manifest-flags.mts'
+import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
@@ -65,6 +65,9 @@ const config: CliCommandConfig = {
       description:
         'When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
+    includeTooling: includeToolingFlag({
+      scope: 'When generating facts',
+    }),
     gradleOpts: {
       type: 'string',
       description:
@@ -157,6 +160,7 @@ async function run(
     gradleOpts,
     ignoreUnresolved,
     includeConfigs,
+    includeTooling,
     verbose,
   } = cli.flags
 
@@ -242,17 +246,30 @@ async function run(
       ignoreUnresolved = false
     }
   }
+  if (includeTooling === undefined) {
+    if (sockJson.defaults?.manifest?.gradle?.includeTooling !== undefined) {
+      includeTooling = sockJson.defaults.manifest.gradle.includeTooling
+      logger.info(
+        `Using default --include-tooling from ${SOCKET_JSON}:`,
+        includeTooling,
+      )
+    } else {
+      includeTooling = false
+    }
+  }
 
-  // `--include-configs`, `--exclude-configs`, and `--ignore-unresolved` only
-  // affect facts generation; the pom path has no equivalent knobs.
+  // `--include-configs`, `--exclude-configs`, `--ignore-unresolved` and
+  // `--include-tooling` only affect facts generation; the pom path has no
+  // equivalent knobs.
   if (
     !facts &&
     (cli.flags['includeConfigs'] !== undefined ||
       cli.flags['excludeConfigs'] !== undefined ||
-      cli.flags['ignoreUnresolved'] !== undefined)
+      cli.flags['ignoreUnresolved'] !== undefined ||
+      cli.flags['includeTooling'] !== undefined)
   ) {
     logger.warn(
-      'The `--include-configs`, `--exclude-configs`, and `--ignore-unresolved` options only apply when generating Socket facts (not with `--pom`); ignoring them.',
+      'The `--include-configs`, `--exclude-configs`, `--ignore-unresolved`, and `--include-tooling` options only apply when generating Socket facts (not with `--pom`); ignoring them.',
     )
   }
 
@@ -308,6 +325,7 @@ async function run(
       excludePaths,
       ignoreUnresolved: Boolean(ignoreUnresolved),
       includeConfigs: String(includeConfigs || ''),
+      includeTooling: Boolean(includeTooling),
       javaHome,
       verbose: Boolean(verbose),
     })

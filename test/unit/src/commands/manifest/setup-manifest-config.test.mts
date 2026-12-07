@@ -118,6 +118,7 @@ describe('manifest setup selection', () => {
         .mockResolvedValueOnce('maven')
         .mockResolvedValueOnce('')
         .mockResolvedValueOnce('')
+        .mockResolvedValueOnce('')
         .mockResolvedValueOnce(true)
 
       expect(await setupManifestConfig(cwd)).toMatchObject({ ok: true })
@@ -295,6 +296,33 @@ describe('setup wizards', () => {
         ok: true,
         data: { canceled: true },
       })
+    },
+  )
+
+  it.for(
+    (
+      [
+        ['dotnet', setupDotnet],
+        ['gradle', setupGradle],
+        ['maven', setupMaven],
+        ['sbt', setupSbt],
+      ] as const
+    ).flatMap(({ 0: tool, 1: setup }) => [
+      { answer: 'yes', canceled: false, setup, stored: true, tool },
+      { answer: 'no', canceled: false, setup, stored: false, tool },
+      { answer: undefined, canceled: true, setup, stored: undefined, tool },
+    ]),
+  )(
+    '$tool stores the --include-tooling answer $answer',
+    async ({ answer, canceled, setup, stored }) => {
+      answerPrompts({ '(--include-tooling)': answer })
+      const config: { includeTooling?: boolean | undefined } = {}
+
+      await expect(setup(config)).resolves.toEqual({
+        ok: true,
+        data: { canceled },
+      })
+      expect(config.includeTooling).toBe(stored)
     },
   )
 
