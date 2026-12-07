@@ -130,7 +130,7 @@ describe('v1 release workflow contract', () => {
     expect(workflow.jobs.verify.if).toBe("${{ inputs.mode == 'publish' }}")
     expect(workflow.jobs.prepare.if).toBe("${{ inputs.mode == 'release-pr' }}")
     expect(workflow.jobs['release-pr'].if).toBe(
-      "${{ inputs.mode == 'release-pr' && inputs.dry-run == false }}",
+      "${{ inputs.mode == 'release-pr' && inputs.dry-run == false && needs.prepare.outputs.already-prepared != 'true' }}",
     )
     expect(workflow.jobs.prepare.permissions).toEqual({ contents: 'read' })
   })
@@ -166,6 +166,54 @@ describe('v1 release workflow contract', () => {
       steps.indexOf('Checkout source') + 1,
     )
   })
+
+  it.each([
+    ['v2-rc', 'v1.x', '2.9.0-rc.7', '2.9.0-rc.7', true],
+    ['v2-rc', 'v1.x', '2.9.0-rc.7', '', true],
+    ['v2-rc', 'v1.x', '2.9.0-rc.7', '2.9.0-rc.8', false],
+    ['v2-rc', 'v1.x', '2.9.0', '', false],
+    ['v2-rc', 'v1.x', undefined, '', false],
+    ['v1.x', 'v1.x', '2.9.0-rc.7', '2.9.0-rc.7', false],
+    ['v2-rc', 'feature', '2.9.0-rc.7', '', false],
+  ] as const)(
+    'selects the prepared RC for %s on %s at %s with request "%s": %s',
+    (lane, branch, version, requested, allowed) => {
+      const directory = mkdtempSync(path.join(tmpdir(), 'prepared-native-rc-'))
+      try {
+        writeFileSync(
+          path.join(directory, 'package.json'),
+          JSON.stringify({
+            version: '1.0.0',
+            socketCliPrereleaseVersion: version,
+          }),
+        )
+        const output = path.join(directory, 'output')
+        const step = workflow.jobs.verify.steps.find(
+          candidate => candidate.id === 'release-source',
+        )!
+        const result = spawnSync('bash', ['-c', step.run!], {
+          cwd: directory,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            RELEASE_LANE: lane,
+            GITHUB_REF: 'refs/heads/' + branch,
+            REQUESTED_VERSION: requested,
+            DRY_RUN: 'false',
+            GITHUB_OUTPUT: output,
+          },
+        })
+        expect(result.status).toBe(allowed ? 0 : 1)
+        if (allowed) {
+          expect(readFileSync(output, 'utf8').trim()).toBe(
+            'native-version=' + version,
+          )
+        }
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('verifies the selected release commit before npm staging', () => {
     const steps = workflow.jobs.verify.steps

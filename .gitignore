@@ -323,6 +323,8 @@
 !/scripts/release/github-api.mts
 !/scripts/release/history.mts
 !/scripts/release/mint-app-token.mjs
+!/scripts/release/native-sequence.mts
+!/scripts/release/npm-history.mts
 !/scripts/release/open-release-pr.mts
 !/scripts/release/packages.mts
 !/scripts/release/preflight.mts
