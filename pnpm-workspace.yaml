@@ -43,10 +43,8 @@ overrides:
   "flatted": "3.4.4"
   "form-data": "4.0.6"
   "function-bind": "npm:@socketregistry/function-bind@^1.0.7"
-  "glob@>=10.2.0 <10.5.0": "10.5.0"
-  "glob@>=11.0.0 <11.1.0": "11.1.0"
   # Security: GHSA-c6wh-w8c3-cv3g (medium) — glob ignore patterns can be bypassed; transitive dev dependency.
-  "glob@>=13.0.5 <14.0.8": "14.0.7"
+  "glob@>=10.2.0 <14.0.7": "14.0.7"
   "globalthis": "npm:@socketregistry/globalthis@^1.0.8"
   "gopd": "npm:@socketregistry/gopd@^1.0.7"
   "graceful-fs": "4.2.11"
