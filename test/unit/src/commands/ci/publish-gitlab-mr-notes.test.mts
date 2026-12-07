@@ -63,6 +63,7 @@ describe('publishGitLabMergeRequestNotes', () => {
       diffScanId: 'diff-id',
       orgSlug: 'example',
       platform: 'gitlab',
+      includeIgnoreCommands: true,
       pullRequestUrl:
         'https://gitlab.example.test/target/project/-/merge_requests/42',
     })

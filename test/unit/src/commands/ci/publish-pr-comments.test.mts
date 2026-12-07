@@ -49,7 +49,7 @@ describe('publishPullRequestComments', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       platform: 'github',
       pull_request_url: 'https://github.com/SocketDev/socket-cli/pull/42',
-      bot_commands: 'false',
+      bot_commands: 'true',
     })
     expect(upsertPullRequestComment).toHaveBeenNthCalledWith(1, {
       body: `${PR_OVERVIEW_COMMENT_MARKER}\nDependency summary`,

@@ -44,6 +44,7 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
+import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -140,6 +141,7 @@ export type HandleCreateNewScanConfig = {
   pendingHead: boolean
   pullRequest: number
   pullRequestUrl?: string | undefined
+  prIgnoreCommands?: PrIgnoreCommand[] | undefined
   outputKind: OutputKind
   reach: Remap<
     ReachabilityOptions & {
@@ -207,6 +209,7 @@ async function createNewScan(
     orgSlug,
     outputKind,
     pendingHead,
+    prIgnoreCommands = [],
     pullRequest,
     pullRequestUrl,
     pythonJsonContext,
@@ -647,6 +650,7 @@ async function createNewScan(
         if (baselineScanId) {
           await handlePrDiffScan({
             externalHref: pullRequestUrl,
+            ignoreCommands: prIgnoreCommands,
             id1: baselineScanId,
             id2: scanId,
             onDiffReport,
