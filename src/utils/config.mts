@@ -22,13 +22,7 @@
  * - updateConfigValue: Persist configuration changes
  */
 
-import {
-  closeSync,
-  fchmodSync,
-  mkdirSync,
-  openSync,
-  writeFileSync,
-} from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import config from '@socketsecurity/config'
@@ -179,16 +173,19 @@ export type FoundSocketYml = {
 }
 
 function writeConfigFileSync(filePath: string, content: string): void {
-  const fd = openSync(filePath, 'w', CONFIG_FILE_MODE)
+  if (process.platform === 'win32') {
+    writeFileSync(filePath, content)
+    return
+  }
+  // Writing a new owner-only file and renaming it over the old one keeps the
+  // saved token intact if the write fails, and replaces any looser mode.
+  const tempPath = `${filePath}.${process.pid}.tmp`
   try {
-    // The open mode applies only on create, so an existing file keeps its
-    // old mode unless it is tightened before the token is written.
-    if (process.platform !== 'win32') {
-      fchmodSync(fd, CONFIG_FILE_MODE)
-    }
-    writeFileSync(fd, content)
-  } finally {
-    closeSync(fd)
+    writeFileSync(tempPath, content, { flag: 'wx', mode: CONFIG_FILE_MODE })
+    renameSync(tempPath, filePath)
+  } catch (e) {
+    rmSync(tempPath, { force: true })
+    throw e
   }
 }
 

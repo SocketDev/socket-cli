@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -219,6 +220,7 @@ describe('utils/config', () => {
       await flushConfigWrites()
 
       expect(readFileMode(configFile)).toBe(0o600)
+      expect(readdirSync(configDirectory)).toEqual(['config.json'])
       const stored = readFileSync(configFile, 'utf8')
       expect(
         JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
