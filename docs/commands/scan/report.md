@@ -66,3 +66,18 @@ filters:
 `alert_types` takes precedence over `severities`, matching the Python CLI.
 Delivery errors are reported as warnings and do not change the scan decision.
 Existing report viewing commands do not send notifications.
+
+Slack bot delivery is available when the job also supplies a bot token and
+channel configuration. Create a Slack app with the `chat:write` bot token scope,
+install it in the workspace, and invite it to each target channel. Keep the bot
+token in CI secret storage:
+
+```sh
+export SOCKET_SLACK_BOT_TOKEN="$SLACK_BOT_TOKEN"
+export SOCKET_SLACK_CONFIG_JSON='{"bot_configs":[{"name":"security","channels":["C0123456789"],"repos":["api"],"alert_types":["cve"]}]}'
+socket scan create --report
+```
+
+The bot posts to Slack's `chat.postMessage` API. It checks both the HTTP status
+and Slack's JSON `ok` response. Rate limits and API errors are reported without
+printing the token or changing the scan decision.
