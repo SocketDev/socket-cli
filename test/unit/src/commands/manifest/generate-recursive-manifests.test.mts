@@ -37,6 +37,7 @@ import {
   runManifestFacts,
 } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
 import { buildRootPath } from '../../../../../src/commands/manifest/scripts/build-tool.mts'
+import { withoutDiscardedFacts } from '../../../../../src/commands/scan/run-dynamic-sbom-inference.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 import {
   readOrDefaultSocketJson,
@@ -894,6 +895,124 @@ describe('generateRecursiveManifests', () => {
       expect(byDir.get(core)).toBe('skippedCovered')
       expect(byDir.get(parent)).toBe('generated')
       expect(process.exitCode).toBeUndefined()
+    } finally {
+      await fs.rm(outer, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the facts of a build a failure held back, once a later build loads that failure', async () => {
+    const outer = await fs.realpath(
+      await fs.mkdtemp(path.join(tmpdir(), 'released-run-')),
+    )
+    const lib = path.join(outer, 'aaa-lib')
+    const app = path.join(outer, 'app')
+    const parent = path.join(outer, 'parent')
+    try {
+      for (const dir of [lib, app, parent]) {
+        // eslint-disable-next-line no-await-in-loop
+        await fs.mkdir(dir, { recursive: true })
+        // eslint-disable-next-line no-await-in-loop
+        await fs.writeFile(path.join(dir, 'pom.xml'), '<project/>')
+      }
+      mockFacts(async ({ context, cwd }) => {
+        if (cwd === app) {
+          process.exitCode = 1
+          // As under a profile that includes the library.
+          return {
+            failure: reactorFailure([
+              { ...mavenProject(app, '.'), modules: 'known' },
+              { ...mavenProject(app, '../aaa-lib'), modules: 'known' },
+            ]),
+          }
+        }
+        return {
+          ...(await writeIntoWorkDir(
+            context!.workDir!,
+            cwd,
+            path.join(cwd, 'pom.xml.socket.facts.json'),
+            'generated',
+          )),
+          projects:
+            cwd === parent
+              ? [mavenProject(cwd, '.'), mavenProject(cwd, '../app')]
+              : [mavenProject(cwd, '.')],
+        }
+      })
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+
+      try {
+        const outcomes = await generateRecursiveManifests({
+          context: { continueOnResolutionErrors: true },
+          cwd: outer,
+          verbose: false,
+        })
+
+        const byDir = new Map(outcomes.map(o => [o.dir, o.status]))
+        expect(byDir.get(lib)).toBe('generated')
+        expect(byDir.get(app)).toBe('skippedCovered')
+        expect(byDir.get(parent)).toBe('generated')
+        expect(existsSync(path.join(lib, 'pom.xml.socket.facts.json'))).toBe(
+          true,
+        )
+      } finally {
+        warnSpy.mockRestore()
+      }
+    } finally {
+      await fs.rm(outer, { recursive: true, force: true })
+    }
+  })
+
+  it('does not collect the facts an earlier scan left for a build that now fails or is held back', async () => {
+    const outer = await fs.realpath(
+      await fs.mkdtemp(path.join(tmpdir(), 'stale-facts-')),
+    )
+    const app = path.join(outer, 'app')
+    const module = path.join(app, 'module')
+    const other = path.join(outer, 'other')
+    const factsOf = (dir: string) => path.join(dir, 'pom.xml.socket.facts.json')
+    try {
+      for (const dir of [app, module, other]) {
+        // eslint-disable-next-line no-await-in-loop
+        await fs.mkdir(dir, { recursive: true })
+        // eslint-disable-next-line no-await-in-loop
+        await fs.writeFile(path.join(dir, 'pom.xml'), '<project/>')
+      }
+      const scan = async (failing: boolean) => {
+        mockFacts(async ({ context, cwd }) => {
+          if (failing && cwd === app) {
+            process.exitCode = 1
+            return { failure: reactorFailure('unreported') }
+          }
+          return {
+            ...(await writeIntoWorkDir(
+              context!.workDir!,
+              cwd,
+              factsOf(cwd),
+              'generated',
+            )),
+            projects: [mavenProject(cwd, '.')],
+          }
+        })
+        const outcomes = await generateRecursiveManifests({
+          context: { continueOnResolutionErrors: true },
+          cwd: outer,
+          verbose: false,
+        })
+        return await withoutDiscardedFacts(
+          [app, module, other].map(factsOf).filter(p => existsSync(p)),
+          outcomes.flatMap(o =>
+            o.discardedFactsPath ? [o.discardedFactsPath] : [],
+          ),
+        )
+      }
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+
+      try {
+        expect(await scan(false)).toEqual([app, module, other].map(factsOf))
+        expect(await scan(true)).toEqual([factsOf(other)])
+      } finally {
+        warnSpy.mockRestore()
+      }
     } finally {
       await fs.rm(outer, { recursive: true, force: true })
     }

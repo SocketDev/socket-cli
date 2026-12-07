@@ -35,6 +35,7 @@ import {
   BUILD_FILES,
   buildRootPath,
   resolveBuildToolBin,
+  socketFactsPath,
 } from './scripts/build-tool.mts'
 import { loadSocketConfig } from '../../utils/config.mts'
 import { realpathOrResolved, withTmpDir } from '../../utils/fs.mts'
@@ -81,8 +82,8 @@ export type RecursiveManifestOutcome = BuildRoot & {
   abortedBy?: string[] | undefined
   // Of a failed root: who is blamed for the failure.
   blame?: ResolutionFailure['blame'] | undefined
-  // The facts file of a run that was dropped, which no kept run wrote: it holds
-  // no kept build's facts, so it must not be collected.
+  // The facts file of a dropped run, or of a failed or held back root, which no
+  // kept run wrote: it holds no kept build's facts, so it must not be collected.
   discardedFactsPath?: string | undefined
   ecosystem: BuildTool
   factsPath?: string | undefined
@@ -395,10 +396,8 @@ async function walkTool(
 
   // Drops, latest first, each run the others or the skipped builds cover
   // while every run dropped before stays covered.
-  const keptRuns = async (): Promise<Run[]> => {
-    const ordered = [...runs.values()]
-      .filter(run => !heldBackBy(run))
-      .sort((a, b) => a.index - b.index)
+  const keptRuns = async (free: Set<Run>): Promise<Run[]> => {
+    const ordered = [...free].sort((a, b) => a.index - b.index)
     const kept = new Set(ordered)
     const dropped: Run[] = []
     const skipped = [...loads.values()].map(load => load.membership)
@@ -458,6 +457,7 @@ async function walkTool(
     return ordered.filter(run => kept.has(run))
   }
 
+  let free = new Set<Run>()
   let kept: Run[] = []
   let coverage = emptyMembership()
   let skippedCoverage = emptyMembership()
@@ -468,8 +468,9 @@ async function walkTool(
     for (;;) {
       if (unsettled) {
         unsettled = false
+        free = new Set([...runs.values()].filter(run => !heldBackBy(run)))
         // eslint-disable-next-line no-await-in-loop
-        kept = await keptRuns()
+        kept = await keptRuns(free)
         coverage = unionMemberships(kept.map(run => run.membership))
         skippedCoverage = unionMemberships(
           [...loads.values()].map(load => load.membership),
@@ -488,8 +489,8 @@ async function walkTool(
       }
       uncoveredFailures = stillFailed
       // A failure the walk goes on past holds back its modules' runs from
-      // before it too, as if they had come after it.
-      if (!kept.some(run => heldBackBy(run))) {
+      // before it too, as if they had come after it, until a build loads it.
+      if ([...runs.values()].every(run => free.has(run) !== heldBackBy(run))) {
         return
       }
       unsettled = true
@@ -610,6 +611,11 @@ async function walkTool(
 
   const keptSet = new Set(kept)
   const keptTargets = new Set(kept.map(run => run.result?.targetPath))
+  // What an earlier scan left there.
+  const staleFactsOf = (candidate: Candidate): string | undefined => {
+    const target = socketFactsPath(ecosystem, candidate.root)
+    return keptTargets.has(target) ? undefined : target
+  }
   const outcomes: RecursiveManifestOutcome[] = []
   for (const candidate of candidates) {
     const { index, root } = candidate
@@ -656,9 +662,11 @@ async function walkTool(
       if (uncoveredFailures.includes(candidate)) {
         status = 'failed'
         const { failure, skipped } = failed.get(index)!
+        const discardedFactsPath = staleFactsOf(candidate)
         outcomes.push({
           ...root,
           blame: failure.blame,
+          ...(discardedFactsPath ? { discardedFactsPath } : {}),
           ecosystem,
           reason: failure.reason,
           skipped,
@@ -674,6 +682,7 @@ async function walkTool(
           )
         }
         status = statusOf(loader)
+        discardedFactsPath = staleFactsOf(candidate)
       }
       // eslint-disable-next-line no-await-in-loop
     } else if (await isCovered(coverage, candidate)) {
@@ -688,6 +697,9 @@ async function walkTool(
     } else {
       // A solution the SDK cannot read, built through its twin.
       status = 'skippedCovered'
+    }
+    if (status === 'aborted') {
+      discardedFactsPath ??= staleFactsOf(candidate)
     }
     if (status === 'skippedCovered') {
       // eslint-disable-next-line no-await-in-loop
