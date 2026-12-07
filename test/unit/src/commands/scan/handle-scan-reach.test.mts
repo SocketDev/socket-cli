@@ -407,8 +407,8 @@ describe('handleScanReach', () => {
         },
         cwd: '/repo',
         excludePaths: ['vendor/**'],
+        fallsBackToRegularScan: false,
         hints: EXCLUDE_PATHS_HINTS,
-        scansManifests: false,
         ...makeDynamicSbomInference({ buildTimeout: BUILD_TIMEOUT }),
       })
       expect(mockGetPackageFilesForScan).toHaveBeenCalledWith(

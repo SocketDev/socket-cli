@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   runDynamicSbomInference,
+  warnOfLeftOutManifests,
   withoutDiscardedFacts,
 } from '../../../../../src/commands/scan/run-dynamic-sbom-inference.mts'
 import { InputError } from '../../../../../src/utils/errors.mts'
@@ -57,19 +58,16 @@ type Purpose = 'fix' | 'reachability' | 'upload'
 function run(
   purpose: Purpose,
   overrides?: Partial<DynamicSbomInference>,
-  scansManifests = purpose === 'upload',
+  fallsBackToRegularScan = false,
 ) {
   return runDynamicSbomInference({
     context: { ...context, workDir: workDirFor(purpose) },
     cwd: '/repo',
     excludePaths: ['vendor/**'],
-    scansManifests,
+    fallsBackToRegularScan,
     ...makeDynamicSbomInference(overrides),
   })
 }
-
-const SCANS_MANIFESTS =
-  /^The scan reads the manifest files [^]*, except a file whose dependencies another build's Socket facts hold\.$/
 
 describe('runDynamicSbomInference', () => {
   beforeEach(() => {
@@ -124,6 +122,7 @@ describe('runDynamicSbomInference', () => {
       discardedFactsPaths: [],
       factsOnlyTypes: ['maven'],
       factsPaths: ['/repo/a/.socket.facts.json'],
+      leftOutFailed: false,
     })
   })
 
@@ -260,27 +259,11 @@ describe('runDynamicSbomInference', () => {
   )
 
   it.for([
-    {
-      command: 'scan create',
-      purpose: 'upload',
-      scansManifests: true,
-      warnings: [SCANS_MANIFESTS],
-    },
-    {
-      command: 'scan create --reach',
-      purpose: 'reachability',
-      scansManifests: true,
-      warnings: [/^The analysis leaves out/, SCANS_MANIFESTS],
-    },
-    {
-      command: 'scan reach',
-      purpose: 'reachability',
-      scansManifests: false,
-      warnings: [/^The analysis leaves out/],
-    },
+    { purpose: 'upload', warnings: [] },
+    { purpose: 'reachability', warnings: [/^The analysis leaves out/] },
   ] as const)(
-    'tells $command what becomes of the build roots that failed',
-    async ({ purpose, scansManifests, warnings }) => {
+    'reports for $purpose that it went on past a build root that failed',
+    async ({ purpose, warnings }) => {
       mockGenerateRecursiveManifests.mockResolvedValueOnce([
         generated,
         {
@@ -292,18 +275,42 @@ describe('runDynamicSbomInference', () => {
         },
       ])
 
-      const result = await run(
-        purpose,
-        { continueOnResolutionErrors: true },
-        scansManifests,
-      )
+      const result = await run(purpose, { continueOnResolutionErrors: true })
 
-      expect(result.factsPaths).toEqual([generated.factsPath])
+      expect(result).toMatchObject({
+        factsPaths: [generated.factsPath],
+        leftOutFailed: true,
+      })
       expect(mockWarn.mock.calls.map(({ 0: message }) => message)).toEqual(
         warnings.map(warning => expect.stringMatching(warning)),
       )
     },
   )
+
+  it('returns why reachability analysis cannot run to a caller that falls back to a regular scan', async () => {
+    mockGenerateRecursiveManifests.mockResolvedValueOnce([
+      { dir: '/repo/a', ecosystem: 'maven', skipped: true, status: 'failed' },
+    ])
+
+    const result = await run(
+      'reachability',
+      { continueOnResolutionErrors: true },
+      true,
+    )
+
+    expect(result).toMatchObject({
+      factsPaths: [],
+      leftOutFailed: true,
+      withoutFacts: {
+        cause: expect.stringMatching(
+          /^- Fix the build roots whose builds failed, [^]*\n- Or remove --dynamic-sbom-inference /,
+        ),
+        message:
+          'No build root produced Socket facts, which reachability analysis with --dynamic-sbom-inference needs',
+      },
+    })
+    expect(mockWarn).not.toHaveBeenCalled()
+  })
 
   it.for([
     {
@@ -331,6 +338,34 @@ describe('runDynamicSbomInference', () => {
     expect(result.factsPaths).toEqual([generated.factsPath])
     expect(mockWarn).toHaveBeenCalledWith(expect.stringMatching(warning))
   })
+})
+
+describe('warnOfLeftOutManifests', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it.for([
+    {
+      uploadsOnlySboms: false,
+      warning:
+        /^The scan reads the manifest files [^]*, except a file whose dependencies another build's Socket facts hold\.$/,
+    },
+    {
+      uploadsOnlySboms: true,
+      warning:
+        /^The scan leaves out the build roots that failed, [^]*--reach-use-only-pregenerated-sboms, it uploads none of their manifest files\.$/,
+    },
+  ])(
+    'says what the upload does with them, uploading only SBOMs: $uploadsOnlySboms',
+    ({ uploadsOnlySboms, warning }) => {
+      warnOfLeftOutManifests(uploadsOnlySboms)
+
+      expect(mockWarn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(warning),
+      )
+    },
+  )
 })
 
 describe('withoutDiscardedFacts', () => {

@@ -72,8 +72,8 @@ async function runScanReach(
       },
       cwd,
       excludePaths: reachabilityOptions.excludePaths,
+      fallsBackToRegularScan: false,
       hints: EXCLUDE_PATHS_HINTS,
-      scansManifests: false,
       ...dsi.inference,
     })
     scanTargets = arrayUnique([

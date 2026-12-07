@@ -19,6 +19,7 @@ import {
   buildToolLabelsFor,
 } from '../manifest/scripts/build-tool.mts'
 
+import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { DynamicSbomInference } from './reachability-flags.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { RecursiveManifestOutcome } from '../manifest/generate-recursive-manifests.mts'
@@ -26,6 +27,9 @@ import type {
   CommandHints,
   SocketFactsContext,
 } from '../manifest/run-manifest-facts.mts'
+
+const NO_FACTS =
+  'No build root produced Socket facts, which reachability analysis with --dynamic-sbom-inference needs'
 
 const DSI_SETTINGS_DOCS_URL =
   'https://github.com/SocketDev/socket-cli/blob/v1.x/docs/dynamic-sbom-inference-settings.md'
@@ -37,6 +41,11 @@ export type DynamicSbomInferenceResult = {
   // these types' artifacts only from facts files.
   factsOnlyTypes: FactsOnlyTypes
   factsPaths: string[]
+  // Whether the run went on past a build root that failed.
+  leftOutFailed: boolean
+  // Why reachability analysis cannot run, for a caller that falls back to a
+  // regular scan instead.
+  withoutFacts?: ReachabilityFallback | undefined
 }
 
 // Coana takes the discovered ecosystems' artifacts only from facts files, so a
@@ -45,30 +54,31 @@ function checkFactsForCoana(
   outcomes: RecursiveManifestOutcome[],
   forReachability: boolean,
   hasFacts: boolean,
-): void {
+  fallsBackToRegularScan: boolean,
+): ReachabilityFallback | undefined {
   const hasDisabled = outcomes.some(o => o.status === 'skippedDisabled')
   const hasFailed = outcomes.some(o => o.status === 'failed')
   // Coana (15.14.1) refuses a facts-only reachability run without any facts.
   if (forReachability && !hasFacts) {
-    throw new InputError(
-      [
-        'No build root produced Socket facts, which reachability analysis with --dynamic-sbom-inference needs.',
-        '',
-        // A failure the run did not go on past has thrown already.
-        ...(hasFailed
-          ? [
-              '- Fix the build roots whose builds failed, which --dynamic-sbom-inference-continue-on-resolution-errors left out (see the warnings above).',
-            ]
-          : []),
-        ...(hasDisabled
-          ? [
-              `- Re-enable the builds that socket.json skips (\`${DSI_SETUP_COMMAND}\` walks you through it).`,
-            ]
-          : []),
-        '- Or select other ecosystems with --dynamic-sbom-inference-ecosystems.',
-        '- Or remove --dynamic-sbom-inference to analyze the manifest files as they are.',
-      ].join('\n'),
-    )
+    const remedies = [
+      // A failure the run did not go on past has thrown already.
+      ...(hasFailed
+        ? [
+            '- Fix the build roots whose builds failed, which --dynamic-sbom-inference-continue-on-resolution-errors left out (see the warnings above).',
+          ]
+        : []),
+      ...(hasDisabled
+        ? [
+            `- Re-enable the builds that socket.json skips (\`${DSI_SETUP_COMMAND}\` walks you through it).`,
+          ]
+        : []),
+      '- Or select other ecosystems with --dynamic-sbom-inference-ecosystems.',
+      '- Or remove --dynamic-sbom-inference to analyze the manifest files as they are.',
+    ].join('\n')
+    if (fallsBackToRegularScan) {
+      return { cause: remedies, message: NO_FACTS }
+    }
+    throw new InputError(`${NO_FACTS}.\n\n${remedies}`)
   }
   const leftOut = [
     ...(hasDisabled ? ['the build roots socket.json skips'] : []),
@@ -81,6 +91,7 @@ function checkFactsForCoana(
       `The analysis leaves out ${joinAnd(leftOut)}: with --dynamic-sbom-inference, it takes their dependencies only from Socket facts.`,
     )
   }
+  return undefined
 }
 
 // Recursively discovers and generates Socket facts for every independent
@@ -93,17 +104,16 @@ export async function runDynamicSbomInference({
   continueOnResolutionErrors,
   cwd,
   excludePaths,
+  fallsBackToRegularScan,
   hints,
   ignoreUnresolved,
   purlTypes,
-  scansManifests,
 }: DynamicSbomInference & {
   context: SocketFactsContext
   cwd: string
   excludePaths: string[]
+  fallsBackToRegularScan: boolean
   hints: CommandHints
-  // The scan reads the manifest files of the build roots left out.
-  scansManifests: boolean
 }): Promise<DynamicSbomInferenceResult | undefined> {
   const outcomes = await generateRecursiveManifests({
     buildTimeout,
@@ -145,25 +155,32 @@ export async function runDynamicSbomInference({
   const factsPaths = outcomes
     .filter(o => o.status === 'generated')
     .map(o => o.factsPath!)
-  if (coanaReadsFacts(context)) {
-    checkFactsForCoana(
-      outcomes,
-      context.workDir?.purpose === 'reachability',
-      !!factsPaths.length,
-    )
-  }
-  if (scansManifests && outcomes.some(o => o.status === 'failed')) {
-    logger.warn(
-      "The scan reads the manifest files of the build roots that failed, with those they held back, as it does without --dynamic-sbom-inference, except a file whose dependencies another build's Socket facts hold.",
-    )
-  }
+  const withoutFacts = coanaReadsFacts(context)
+    ? checkFactsForCoana(
+        outcomes,
+        context.workDir?.purpose === 'reachability',
+        !!factsPaths.length,
+        fallsBackToRegularScan,
+      )
+    : undefined
   return {
     discardedFactsPaths: outcomes.flatMap(o =>
       o.discardedFactsPath ? [o.discardedFactsPath] : [],
     ),
     factsOnlyTypes,
     factsPaths,
+    leftOutFailed: outcomes.some(o => o.status === 'failed'),
+    withoutFacts,
   }
+}
+
+// What a scan's upload does with the build roots the run left out.
+export function warnOfLeftOutManifests(uploadsOnlySboms: boolean): void {
+  logger.warn(
+    uploadsOnlySboms
+      ? 'The scan leaves out the build roots that failed, with those they held back: with --reach-use-only-pregenerated-sboms, it uploads none of their manifest files.'
+      : "The scan reads the manifest files of the build roots that failed, with those they held back, as it does without --dynamic-sbom-inference, except a file whose dependencies another build's Socket facts hold.",
+  )
 }
 
 // `paths` without the facts files discovery discarded: each holds what was

@@ -13,6 +13,7 @@ import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
 import {
   runDynamicSbomInference,
+  warnOfLeftOutManifests,
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
 import constants from '../../constants.mts'
@@ -237,6 +238,8 @@ async function createNewScan(
 
   let factsOnlyTypes: FactsOnlyTypes | undefined
   let discardedFactsPaths: string[] | undefined
+  let leftOutFailed = false
+  let reachabilityFallback: ReachabilityFallback | undefined
   // A Bazel scan narrows it to the ecosystems of its targets.
   let reach = requestedReach
 
@@ -299,8 +302,8 @@ async function createNewScan(
           context: factsContext,
           cwd,
           excludePaths: reach.excludePaths,
+          fallsBackToRegularScan: reach.reachFallbackToRegularScan,
           hints,
-          scansManifests: true,
           ...reach.dynamicSbomInference,
         })
         scanTargets = arrayUnique([
@@ -309,6 +312,13 @@ async function createNewScan(
         ])
         factsOnlyTypes = dynamicResult?.factsOnlyTypes
         discardedFactsPaths = dynamicResult?.discardedFactsPaths
+        leftOutFailed = !!dynamicResult?.leftOutFailed
+        reachabilityFallback = dynamicResult?.withoutFacts
+        if (reachabilityFallback) {
+          logger.warn(
+            `${reachabilityFallback.message}. Falling back to a regular SCA scan without reachability results.\n${reachabilityFallback.cause}`,
+          )
+        }
       }
 
       if (autoManifest) {
@@ -437,10 +447,9 @@ async function createNewScan(
     let scanPaths: string[] = packagePaths
     let tier1ReachabilityScanId: string | undefined
     let reachabilityReport: string | undefined
-    let reachabilityFallback: ReachabilityFallback | undefined
 
     // If reachability is enabled, perform reachability analysis.
-    if (reach.runReachabilityAnalysis) {
+    if (reach.runReachabilityAnalysis && !reachabilityFallback) {
       logger.error('')
       logger.info('Starting reachability analysis...')
       debugFn('notice', 'Reachability analysis enabled')
@@ -517,6 +526,13 @@ async function createNewScan(
 
         tier1ReachabilityScanId = reachResult.data?.tier1ReachabilityScanId
       }
+    }
+    if (leftOutFailed) {
+      warnOfLeftOutManifests(
+        reach.runReachabilityAnalysis &&
+          !reachabilityFallback &&
+          reach.reachUseOnlyPregeneratedSboms,
+      )
     }
 
     // Brotli-compress any .socket.facts.json paths in scanPaths just before

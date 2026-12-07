@@ -89,10 +89,10 @@ export async function generateSocketFactsForFix({
       continueOnResolutionErrors,
       cwd,
       excludePaths,
+      fallsBackToRegularScan: false,
       hints: EXCLUDE_PATHS_HINTS,
       ignoreUnresolved,
       purlTypes,
-      scansManifests: false,
     })
     if (!inferred) {
       return undefined
