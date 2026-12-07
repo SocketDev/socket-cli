@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import semver from 'semver'
 import { describe, expect, it } from 'vitest'
@@ -480,11 +481,6 @@ describe('v1 release workflow contract', () => {
         }
         const firstPackage = nativePackages[0]!
         writeFileSync(
-          path.join(directory, 'curl'),
-          '#!/bin/sh\ncase "$*" in *socket-cli-darwin-arm64) printf 404 ;; *) printf 200 ;; esac\n',
-          { mode: 0o700 },
-        )
-        writeFileSync(
           path.join(directory, 'verify-release.mts'),
           readFileSync(
             new URL(
@@ -516,6 +512,24 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
 `,
         )
         if (includeNative) {
+          // Windows resolves curl.exe before an extensionless shell stub.
+          const registryFixture = path.join(directory, 'fake-registry.cjs')
+          writeFileSync(
+            registryFixture,
+            `
+const childProcess = require('node:child_process')
+const { syncBuiltinESMExports } = require('node:module')
+childProcess.execFileSync = (file, args) => {
+  const url = args.at(-1)
+  const prefix = 'https://registry.npmjs.org/@socketsecurity%2fsocket-cli-'
+  if (file !== 'curl' || !url.startsWith(prefix)) {
+    throw new Error('Unexpected registry lookup: ' + file + ' ' + url)
+  }
+  return url === prefix + 'darwin-arm64' ? '404' : '200'
+}
+syncBuiltinESMExports()
+`,
+          )
           const preflight = workflow.jobs.publish.steps.find(
             step => step.name === 'Check first-release authentication',
           )!
@@ -523,7 +537,8 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
             encoding: 'utf8',
             env: {
               ...process.env,
-              PATH: directory + path.delimiter + process.env['PATH'],
+              NODE_OPTIONS:
+                `${process.env['NODE_OPTIONS'] ?? ''} --import ${pathToFileURL(registryFixture).href}`.trim(),
               RUNNER_TEMP: directory,
               BOOTSTRAP_AVAILABLE: 'true',
             },
