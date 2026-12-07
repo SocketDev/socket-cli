@@ -56,27 +56,6 @@ dependencies:
     `)
   })
 
-  it('should support single space indented block', () => {
-    const output = convertCondaToRequirementsFromInput(`
-name: myenv
-channels:
-  - defaults
-dependencies:
-  - python=3.8
-  - pip
-  - pip:
-   - pandas
-   - numpy==1.21.0
-   - requests>=2.26.0
-`)
-
-    expect(output).toMatchInlineSnapshot(`
-      "pandas
-      numpy==1.21.0
-      requests>=2.26.0"
-    `)
-  })
-
   it('should support comment and empty lines inside pip block', () => {
     const output = convertCondaToRequirementsFromInput(`
 name: myenv
@@ -108,61 +87,79 @@ dependencies:
     ).toBe('requests')
     expect(
       convertCondaToRequirementsFromInput(
-        'dependencies:\n  - pip:\n - flask\n',
+        'dependencies:\n  - pip:\n  - flask\n',
       ),
     ).toBe('')
   })
 
-  it('stops collecting when a pip entry has inconsistent indentation', () => {
+  it('rejects inconsistent YAML indentation instead of emitting a partial list', () => {
+    expect(() =>
+      convertCondaToRequirementsFromInput(
+        'dependencies:\n  - pip:\n    - requests\n   - flask\n',
+      ),
+    ).toThrow(/column/)
+  })
+
+  it('preserves named requirements, direct installs, and file references', () => {
+    const entries = [
+      'demo[extra]>=1,<2; python_version >= "3.10"',
+      'demo===custom',
+      'demo @ https://example.org/demo.whl',
+      'git+https://example.org/demo.git#egg=demo',
+      '-e ./demo',
+      '--editable=git+https://example.org/demo.git#egg=demo',
+    ]
     expect(
       convertCondaToRequirementsFromInput(
-        'dependencies:\n  - pip:\n    - requests\n   - flask\n    - ignored\n',
+        JSON.stringify({ dependencies: [{ pip: entries }] }),
       ),
-    ).toBe('requests')
+    ).toBe(entries.join('\n'))
   })
 
-  it('should support block closing on further indent than start', () => {
-    const output = convertCondaToRequirementsFromInput(`
-name: myenv
-channels:
-  - defaults
-dependencies:
-  - python=3.8
-  - pip
-  - pip:
-            - pandas
-            - numpy==1.21.0
-            - requests>=2.26.0
-        - the end
-`)
-
-    expect(output).toMatchInlineSnapshot(`
-      "pandas
-      numpy==1.21.0
-      requests>=2.26.0"
-    `)
+  it('requires opt-in for pip file includes, indexes, and hashes', () => {
+    for (const entry of [
+      '-r base.txt',
+      '--constraint=constraints.txt',
+      '-i https://example.org/simple',
+      '-ihttps://example.org/simple',
+      '--index-url https://example.org/simple',
+      `demo==1 --hash=sha256:${'a'.repeat(64)}`,
+    ]) {
+      const input = JSON.stringify({ dependencies: [{ pip: [entry] }] })
+      expect(() => convertCondaToRequirementsFromInput(input)).toThrow(
+        'Invalid pip requirement',
+      )
+      expect(convertCondaToRequirementsFromInput(input, true)).toBe(entry)
+    }
   })
 
-  it('should support block closing on closer indent than start', () => {
-    const output = convertCondaToRequirementsFromInput(`
-name: myenv
-channels:
-  - defaults
-dependencies:
-  - python=3.8
-  - pip
-  - pip:
-            - pandas
-            - numpy==1.21.0
-            - requests>=2.26.0
-- the end
-`)
+  it.each([
+    '--index-url invalid',
+    '-i invalid',
+    '-i',
+    'demo --hash=sha256:abc',
+    '--unknown',
+    '-r base.txt extra',
+  ])('rejects malformed or unsupported options even with opt-in: %s', entry => {
+    const input = JSON.stringify({ dependencies: [{ pip: [entry] }] })
+    expect(() => convertCondaToRequirementsFromInput(input, true)).toThrow(
+      'Invalid pip requirement',
+    )
+  })
 
-    expect(output).toMatchInlineSnapshot(`
-      "pandas
-      numpy==1.21.0
-      requests>=2.26.0"
-    `)
+  it.each([
+    'two words',
+    'demo,',
+    'demo#suffix',
+    'demo>=',
+    'demo\nother',
+    { name: 'demo' },
+  ])('rejects invalid pip entry %j with its position', entry => {
+    expect(() =>
+      convertCondaToRequirementsFromInput(
+        JSON.stringify({ dependencies: [{ pip: ['requests', entry] }] }),
+      ),
+    ).toThrow('Invalid pip requirement at entry 2')
   })
 
   it('should convert an example with stuff after the pip block', () => {
@@ -219,7 +216,8 @@ name: py-optim
   })
 
   it('should convert an more complex example', () => {
-    const output = convertCondaToRequirementsFromInput(`
+    const output = convertCondaToRequirementsFromInput(
+      `
 name: myenv                     # Environment name (optional but recommended)
 
 channels:                       # Package sources/repositories
@@ -248,7 +246,9 @@ dependencies:                   # List of packages to install
 
   # Platform-specific dependencies
   - cudatoolkit=11.0            # Only for systems with NVIDIA GPU
-`)
+`,
+      true,
+    )
 
     expect(output).toMatchInlineSnapshot(`
       "tensorflow>=2.0.0
@@ -322,7 +322,7 @@ describe('Conda requirements input sources', () => {
         data: {
           content:
             '\u001b[32m  dependencies:\n  - pip:\n    - requests==2.32.0  \u001b[0m\n',
-          pip: 'requests==2.32.0  ',
+          pip: 'requests==2.32.0',
         },
       })
       expect(info).toHaveBeenCalledWith(
