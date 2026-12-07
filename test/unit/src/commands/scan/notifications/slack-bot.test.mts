@@ -1,11 +1,11 @@
-import { apiFetch } from '../../../utils/api.mts'
-
-vi.mock('../../../utils/api.mts', () => ({ apiFetch: vi.fn() }))
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { sendSlackBotNotifications } from './slack-bot.mts'
+import { sendSlackBotNotifications } from '../../../../../../src/commands/scan/notifications/slack-bot.mts'
+import { apiFetch } from '../../../../../../src/utils/api.mts'
 
-import type { NotificationReport } from './report.mts'
+import type { NotificationReport } from '../../../../../../src/commands/scan/notifications/report.mts'
+
+vi.mock('../../../../../../src/utils/api.mts', () => ({ apiFetch: vi.fn() }))
 
 const report: NotificationReport = {
   kind: 'diff',
@@ -44,6 +44,48 @@ afterEach(() => {
 })
 
 describe('Slack bot notifications', () => {
+  it.each([
+    { token: '', config: { bot_configs: [{ channels: ['C123456'] }] } },
+    { token: 'xoxb-fixture', config: null },
+    { token: 'xoxb-fixture', config: { bot_configs: 'invalid' } },
+  ])(
+    'does not post without a bot token and valid destinations',
+    async ({ config, token }) => {
+      vi.stubEnv('SOCKET_SLACK_BOT_TOKEN', token)
+      vi.stubEnv('SOCKET_SLACK_CONFIG_JSON', '')
+      const post = vi.fn()
+      vi.mocked(apiFetch).mockImplementation(post)
+
+      await sendSlackBotNotifications(report, config)
+
+      expect(post).not.toHaveBeenCalled()
+    },
+  )
+
+  it('skips malformed destinations and keeps posting after a network error', async () => {
+    vi.stubEnv('SOCKET_SLACK_BOT_TOKEN', 'xoxb-fixture')
+    const post = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network offline'))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+    vi.mocked(apiFetch).mockImplementation(post)
+
+    await sendSlackBotNotifications(report, {
+      bot_configs: [
+        null,
+        { channels: [42] },
+        { channels: [] },
+        { channels: ['C100'], repos: 'example' },
+        { channels: ['C200'], repos: ['another-repository'] },
+        { channels: ['', 'C300', 'C400'] },
+      ],
+    })
+
+    expect(
+      post.mock.calls.map(([, options]) => JSON.parse(options.body).channel),
+    ).toEqual(['C300', 'C400'])
+  })
+
   it('posts filtered findings to configured channels with fixed API auth', async () => {
     const token = 'xoxb-fake-token'
     vi.stubEnv('SOCKET_SLACK_BOT_TOKEN', token)
