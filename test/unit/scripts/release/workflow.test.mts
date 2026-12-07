@@ -9,7 +9,6 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 import semver from 'semver'
 import { describe, expect, it } from 'vitest'
@@ -512,23 +511,11 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
 `,
         )
         if (includeNative) {
-          // Windows resolves curl.exe before an extensionless shell stub.
-          const registryFixture = path.join(directory, 'fake-registry.cjs')
-          writeFileSync(
-            registryFixture,
-            `
-const childProcess = require('node:child_process')
-const { syncBuiltinESMExports } = require('node:module')
-childProcess.execFileSync = (file, args) => {
-  const url = args.at(-1)
-  const prefix = 'https://registry.npmjs.org/@socketsecurity%2fsocket-cli-'
-  if (file !== 'curl' || !url.startsWith(prefix)) {
-    throw new Error('Unexpected registry lookup: ' + file + ' ' + url)
-  }
-  return url === prefix + 'darwin-arm64' ? '404' : '200'
-}
-syncBuiltinESMExports()
-`,
+          // Node can preload the stub on Windows, where it finds curl.exe
+          // instead of an extensionless shell script on PATH.
+          const registryStub = new URL(
+            './fixtures/first-release-registry.mjs',
+            import.meta.url,
           )
           const preflight = workflow.jobs.publish.steps.find(
             step => step.name === 'Check first-release authentication',
@@ -537,8 +524,8 @@ syncBuiltinESMExports()
             encoding: 'utf8',
             env: {
               ...process.env,
-              NODE_OPTIONS:
-                `${process.env['NODE_OPTIONS'] ?? ''} --import ${pathToFileURL(registryFixture).href}`.trim(),
+              NODE_OPTIONS: `--import ${registryStub.href}`,
+              // The check writes the missing package list for staging to read.
               RUNNER_TEMP: directory,
               BOOTSTRAP_AVAILABLE: 'true',
             },
