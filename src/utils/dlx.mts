@@ -175,9 +175,7 @@ export async function spawnCdxgenDlx(
       version: constants.ENV.INLINED_SOCKET_CLI_CYCLONEDX_CDXGEN_VERSION,
     },
     args,
-    // The npx wrapper defaults to error-only logging. Passing --silent
-    // hides npm errors that occur before cdxgen starts.
-    { silent: options?.agent !== NPM, ...options },
+    { silent: true, ...options },
     spawnExtra,
   )
 }
