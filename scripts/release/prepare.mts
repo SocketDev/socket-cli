@@ -286,8 +286,6 @@ async function main(
     ? {
         ...stableDerived,
         version: nextPrereleaseVersion(prereleaseTrack, [
-          manifestVersion,
-          manifest.parsed.socketCliPrereleaseVersion ?? '',
           ...publishedVersions,
           ...taggedPrereleases,
         ]),
@@ -303,6 +301,22 @@ async function main(
     )
   }
   log(`${derived.base} → ${derived.version} (${derived.reason}).`)
+
+  const pairedVersion = pairedTrack
+    ? nextPrereleaseVersion(pairedTrack, [
+        ...publishedVersions,
+        ...taggedPrereleases,
+      ])
+    : undefined
+  if (
+    pairedVersion &&
+    pairedVersion === manifest.parsed.socketCliPrereleaseVersion
+  ) {
+    throw new Error(
+      `[prepare] Native RC ${pairedVersion} is already prepared. A paired release needs two new versions. ` +
+        'Use v1.x to prepare the stable release or v2-rc to publish the prepared RC.',
+    )
+  }
 
   const changelogPath = path.join(root, 'CHANGELOG.md')
   const promoted = prereleaseTrack
@@ -321,14 +335,6 @@ async function main(
     log(`changelog section taken from the ${promoted.source} entries.`)
   }
 
-  const pairedVersion = pairedTrack
-    ? nextPrereleaseVersion(pairedTrack, [
-        manifestVersion,
-        manifest.parsed.socketCliPrereleaseVersion ?? '',
-        ...publishedVersions,
-        ...taggedPrereleases,
-      ])
-    : undefined
   let rawManifest =
     prereleaseTrack &&
     manifestVersion.startsWith(`${STABLE_RELEASE_MAJOR}.`) &&
@@ -346,6 +352,15 @@ async function main(
     nextManifest,
     releasePolicy,
   )
+  if (
+    prereleaseTrack &&
+    (manifestVersion === derived.version ||
+      manifest.parsed.socketCliPrereleaseVersion === derived.version)
+  ) {
+    log(`${derived.version} is already prepared. Select it in publish mode.`)
+    emitOutputs({ version: derived.version, 'already-prepared': 'true' })
+    return
+  }
   const outputs = {
     version: derived.version,
     ...(pairedVersion ? { 'paired-version': pairedVersion } : {}),

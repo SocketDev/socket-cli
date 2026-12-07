@@ -50,6 +50,7 @@ async function restoreAll(backups: Backup[]): Promise<void> {
 export async function generateSocketFactsForFix({
   buildTimeout,
   context,
+  continueOnResolutionErrors,
   cwd,
   excludePaths,
   existingPaths,
@@ -85,8 +86,10 @@ export async function generateSocketFactsForFix({
     const inferred = await runDynamicSbomInference({
       buildTimeout,
       context: { ...context, workDir },
+      continueOnResolutionErrors,
       cwd,
       excludePaths,
+      fallsBackToRegularScan: false,
       hints: EXCLUDE_PATHS_HINTS,
       ignoreUnresolved,
       purlTypes,

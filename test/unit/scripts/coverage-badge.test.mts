@@ -69,7 +69,7 @@ describe('coverage badge generation', () => {
     const e2eCoveragePath = path.join(temporaryDirectory, 'coverage-e2e.json')
     await writeFile(
       readmePath,
-      'intro\n<!-- coverage-badge:start -->\nold badge\n<!-- coverage-badge:end -->\noutro\n',
+      'intro <!-- coverage-badge:start -->\nold badge\n<!-- coverage-badge:end -->\noutro\n',
     )
     await writeFile(unitCoveragePath, JSON.stringify(makeCoverage([1, 0])))
     await writeFile(e2eCoveragePath, JSON.stringify(makeCoverage([0, 1])))
@@ -81,7 +81,7 @@ describe('coverage badge generation', () => {
     })
 
     expect(await readFile(readmePath, 'utf8')).toBe(
-      'intro\n<!-- coverage-badge:start -->\n[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/SocketDev/socket-cli/actions)\n<!-- coverage-badge:end -->\noutro\n',
+      'intro <!-- coverage-badge:start -->[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/SocketDev/socket-cli/actions)<!-- coverage-badge:end -->\noutro\n',
     )
   })
 })

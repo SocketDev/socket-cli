@@ -69,6 +69,11 @@ on:
           - paired
           - v1.x
           - v2-rc
+      version:
+        description: 'Publish a specific native RC. Enter the prepared version to select only the native packages.'
+        required: false
+        default: ''
+        type: string
       release-major:
         description: 'Legacy selector. 1 now defaults to paired. Use release-lane: v1.x for stable only. 2 selects v2-rc when the lane is paired.'
         required: false
@@ -87,7 +92,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_LANE: ${{ inputs.release-lane != 'paired' && inputs.release-lane || (inputs.release-major == '2' && 'v2-rc' || 'paired') }}
+  RELEASE_LANE: ${{ inputs.release-lane != 'paired' && inputs.release-lane || ((inputs.version != '' || inputs.release-major == '2') && 'v2-rc' || 'paired') }}
 
 concurrency:
   group: npm-publish-${{ github.repository }}-${{ github.ref }}
@@ -146,15 +151,35 @@ jobs:
           git fetch --tags origin "$CHECKOUT_REF" '+refs/heads/*:refs/remotes/origin/*'
           git checkout -q --detach FETCH_HEAD
 
-      # Only a version introduced at this commit can be staged from it. In
+      # Automatic selection stages the commit that introduced the version. In
       # particular, a stable-only bump can carry an earlier RC in the manifest.
       - name: Check out the release commit
         id: release-source
-        if: ${{ inputs.dry-run == false }}
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        if: ${{ inputs.dry-run == false || inputs.version != '' }}
         run: |
           set -euo pipefail
           stable_pattern='^1\.[0-9]+\.[0-9]+$'
           native_pattern='^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$'
+          if [[ "$RELEASE_LANE" == v2-rc || -n "$REQUESTED_VERSION" ]]; then
+            if [[ "$RELEASE_LANE" != v2-rc || ( "$DRY_RUN" != true && "$GITHUB_REF" != refs/heads/v1.x ) ]]; then
+              echo "::error::Publish native RCs from v1.x with the native release lane." >&2
+              exit 1
+            fi
+            native=$(jq -r '.socketCliPrereleaseVersion // empty' package.json)
+            if [[ ! "$native" =~ ^2\.[0-9]+\.[0-9]+-rc\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Expected a prepared 2.x RC in package.json." >&2
+              exit 1
+            fi
+            if [[ -n "$REQUESTED_VERSION" && "$REQUESTED_VERSION" != "$native" ]]; then
+              echo "::error::The requested version does not match the prepared RC in package.json." >&2
+              exit 1
+            fi
+            echo "native-version=$native" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           for commit in $(git rev-list --first-parent --max-count=500 HEAD -- package.json); do
             manifest=$(git show "$commit:package.json")
             parent=$(git show "$commit^:package.json" 2>/dev/null || echo '{}')
@@ -180,7 +205,6 @@ jobs:
             case "$RELEASE_LANE" in
               paired) [[ -n "$stable" && -n "$native" ]] || continue ;;
               v1.x) [[ -n "$stable" ]] || continue; native='' ;;
-              v2-rc) [[ -n "$native" ]] || continue; stable='' ;;
               *) echo "::error::Unknown release lane $RELEASE_LANE." >&2; exit 1 ;;
             esac
 
@@ -276,6 +300,20 @@ jobs:
             echo "version=$version" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify next native RC against v1.x, npm, and reserved tags
+        if: steps.native-meta.outputs.version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_VERSION: ${{ steps.native-meta.outputs.version }}
+        run: &check-native-sequence |
+          set -euo pipefail
+          cd "$(mktemp -d "$RUNNER_TEMP/native-sequence.XXXXXX")"
+          for script in native-sequence npm-history packages; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/$script.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$script.mts"
+          done
+          node --input-type=module -e 'import { verifyNativeSequence } from "./native-sequence.mts"; await verifyNativeSequence(process.env.NATIVE_VERSION, process.env.GITHUB_REPOSITORY)'
+
       - name: Restrict latest releases to v1.x
         if: ${{ inputs.dry-run == false && steps.release-meta.outputs.dist-tag == 'latest' }}
         env:
@@ -327,7 +365,7 @@ jobs:
       - name: Upload verified tarballs
         if: steps.release-meta.outputs.version != ''
         id: upload
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: npm-release-tarballs-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dist
@@ -345,7 +383,7 @@ jobs:
       - name: Upload verified launcher
         if: steps.native-meta.outputs.version != ''
         id: upload-native
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: npm-native-launcher-${{ github.run_attempt }}
           path: ${{ runner.temp }}/launcher
@@ -434,7 +472,7 @@ jobs:
 
       - name: Upload tested platform package
         id: upload
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: native-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/platform
@@ -512,7 +550,7 @@ jobs:
   paired-build-failure:
     name: Explain paired release build failure
     needs: [verify, native-packages]
-    if: ${{ !cancelled() && inputs.mode == 'publish' && inputs.release-lane == 'paired' && inputs.release-major != '2' && (needs.verify.result == 'failure' || needs.native-packages.result == 'failure') }}
+    if: ${{ !cancelled() && inputs.mode == 'publish' && inputs.version == '' && inputs.release-lane == 'paired' && inputs.release-major != '2' && (needs.verify.result == 'failure' || needs.native-packages.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -563,6 +601,14 @@ jobs:
           BOOTSTRAP_AVAILABLE: ${{ secrets.NPM_FIRST_STAGE_TOKEN != '' }}
         run: |
           node "$RUNNER_TEMP/verify-release.mts" first-release
+
+      - name: Recheck the native RC before reserving its tag
+        shell: bash
+        run: *check-native-sequence
+        if: needs.verify.outputs.native-version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
 
       - name: Reserve release tags once
         env:
@@ -683,6 +729,7 @@ jobs:
       contents: read
 
     outputs:
+      already-prepared: ${{ steps.bump.outputs.already-prepared }}
       patch-receipt: ${{ steps.patch.outputs.artifact-id }}:${{ steps.patch.outputs.artifact-digest }}
       version: ${{ steps.bump.outputs.version }}
       paired-version: ${{ steps.bump.outputs.paired-version }}
@@ -696,24 +743,39 @@ jobs:
       - name: Prepare release metadata
         id: bump
         env:
+          REQUESTED_VERSION: ${{ inputs.version }}
           RELEASE_AS: ${{ inputs.release-as }}
           SOCKET_CLI_RELEASE_LANE: ${{ env.RELEASE_LANE }}
+          # Native API fixtures bind an ephemeral port on IPv4 loopback.
+          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
         run: |
-          node scripts/release/prepare.mts \
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            echo "::error::Use publish mode to select an already prepared version." >&2
+            exit 1
+          fi
+          # Enter the firewall wrapper before native snapshot tests clear credentials.
+          pnpm exec node scripts/release/prepare.mts \
             ${RELEASE_AS:+--release-as "$RELEASE_AS"} \
             ${{ inputs.dry-run && '--dry-run' || '' }}
 
       - name: Export the bump as a patch
-        if: ${{ inputs.dry-run == false }}
+        if: ${{ inputs.dry-run == false && steps.bump.outputs.already-prepared != 'true' }}
         run: |
+          set -euo pipefail
+          new_snapshots=$(git ls-files --others -- 'test/snapshots/termless/*.svg')
+          if [[ -n "$new_snapshots" ]]; then
+            echo "::error::Commit new snapshot baselines before preparing a release."
+            printf '%s\n' "$new_snapshots"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/release-bump"
           git diff --binary HEAD -- CHANGELOG.md package.json test/snapshots/termless > "$RUNNER_TEMP/release-bump/release.patch"
           git diff --stat HEAD
 
       - name: Upload the prepared release patch
-        if: ${{ inputs.dry-run == false }}
+        if: ${{ inputs.dry-run == false && steps.bump.outputs.already-prepared != 'true' }}
         id: patch
-        uses: ./.github/actions/repo/upload-artifact
+        uses: ./.github/actions/upload-artifact
         with:
           name: release-bump-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-bump
@@ -723,7 +785,7 @@ jobs:
   release-pr:
     name: Open the release PR
     needs: prepare
-    if: ${{ inputs.mode == 'release-pr' && inputs.dry-run == false }}
+    if: ${{ inputs.mode == 'release-pr' && inputs.dry-run == false && needs.prepare.outputs.already-prepared != 'true' }}
     runs-on: ubuntu-latest
 
     permissions:

@@ -3,7 +3,10 @@ import { listBuildProjects } from './run-manifest-facts.mts'
 import { pluralize } from '../../utils/words.mts'
 
 import type { Membership } from './discover-manifest-roots.mts'
-import type { SocketFactsRunOptions } from './run-manifest-facts.mts'
+import type {
+  ResolutionFailure,
+  SocketFactsRunOptions,
+} from './run-manifest-facts.mts'
 
 export type LoadedBuild = {
   membership: Membership
@@ -14,10 +17,10 @@ export type LoadedBuild = {
 // Lets the build tool load a build, resolving nothing, for what it includes.
 export async function loadBuild(
   options: SocketFactsRunOptions,
-): Promise<LoadedBuild | undefined> {
+): Promise<LoadedBuild | { failure: ResolutionFailure }> {
   const projects = await listBuildProjects(options)
-  if (!projects) {
-    return undefined
+  if ('failure' in projects) {
+    return projects
   }
   return {
     membership: await membershipOf(projects, options.excludeBase),

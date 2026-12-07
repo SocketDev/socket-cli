@@ -407,6 +407,7 @@ describe('handleScanReach', () => {
         },
         cwd: '/repo',
         excludePaths: ['vendor/**'],
+        fallsBackToRegularScan: false,
         hints: EXCLUDE_PATHS_HINTS,
         ...makeDynamicSbomInference({ buildTimeout: BUILD_TIMEOUT }),
       })

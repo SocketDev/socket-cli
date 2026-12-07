@@ -97,6 +97,11 @@ export function parseBuildTimeout(
 // Not in reachabilityFlags: they apply to a `scan create` without --reach too.
 export const dynamicSbomInferenceFlags: MeowFlags = {
   ...buildTimeoutFlags(DSI_BUILD_TIMEOUT_KEY, 'With --dynamic-sbom-inference'),
+  dynamicSbomInferenceContinueOnResolutionErrors: {
+    type: 'boolean',
+    description:
+      'With --dynamic-sbom-inference: leave out a build root whose own build fails, and the build roots it holds back, instead of aborting; they get no Socket facts. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still aborts.',
+  },
   dynamicSbomInferenceEcosystems: {
     type: 'string',
     isMultiple: true,
@@ -112,6 +117,8 @@ export const dynamicSbomInferenceFlags: MeowFlags = {
 export type DynamicSbomInference = {
   // Unset for none.
   buildTimeout: BuildTimeout | undefined
+  // Goes on past a build root whose own build fails.
+  continueOnResolutionErrors: boolean
   // Unset leaves it to each build's socket.json.
   ignoreUnresolved: boolean | undefined
   purlTypes: FactsOnlyTypes
@@ -136,6 +143,8 @@ export function parseDynamicSbomInferenceFlags(flags: {
   )
   return {
     buildTimeout: parseBuildTimeout(flags, DSI_BUILD_TIMEOUT_KEY),
+    continueOnResolutionErrors:
+      !!flags['dynamicSbomInferenceContinueOnResolutionErrors'],
     ignoreUnresolved: flags['dynamicSbomInferenceIgnoreUnresolved'] as
       | boolean
       | undefined,

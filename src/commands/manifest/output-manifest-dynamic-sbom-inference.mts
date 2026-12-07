@@ -1,4 +1,5 @@
 import { buildRootPath } from './scripts/build-tool.mts'
+import { joinAnd } from '../../utils/arrays.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
@@ -12,7 +13,7 @@ function renderTable(outcomes: readonly RecursiveManifestOutcome[]): string {
     .filter(o => o.status !== 'skippedCovered')
     .map(
       o =>
-        `- ${buildRootPath(o)} (${o.ecosystem}): ${o.status}${o.factsPath ? ` -> ${o.factsPath}` : ''}`,
+        `- ${buildRootPath(o)} (${o.ecosystem}): ${o.status}${o.skipped ? ' (left out)' : ''}${o.factsPath ? ` -> ${o.factsPath}` : ''}${o.abortedBy ? ` (held back by ${joinAnd(o.abortedBy)})` : ''}`,
     )
     .join('\n')
 }

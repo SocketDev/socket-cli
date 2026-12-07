@@ -1,11 +1,9 @@
 # Socket CLI
 
-[![Socket Badge](https://socket.dev/api/badge/npm/package/socket)](https://socket.dev/npm/package/socket)
-<!-- coverage-badge:start -->
-[![Coverage](https://img.shields.io/badge/coverage-95%25-brightgreen)](https://github.com/SocketDev/socket-cli/actions)
-<!-- coverage-badge:end -->
-[![Follow @SocketSecurity](assets/fleet/badge-follow-x.svg)](https://twitter.com/SocketSecurity)
-[![Follow @socket.dev on Bluesky](assets/fleet/badge-follow-bluesky.svg)](https://bsky.app/profile/socket.dev)
+[![Socket Badge](https://socket.dev/api/badge/npm/package/socket)](https://socket.dev/npm/package/socket) <!-- coverage-badge:start -->[![Coverage](https://img.shields.io/badge/coverage-95%25-brightgreen)](https://github.com/SocketDev/socket-cli/actions)<!-- coverage-badge:end -->
+
+[![Follow @SocketSecurity](assets/badge-follow-x.svg)](https://twitter.com/SocketSecurity)
+[![Follow @socket.dev on Bluesky](assets/badge-follow-bluesky.svg)](https://bsky.app/profile/socket.dev)
 
 CLI for [Socket.dev](https://socket.dev) — scan dependencies, audit packages, apply security patches, and gate installs from your terminal or CI. This is the 1.x line of the published `socket` package on npm.
 
@@ -167,6 +165,7 @@ Supports version 2 format with `projectIgnorePaths` for excluding files from rep
 
 - `NO_UPDATE_NOTIFIER` - Disable the startup update check and notice
 - `SOCKET_CLI_ACCEPT_RISKS` - Accept npm/npx risks
+- `SOCKET_CLI_ALLOW_PIP_OPTIONS` - Set to `1` to allow file includes (`-r`, `-c`), HTTP(S) package indexes, `--no-index`, and SHA-256/384/512 hashes when converting a trusted Conda manifest.
 - `SOCKET_CLI_API_TOKEN` - Socket API token
 - `SOCKET_CLI_CONFIG` - JSON configuration object
 - `SOCKET_CLI_FORCE_UPDATE_NOTIFIER` - Bypass the startup update-check cache
@@ -212,8 +211,8 @@ MIT
 <br/>
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/fleet/socket-combomark-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/fleet/socket-combomark-light.svg">
-    <img width="324" height="104" alt="Socket" src="assets/fleet/socket-combomark-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/socket-combomark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/socket-combomark-light.svg">
+    <img width="324" height="104" alt="Socket" src="assets/socket-combomark-light.svg">
   </picture>
 </div>

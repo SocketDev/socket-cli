@@ -70,6 +70,9 @@ jobs:
       - name: Lint
         run: pnpm run check:ci
 
+      - name: Check rendered README badges
+        run: pnpm run test:integration:readme
+
       - &cancel_workflow_on_failure
         name: Cancel remaining CI jobs after failure
         if: ${{ failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -428,7 +431,7 @@ jobs:
 
       - name: Restore pinned SEA download cache
         id: sea-download-cache
-        uses: ./.github/actions/repo/cache-downloads
+        uses: ./.github/actions/cache-downloads
         with:
           mode: restore
           path: ~/.cache/socket-sea/downloads/v1/blobs
@@ -472,7 +475,7 @@ jobs:
 
       - name: Save pinned SEA download cache
         if: success() && steps.sea-download-cache.outputs.cache-hit != 'true' && github.repository == 'SocketDev/socket-cli' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))
-        uses: ./.github/actions/repo/cache-downloads
+        uses: ./.github/actions/cache-downloads
         with:
           mode: save
           path: ~/.cache/socket-sea/downloads/v1/blobs

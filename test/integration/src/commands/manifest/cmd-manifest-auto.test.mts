@@ -1,4 +1,8 @@
-import { describe, expect } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { describe, expect, it } from 'vitest'
 
 import constants, {
   FLAG_CONFIG,
@@ -9,6 +13,59 @@ import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
 describe('socket manifest auto', async () => {
   const { binCliPath } = constants
+
+  it.each(['auto', 'conda'])(
+    'leaves the existing requirements intact when manifest %s finds an invalid entry',
+    async command => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-conda-'))
+      try {
+        fs.writeFileSync(
+          path.join(directory, 'environment.yml'),
+          'dependencies:\n  - pip:\n    - demo\n    - unfinished>=\n',
+        )
+        const output = path.join(directory, 'requirements.txt')
+        fs.writeFileSync(output, 'existing')
+        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, [
+          'manifest',
+          command,
+          FLAG_CONFIG,
+          '{}',
+          directory,
+        ])
+        expect(code).toBe(1)
+        expect(stderr + stdout).toContain('Invalid pip requirement at entry 2')
+        expect(fs.readFileSync(output, 'utf8')).toBe('existing')
+      } finally {
+        fs.rmSync(directory, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it.each(['auto', 'conda'])(
+    'refuses linked output even when manifest %s allows pip options',
+    async command => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-conda-'))
+      try {
+        fs.writeFileSync(
+          path.join(directory, 'environment.yml'),
+          'dependencies:\n  - pip:\n    - --no-index\n',
+        )
+        const target = path.join(directory, 'target.txt')
+        fs.writeFileSync(target, 'existing')
+        fs.symlinkSync(target, path.join(directory, 'requirements.txt'), 'file')
+        const { code, stderr, stdout } = await spawnSocketCli(
+          binCliPath,
+          ['manifest', command, FLAG_CONFIG, '{}', directory],
+          { env: { SOCKET_CLI_ALLOW_PIP_OPTIONS: '1' } },
+        )
+        expect(code).toBe(1)
+        expect(stderr + stdout).toContain('Expected a regular output file')
+        expect(fs.readFileSync(target, 'utf8')).toBe('existing')
+      } finally {
+        fs.rmSync(directory, { force: true, recursive: true })
+      }
+    },
+  )
 
   cmdit(
     ['manifest', 'auto', FLAG_HELP, FLAG_CONFIG, '{}'],

@@ -14,6 +14,8 @@ vi.mock('../../../../../src/commands/manifest/bazel/bin-detect.mts', () => ({
 }))
 import { resolveBazelBinary } from '../../../../../src/commands/manifest/bazel/bin-detect.mts'
 import {
+  CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION,
+  generateManifestFacts,
   keepFacts,
   listBuildProjects,
   listDotnetSolutionMembers,
@@ -27,6 +29,7 @@ import { mavenProject } from '../../../../socket-facts-projects.mts'
 
 import type {
   BuildTimeout,
+  ResolutionFailure,
   SocketFactsWorkDir,
 } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
 import type { ResolvedCoana } from '../../../../../src/utils/coana/release.mts'
@@ -424,6 +427,117 @@ describe('runManifestFacts', () => {
     ).toBeNull()
     expect(spawnCoana).not.toHaveBeenCalled()
   })
+
+  it.for([
+    {
+      name: 'the build, with the projects its tool read',
+      result: {
+        blame: 'customer',
+        projects: [{ ...mavenProject(cwd, '.'), modules: 'unknown' }],
+        reason: 'Non-resolvable import POM',
+      },
+      failure: {
+        blame: 'project',
+        projects: [{ ...mavenProject(cwd, '.'), modules: 'unknown' }],
+        reason: 'Non-resolvable import POM',
+      },
+    },
+    {
+      name: 'the build, on a Coana that reports none of it',
+      result: { blame: 'customer', reason: 'Non-resolvable import POM' },
+      failure: {
+        blame: 'project',
+        projects: 'unreported',
+        reason: 'Non-resolvable import POM',
+      },
+    },
+    {
+      name: 'the build, listing no project of it',
+      result: {
+        blame: 'customer',
+        projects: [],
+        reason: 'Non-resolvable import POM',
+      },
+      failure: {
+        blame: 'project',
+        projects: 'unreported',
+        reason: 'Non-resolvable import POM',
+      },
+    },
+    {
+      name: 'Coana',
+      result: { blame: 'coana', reason: 'crashed' },
+      failure: { blame: 'other', reason: 'crashed' },
+    },
+    ...[
+      {
+        name: 'without what its tool read',
+        projects: [mavenProject(cwd, '.')],
+      },
+      {
+        name: 'with an unknown modules value',
+        projects: [{ ...mavenProject(cwd, '.'), modules: 'partial' }],
+      },
+      { name: 'not as a list', projects: { dir: cwd } },
+    ].map(({ name, projects }) => ({
+      name: `Coana, when it reports the build's projects ${name}`,
+      result: {
+        blame: 'customer',
+        projects,
+        reason: 'Non-resolvable import POM',
+      },
+      failure: { blame: 'other', reason: 'Non-resolvable import POM' },
+      logged:
+        'Coana reported the projects of a failed build in a form the CLI cannot read. This is a Coana bug; please report it to Socket.',
+    })),
+  ] as Array<{
+    failure: unknown
+    logged?: string | undefined
+    name: string
+    result: Record<string, unknown>
+  }>)(
+    'blames a failure Coana blames on $name',
+    async ({ failure, logged, result }) => {
+      coanaAnswers({ ...result, status: 'failed' }, false)
+      const failSpy = vi.spyOn(logger, 'fail').mockImplementation(() => logger)
+      try {
+        expect(await generateManifestFacts({ ...baseArgs, cwd })).toEqual({
+          failure,
+          status: 'failed',
+        })
+        expect(failSpy.mock.calls.map(c => c[0])).toEqual(
+          logged ? [logged] : [],
+        )
+      } finally {
+        failSpy.mockRestore()
+      }
+      expect(process.exitCode).toBe(1)
+    },
+  )
+
+  it('blames the CLI, not the build, when Coana is too old to go on past failures', async () => {
+    vi.mocked(spawnCoana).mockResolvedValue({
+      ok: false,
+      message: 'Coana 15.15.9 is too old for this command',
+      cause: `It needs Coana ${CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION} or newer.`,
+    })
+    expect(
+      await generateManifestFacts({
+        ...baseArgs,
+        context: { continueOnResolutionErrors: true },
+        cwd,
+      }),
+    ).toEqual({
+      failure: {
+        blame: 'other',
+        reason: expect.stringContaining('is too old for this command'),
+      },
+      status: 'failed',
+    })
+    expect(vi.mocked(spawnCoana).mock.calls[0]?.[2]?.minimumVersion).toBe(
+      CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION,
+    )
+  })
 })
 
 describe('keepFacts', () => {
@@ -571,11 +685,29 @@ describe('listBuildProjects', () => {
     })
   })
 
-  it.for([true, false])(
-    'lists and generates offline on Coana 15.15.8 only when its context disables downloads (%s)',
-    async disableDependencyDownloads => {
-      const context = { disableDependencyDownloads }
-      const minimumVersion = disableDependencyDownloads ? '15.15.8' : '15.15.4'
+  it.for([
+    { name: 'online', context: {}, minimumVersion: '15.15.4' },
+    {
+      name: 'offline',
+      context: { disableDependencyDownloads: true },
+      minimumVersion: '15.15.8',
+    },
+    {
+      name: 'continuing on resolution errors',
+      context: { continueOnResolutionErrors: true },
+      minimumVersion: CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION,
+    },
+    {
+      name: 'offline and continuing on resolution errors',
+      context: {
+        continueOnResolutionErrors: true,
+        disableDependencyDownloads: true,
+      },
+      minimumVersion: CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION,
+    },
+  ])(
+    'lists and generates $name on the Coana that supports it',
+    async ({ context, minimumVersion }) => {
       coanaAnswers({ projects: [], status: 'listed' })
       await listBuildProjects({ ...listArgs, context, cwd })
       coanaAnswers({
@@ -587,7 +719,7 @@ describe('listBuildProjects', () => {
       await runManifestFacts({ ...baseArgs, context, cwd, staged: true })
       for (const { args } of calls) {
         expect(args.includes('--disable-dependency-downloads')).toBe(
-          disableDependencyDownloads,
+          !!context.disableDependencyDownloads,
         )
       }
       for (const { 2: options } of vi.mocked(spawnCoana).mock.calls) {
@@ -611,25 +743,55 @@ describe('listBuildProjects', () => {
     )
   })
 
-  it('lists nothing without running Coana when the bin cannot be resolved', async () => {
+  it('fails without running Coana when the bin cannot be resolved', async () => {
     process.env['SOCKET_CLI_MAVEN_PATH'] = path.join(cwd, 'missing-mvn')
-    expect(await listBuildProjects({ ...listArgs, cwd })).toBeUndefined()
+    expect(await listBuildProjects({ ...listArgs, cwd })).toEqual({
+      failure: { blame: 'other', reason: expect.any(String) },
+    })
     expect(spawnCoana).not.toHaveBeenCalled()
   })
 
-  it('lists nothing when the build cannot list its projects', async () => {
-    coanaAnswers({ status: 'failed' }, false)
-    expect(await listBuildProjects({ ...listArgs, cwd })).toBeUndefined()
-  })
-
-  it('lists nothing when Coana writes no result', async () => {
-    coanaAnswers(undefined, false)
-    expect(await listBuildProjects({ ...listArgs, cwd })).toBeUndefined()
-  })
-
-  it('lists nothing when Coana writes an unreadable result', async () => {
-    coanaWritesResultFile('')
-    expect(await listBuildProjects({ ...listArgs, cwd })).toBeUndefined()
+  it.for<{ arrange: () => void; failure: ResolutionFailure; name: string }>([
+    {
+      name: "the project's own build cannot list its projects",
+      arrange: () =>
+        coanaAnswers(
+          {
+            blame: 'customer',
+            projects: [{ ...mavenProject('/repo', '.'), modules: 'unknown' }],
+            reason: 'Non-parseable POM',
+            status: 'failed',
+          },
+          false,
+        ),
+      failure: {
+        blame: 'project',
+        projects: [{ ...mavenProject('/repo', '.'), modules: 'unknown' }],
+        reason: 'Non-parseable POM',
+      },
+    },
+    {
+      name: 'Coana fails to list them',
+      arrange: () =>
+        coanaAnswers(
+          { blame: 'coana', reason: 'crashed', status: 'failed' },
+          false,
+        ),
+      failure: { blame: 'other', reason: 'crashed' },
+    },
+    {
+      name: 'Coana writes no result',
+      arrange: () => coanaAnswers(undefined, false),
+      failure: { blame: 'other', reason: expect.any(String) },
+    },
+    {
+      name: 'Coana writes an unreadable result',
+      arrange: () => coanaWritesResultFile(''),
+      failure: { blame: 'other', reason: expect.any(String) },
+    },
+  ])('fails when $name', async ({ arrange, failure }) => {
+    arrange()
+    expect(await listBuildProjects({ ...listArgs, cwd })).toEqual({ failure })
   })
 })
 
