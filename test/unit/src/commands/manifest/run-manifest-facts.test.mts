@@ -469,6 +469,30 @@ describe('runManifestFacts', () => {
       result: { blame: 'coana', reason: 'crashed' },
       failure: { blame: 'other', reason: 'crashed' },
     },
+    ...[
+      {
+        name: 'without what its tool read',
+        projects: [mavenProject(cwd, '.')],
+      },
+      {
+        name: 'with an unknown modules value',
+        projects: [{ ...mavenProject(cwd, '.'), modules: 'partial' }],
+      },
+      { name: 'not as a list', projects: { dir: cwd } },
+    ].map(({ name, projects }) => ({
+      name: `Coana, when it reports the build's projects ${name}`,
+      result: {
+        blame: 'customer',
+        projects,
+        reason: 'Non-resolvable import POM',
+      },
+      failure: {
+        blame: 'other',
+        reason: expect.stringContaining(
+          'Coana reported the projects of a failed build in a form the CLI cannot read (Non-resolvable import POM).',
+        ),
+      },
+    })),
   ])('blames a failure Coana blames on $name', async ({ failure, result }) => {
     coanaAnswers({ ...result, status: 'failed' }, false)
     expect(await generateManifestFacts({ ...baseArgs, cwd })).toEqual({

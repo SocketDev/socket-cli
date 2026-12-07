@@ -16,6 +16,7 @@ import { DISABLE_DEPENDENCY_DOWNLOADS_FLAG } from '../../utils/coana.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
+import { isRecord } from '../../utils/objects.mts'
 
 import type { BuildRoot } from './discover-manifest-roots.mts'
 import type { BuildTool } from './scripts/build-tool.mts'
@@ -220,8 +221,8 @@ const SOCKET_FACTS_REQUEST_CONTRACT = 1
 type CoanaFailure = {
   blame: 'backend' | 'coana' | 'customer'
   // Only of a customer's failure, from a Coana that reports what a failed
-  // build read.
-  projects?: FailedBuildProject[] | undefined
+  // build read; read as FailedBuildProject[] once checked.
+  projects?: unknown
   reason: string
   status: 'failed'
 }
@@ -281,20 +282,23 @@ function cliFailed(reason: string): ManifestFactsRun {
   return { ...logCliFailure(reason), status: 'failed' }
 }
 
+function isFailedBuildProject(value: unknown): value is FailedBuildProject {
+  if (!isRecord(value)) {
+    return false
+  }
+  const { buildFiles, dir, modules } = value
+  return (
+    typeof dir === 'string' &&
+    Array.isArray(buildFiles) &&
+    buildFiles.every(file => typeof file === 'string') &&
+    (modules === 'known' || modules === 'unknown')
+  )
+}
+
 // Logs a failure of the CLI or Coana that Coana could not report.
 function logCliFailure(reason: string): { failure: ResolutionFailure } {
   logger.fail(reason)
   return { failure: { blame: 'other', reason } }
-}
-
-function resolutionFailureOf(result: CoanaFailure): ResolutionFailure {
-  return result.blame === 'customer'
-    ? {
-        blame: 'project',
-        projects: result.projects?.length ? result.projects : 'unreported',
-        reason: result.reason,
-      }
-    : { blame: 'other', reason: result.reason }
 }
 
 function minimumCoanaVersion(
@@ -329,6 +333,24 @@ function requestFor(
     buildTimeout: { seconds: timeout.seconds, spentMs },
     hints: { ...request.hints, buildTimeoutFlag: timeout.flag },
   }
+}
+
+// What a failed build read decides which build roots it holds back, so a list
+// that is not Coana's documented shape is Coana's failure, not the project's.
+function resolutionFailureOf(result: CoanaFailure): ResolutionFailure {
+  if (result.blame !== 'customer') {
+    return { blame: 'other', reason: result.reason }
+  }
+  const { projects } = result
+  if (projects === undefined || (Array.isArray(projects) && !projects.length)) {
+    return { blame: 'project', projects: 'unreported', reason: result.reason }
+  }
+  if (!Array.isArray(projects) || !projects.every(isFailedBuildProject)) {
+    return logCliFailure(
+      `Coana reported the projects of a failed build in a form the CLI cannot read (${result.reason}). This is a Coana bug; please report it to Socket.`,
+    ).failure
+  }
+  return { blame: 'project', projects, reason: result.reason }
 }
 
 // Each run for a root draws on the root's build time, which socket-cli counts
