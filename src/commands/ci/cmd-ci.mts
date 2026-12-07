@@ -34,6 +34,12 @@ const config: CliCommandConfig = {
       description:
         'Return success for findings and infrastructure failures, but keep usage errors non-zero.',
     },
+    strictBlocking: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Fail for existing blocking alerts as well as alerts introduced by this PR.',
+    },
     exitCodeOnApiError: {
       type: 'number',
       default: 3,
@@ -58,7 +64,8 @@ const config: CliCommandConfig = {
     Socket API token. Exit codes are 0 for success, 1 for blocking findings, 2
     for usage errors, 3 for infrastructure errors, and 130 for interruption.
     --disable-blocking returns 0 for findings and runtime failures, but not
-    usage errors. --exit-code-on-api-error changes the API failure code.
+    usage errors. --strict-blocking also fails for blocking alerts on unchanged
+    dependencies. --exit-code-on-api-error changes the API failure code.
 
     The --auto-manifest flag does the same as the one from \`socket scan create\`
     but is not enabled by default since the CI is less likely to be set up with
@@ -69,6 +76,7 @@ const config: CliCommandConfig = {
       $ ${command}
       $ ${command} --auto-manifest
       $ ${command} --disable-blocking
+      $ ${command} --strict-blocking
       $ ${command} --exit-code-on-api-error 5
   `,
 }
@@ -121,5 +129,9 @@ async function run(
     return
   }
 
-  await handleCi(Boolean(cli.flags['autoManifest']), jsonFormat === 'python-v1')
+  await handleCi(
+    Boolean(cli.flags['autoManifest']),
+    jsonFormat === 'python-v1',
+    Boolean(cli.flags['strictBlocking']),
+  )
 }

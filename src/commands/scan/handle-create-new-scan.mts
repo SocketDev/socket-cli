@@ -121,6 +121,7 @@ export type HandleCreateNewScanConfig = {
     | undefined
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
+  strictBlocking?: boolean | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -209,6 +210,7 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    strictBlocking = false,
     targets,
     tmp,
     workspace,
@@ -651,6 +653,7 @@ async function createNewScan(
               reachabilityEnabled,
               reachabilityFacts: notificationReachabilityFacts,
             },
+            strictBlocking,
           })
         } else {
           await handleScanReport({

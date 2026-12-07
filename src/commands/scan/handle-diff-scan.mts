@@ -52,6 +52,7 @@ export async function handlePrDiffScan({
   outputKind,
   pythonJsonContext = {},
   pythonJsonFormat = false,
+  strictBlocking = false,
 }: {
   id1: string
   id2: string
@@ -70,13 +71,14 @@ export async function handlePrDiffScan({
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
   notificationContext?: NotificationMetadata | undefined
+  strictBlocking?: boolean | undefined
 }): Promise<void> {
   const result = await fetchDiffScan({ id1, id2, orgSlug })
   await outputDiffScan(result, {
     depth: 2,
     file: '',
     outputKind,
-    strictBlocking: false,
+    strictBlocking,
     pythonJsonFormat,
     pythonJsonContext,
     notificationContext: result.ok ? notificationContext : undefined,
@@ -84,7 +86,7 @@ export async function handlePrDiffScan({
   if (result.ok) {
     await onDiffReport?.(
       result.data.diff_scan.id,
-      getDiffScanVerdict(result.data.diff_scan),
+      getDiffScanVerdict(result.data.diff_scan, strictBlocking),
     )
   }
 }

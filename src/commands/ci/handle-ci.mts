@@ -39,6 +39,7 @@ import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
 export async function handleCi(
   autoManifest: boolean,
   pythonJsonFormat = false,
+  strictBlocking = false,
 ): Promise<void> {
   debugFn('notice', 'Starting CI scan')
   debugDir('inspect', { autoManifest, pythonJsonFormat })
@@ -74,6 +75,7 @@ export async function handleCi(
           : pullRequestContext.provider === 'azure'
             ? process.env['BUILD_SOURCEVERSION'] || null
             : null,
+    strictBlocking,
   }
   if (pythonJsonFormat && !pullRequest) {
     setCiExitCode('usage')
@@ -118,7 +120,7 @@ export async function handleCi(
   // Only skip when a clean checkout and an authoritative supported-file list
   // prove this PR has no dependency manifest changes. Auto-manifest generation
   // can derive dependencies from source/build inputs, so it always scans.
-  if (pullRequestContext.number && !autoManifest) {
+  if (pullRequestContext.number && !autoManifest && !strictBlocking) {
     const supportedFilesCResult = await fetchSupportedScanFileNames({
       orgSlug,
       silence: true,
@@ -176,6 +178,7 @@ export async function handleCi(
       autoManifest,
       branchName,
       cwd,
+      strictBlocking,
       onDiffOutcome,
       orgSlug,
       pullRequestContext,
@@ -196,10 +199,12 @@ async function runCiScan({
   pythonJsonContext,
   pythonJsonFormat,
   repoName,
+  strictBlocking,
 }: {
   autoManifest: boolean
   branchName: string
   cwd: string
+  strictBlocking: boolean
   onDiffOutcome: (outcome: {
     blocking: boolean
     incomplete: boolean
@@ -279,6 +284,7 @@ async function runCiScan({
     orgSlug,
     outputKind: 'json',
     pythonJsonFormat,
+    strictBlocking,
     pythonJsonContext,
     // When 'pendingHead' is true, it requires 'branchName' set and 'tmp' false.
     pendingHead: true,
