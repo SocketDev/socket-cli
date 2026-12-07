@@ -218,6 +218,7 @@
     "open": "10.2.0",
     "oxlint": "1.15.0",
     "parse5": "8.0.1",
+    "pip-requirements-js": "1.0.3",
     "playwright": "1.65.0",
     "pony-cause": "2.1.11",
     "postject": "1.0.0-alpha.6",

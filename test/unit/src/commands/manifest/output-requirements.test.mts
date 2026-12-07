@@ -75,6 +75,32 @@ describe('outputting converted Conda requirements', () => {
     expect(fs.readFileSync(filePath(), 'utf8')).toBe('requests')
   })
 
+  it.each([true, false])(
+    'refuses a symbolic link when its target exists: %s',
+    async exists => {
+      resetDirectory()
+      const output = filePath()
+      const target = path.join(directory, 'target.txt')
+      if (exists) {
+        fs.writeFileSync(target, 'original')
+      }
+      fs.symlinkSync(target, output, 'file')
+      await expect(
+        outputRequirements(
+          { ok: true, data: { content: '', pip: 'demo' } },
+          'text',
+          output,
+        ),
+      ).rejects.toThrow('Expected a regular output file')
+      expect(fs.lstatSync(output).isSymbolicLink()).toBe(true)
+      if (exists) {
+        expect(fs.readFileSync(target, 'utf8')).toBe('original')
+      } else {
+        expect(fs.existsSync(target)).toBe(false)
+      }
+    },
+  )
+
   it('sets failure status and emits JSON or a user-facing error', async () => {
     const result = {
       ok: false,

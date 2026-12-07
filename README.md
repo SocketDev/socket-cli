@@ -165,6 +165,7 @@ Supports version 2 format with `projectIgnorePaths` for excluding files from rep
 
 - `NO_UPDATE_NOTIFIER` - Disable the startup update check and notice
 - `SOCKET_CLI_ACCEPT_RISKS` - Accept npm/npx risks
+- `SOCKET_CLI_ALLOW_PIP_OPTIONS` - Set to `1` to allow file includes (`-r`, `-c`), HTTP(S) package indexes, `--no-index`, and SHA-256/384/512 hashes when converting a trusted Conda manifest.
 - `SOCKET_CLI_API_TOKEN` - Socket API token
 - `SOCKET_CLI_CONFIG` - JSON configuration object
 - `SOCKET_CLI_FORCE_UPDATE_NOTIFIER` - Bypass the startup update-check cache
