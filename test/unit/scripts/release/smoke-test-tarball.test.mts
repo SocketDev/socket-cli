@@ -1,11 +1,25 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { promises as fs, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { create } from 'tar'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import { packageTarballPath } from '../../../../src/paths/package-contents.mts'
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }))
-vi.mock('node:fs', () => ({
+vi.mock('node:fs', async importOriginal => ({
+  promises: (await importOriginal<typeof import('node:fs')>()).promises,
   mkdtempSync: vi.fn(),
   readFileSync: vi.fn(),
   rmSync: vi.fn(),
@@ -16,9 +30,38 @@ const smokeTest = () =>
   import('../../../../.github/scripts/smoke-test-tarball.mts')
 
 describe('installed native package smoke test cleanup', () => {
-  const runnerTemp = path.resolve('release-runner-temp')
-  const consumer = path.join(runnerTemp, 'socket-consumer-fixture')
   const version = '2.1.0-rc.0'
+  const target = 'win32-arm64'
+  let runnerTemp: string
+  let consumer: string
+
+  beforeAll(async () => {
+    runnerTemp = await fs.mkdtemp(path.join(os.tmpdir(), 'release-smoke-'))
+    consumer = path.join(runnerTemp, 'socket-consumer-fixture')
+    await Promise.all(
+      (
+        [
+          ['launcher', 'socket'],
+          ['platform', `@socketsecurity/socket-cli-${target}`],
+        ] as const
+      ).map(async ([directory, name]) => {
+        const cwd = path.join(runnerTemp, directory)
+        await fs.mkdir(path.join(cwd, 'package'), { recursive: true })
+        await fs.writeFile(
+          path.join(cwd, 'package/package.json'),
+          JSON.stringify({ name, version }),
+        )
+        const file = packageTarballPath(cwd, name, version)
+        await create({ cwd, file, gzip: true }, ['package/package.json'])
+      }),
+    )
+  })
+
+  afterAll(async () => {
+    if (runnerTemp) {
+      await fs.rm(runnerTemp, { recursive: true, force: true })
+    }
+  })
 
   beforeEach(() => {
     vi.resetModules()
@@ -26,7 +69,7 @@ describe('installed native package smoke test cleanup', () => {
     vi.stubEnv('RUNNER_TEMP', runnerTemp)
     vi.stubEnv('PKG', 'socket')
     vi.stubEnv('VERSION', version)
-    vi.stubEnv('TARGET', 'win32-arm64')
+    vi.stubEnv('TARGET', target)
     vi.mocked(mkdtempSync).mockReturnValue(consumer)
     vi.mocked(readFileSync).mockReturnValue(
       JSON.stringify({

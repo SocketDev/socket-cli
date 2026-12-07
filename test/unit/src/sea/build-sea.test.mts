@@ -125,6 +125,15 @@ async function createCdxgenFixture() {
   await fs.writeFile(path.join(packageRoot, 'LICENSE'), 'cdxgen license')
   await fs.writeFile(path.join(packageRoot, 'lib-entry.js'), 'source')
   await fs.writeFile(path.join(packageRoot, 'data', 'ecosystems.json'), '{}')
+  await fs.mkdir(path.join(packageRoot, 'data', 'templates'))
+  await fs.writeFile(
+    path.join(packageRoot, 'data', 'templates', 'sbom.json'),
+    '{}',
+  )
+  await fs.writeFile(
+    path.join(packageRoot, 'data', 'templates', 'README.md'),
+    'upstream documentation',
+  )
   await fs.writeFile(
     path.join(repositoryRoot, 'pnpm-lock.yaml'),
     'packages:\n  "@cyclonedx/cdxgen@11.0.0":\n    resolution:\n      integrity: sha512-abc\n',
@@ -1388,7 +1397,7 @@ describe('Node runtime payload staging', () => {
 })
 
 describe('cdxgen API payload staging', () => {
-  it('stages package data and records lock, source, and notice metadata', async () => {
+  it('stages runtime data without READMEs and records provenance metadata', async () => {
     const fixture = await createCdxgenFixture()
     const result = await stageCdxgenApi(fixture.stageRoot, '11.0.0', {
       ...fixture,
@@ -1435,6 +1444,9 @@ describe('cdxgen API payload staging', () => {
         'utf8',
       ),
     ).resolves.toBe('{}')
+    await expect(
+      fs.readdir(path.join(fixture.stageRoot, 'tools/cdxgen/data/templates')),
+    ).resolves.toEqual(['sbom.json'])
     await expect(
       fs.readFile(
         path.join(
