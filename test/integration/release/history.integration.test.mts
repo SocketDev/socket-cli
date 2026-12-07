@@ -332,9 +332,23 @@ const checkoutRelease = publishWorkflow.jobs.verify.steps.find(
 
 function selectLane(cwd: string, lane: string) {
   const output = path.join(cwd, 'release-output')
+  execFileSync(
+    'git',
+    ['checkout', '-q', '--detach', 'refs/heads/fixture-release'],
+    {
+      cwd,
+    },
+  )
   execFileSync('bash', ['-c', checkoutRelease], {
     cwd,
-    env: { ...process.env, GITHUB_OUTPUT: output, RELEASE_LANE: lane },
+    env: {
+      ...process.env,
+      DRY_RUN: 'false',
+      GITHUB_OUTPUT: output,
+      GITHUB_REF: 'refs/heads/v1.x',
+      RELEASE_LANE: lane,
+      REQUESTED_VERSION: '',
+    },
     stdio: 'pipe',
   })
   return readFileSync(output, 'utf8').trimEnd().split(/\r?\n/u)
@@ -358,7 +372,7 @@ describe('selecting a publish lane from merged release history', () => {
       lane: 'v2-rc',
       expectedVersion: '',
       expectedNative: '2.1.0-rc.1',
-      expectedCommit: 'native',
+      expectedCommit: 'head',
     },
   ])(
     'selects the newest preparation for $lane',
@@ -389,13 +403,14 @@ describe('selecting a publish lane from merged release history', () => {
         native,
         '2.1.0-rc.1',
       )
-      const commits = { paired, stable, native } as const
+      const commits = { head, native, paired, stable } as const
       git(['update-ref', 'refs/heads/fixture-release', head])
 
-      expect(selectLane(cwd, lane)).toEqual([
-        `version=${expectedVersion}`,
-        `native-version=${expectedNative}`,
-      ])
+      expect(selectLane(cwd, lane)).toEqual(
+        lane === 'v2-rc'
+          ? [`native-version=${expectedNative}`]
+          : [`version=${expectedVersion}`, `native-version=${expectedNative}`],
+      )
       expect(git(['rev-parse', 'HEAD'])).toBe(
         commits[expectedCommit as keyof typeof commits],
       )
@@ -415,25 +430,24 @@ describe('selecting a publish lane from merged release history', () => {
     )
     git(['update-ref', 'refs/heads/fixture-release', paired])
 
-    expect(selectLane(cwd, 'v2-rc')).toEqual([
-      'version=',
-      'native-version=2.1.0-rc.0',
-    ])
+    expect(selectLane(cwd, 'v2-rc')).toEqual(['native-version=2.1.0-rc.0'])
     expect(git(['rev-parse', 'HEAD'])).toBe(paired)
   })
 
-  it('can stage an older RC preparation whose version is the root manifest version', () => {
+  it('uses the prepared RC from the current v1.x manifest', () => {
     const { commitManifest, cwd, git } = createReleaseRepository()
     const base = commitManifest('initial v1.x', '1.18.0')
     const legacy = commitManifest('prepare legacy RC', '2.1.0-rc.4', base)
-    const stable = commitManifest('prepare v1.x only', '1.18.1', legacy)
+    const stable = commitManifest(
+      'prepare v1.x only',
+      '1.18.1',
+      legacy,
+      '2.1.0-rc.4',
+    )
     git(['update-ref', 'refs/heads/fixture-release', stable])
 
-    expect(selectLane(cwd, 'v2-rc')).toEqual([
-      'version=',
-      'native-version=2.1.0-rc.4',
-    ])
-    expect(git(['rev-parse', 'HEAD'])).toBe(legacy)
+    expect(selectLane(cwd, 'v2-rc')).toEqual(['native-version=2.1.0-rc.4'])
+    expect(git(['rev-parse', 'HEAD'])).toBe(stable)
   })
 
   it('rejects a paired publish when the two versions came from separate commits', () => {

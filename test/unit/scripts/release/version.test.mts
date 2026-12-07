@@ -313,10 +313,8 @@ describe('nextPrereleaseVersion', () => {
     expect(
       nextPrereleaseVersion(
         {
-          mode: 'prerelease-only',
           versionHint: '2.1.0',
           identifier: 'rc',
-          distTag: 'rc-2.1.0',
         },
         ['2.1.0-rc.0', '2.1.0-rc.2', '2.1.0-beta.9', '2.2.0-rc.5'],
       ),

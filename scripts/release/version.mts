@@ -20,28 +20,9 @@
 
 import semver from 'semver'
 
-import type { ReleasePolicy } from '../../src/sea/version.mts'
-
 export type BumpLevel = 'major' | 'minor' | 'patch'
 
-export function nextPrereleaseVersion(
-  policy: Extract<ReleasePolicy, { mode: 'prerelease-only' }>,
-  knownVersions: readonly string[],
-): string {
-  const prefix = `${policy.versionHint}-${policy.identifier}.`
-  let highest = -1
-  for (let i = 0; i < knownVersions.length; i += 1) {
-    const version = knownVersions[i]!
-    if (!version.startsWith(prefix)) {
-      continue
-    }
-    const sequence = version.slice(prefix.length)
-    if (/^(?:0|[1-9]\d*)$/u.test(sequence)) {
-      highest = Math.max(highest, Number(sequence))
-    }
-  }
-  return `${prefix}${highest + 1}`
-}
+export { nextPrereleaseVersion } from './native-sequence.mts'
 
 export interface ConventionalCommit {
   readonly breaking: boolean
