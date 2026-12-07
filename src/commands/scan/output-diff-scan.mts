@@ -4,8 +4,11 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import { getDiffScanBlocking } from './diff-scan-verdict.mts'
+import { dispatchScanNotifications } from './notifications/dispatch.mts'
+import { createDiffNotificationReport } from './notifications/report.mts'
 import {
   type PythonDiffJsonContext,
+  availableDiffAlerts,
   mapDiffScanToPythonJson,
 } from './python-diff-json.mts'
 import constants from '../../constants.mts'
@@ -23,6 +26,7 @@ export async function outputDiffScan(
   {
     depth,
     file,
+    notificationContext,
     outputKind,
     pythonJsonContext = {},
     pythonJsonFormat = false,
@@ -32,6 +36,9 @@ export async function outputDiffScan(
     file: string
     outputKind: OutputKind
     strictBlocking: boolean
+    notificationContext?:
+      | { repository?: string | undefined; branch?: string | undefined }
+      | undefined
     pythonJsonFormat?: boolean | undefined
     pythonJsonContext?: PythonDiffJsonContext | undefined
   },
@@ -47,6 +54,25 @@ export async function outputDiffScan(
       setCiExitCode('blocking')
     } else if (payload.decision === 'unknown') {
       setCiExitCode('infrastructure')
+    }
+    if (result.ok && notificationContext) {
+      await dispatchScanNotifications(
+        createDiffNotificationReport(
+          payload.comparison_status === 'incomplete'
+            ? {
+                ...payload,
+                new_alerts: availableDiffAlerts(
+                  result.data.diff_scan,
+                  strictBlocking,
+                ),
+              }
+            : payload,
+          {
+            ...notificationContext,
+            decision: payload.decision,
+          },
+        ),
+      )
     }
     await handlePythonJson(payload, file)
     return
@@ -66,6 +92,29 @@ export async function outputDiffScan(
 
   if (getDiffScanBlocking(diffScan, strictBlocking)) {
     setCiExitCode('blocking')
+  }
+  if (notificationContext) {
+    const payload = mapDiffScanToPythonJson(result, {
+      ...pythonJsonContext,
+      strictBlocking,
+    })
+    await dispatchScanNotifications(
+      createDiffNotificationReport(
+        payload.comparison_status === 'incomplete'
+          ? {
+              ...payload,
+              new_alerts: availableDiffAlerts(
+                result.data.diff_scan,
+                strictBlocking,
+              ),
+            }
+          : payload,
+        {
+          ...notificationContext,
+          decision: payload.decision,
+        },
+      ),
+    )
   }
 
   const dashboardUrl = diffScan.html_url

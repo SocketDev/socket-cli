@@ -21,6 +21,7 @@
 !/.github/scripts/download-release-artifacts.mts
 !/.github/scripts/pin-readme-assets.mjs
 !/.github/scripts/smoke-test-tarball.mts
+!/.github/scripts/reserved-release.mts
 !/.github/scripts/verify-release.mts
 !/.github/workflows/ci.yml
 !/.github/workflows/e2e-tests.yml
@@ -888,6 +889,14 @@
 !/src/commands/ci/gitlab-commit-status-context.mts
 !/src/commands/ci/publish-gitlab-commit-status.mts
 !/src/commands/scan/diff-scan-verdict.mts
+!/src/commands/scan/diff-scan-verdict.test.mts
+!/src/commands/scan/notifications/
+!/src/commands/scan/notifications/report.mts
+!/src/commands/scan/notifications/report.test.mts
+!/src/commands/scan/notifications/slack-bot.mts
+!/src/commands/scan/notifications/slack-bot.test.mts
+!/src/commands/scan/notifications/slack-webhook.mts
+!/src/commands/scan/notifications/slack-webhook.test.mts
 !/src/commands/ci/publish-gitlab-mr-notes.mts
 !/src/commands/ci/publish-pr-comments.mts
 !/src/commands/ci/publish-pr-comments.test.mts

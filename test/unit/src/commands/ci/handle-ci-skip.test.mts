@@ -110,3 +110,25 @@ it('keeps normal baseline selection when no supported manifests are discoverable
     message: 'baseline unavailable',
   })
 })
+
+it('evaluates unchanged dependencies in strict blocking mode on a source-only PR', async () => {
+  mockFetchSupportedScanFileNames.mockResolvedValue({
+    ok: true,
+    data: { npm: { manifest: { pattern: 'package.json' } } },
+  })
+  mockGetPackageFilesForScan.mockResolvedValue(['package.json'])
+  mockSelectBaselineScan.mockResolvedValue({
+    ok: true,
+    data: { id: 'baseline' },
+  })
+  const { handleCi } = await import(
+    '../../../../../src/commands/ci/handle-ci.mts'
+  )
+  await handleCi(false, false, true)
+  expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
+    expect.objectContaining({
+      baselineScanId: 'baseline',
+      strictBlocking: true,
+    }),
+  )
+})

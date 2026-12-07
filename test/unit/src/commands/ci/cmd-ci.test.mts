@@ -25,15 +25,19 @@ describe('socket ci', async () => {
           Options
             --auto-manifest     Auto generate manifest files where detected? See autoManifest flag in \`socket scan create\`
             --disable-blocking  Return success for findings and infrastructure failures, but keep usage errors non-zero.
+            --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
+            --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
             --json-format       Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).
+            --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
 
           This command is intended to use in CI runs to allow automated systems to
           accept or reject a current build. It will use the default org of the
           Socket API token. Exit codes are 0 for success, 1 for blocking findings, 2
           for usage errors, 3 for infrastructure errors, and 130 for interruption.
           --disable-blocking returns 0 for findings and runtime failures, but not
-          usage errors. --exit-code-on-api-error changes the API failure code.
+          usage errors. --strict-blocking also fails for blocking alerts on unchanged
+          dependencies. --exit-code-on-api-error changes the API failure code.
 
           The --auto-manifest flag does the same as the one from \`socket scan create\`
           but is not enabled by default since the CI is less likely to be set up with
@@ -44,6 +48,9 @@ describe('socket ci', async () => {
             $ socket ci
             $ socket ci --auto-manifest
             $ socket ci --disable-blocking
+            $ socket ci --strict-blocking
+            $ socket ci --disable-ignore
+            $ socket ci --ignore-authorization strict
             $ socket ci --exit-code-on-api-error 5"
       `,
       )

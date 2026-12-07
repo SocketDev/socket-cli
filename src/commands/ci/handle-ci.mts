@@ -1,6 +1,10 @@
 import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
 import {
+  markPrIgnoreCommandsProcessed,
+  readPrIgnoreCommands,
+} from './pr-ignore-commands.mts'
+import {
   reportGitLabCommitStatusFailure,
   withGitLabCommitStatus,
 } from './publish-gitlab-commit-status.mts'
@@ -25,6 +29,7 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { spawn } from '../../utils/spawn.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
 import {
@@ -34,10 +39,16 @@ import {
 } from '../scan/python-diff-json.mts'
 
 import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
+import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
 
 export async function handleCi(
   autoManifest: boolean,
   pythonJsonFormat = false,
+  strictBlocking = false,
+  ignoreSettings: {
+    authorization?: IgnoreAuthorization | undefined
+    disabled?: boolean | undefined
+  } = {},
 ): Promise<void> {
   debugFn('notice', 'Starting CI scan')
   debugDir('inspect', { autoManifest, pythonJsonFormat })
@@ -73,6 +84,7 @@ export async function handleCi(
           : pullRequestContext.provider === 'azure'
             ? process.env['BUILD_SOURCEVERSION'] || null
             : null,
+    strictBlocking,
   }
   if (pythonJsonFormat && !pullRequest) {
     setCiExitCode('usage')
@@ -117,7 +129,7 @@ export async function handleCi(
   // Only skip when a clean checkout and an authoritative supported-file list
   // prove this PR has no dependency manifest changes. Auto-manifest generation
   // can derive dependencies from source/build inputs, so it always scans.
-  if (pullRequestContext.number && !autoManifest) {
+  if (pullRequestContext.number && !autoManifest && !strictBlocking) {
     const supportedFilesCResult = await fetchSupportedScanFileNames({
       orgSlug,
       silence: true,
@@ -175,11 +187,14 @@ export async function handleCi(
       autoManifest,
       branchName,
       cwd,
+      strictBlocking,
       onDiffOutcome,
       orgSlug,
       pullRequestContext,
       pythonJsonContext,
       pythonJsonFormat,
+      ignoreAuthorization: ignoreSettings.authorization ?? 'enforce',
+      disableIgnore: ignoreSettings.disabled ?? false,
       repoName,
     })
   })
@@ -189,16 +204,20 @@ async function runCiScan({
   autoManifest,
   branchName,
   cwd,
+  disableIgnore,
+  ignoreAuthorization,
   onDiffOutcome,
   orgSlug,
   pullRequestContext,
   pythonJsonContext,
   pythonJsonFormat,
   repoName,
+  strictBlocking,
 }: {
   autoManifest: boolean
   branchName: string
   cwd: string
+  strictBlocking: boolean
   onDiffOutcome: (outcome: {
     blocking: boolean
     incomplete: boolean
@@ -208,6 +227,8 @@ async function runCiScan({
   pullRequestContext: Awaited<ReturnType<typeof detectCiPullRequestContext>>
   pythonJsonContext: PythonDiffJsonContext
   pythonJsonFormat: boolean
+  ignoreAuthorization: IgnoreAuthorization
+  disableIgnore: boolean
   repoName: string
 }): Promise<void> {
   const { number: pullRequest } = pullRequestContext
@@ -221,24 +242,37 @@ async function runCiScan({
       repo: repoName,
     })
     if (!baselineCResult.ok) {
-      process.exitCode = baselineCResult.code ?? 1
-      logger.log(
-        pythonJsonFormat
-          ? `${JSON.stringify(
-              createPythonDiffJsonFailure(
-                baselineCResult.message,
-                baselineCResult.cause,
-                pythonJsonContext,
-              ),
-              null,
-              2,
-            )}\n`
-          : serializeResultJson(baselineCResult),
+      const canScanWithoutAzureBaseline =
+        pullRequestContext.provider === 'azure' &&
+        baselineCResult.code === undefined &&
+        (baselineCResult.message === 'Cannot select PR scan baseline' ||
+          baselineCResult.message === 'No matching PR scan baseline found')
+      if (!canScanWithoutAzureBaseline) {
+        process.exitCode = baselineCResult.code ?? 1
+        logger.log(
+          pythonJsonFormat
+            ? `${JSON.stringify(
+                createPythonDiffJsonFailure(
+                  baselineCResult.message,
+                  baselineCResult.cause,
+                  pythonJsonContext,
+                ),
+                null,
+                2,
+              )}\n`
+            : serializeResultJson(baselineCResult),
+        )
+        return
+      }
+      // A later scan error or blocking verdict takes precedence.
+      setCiExitCode('infrastructure', 3)
+      logger.warn(
+        `Socket could not find a reliable Azure PR base scan (${baselineCResult.cause}). Continuing with a scan-only result; the PR verdict is incomplete.`,
       )
-      return
+    } else {
+      baselineScanId = baselineCResult.data.id
+      debugFn('notice', `Selected PR baseline scan ${baselineScanId}`)
     }
-    baselineScanId = baselineCResult.data.id
-    debugFn('notice', `Selected PR baseline scan ${baselineScanId}`)
   }
 
   debugFn(
@@ -247,23 +281,53 @@ async function runCiScan({
   )
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
-  const [owner, repo] = constants.ENV.GITHUB_REPOSITORY.split('/')
+  // Branch builds also carry a revision, even without a PR context.
+  let commitHash =
+    pythonJsonContext.commitSha ||
+    process.env['GITHUB_SHA'] ||
+    process.env['CI_COMMIT_SHA'] ||
+    process.env['BUILD_SOURCEVERSION'] ||
+    ''
+  if (!commitHash) {
+    try {
+      const revision = await spawn('git', ['rev-parse', '--verify', 'HEAD'], {
+        cwd,
+      })
+      commitHash = revision.stdout.trim()
+    } catch {
+      debugFn('notice', 'No Git revision is available for this scan')
+    }
+  }
+
+  const [owner, repo] = (constants.ENV.GITHUB_REPOSITORY || '').split('/')
+  const ignoreCommands = baselineScanId
+    ? await readPrIgnoreCommands({
+        authorization: ignoreAuthorization,
+        context: pullRequestContext,
+        disabled: disableIgnore,
+      })
+    : []
   await handleCreateNewScan({
     autoManifest,
     branchName,
     commitMessage: '',
-    commitHash: '',
+    commitHash,
     committers: '',
     cwd,
     defaultBranch: false,
     interactive: false,
     orgSlug,
+    integrationType: pullRequestContext.provider,
+    integrationOrgSlug: orgSlug,
     outputKind: 'json',
     pythonJsonFormat,
+    strictBlocking,
     pythonJsonContext,
     // When 'pendingHead' is true, it requires 'branchName' set and 'tmp' false.
     pendingHead: true,
     pullRequest,
+    pullRequestUrl: pullRequestContext.url,
+    prIgnoreCommands: ignoreCommands,
     baselineScanId,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)
@@ -280,6 +344,10 @@ async function runCiScan({
           console.error(
             'Socket could not publish GitLab merge request notes: missing target project metadata. Check CI_MERGE_REQUEST_PROJECT_ID, CI_MERGE_REQUEST_PROJECT_URL, and CI_SERVER_URL.',
           )
+          await markPrIgnoreCommandsProcessed({
+            commands: ignoreCommands,
+            context: pullRequestContext,
+          })
           return
         }
         try {
@@ -292,6 +360,8 @@ async function runCiScan({
               process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
             ),
             orgSlug,
+            ignoreCommands,
+            disableIgnore,
             mergeRequestIid: pullRequest,
             projectId,
             projectUrl,
@@ -304,6 +374,10 @@ async function runCiScan({
             errorMessage(error),
           )
         }
+        await markPrIgnoreCommandsProcessed({
+          commands: ignoreCommands,
+          context: pullRequestContext,
+        })
         return
       }
       if (
@@ -312,6 +386,10 @@ async function runCiScan({
         !repo ||
         !constants.ENV.SOCKET_CLI_GITHUB_TOKEN
       ) {
+        await markPrIgnoreCommandsProcessed({
+          commands: ignoreCommands,
+          context: pullRequestContext,
+        })
         return
       }
       try {
@@ -324,6 +402,8 @@ async function runCiScan({
             process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
           ),
           orgSlug,
+          ignoreCommands,
+          disableIgnore,
           owner,
           pullRequest,
           repo,
@@ -335,6 +415,10 @@ async function runCiScan({
           'Socket could not publish the scan comments. Check the Socket API scopes and GitHub pull request write permission.\n',
         )
       }
+      await markPrIgnoreCommandsProcessed({
+        commands: ignoreCommands,
+        context: pullRequestContext,
+      })
     },
     reach: {
       dynamicSbomInference: undefined,

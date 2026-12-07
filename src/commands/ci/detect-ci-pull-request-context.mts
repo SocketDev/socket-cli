@@ -1,12 +1,83 @@
 import { readFile } from 'node:fs/promises'
 
 import { envAsString } from '../../utils/env.mts'
+import { spawn } from '../../utils/spawn.mts'
 
 export type CiPullRequestContext = {
   baseBranch: string | undefined
   baseCommitHash: string | undefined
   number: number
   provider: 'azure' | 'github' | 'gitlab' | undefined
+  url?: string | undefined
+}
+
+function repositoryUrl(value: string): URL | undefined {
+  try {
+    const url = new URL(value)
+    if (
+      !['https:', 'http:'].includes(url.protocol) ||
+      !url.hostname ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    ) {
+      return undefined
+    }
+    url.pathname = url.pathname.replace(/\/+$/u, '')
+    return url
+  } catch {
+    return undefined
+  }
+}
+
+function pullRequestUrl(repository: string, path: string): string | undefined {
+  const url = repositoryUrl(repository)
+  if (!url) {
+    return undefined
+  }
+  url.pathname = `${url.pathname}/${path}`
+  return url.href
+}
+
+function azurePullRequestUrl(
+  repository: string,
+  number: number,
+): string | undefined {
+  const url = repositoryUrl(repository)
+  if (!url) {
+    return undefined
+  }
+  const path =
+    url.hostname.toLowerCase() === 'github.com' ? 'pull' : 'pullrequest'
+  return pullRequestUrl(url.href, `${path}/${number}`)
+}
+
+async function azureBaseCommit(number: number): Promise<string | undefined> {
+  const merge = process.env['BUILD_SOURCEVERSION']
+  const source = process.env['SYSTEM_PULLREQUEST_SOURCECOMMITID']
+  if (
+    process.env['BUILD_SOURCEBRANCH'] !== `refs/pull/${number}/merge` ||
+    !merge ||
+    !/^[a-f0-9]{40}$/iu.test(merge) ||
+    !source
+  ) {
+    return undefined
+  }
+  try {
+    const result = await spawn('git', ['show', '-s', '--format=%P', merge])
+    const parents = result.stdout.trim().split(' ')
+    if (
+      parents.length === 2 &&
+      parents[1] === source &&
+      /^[a-f0-9]{40}$/iu.test(parents[0] ?? '')
+    ) {
+      return parents[0]
+    }
+  } catch {
+    // A shallow checkout may lack the validation merge or its parents.
+  }
+  return undefined
 }
 
 export async function detectCiPullRequestContext(): Promise<CiPullRequestContext> {
@@ -35,6 +106,12 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
       baseCommitHash,
       number: Number(githubMatch[1]),
       provider: 'github',
+      url: envAsString(environment['GITHUB_REPOSITORY'])
+        ? pullRequestUrl(
+            `${envAsString(environment['GITHUB_SERVER_URL']) || 'https://github.com'}/${envAsString(environment['GITHUB_REPOSITORY'])}`,
+            `pull/${githubMatch[1]}`,
+          )
+        : undefined,
     }
   }
 
@@ -48,6 +125,10 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
         envAsString(environment['CI_MERGE_REQUEST_DIFF_BASE_SHA']) || undefined,
       number: gitlabNumber,
       provider: 'gitlab',
+      url: pullRequestUrl(
+        envAsString(environment['CI_PROJECT_URL']),
+        `-/merge_requests/${gitlabNumber}`,
+      ),
     }
   }
 
@@ -62,9 +143,14 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
           /^refs\/heads\//u,
           '',
         ) || undefined,
-      baseCommitHash: undefined,
+      baseCommitHash: await azureBaseCommit(azureNumber),
       number: azureNumber,
       provider: 'azure',
+      url: azurePullRequestUrl(
+        envAsString(environment['BUILD_REPOSITORY_URI']) ||
+          envAsString(environment['SYSTEM_PULLREQUEST_TARGETREPOSITORYURI']),
+        azureNumber,
+      ),
     }
   }
 
@@ -73,5 +159,6 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
     baseCommitHash: undefined,
     number: 0,
     provider: undefined,
+    url: undefined,
   }
 }

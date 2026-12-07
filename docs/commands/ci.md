@@ -8,6 +8,16 @@ nonzero status if the scan fails your security policy.
 socket ci
 ```
 
+On pull requests, use `--strict-blocking` to fail when a blocking alert is
+present on an unchanged dependency as well as when the PR introduces one:
+
+```sh
+socket ci --strict-blocking
+```
+
+Strict blocking is off by default. `--disable-blocking` takes precedence and
+keeps findings from failing the job.
+
 Use `--auto-manifest` to include locally generated manifests for supported
 projects. Run `socket ci --help` for all options.
 
@@ -70,3 +80,17 @@ to requiring successful pipelines before merge. It updates the target project
 (`CI_MERGE_REQUEST_PROJECT_ID`) and requires Maintainer access. Leave this
 variable unset if Socket should report scan results without changing project
 settings.
+
+Azure Pipelines can run `socket ci` with the example in
+[`workflows/azure-pipelines.yml`](../../workflows/azure-pipelines.yml). Define
+`SOCKET_CLI_API_TOKEN` as a secret pipeline variable. For Azure Repos, add the
+pipeline as a build validation branch policy; Azure Repos does not use YAML `pr`
+triggers. If a PR base scan is unavailable, `socket ci` still uploads and
+reports a full scan, but skips PR diff comments and diff-based blocking until a
+reliable baseline exists.
+
+Azure validation builds use the target parent of the merge commit when the
+other parent matches the PR source commit. The diff scan carries the PR URL.
+The full-scan API accepts the provider and PR number only for PR attribution.
+With `--json-format python-v1`, a missing baseline produces an incomplete
+comparison. An upload error or blocking scan keeps its own exit code.

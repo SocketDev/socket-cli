@@ -10,6 +10,7 @@ const githubEnvironmentKeys = [
   'GITHUB_BASE_SHA',
   'GITHUB_EVENT_PATH',
   'GITHUB_REF',
+  'GITHUB_REPOSITORY',
 ] as const
 
 let originalGithubEnvironment: Map<string, string | undefined>
@@ -97,6 +98,8 @@ describe('detectCiPullRequestContext', () => {
 it('uses GH_TOKEN to publish the finished CI report and update comments on rerun', async () => {
   const comments: Array<{ id: number; body: string }> = []
   const writes: string[] = []
+  let reportExitCode: number | undefined
+  let baselineAvailable = true
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json')
     const list = '/repos/example/project/issues/42/comments'
@@ -137,12 +140,21 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.stubEnv('GH_TOKEN', 'synthetic')
     vi.stubEnv('GITHUB_BASE_REF', 'main')
     vi.stubEnv('GITHUB_BASE_SHA', 'base-sha')
+    vi.stubEnv('GITHUB_SHA', 'd'.repeat(40))
     vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com')
     vi.stubEnv('GITHUB_REF', 'refs/pull/42/merge')
     vi.stubEnv('GITHUB_REPOSITORY', 'example/project')
     vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', '')
     vi.stubEnv('SOCKET_CLI_DISABLE_SECURITY_COMMENT', '')
     vi.resetModules()
+    vi.doMock('../../../../../src/utils/spawn.mts', () => ({
+      spawn: vi.fn(async (_command: string, args: string[]) => ({
+        stdout:
+          args?.[0] === 'symbolic-ref'
+            ? 'feature-branch'
+            : 'git@github.com:example/project.git',
+      })),
+    }))
     vi.doMock(
       '../../../../../src/commands/ci/fetch-default-org-slug.mts',
       () => ({
@@ -152,7 +164,14 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.doMock(
       '../../../../../src/commands/ci/select-baseline-scan.mts',
       () => ({
-        selectBaselineScan: async () => ({ ok: true, data: { id: 'base' } }),
+        selectBaselineScan: async () =>
+          baselineAvailable
+            ? { ok: true, data: { id: 'base' } }
+            : {
+                ok: false,
+                message: 'No matching PR scan baseline found',
+                cause: 'No scan exists for the target commit.',
+              },
       }),
     )
     const fetchComments = vi.fn(async () => ({
@@ -177,7 +196,21 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
             id: 'diff-id',
             before_full_scan: { id: 'base' },
             after_full_scan: { id: 'test-scan' },
-            artifacts: { added: [], updated: [], replaced: [] },
+            artifacts: {
+              added: [],
+              updated: [],
+              replaced: [],
+              unchanged: [
+                {
+                  type: 'npm',
+                  name: 'left-pad',
+                  version: '1.0.0',
+                  alerts: [
+                    { action: 'error', type: 'test-alert', key: 'alert-1' },
+                  ],
+                },
+              ],
+            },
             html_url: null,
           },
         },
@@ -186,7 +219,11 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.doMock(
       '../../../../../src/commands/scan/handle-scan-report.mts',
       () => ({
-        handleScanReport: async () => {},
+        handleScanReport: async () => {
+          if (reportExitCode !== undefined) {
+            process.exitCode = reportExitCode
+          }
+        },
       }),
     )
     vi.doMock(
@@ -198,19 +235,20 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     vi.doMock('../../../../../src/utils/path-resolve.mts', () => ({
       getPackageFilesForScan: async () => ['package.json'],
     }))
+    const upload = vi.fn(async () => ({ ok: true, data: { id: 'test-scan' } }))
     vi.doMock(
       '../../../../../src/commands/scan/fetch-create-org-full-scan.mts',
-      () => ({
-        fetchCreateOrgFullScan: async () => ({
-          ok: true,
-          data: { id: 'test-scan' },
-        }),
-      }),
+      () => ({ fetchCreateOrgFullScan: upload }),
     )
     const { handleCi } = await import(
       '../../../../../src/commands/ci/handle-ci.mts'
     )
+    process.exitCode = 0
     await handleCi(false)
+    expect(process.exitCode).toBe(0)
+    await handleCi(false, false, true)
+    expect(process.exitCode).toBe(1)
+    process.exitCode = 0
     expect(comments.map(c => c.body)).toEqual([
       expect.stringContaining('API overview'),
       expect.stringContaining('API alerts'),
@@ -220,13 +258,53 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     await handleCi(false)
     vi.stubEnv('GITHUB_REF', 'refs/heads/main')
     await handleCi(false)
-    expect(fetchComments).toHaveBeenCalledTimes(3)
-    expect(writes).toEqual(['POST', 'POST', 'PATCH', 'PATCH', 'PATCH'])
+    expect(upload).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ commitHash: 'd'.repeat(40), pullRequest: 0 }),
+      expect.anything(),
+    )
+    expect(fetchComments).toHaveBeenCalledTimes(4)
+    expect(writes).toEqual([
+      'POST',
+      'POST',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+    ])
+    baselineAvailable = false
+    process.exitCode = 0
+    vi.stubEnv('GITHUB_REF', '')
+    vi.stubEnv('SYSTEM_PULLREQUEST_PULLREQUESTNUMBER', '42')
+    vi.stubEnv('SYSTEM_PULLREQUEST_TARGETBRANCH', 'refs/heads/main')
+    vi.stubEnv(
+      'BUILD_REPOSITORY_URI',
+      'https://dev.azure.com/acme/platform/_git/project',
+    )
+    await handleCi(false)
+    expect(fetchComments).toHaveBeenCalledTimes(4)
+    expect(process.exitCode).toBe(3)
+    reportExitCode = 2
+    await handleCi(false)
+    expect(process.exitCode).toBe(2)
+    process.exitCode = 0
+    expect(writes).toEqual([
+      'POST',
+      'POST',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+      'PATCH',
+    ])
     expect(comments).toHaveLength(2)
   } finally {
     vi.unstubAllEnvs()
     vi.doUnmock('../../../../../src/commands/ci/fetch-default-org-slug.mts')
     vi.doUnmock('../../../../../src/commands/ci/select-baseline-scan.mts')
+    vi.doUnmock('../../../../../src/utils/spawn.mts')
     vi.doUnmock('../../../../../src/utils/api.mts')
     vi.doUnmock('../../../../../src/commands/scan/fetch-diff-scan.mts')
     vi.doUnmock('../../../../../src/commands/scan/handle-scan-report.mts')

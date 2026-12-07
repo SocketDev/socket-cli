@@ -9,6 +9,7 @@ import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.m
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { handlePrDiffScan } from './handle-diff-scan.mts'
 import { handleScanReport } from './handle-scan-report.mts'
+import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
 import {
@@ -43,6 +44,7 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
+import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -120,6 +122,7 @@ export type HandleCreateNewScanConfig = {
     | undefined
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
+  strictBlocking?: boolean | undefined
   branchName: string
   commitHash: string
   commitMessage: string
@@ -132,9 +135,13 @@ export type HandleCreateNewScanConfig = {
   // name; none by default.
   hints?: CommandHints | undefined
   interactive: boolean
+  integrationType?: 'azure' | 'github' | 'gitlab' | undefined
+  integrationOrgSlug?: string | undefined
   orgSlug: string
   pendingHead: boolean
   pullRequest: number
+  pullRequestUrl?: string | undefined
+  prIgnoreCommands?: PrIgnoreCommand[] | undefined
   outputKind: OutputKind
   reach: Remap<
     ReachabilityOptions & {
@@ -195,12 +202,16 @@ async function createNewScan(
     cwd,
     defaultBranch,
     hints = { flags: new Set() },
+    integrationOrgSlug,
+    integrationType,
     interactive,
     onDiffReport,
     orgSlug,
     outputKind,
     pendingHead,
+    prIgnoreCommands = [],
     pullRequest,
+    pullRequestUrl,
     pythonJsonContext,
     pythonJsonFormat = false,
     reach: requestedReach,
@@ -208,6 +219,7 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    strictBlocking = false,
     targets,
     tmp,
     workspace,
@@ -552,6 +564,8 @@ async function createNewScan(
           commitMessage,
           committers,
           pullRequest,
+          integrationType,
+          integrationOrgSlug,
           repoName,
           branchName,
           scanType:
@@ -593,6 +607,27 @@ async function createNewScan(
 
     // A scan without --reach would upload a leftover report as an SBOM with
     // stale reachability results; a failed scan keeps it for debugging.
+    const reachabilityEnabled =
+      reach.runReachabilityAnalysis && !reachabilityFallback
+    let notificationReachabilityFacts: unknown
+    if (
+      report &&
+      fullScanCResult.ok &&
+      reachabilityEnabled &&
+      reachabilityReport &&
+      isSlackNotificationConfigured()
+    ) {
+      try {
+        notificationReachabilityFacts = JSON.parse(
+          await fs.readFile(path.resolve(cwd, reachabilityReport), 'utf8'),
+        ) as unknown
+      } catch {
+        logger.warn(
+          'Reachability facts could not be read for Slack notifications; findings will be marked unclassified.',
+        )
+      }
+    }
+
     if (
       fullScanCResult.ok &&
       scanId &&
@@ -614,6 +649,8 @@ async function createNewScan(
       if (scanId) {
         if (baselineScanId) {
           await handlePrDiffScan({
+            externalHref: pullRequestUrl,
+            ignoreCommands: prIgnoreCommands,
             id1: baselineScanId,
             id2: scanId,
             onDiffReport,
@@ -621,6 +658,15 @@ async function createNewScan(
             outputKind,
             pythonJsonFormat,
             pythonJsonContext,
+            notificationContext: {
+              repository: repoName,
+              branch: branchName,
+              pullRequest,
+              commitSha: commitHash || undefined,
+              reachabilityEnabled,
+              reachabilityFacts: notificationReachabilityFacts,
+            },
+            strictBlocking,
           })
         } else {
           await handleScanReport({
@@ -629,9 +675,20 @@ async function createNewScan(
             includeLicensePolicy: true,
             orgSlug,
             outputKind,
+            incompleteDiffContext: pythonJsonFormat
+              ? (pythonJsonContext ?? {})
+              : undefined,
             reportLevel,
             scanId,
             short: false,
+            notificationContext: {
+              repository: repoName,
+              branch: branchName,
+              pullRequest,
+              commitSha: commitHash || undefined,
+              reachabilityEnabled,
+              reachabilityFacts: notificationReachabilityFacts,
+            },
           })
         }
       } else {

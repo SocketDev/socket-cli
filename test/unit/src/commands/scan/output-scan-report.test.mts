@@ -29,6 +29,15 @@ const reportConfig = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
+const { mockApiFetch, postSlack } = vi.hoisted(() => {
+  const apiFetch = vi.fn()
+  return { mockApiFetch: apiFetch, postSlack: apiFetch }
+})
+vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../src/utils/api.mts')>()),
+  apiFetch: postSlack,
+}))
+
 const { mockGenerateReport } = vi.hoisted(() => ({
   mockGenerateReport: vi.fn(),
 }))
@@ -274,6 +283,7 @@ describe('output-scan-report', () => {
 
     afterEach(() => {
       setCiExitCodePolicy(undefined)
+      vi.unstubAllEnvs()
       process.exitCode = originalExitCode
     })
 
@@ -327,6 +337,154 @@ describe('output-scan-report', () => {
       )
 
       expect(process.exitCode).toBeUndefined()
+    })
+
+    it('sends a configured notification only when scan creation supplies report context', async () => {
+      vi.stubEnv(
+        'SOCKET_SLACK_CONFIG_JSON',
+        JSON.stringify({ url: 'https://hooks.example.invalid/secret' }),
+      )
+      const post = mockApiFetch
+        .mockReset()
+        .mockResolvedValue({ ok: true, status: 200 })
+
+      mockGenerateReport.mockReturnValue({
+        ok: true,
+        data: getUnhealthyReport(),
+      })
+
+      await outputScanReport(
+        {
+          ok: true,
+          data: {
+            scan: [
+              {
+                type: 'npm',
+                name: 'left-pad',
+                version: '1.0.0',
+                alerts: [
+                  {
+                    action: 'error',
+                    type: 'cve',
+                    severity: 'high',
+                    props: { ghsaId: 'GHSA-1234' },
+                  },
+                ],
+              },
+            ],
+          },
+        } as any,
+        {
+          orgSlug: 'test-org',
+          scanId: 'test-scan',
+          includeLicensePolicy: false,
+          outputKind: 'json',
+          filepath: '-',
+          fold: 'none',
+          reportLevel: 'error',
+          short: false,
+          notificationContext: { repository: 'api', branch: 'feature/fix' },
+        },
+      )
+
+      expect(post).toHaveBeenCalledOnce()
+      const body = JSON.stringify(post.mock.calls[0]?.[1]?.body)
+      expect(body).toContain('api')
+      expect(body).toContain('feature/fix')
+      expect(body).toContain('GHSA-1234')
+    })
+
+    it('keeps an unhealthy scan failing when Jira delivery fails', async () => {
+      vi.stubEnv('SOCKET_JIRA_ENABLED', 'true')
+      vi.stubEnv('SOCKET_SLACK_CONFIG_JSON', '')
+      vi.stubEnv(
+        'SOCKET_JIRA_CONFIG_JSON',
+        JSON.stringify({
+          url: 'https://example.atlassian.net',
+          email: 'bot@example.com',
+          api_token: 'secret',
+          project: 'SEC',
+        }),
+      )
+      const lookup = mockApiFetch
+        .mockReset()
+        .mockRejectedValueOnce(new Error('request failed'))
+      mockGenerateReport.mockReturnValue({
+        ok: true,
+        data: getUnhealthyReport(),
+      })
+
+      await outputScanReport(
+        {
+          ok: true,
+          data: {
+            scan: [
+              {
+                type: 'npm',
+                name: 'left-pad',
+                version: '1.0.0',
+                alerts: [
+                  {
+                    action: 'error',
+                    type: 'cve',
+                    severity: 'high',
+                    props: { ghsaId: 'GHSA-1234' },
+                  },
+                ],
+              },
+            ],
+          },
+        } as any,
+        {
+          orgSlug: 'test-org',
+          scanId: 'test-scan',
+          includeLicensePolicy: false,
+          outputKind: 'json',
+          filepath: '-',
+          fold: 'none',
+          reportLevel: 'error',
+          short: false,
+          notificationContext: { repository: 'api', branch: 'feature/fix' },
+        },
+      )
+
+      expect(lookup).toHaveBeenCalledOnce()
+      expect(lookup.mock.calls[0]?.[0]).toContain('/rest/api/3/search/jql?')
+      expect(process.exitCode).toBe(1)
+    })
+
+    it('reports an incomplete Python diff while preserving a blocking full scan', async () => {
+      const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+      try {
+        mockGenerateReport.mockReturnValue({
+          ok: true,
+          data: getUnhealthyReport(),
+        })
+        await outputScanReport(
+          { ok: true, data: { scan: [] } },
+          {
+            orgSlug: 'test-org',
+            scanId: 'test-scan',
+            includeLicensePolicy: false,
+            outputKind: 'json',
+            filepath: '-',
+            fold: 'none',
+            reportLevel: 'error',
+            short: false,
+            incompleteDiffContext: { repo: 'example/project' },
+          },
+        )
+        expect(log).toHaveBeenCalledTimes(1)
+        expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+          schema_version: 'python-v1',
+          comparison_status: 'incomplete',
+          decision: 'unknown',
+          repo: 'example/project',
+        })
+        expect(process.exitCode).toBe(1)
+      } finally {
+        log.mockRestore()
+      }
     })
 
     it('lets --disable-blocking make an unhealthy report non-blocking', async () => {

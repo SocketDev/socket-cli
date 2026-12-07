@@ -20,13 +20,16 @@ export function getDiffScanBlocking(
   )
 }
 
-export function getDiffScanVerdict(diffScan: DiffScanData['diff_scan']): {
+export function getDiffScanVerdict(
+  diffScan: DiffScanData['diff_scan'],
+  strictBlocking = false,
+): {
   blocking: boolean
   incomplete: boolean
   reportUrl: string | null
 } {
   return {
-    blocking: getDiffScanBlocking(diffScan),
+    blocking: getDiffScanBlocking(diffScan, strictBlocking),
     incomplete: diffScan.incomplete === true,
     reportUrl: diffScan.html_url,
   }
