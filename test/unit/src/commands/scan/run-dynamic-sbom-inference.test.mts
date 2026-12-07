@@ -68,6 +68,11 @@ function run(
   })
 }
 
+// Coana marks a left-out root's file skip only when a kept build's facts hold
+// its dependencies.
+const SCANS_MANIFESTS =
+  /^The scan reads the manifest files [^]*, except a file whose dependencies another build's Socket facts hold\.$/
+
 describe('runDynamicSbomInference', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -173,7 +178,8 @@ describe('runDynamicSbomInference', () => {
       outcomes: [
         { dir: '/repo/a', ecosystem: 'maven', skipped: true, status: 'failed' },
       ],
-      error: /Fix the build roots that failed/,
+      error:
+        /Fix the build roots whose builds failed, which --dynamic-sbom-inference-continue-on-resolution-errors left out \(see the warnings above\)\./,
     },
     {
       name: 'the selected ecosystems produced no facts for reachability',
@@ -260,16 +266,13 @@ describe('runDynamicSbomInference', () => {
       command: 'scan create',
       purpose: 'upload',
       scansManifests: true,
-      warnings: [/^The scan reads the manifest files/],
+      warnings: [SCANS_MANIFESTS],
     },
     {
       command: 'scan create --reach',
       purpose: 'reachability',
       scansManifests: true,
-      warnings: [
-        /^The analysis leaves out/,
-        /^The scan reads the manifest files/,
-      ],
+      warnings: [/^The analysis leaves out/, SCANS_MANIFESTS],
     },
     {
       command: 'scan reach',

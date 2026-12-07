@@ -54,8 +54,11 @@ function checkFactsForCoana(
       [
         'No build root produced Socket facts, which reachability analysis with --dynamic-sbom-inference needs.',
         '',
+        // A failure the run did not go on past has thrown already.
         ...(hasFailed
-          ? ['- Fix the build roots that failed (see the errors above).']
+          ? [
+              '- Fix the build roots whose builds failed, which --dynamic-sbom-inference-continue-on-resolution-errors left out (see the warnings above).',
+            ]
           : []),
         ...(hasDisabled
           ? [
@@ -151,7 +154,7 @@ export async function runDynamicSbomInference({
   }
   if (scansManifests && outcomes.some(o => o.status === 'failed')) {
     logger.warn(
-      'The scan reads the manifest files of the build roots that failed, with those they held back, as it does without --dynamic-sbom-inference.',
+      "The scan reads the manifest files of the build roots that failed, with those they held back, as it does without --dynamic-sbom-inference, except a file whose dependencies another build's Socket facts hold.",
     )
   }
   return {
