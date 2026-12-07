@@ -31,6 +31,8 @@ export type NotificationReport = {
   diffScanId?: string | undefined
   repository?: string | undefined
   branch?: string | undefined
+  pullRequest?: number | undefined
+  commitSha?: string | undefined
   scanUrl?: string | undefined
   decision: 'pass' | 'fail' | 'unknown' | 'not-evaluated'
   reachabilityEnabled?: boolean | undefined
@@ -43,6 +45,8 @@ export type NotificationReport = {
 export type NotificationMetadata = {
   repository?: string | undefined
   branch?: string | undefined
+  pullRequest?: number | undefined
+  commitSha?: string | undefined
   reachabilityEnabled?: boolean | undefined
   reachabilityFacts?: unknown
 }
@@ -396,6 +400,8 @@ export function createScanNotificationReport(
     scanId: context.scanId,
     repository: context.repository,
     branch: context.branch,
+    pullRequest: context.pullRequest,
+    commitSha: context.commitSha,
     scanUrl: context.scanUrl,
     decision: context.decision,
     reachabilityEnabled: context.reachabilityEnabled ?? false,
@@ -436,6 +442,8 @@ export function createDiffNotificationReport(
     diffScanId: result.diff_scan_id ?? undefined,
     repository: result.repo ?? context.repository,
     branch: result.branch ?? context.branch,
+    pullRequest: context.pullRequest,
+    commitSha: result.commit_sha ?? context.commitSha,
     scanUrl: result.diff_url ?? result.report_url ?? undefined,
     decision: result.decision,
     reachabilityEnabled: context.reachabilityEnabled ?? false,

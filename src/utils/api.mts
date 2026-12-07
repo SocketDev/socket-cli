@@ -219,6 +219,21 @@ function _httpsRequestFetch(
             }
           }
         }
+        const responseInit = {
+          status: statusCode ?? 0,
+          statusText: res.statusMessage ?? '',
+          headers: responseHeaders,
+        }
+        if (
+          statusCode === 204 ||
+          statusCode === 205 ||
+          statusCode === 304 ||
+          init.method === 'HEAD'
+        ) {
+          res.resume()
+          resolve(new Response(null, responseInit))
+          return
+        }
         // Resolve with a streaming body as soon as headers are available,
         // matching fetch() semantics. Callers that pipe response.body (e.g.
         // streamDownloadWithFetch) receive a live ReadableStream rather than
@@ -244,13 +259,7 @@ function _httpsRequestFetch(
             res.destroy()
           },
         })
-        resolve(
-          new Response(body, {
-            status: statusCode ?? 0,
-            statusText: res.statusMessage ?? '',
-            headers: responseHeaders,
-          }),
-        )
+        resolve(new Response(body, responseInit))
       },
     )
     if (init.timeout !== undefined) {

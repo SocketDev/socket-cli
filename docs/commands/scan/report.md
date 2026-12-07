@@ -87,3 +87,28 @@ socket scan create --report
 The bot posts to Slack's `chat.postMessage` API. It checks both the HTTP status
 and Slack's JSON `ok` response. Rate limits and API errors are reported without
 printing the token or changing the scan decision.
+
+## Jira CI tasks
+
+The scan creation report flow can create one Jira Task per report with findings.
+Reruns for the same repository, branch, pull request, and commit update the
+existing task. If CI cannot provide a commit SHA, reruns use the stable
+repository, branch, and pull request identity instead. Store the API token in
+your CI secret store and enable Jira only for trusted jobs:
+
+```sh
+export SOCKET_JIRA_ENABLED=true
+# Set SOCKET_JIRA_CONFIG_JSON from your CI secret store.
+socket ci
+```
+
+Store a JSON value like this in `SOCKET_JIRA_CONFIG_JSON`:
+
+```json
+{"url":"https://example.atlassian.net","email":"bot@example.com","api_token":"<JIRA_API_TOKEN>","project":"SEC"}
+```
+
+`SOCKET_JIRA_CONFIG_JSON` requires an HTTPS Jira base URL, the Atlassian account
+email, an API token, and a Jira project key. Notifications include the Socket
+report link, package, alert, source, and manifest details. Jira lookup or
+delivery failures are reported as warnings and do not change the scan result.

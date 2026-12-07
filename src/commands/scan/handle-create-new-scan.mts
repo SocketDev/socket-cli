@@ -646,6 +646,8 @@ async function createNewScan(
             notificationContext: {
               repository: repoName,
               branch: branchName,
+              pullRequest,
+              commitSha: commitHash || undefined,
               reachabilityEnabled,
               reachabilityFacts: notificationReachabilityFacts,
             },
@@ -663,6 +665,8 @@ async function createNewScan(
             notificationContext: {
               repository: repoName,
               branch: branchName,
+              pullRequest,
+              commitSha: commitHash || undefined,
               reachabilityEnabled,
               reachabilityFacts: notificationReachabilityFacts,
             },
