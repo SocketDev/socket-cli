@@ -2,6 +2,7 @@ import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 
+import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { OutputKind } from '../../types.mts'
 
@@ -68,9 +69,7 @@ export async function handlePrDiffScan({
   outputKind: OutputKind
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
-  notificationContext?:
-    | { repository?: string | undefined; branch?: string | undefined }
-    | undefined
+  notificationContext?: NotificationMetadata | undefined
 }): Promise<void> {
   const result = await fetchDiffScan({ id1, id2, orgSlug })
   await outputDiffScan(result, {

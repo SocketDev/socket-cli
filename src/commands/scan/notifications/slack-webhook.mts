@@ -1,4 +1,4 @@
-import { summarize } from './report.mts'
+import { summarize, summarizeReachability } from './report.mts'
 import { apiFetch } from '../../../utils/api.mts'
 import { logger } from '../../../utils/logger.mts'
 
@@ -9,6 +9,7 @@ export type DestinationFilter = {
   repos?: string[]
   alert_types?: string[]
   severities?: string[]
+  reachability_alerts_only?: boolean
 }
 export type SlackBlock =
   | { type: 'section'; text: { type: 'mrkdwn'; text: string } }
@@ -95,6 +96,12 @@ export function safeSlackFilter(value: unknown): DestinationFilter | undefined {
     }
     result[key] = candidate as string[]
   }
+  if (source['reachability_alerts_only'] !== undefined) {
+    if (typeof source['reachability_alerts_only'] !== 'boolean') {
+      return undefined
+    }
+    result.reachability_alerts_only = source['reachability_alerts_only']
+  }
   return result
 }
 
@@ -129,6 +136,13 @@ function matches(
   if (
     filter.repos?.length &&
     (!report.repository || !filter.repos.includes(report.repository))
+  ) {
+    return false
+  }
+  if (
+    filter.reachability_alerts_only &&
+    report.reachabilityEnabled &&
+    finding.reachability !== 'reachable'
   ) {
     return false
   }
@@ -168,6 +182,15 @@ export function filterSlackFindings(
   )
 }
 
+export function filterSlackReachabilityFindings(
+  report: NotificationReport,
+  filter: DestinationFilter,
+): NotificationFinding[] {
+  return (report.reachabilityFindings ?? []).filter(finding =>
+    matches(finding, report, filter),
+  )
+}
+
 export function formatSlackMessage(
   report: NotificationReport,
   findings: NotificationFinding[],
@@ -176,7 +199,13 @@ export function formatSlackMessage(
     report.decision === 'fail'
       ? 'Socket security issues were found'
       : 'Socket scan completed'
-  const summary = summarize(findings)
+  const factsOnly = new Set(report.reachabilityFindings)
+  const summary = [
+    summarize(findings.filter(item => !factsOnly.has(item))),
+    summarizeReachability(findings.filter(item => factsOnly.has(item))),
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const blocks: SlackBlock[] = [
     {
       type: 'section',
@@ -214,7 +243,14 @@ export function formatSlackMessage(
     const manifests = finding.manifests
       ? ` · Manifest ${escapeMrkdwn(finding.manifests)}`
       : ''
-    const line = `• *${escapeMrkdwn(finding.severity)}* ${link} · ${escapeMrkdwn(finding.alertType)}${advisory} · ${escapeMrkdwn(finding.action)}${source}${manifests}`
+    const reachability = finding.reachability
+      ? ` · Reachability: ${escapeMrkdwn(finding.reachability)}`
+      : ''
+    const trace =
+      finding.reachability === 'reachable' && finding.reachabilityTrace
+        ? `\n\`${escapeMrkdwn(finding.reachabilityTrace).slice(0, 500)}\``
+        : ''
+    const line = `• *${escapeMrkdwn(finding.severity)}* ${link} · ${escapeMrkdwn(finding.alertType)}${advisory} · ${escapeMrkdwn(finding.action)}${reachability}${source}${manifests}${trace}`
     blocks.push({
       type: 'section',
       text: { type: 'mrkdwn', text: line.slice(0, MAX_TEXT_LENGTH) },
@@ -296,7 +332,10 @@ export async function sendSlackWebhookNotifications(
       )
       continue
     }
-    const findings = filterSlackFindings(report, filter, allowedActions)
+    const findings = [
+      ...filterSlackFindings(report, filter, allowedActions),
+      ...filterSlackReachabilityFindings(report, filter),
+    ]
     if (!findings.length) {
       continue
     }
