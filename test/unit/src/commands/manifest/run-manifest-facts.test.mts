@@ -486,21 +486,34 @@ describe('runManifestFacts', () => {
         projects,
         reason: 'Non-resolvable import POM',
       },
-      failure: {
-        blame: 'other',
-        reason: expect.stringContaining(
-          'Coana reported the projects of a failed build in a form the CLI cannot read (Non-resolvable import POM).',
-        ),
-      },
+      failure: { blame: 'other', reason: 'Non-resolvable import POM' },
+      logged:
+        'Coana reported the projects of a failed build in a form the CLI cannot read. This is a Coana bug; please report it to Socket.',
     })),
-  ])('blames a failure Coana blames on $name', async ({ failure, result }) => {
-    coanaAnswers({ ...result, status: 'failed' }, false)
-    expect(await generateManifestFacts({ ...baseArgs, cwd })).toEqual({
-      failure,
-      status: 'failed',
-    })
-    expect(process.exitCode).toBe(1)
-  })
+  ] as Array<{
+    failure: unknown
+    logged?: string | undefined
+    name: string
+    result: Record<string, unknown>
+  }>)(
+    'blames a failure Coana blames on $name',
+    async ({ failure, logged, result }) => {
+      coanaAnswers({ ...result, status: 'failed' }, false)
+      const failSpy = vi.spyOn(logger, 'fail').mockImplementation(() => logger)
+      try {
+        expect(await generateManifestFacts({ ...baseArgs, cwd })).toEqual({
+          failure,
+          status: 'failed',
+        })
+        expect(failSpy.mock.calls.map(c => c[0])).toEqual(
+          logged ? [logged] : [],
+        )
+      } finally {
+        failSpy.mockRestore()
+      }
+      expect(process.exitCode).toBe(1)
+    },
+  )
 
   it('blames the CLI, not the build, when Coana is too old to go on past failures', async () => {
     vi.mocked(spawnCoana).mockResolvedValue({

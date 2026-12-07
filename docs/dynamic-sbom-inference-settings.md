@@ -132,7 +132,7 @@ modules itself. Settings for such a module are ignored, with a warning.
    | `skippedCovered` | Built as part of another build. |
    | `skippedDisabled` | Skipped by a setting, or loaded by a skipped build. |
    | `failed` | Its build tool failed; `reason` and the output above it say why. `skipped` is true when the run went on without it. |
-   | `aborted` | Not run because a build that may load it failed; `abortedBy` lists the builds that failed. |
+   | `aborted` | Left out, run or not, because a build that may load it failed; `abortedBy` lists the builds that failed. |
 
 2. For each `failed` build, read the build tool's error and fix the cause in
    the nearest fitting `socket.json`: `javaHome` for a wrong JDK, `bin` for a

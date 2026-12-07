@@ -346,9 +346,11 @@ function resolutionFailureOf(result: CoanaFailure): ResolutionFailure {
     return { blame: 'project', projects: 'unreported', reason: result.reason }
   }
   if (!Array.isArray(projects) || !projects.every(isFailedBuildProject)) {
-    return logCliFailure(
-      `Coana reported the projects of a failed build in a form the CLI cannot read (${result.reason}). This is a Coana bug; please report it to Socket.`,
-    ).failure
+    // Coana logged its reason.
+    logger.fail(
+      'Coana reported the projects of a failed build in a form the CLI cannot read. This is a Coana bug; please report it to Socket.',
+    )
+    return { blame: 'other', reason: result.reason }
   }
   return { blame: 'project', projects, reason: result.reason }
 }
