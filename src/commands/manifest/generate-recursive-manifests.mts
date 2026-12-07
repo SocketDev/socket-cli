@@ -77,8 +77,8 @@ export type RecursiveManifestOutcomeStatus =
   | 'skippedDisabled'
 
 export type RecursiveManifestOutcome = BuildRoot & {
-  // Of an aborted root: the failed build root that held it back.
-  abortedBy?: string | undefined
+  // Of an aborted root: the failed build roots that held it back.
+  abortedBy?: string[] | undefined
   // Of a failed root: who is blamed for the failure.
   blame?: ResolutionFailure['blame'] | undefined
   // The facts file of a run that was dropped, which no kept run wrote: it holds
@@ -487,8 +487,8 @@ async function walkTool(
         }
       }
       uncoveredFailures = stillFailed
-      // A failure holds back its modules' runs from before it too, as if they
-      // had come after it.
+      // A failure the walk goes on past holds back its modules' runs from
+      // before it too, as if they had come after it.
       if (!kept.some(run => heldBackBy(run))) {
         return
       }
@@ -513,10 +513,17 @@ async function walkTool(
         ancestorBuild[candidate.index] === failure)
     )
   }
-  const heldBackBy = (candidate: Candidate): Candidate | undefined =>
-    uncoveredFailures.find(
-      failure => failure !== candidate && holds(failure, candidate),
+  // A run that finished before a failure stays kept unless the walk goes on
+  // past that failure, which must not let the run stand in for its modules.
+  const holdersOf = (candidate: Candidate): Candidate[] =>
+    uncoveredFailures.filter(
+      failure =>
+        failure !== candidate &&
+        (!runs.has(candidate.index) || failed.get(failure.index)!.skipped) &&
+        holds(failure, candidate),
     )
+  const heldBackBy = (candidate: Candidate): boolean =>
+    !!holdersOf(candidate).length
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop
@@ -691,7 +698,11 @@ async function walkTool(
     outcomes.push({
       ...root,
       ...(status === 'aborted'
-        ? { abortedBy: buildRootPath(heldBackBy(candidate)!.root) }
+        ? {
+            abortedBy: holdersOf(candidate).map(failure =>
+              buildRootPath(failure.root),
+            ),
+          }
         : {}),
       ...(discardedFactsPath ? { discardedFactsPath } : {}),
       ecosystem,
@@ -701,7 +712,7 @@ async function walkTool(
 
   for (const failure of uncoveredFailures) {
     const path = buildRootPath(failure.root)
-    const aborted = outcomes.filter(o => o.abortedBy === path)
+    const aborted = outcomes.filter(o => o.abortedBy?.includes(path))
     const { held, skipped } = failed.get(failure.index)!
     const list = aborted.map(o => `\n  - ${buildRootPath(o)}`).join('')
     if (skipped) {
@@ -738,6 +749,21 @@ async function warnUnappliedEntry(
   )
 }
 
+async function heldMembers(
+  projects: readonly FailedBuildProject[],
+  scanRoot: string,
+): Promise<HeldBack> {
+  return {
+    by: 'members',
+    membership: await membershipOf(projects, scanRoot),
+    unknownDirs: await Promise.all(
+      projects
+        .filter(p => p.modules === 'unknown')
+        .map(p => realpathOrResolved(p.dir)),
+    ),
+  }
+}
+
 // Shared by a build root's listings and generation, so they run the same Coana,
 // org and hints, and draw on one build time.
 function runOptions(
@@ -761,21 +787,6 @@ function runOptions(
     ),
     ignoreUnresolved: ctx.ignoreUnresolved ?? dirConfig.ignoreUnresolved,
     verbose: ctx.verbose || dirConfig.verbose,
-  }
-}
-
-async function heldMembers(
-  projects: readonly FailedBuildProject[],
-  scanRoot: string,
-): Promise<HeldBack> {
-  return {
-    by: 'members',
-    membership: await membershipOf(projects, scanRoot),
-    unknownDirs: await Promise.all(
-      projects
-        .filter(p => p.modules === 'unknown')
-        .map(p => realpathOrResolved(p.dir)),
-    ),
   }
 }
 
@@ -929,6 +940,15 @@ export async function generateRecursiveManifests({
   return outcomes
 }
 
+// A failure of Coana, the backend or the CLI says nothing of the project, and
+// would leave out every build root it hits: only the project's own is
+// continued past.
+export function isContinuable<
+  T extends { blame?: ResolutionFailure['blame'] | undefined },
+>(failure: T): failure is T & { blame: 'project' } {
+  return failure.blame === 'project'
+}
+
 // A wrapper-preferred `bin` default is resolved per-root (`dir`, not `cwd`)
 // since a wrapper script only exists at the actual build root. Exported for
 // reuse by the recursive setup wizard's reactor-coverage pruning.
@@ -990,15 +1010,6 @@ export function resolveEcosystemConfig(
     skipReason: getSkipReason(ecosystem, config),
     verbose: Boolean(config?.verbose),
   }
-}
-
-// A failure of Coana, the backend or the CLI says nothing of the project, and
-// would leave out every build root it hits: only the project's own is
-// continued past.
-export function isContinuable<
-  T extends { blame?: ResolutionFailure['blame'] | undefined },
->(failure: T): failure is T & { blame: 'project' } {
-  return failure.blame === 'project'
 }
 
 // The failed build roots the run did not go on past.

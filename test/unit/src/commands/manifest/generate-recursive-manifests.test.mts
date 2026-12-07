@@ -747,7 +747,7 @@ describe('generateRecursiveManifests', () => {
           for (const member of new Set([...members, ...aborted])) {
             expect(byKey.get(member)).toMatchObject(
               aborted.includes(member)
-                ? { abortedBy: buildRootPath(byKey.get('maven:reactor')!) }
+                ? { abortedBy: [buildRootPath(byKey.get('maven:reactor')!)] }
                 : { status: 'generated' },
             )
           }
@@ -1631,6 +1631,95 @@ describe('generateRecursiveManifests', () => {
       ['vendored', 'lib-1.0.pom'],
     ])
     expect(outcomes.every(o => o.status === 'generated')).toBe(true)
+  })
+
+  it.for([
+    { continueOnResolutionErrors: false, earlier: 'generated' },
+    { continueOnResolutionErrors: true, earlier: 'aborted' },
+  ] as const)(
+    'holds back a build that ran before a failure in its directory only when going on past it: $continueOnResolutionErrors',
+    async ({ continueOnResolutionErrors, earlier }) => {
+      mockFacts(async ({ cwd, entryFile }) => {
+        if (cwd === pomNames && entryFile === 'pom.xml') {
+          process.exitCode = 1
+          return { failure: reactorFailure('unreported') }
+        }
+        return {
+          factsPath: path.join(cwd, `${entryFile}.socket.facts.json`),
+          projects: [],
+        }
+      })
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+
+      try {
+        const outcomes = await generateRecursiveManifests({
+          context: { continueOnResolutionErrors },
+          cwd: pomNames,
+          verbose: false,
+        })
+
+        const outcomeOf = (rel: string) =>
+          outcomes.find(o => buildRootPath(o) === path.join(pomNames, rel))
+        expect(outcomeOf('app-dev.pom.xml')?.status).toBe(earlier)
+        expect(outcomeOf('pom.xml')?.status).toBe('failed')
+      } finally {
+        warnSpy.mockRestore()
+      }
+    },
+  )
+
+  it('names every failed build that holds a build back', async () => {
+    const bare = mavenProject(pomNames, 'bare', 'pom')
+    mockFacts(async ({ cwd, entryFile }) => {
+      if (
+        cwd === pomNames &&
+        (entryFile === 'app-dev.pom.xml' || entryFile === 'pom.xml')
+      ) {
+        process.exitCode = 1
+        return {
+          failure: reactorFailure([
+            {
+              ...mavenProject(pomNames, '.', entryFile),
+              modules: 'known',
+            },
+            { ...bare, modules: 'known' },
+          ]),
+        }
+      }
+      return {
+        factsPath: path.join(cwd, `${entryFile}.socket.facts.json`),
+        projects: [],
+      }
+    })
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+
+    try {
+      const outcomes = await generateRecursiveManifests({
+        context: { continueOnResolutionErrors: true },
+        cwd: pomNames,
+        verbose: false,
+      })
+
+      const failedPoms = ['app-dev.pom.xml', 'pom.xml'].map(file =>
+        path.join(pomNames, file),
+      )
+      expect(
+        outcomes.find(
+          o => buildRootPath(o) === path.join(pomNames, 'bare/pom'),
+        ),
+      ).toMatchObject({ abortedBy: failedPoms, status: 'aborted' })
+      for (const failedPom of failedPoms) {
+        expect(
+          warnSpy.mock.calls.some(
+            c =>
+              String(c[0]).startsWith(`Leaving out ${failedPom} (maven)`) &&
+              String(c[0]).includes(path.join(pomNames, 'bare/pom')),
+          ),
+        ).toBe(true)
+      }
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 
   it('covers a POM by file, so a sibling POM in the same directory still runs', async () => {

@@ -98,7 +98,7 @@ describe('handleManifestDynamicSbomInference', () => {
           status: 'failed',
         },
         {
-          abortedBy: '/repo/service-b/pom.xml',
+          abortedBy: ['/repo/service-b/pom.xml'],
           dir: '/repo/service-b/module',
           ecosystem: 'maven',
           status: 'aborted',
