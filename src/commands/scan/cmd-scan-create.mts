@@ -92,7 +92,7 @@ const generalFlags: MeowFlags = {
     type: 'boolean',
     hidden: true,
     description:
-      'Scan only the Bazel targets the patterns after `--` name, as `bazel build` takes them, from the workspace root TARGET, for example `socket scan create . --bazel -- //app/... -//app/legacy/...`. Replaces manifest discovery. Scans the workspace's own JVM, Python, JavaScript, Rust and Go targets, with reachability for JVM, Python and JavaScript targets. Other matched targets, such as a `genrule`, a checked-in jar or a target of another repository, are left out, and the scan fails only if none is left.',
+      "Scan only the Bazel targets the patterns after `--` name, as `bazel build` takes them, from the workspace root TARGET, for example `socket scan create . --bazel -- //app/... -//app/legacy/...`. Replaces manifest discovery. Scans the workspace's own JVM, Python, JavaScript, Rust and Go targets, with reachability for JVM, Python and JavaScript targets. Other matched targets, such as a `genrule`, a checked-in jar or a target of another repository, are left out, and the scan fails only if none is left.",
   },
   branch: {
     type: 'string',
