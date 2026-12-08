@@ -1,32 +1,38 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { NotificationReport } from './report.mts'
+import { dispatchScanNotifications } from '../../../../../../src/commands/scan/notifications/dispatch.mts'
+
+import type { NotificationReport } from '../../../../../../src/commands/scan/notifications/report.mts'
 
 const {
   sendJiraTaskNotification,
-  sendSlackWebhookNotifications,
   sendSlackBotNotifications,
+  sendSlackWebhookNotifications,
 } = vi.hoisted(() => ({
   sendJiraTaskNotification: vi.fn(),
   sendSlackWebhookNotifications: vi.fn(),
   sendSlackBotNotifications: vi.fn(),
 }))
 
-vi.mock('./jira.mts', () => ({
+vi.mock('../../../../../../src/commands/scan/notifications/jira.mts', () => ({
   isJiraEnabled: () => true,
   sendJiraTaskNotification,
 }))
-vi.mock('./slack-webhook.mts', () => ({
-  getSlackNotificationConfig: () => ({}),
-  isSlackWebhookConfigured: () => true,
-  sendSlackWebhookNotifications,
-}))
-vi.mock('./slack-bot.mts', () => ({ sendSlackBotNotifications }))
-vi.mock('../../../utils/logger.mts', () => ({
+vi.mock(
+  '../../../../../../src/commands/scan/notifications/slack-webhook.mts',
+  () => ({
+    getSlackNotificationConfig: () => ({}),
+    isSlackWebhookConfigured: () => true,
+    sendSlackWebhookNotifications,
+  }),
+)
+vi.mock(
+  '../../../../../../src/commands/scan/notifications/slack-bot.mts',
+  () => ({ sendSlackBotNotifications }),
+)
+vi.mock('../../../../../../src/utils/logger.mts', () => ({
   logger: { warn: vi.fn() },
 }))
-
-import { dispatchScanNotifications } from './dispatch.mts'
 
 const report: NotificationReport = {
   kind: 'diff',

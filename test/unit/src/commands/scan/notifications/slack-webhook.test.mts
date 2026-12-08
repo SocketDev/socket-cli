@@ -1,14 +1,16 @@
-import { apiFetch } from '../../../utils/api.mts'
-
-vi.mock('../../../utils/api.mts', () => ({ apiFetch: vi.fn() }))
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  formatSlackMessage,
+  isSlackNotificationConfigured,
   isSlackWebhookConfigured,
   sendSlackWebhookNotifications,
-} from './slack-webhook.mts'
+} from '../../../../../../src/commands/scan/notifications/slack-webhook.mts'
+import { apiFetch } from '../../../../../../src/utils/api.mts'
 
-import type { NotificationReport } from './report.mts'
+import type { NotificationReport } from '../../../../../../src/commands/scan/notifications/report.mts'
+
+vi.mock('../../../../../../src/utils/api.mts', () => ({ apiFetch: vi.fn() }))
 
 const report: NotificationReport = {
   kind: 'diff',
@@ -47,6 +49,77 @@ afterEach(() => {
 })
 
 describe('Slack webhook notifications', () => {
+  it.each(['{', '[]'])('skips invalid configuration %s', async raw => {
+    vi.stubEnv('SOCKET_SLACK_CONFIG_JSON', raw)
+    const post = vi.fn()
+    vi.mocked(apiFetch).mockImplementation(post)
+
+    expect(isSlackNotificationConfigured()).toBe(true)
+    await sendSlackWebhookNotifications(report)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { url: [null, {}] },
+    { url: 'https://hooks.example.invalid/unused', url_configs: [] },
+  ])(
+    'skips webhook configs with no usable destination or filter map',
+    async config => {
+      const post = vi.fn()
+      vi.mocked(apiFetch).mockImplementation(post)
+
+      await sendSlackWebhookNotifications(report, config)
+
+      expect(post).not.toHaveBeenCalled()
+    },
+  )
+
+  it('delivers only to destinations with valid filters and HTTPS URLs', async () => {
+    const post = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
+    vi.mocked(apiFetch).mockImplementation(post)
+    const valid = 'https://hooks.example.invalid/valid'
+
+    await sendSlackWebhookNotifications(report, {
+      url: [
+        null,
+        { name: 'missing', url: 'https://hooks.example.invalid/missing' },
+        { name: 'invalid-filter', url: 'https://hooks.example.invalid/filter' },
+        { name: 'http', url: 'http://hooks.example.invalid/insecure' },
+        { name: 'other-repo', url: 'https://hooks.example.invalid/other' },
+        { name: 'good', url: valid },
+      ],
+      url_configs: {
+        'invalid-filter': { reachability_alerts_only: 'true' },
+        http: {},
+        'other-repo': { repos: ['other'] },
+        good: {},
+      },
+    })
+
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      valid,
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it('escapes finding text, rejects unsafe links, and caps the visible findings', () => {
+    const finding = {
+      ...report.findings[0]!,
+      introducedBy: [['<app>', '1.0.0']] as Array<[string, string]>,
+      url: 'https://socket.dev/package/example|details',
+    }
+    const message = formatSlackMessage(
+      { ...report, scanUrl: 'javascript:invalid' },
+      Array.from({ length: 41 }, () => finding),
+    )
+    const content = JSON.stringify(message)
+    expect(message.blocks).toHaveLength(43)
+    expect(content).toContain('1 more findings omitted')
+    expect(content).toContain('example%7Cdetails')
+    expect(content).toContain('&lt;app&gt;')
+    expect(content).not.toContain('javascript:')
+  })
+
   it('is disabled without an explicit webhook configuration', async () => {
     const fetch = vi.fn()
     vi.mocked(apiFetch).mockImplementation(fetch)

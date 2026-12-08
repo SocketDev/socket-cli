@@ -1,8 +1,97 @@
 import { describe, expect, it } from 'vitest'
 
-import { createDiffNotificationReport } from './report.mts'
+import {
+  createDiffNotificationReport,
+  createScanNotificationReport,
+} from '../../../../../../src/commands/scan/notifications/report.mts'
+
+import type { SocketArtifact } from '../../../../../../src/utils/alert/artifact.mts'
 
 describe('notification reachability', () => {
+  it('builds a full scan report from package alerts without running reachability', () => {
+    const scan = [
+      {
+        type: 'npm',
+        name: 'example',
+        version: '1.0.0',
+        alerts: [
+          { type: 'license', severity: 'low', action: 'warn' },
+          {
+            type: 'cve',
+            severity: 'high',
+            action: 'error',
+            props: { cveId: ['CVE-2024-0001', 'CVE-2024-0002'] },
+          },
+        ],
+      },
+    ] as SocketArtifact[]
+    const report = createScanNotificationReport(scan, {
+      decision: 'fail',
+      scanId: 'current',
+    })
+
+    expect(report.summary).toBe('2 findings (1 blocking, 1 warning)')
+    expect(report.findings).toEqual([
+      expect.objectContaining({
+        purl: 'pkg:npm/example@1.0.0',
+        advisoryId: undefined,
+      }),
+      expect.objectContaining({ advisoryId: 'CVE-2024-0001, CVE-2024-0002' }),
+    ])
+    expect(report.reachabilityFindings).toEqual([])
+  })
+
+  it('keeps severity data for unclassified facts and omits inapplicable findings', () => {
+    const report = createScanNotificationReport([], {
+      decision: 'pass',
+      reachabilityEnabled: true,
+      reachabilityFacts: {
+        components: [
+          null,
+          {
+            type: 'npm',
+            id: 'example',
+            vulnerabilities: [
+              null,
+              {},
+              ...[9, 7, 4, 1, 'middle'].map((severity, index) => ({
+                ghsaId: `GHSA-${index}`,
+                severity,
+              })),
+              { ghsaId: 'GHSA-SKIP' },
+              { ghsaId: 'GHSA-UNKNOWN' },
+            ],
+            reachability: [
+              {
+                ghsa_id: 'GHSA-SKIP',
+                reachability: [{ type: 'not_applicable' }],
+              },
+              {
+                ghsa_id: 'GHSA-UNKNOWN',
+                reachability: [{ type: 'unknown', matches: 'trace' }],
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(
+      report.reachabilityFindings?.map(finding => [
+        finding.advisoryId,
+        finding.severity,
+        finding.reachability,
+      ]),
+    ).toEqual([
+      ['GHSA-0', 'critical', 'unclassified'],
+      ['GHSA-1', 'high', 'unclassified'],
+      ['GHSA-2', 'medium', 'unclassified'],
+      ['GHSA-3', 'low', 'unclassified'],
+      ['GHSA-4', 'medium', 'unclassified'],
+      ['GHSA-UNKNOWN', 'high', 'potentially reachable'],
+    ])
+  })
+
   it('attaches reachable, potentially reachable, and unreachable states by package and advisory', () => {
     const report = createDiffNotificationReport(
       {

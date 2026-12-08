@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { apiFetch } from '../../../utils/api.mts'
-import { dispatchScanNotifications } from './dispatch.mts'
-import { isJiraEnabled, sendJiraTaskNotification } from './jira.mts'
+import { dispatchScanNotifications } from '../../../../../../src/commands/scan/notifications/dispatch.mts'
+import {
+  isJiraEnabled,
+  sendJiraTaskNotification,
+} from '../../../../../../src/commands/scan/notifications/jira.mts'
+import { apiFetch } from '../../../../../../src/utils/api.mts'
 
-import type { NotificationReport } from './report.mts'
+import type { NotificationReport } from '../../../../../../src/commands/scan/notifications/report.mts'
 
-vi.mock('../../../utils/api.mts', () => ({ apiFetch: vi.fn() }))
+vi.mock('../../../../../../src/utils/api.mts', () => ({ apiFetch: vi.fn() }))
 
 function jiraResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -70,6 +73,44 @@ afterEach(() => {
 })
 
 describe('Jira scan notifications', () => {
+  it.each(['', '{', '[]', '{"url":"https://example.invalid"}'])(
+    'does not send requests with incomplete Jira configuration %s',
+    async raw => {
+      configureJira()
+      vi.stubEnv('SOCKET_JIRA_CONFIG_JSON', raw)
+
+      await sendJiraTaskNotification(report)
+
+      expect(apiFetch).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { label: 'invalid JSON', response: () => new Response('{') },
+    { label: 'no issue list', response: () => jiraResponse(200, {}) },
+  ])(
+    'does not create a duplicate task when lookup returns $label',
+    async ({ response }) => {
+      configureJira()
+      queueJiraResponses(response())
+
+      await sendJiraTaskNotification(report)
+
+      expect(apiFetch).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('/search/jql'),
+        expect.objectContaining({ method: 'GET' }),
+      )
+    },
+  )
+
+  it('leaves a failed creation nonblocking', async () => {
+    configureJira()
+    queueJiraResponses(jiraResponse(200, { issues: [] }), jiraResponse(503))
+
+    await expect(sendJiraTaskNotification(report)).resolves.toBeUndefined()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('creates one authenticated Task with the Python CLI summary and ADF alert table', async () => {
     configureJira()
     queueJiraResponses(
