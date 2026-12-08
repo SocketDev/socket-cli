@@ -18,6 +18,7 @@ export async function handleManifestDynamicSbomInference({
   cwd,
   excludePaths,
   ignoreUnresolved,
+  includeTooling,
   outputKind,
   verbose,
 }: {
@@ -26,6 +27,7 @@ export async function handleManifestDynamicSbomInference({
   cwd: string
   excludePaths: string[]
   ignoreUnresolved?: boolean | undefined
+  includeTooling?: boolean | undefined
   outputKind: OutputKind
   verbose: boolean
 }): Promise<void> {
@@ -35,6 +37,7 @@ export async function handleManifestDynamicSbomInference({
     cwd,
     excludePaths,
     ignoreUnresolved,
+    includeTooling,
     hints: {
       excludePathsFlag: EXCLUDE_PATHS_FLAG,
       flags: new Set(['ignoreUnresolved', 'verbose']),

@@ -430,8 +430,9 @@ export async function setupGradle(
     }
   }
 
-  // The config filters and --ignore-unresolved only apply to facts generation
-  // (the default); skip them when pom generation (--pom) is selected.
+  // The config filters, --ignore-unresolved and --include-tooling only apply to
+  // facts generation (the default); skip them when pom generation (--pom) is
+  // selected.
   if (factsOnly || config.facts !== false) {
     const factsOptions = await setupFactsOptions(config)
     if (!factsOptions.ok || factsOptions.data.canceled) {
@@ -779,6 +780,34 @@ async function askForIgnoreUnresolvedFlag(
   })
 }
 
+async function askForIncludeToolingFlag(
+  current: boolean | undefined,
+): Promise<string | undefined> {
+  return await select({
+    message:
+      "(--include-tooling) Also report the build's own tooling, such as build plugins or SDKs, as development dependencies?",
+    choices: [
+      {
+        name: 'no',
+        value: 'no',
+        description: "Resolve only the project's dependencies",
+      },
+      {
+        name: 'yes',
+        value: 'yes',
+        description:
+          'Also resolve the build tooling; tooling that cannot be resolved counts as an unresolved dependency',
+      },
+      {
+        name: '(leave default)',
+        value: '',
+        description: 'Do not store a setting for this',
+      },
+    ],
+    default: current === true ? 'yes' : current === false ? 'no' : '',
+  })
+}
+
 // The wizard replaces invalid values with the answers, except one the build
 // inherits: that one needs fixing in the socket.json that sets it.
 function warnInvalidReachability(
@@ -912,12 +941,14 @@ export async function setupReachability(
 }
 
 // Prompts for the facts-only options every facts generator shares: the config
-// include/exclude filters and --ignore-unresolved. Mutates `config` in place.
+// include/exclude filters, --ignore-unresolved and --include-tooling. Mutates
+// `config` in place.
 async function setupFactsOptions(
   config: {
     excludeConfigs?: string | undefined | null
     ignoreUnresolved?: boolean | undefined
     includeConfigs?: string | undefined | null
+    includeTooling?: boolean | undefined
   },
   configNoun = 'config-name',
 ): Promise<CResult<{ canceled: boolean }>> {
@@ -954,6 +985,16 @@ async function setupFactsOptions(
       config,
       'ignoreUnresolved',
       await askForIgnoreUnresolvedFlag(config.ignoreUnresolved),
+    )
+  ) {
+    return canceledByUser()
+  }
+
+  if (
+    applyYesNo(
+      config,
+      'includeTooling',
+      await askForIncludeToolingFlag(config.includeTooling),
     )
   ) {
     return canceledByUser()

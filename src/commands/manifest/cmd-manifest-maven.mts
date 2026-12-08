@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { excludePathsFlag } from './manifest-flags.mts'
+import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
@@ -9,6 +9,7 @@ import { commonFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { debugFn } from '../../utils/debug.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -49,6 +50,7 @@ const config: CliCommandConfig = {
       description:
         'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
+    includeTooling: includeToolingFlag(),
     mavenOpts: {
       type: 'string',
       description:
@@ -131,6 +133,7 @@ async function run(
     excludeConfigs,
     ignoreUnresolved,
     includeConfigs,
+    includeTooling,
     mavenOpts,
     verbose,
   } = cli.flags
@@ -177,7 +180,9 @@ async function run(
   }
   if (ignoreUnresolved === undefined) {
     if (sockJson.defaults?.manifest?.maven?.ignoreUnresolved !== undefined) {
-      ignoreUnresolved = sockJson.defaults?.manifest?.maven?.ignoreUnresolved
+      ignoreUnresolved = envAsBoolean(
+        sockJson.defaults?.manifest?.maven?.ignoreUnresolved,
+      )
       logger.info(
         `Using default --ignore-unresolved from ${SOCKET_JSON}:`,
         ignoreUnresolved,
@@ -186,9 +191,22 @@ async function run(
       ignoreUnresolved = false
     }
   }
+  if (includeTooling === undefined) {
+    if (sockJson.defaults?.manifest?.maven?.includeTooling !== undefined) {
+      includeTooling = envAsBoolean(
+        sockJson.defaults.manifest.maven.includeTooling,
+      )
+      logger.info(
+        `Using default --include-tooling from ${SOCKET_JSON}:`,
+        includeTooling,
+      )
+    } else {
+      includeTooling = false
+    }
+  }
   if (verbose === undefined) {
     if (sockJson.defaults?.manifest?.maven?.verbose !== undefined) {
-      verbose = sockJson.defaults?.manifest?.maven?.verbose
+      verbose = envAsBoolean(sockJson.defaults?.manifest?.maven?.verbose)
       logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
     } else {
       verbose = false
@@ -242,6 +260,7 @@ async function run(
     excludePaths,
     ignoreUnresolved: Boolean(ignoreUnresolved),
     includeConfigs: String(includeConfigs || ''),
+    includeTooling: Boolean(includeTooling),
     javaHome,
     verbose: Boolean(verbose),
   })

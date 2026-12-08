@@ -379,6 +379,7 @@ describe('generateAutoManifest — JVM facts', () => {
             excludeConfigs: 'test*',
             gradleOpts: '--offline',
             ignoreUnresolved: true,
+            includeTooling: true,
             javaHome: '$GRADLE_JDK',
           },
           maven: { bin: 'mvn', includeConfigs: 'compile', verbose: true },
@@ -399,6 +400,7 @@ describe('generateAutoManifest — JVM facts', () => {
       excludeConfigs: 'test*',
       excludePaths: ['docs/**'],
       ignoreUnresolved: true,
+      includeTooling: true,
       javaHome: '$GRADLE_JDK',
     })
     expect(callFor('maven')).toMatchObject({
@@ -588,6 +590,7 @@ describe('generateAutoManifest — dotnet branch', () => {
             dotnetOpts: '-p:Configuration=Release',
             includeConfigs: 'net8.0',
             ignoreUnresolved: true,
+            includeTooling: true,
           },
         },
       },
@@ -600,6 +603,7 @@ describe('generateAutoManifest — dotnet branch', () => {
           buildOpts: ['-p:Configuration=Release'],
           ignoreUnresolved: true,
           includeConfigs: 'net8.0',
+          includeTooling: true,
         }),
         cwd: '/tmp/repo',
       }),

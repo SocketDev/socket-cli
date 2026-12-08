@@ -13,6 +13,7 @@ const DEFAULTS = {
   buildTimeout: { flag: DSI_FLAG, source: 'default' },
   continueOnResolutionErrors: false,
   ignoreUnresolved: undefined,
+  includeTooling: undefined,
   purlTypes: ['maven', 'nuget'],
 }
 
@@ -58,6 +59,22 @@ describe('parseDynamicSbomInferenceFlags', () => {
         dynamicSbomInferenceIgnoreUnresolved: false,
       },
       expected: { ...DEFAULTS, ignoreUnresolved: false },
+    },
+    {
+      name: 'including tooling',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceIncludeTooling: true,
+      },
+      expected: { ...DEFAULTS, includeTooling: true },
+    },
+    {
+      name: 'leaving tooling out',
+      flags: {
+        dynamicSbomInference: true,
+        dynamicSbomInferenceIncludeTooling: false,
+      },
+      expected: { ...DEFAULTS, includeTooling: false },
     },
     {
       name: 'continuing on resolution errors',
@@ -108,6 +125,12 @@ describe('parseDynamicSbomInferenceFlags', () => {
       flags: { dynamicSbomInferenceIgnoreUnresolved: false },
       error:
         '--dynamic-sbom-inference-ignore-unresolved requires --dynamic-sbom-inference',
+    },
+    {
+      name: 'including tooling without --dynamic-sbom-inference',
+      flags: { dynamicSbomInferenceIncludeTooling: true },
+      error:
+        '--dynamic-sbom-inference-include-tooling requires --dynamic-sbom-inference',
     },
     {
       name: 'continuing on resolution errors without --dynamic-sbom-inference',

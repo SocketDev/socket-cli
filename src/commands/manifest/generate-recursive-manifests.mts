@@ -38,6 +38,7 @@ import {
   socketFactsPath,
 } from './scripts/build-tool.mts'
 import { loadSocketConfig } from '../../utils/config.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { realpathOrResolved, withTmpDir } from '../../utils/fs.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
 import { logger } from '../../utils/logger.mts'
@@ -99,6 +100,7 @@ export type EcosystemBuildConfig = {
   excludeConfigs: string
   ignoreUnresolved: boolean
   includeConfigs: string
+  includeTooling: boolean
   javaHome: string | undefined
   // Set only by the dynamic SBOM inference walk, on a reachability scan.
   reachability?: ReachabilitySettings | undefined
@@ -178,6 +180,7 @@ type WalkContext = {
   excludePaths: string[] | undefined
   hints: CommandHints
   ignoreUnresolved: boolean | undefined
+  includeTooling: boolean | undefined
   realCwd: string
   resolveSettings: (
     tool: BuildTool,
@@ -238,6 +241,7 @@ export function socketFactsRunOptions(
     hints,
     ignoreUnresolved: config.ignoreUnresolved,
     includeConfigs: config.includeConfigs,
+    includeTooling: config.includeTooling,
     javaHome: config.javaHome,
     reachability: config.reachability,
     verbose: config.verbose,
@@ -798,6 +802,7 @@ function runOptions(
       dirConfig.reachability?.build === 'compile',
     ),
     ignoreUnresolved: ctx.ignoreUnresolved ?? dirConfig.ignoreUnresolved,
+    includeTooling: ctx.includeTooling ?? dirConfig.includeTooling,
     verbose: ctx.verbose || dirConfig.verbose,
   }
 }
@@ -874,6 +879,7 @@ export async function generateRecursiveManifests({
   excludePaths,
   hints,
   ignoreUnresolved,
+  includeTooling,
   purlTypes,
   verbose,
 }: {
@@ -886,8 +892,9 @@ export async function generateRecursiveManifests({
   // Hints send the options the command takes no flag for to each build root's
   // socket.json.
   hints: CommandHints
-  // When set, overrides every build root's own socket.json setting.
+  // When set, these override every build root's own socket.json setting.
   ignoreUnresolved?: boolean | undefined
+  includeTooling?: boolean | undefined
   purlTypes?: readonly PURL_Type[] | undefined
   verbose: boolean
 }): Promise<RecursiveManifestOutcome[]> {
@@ -923,6 +930,7 @@ export async function generateRecursiveManifests({
       excludePaths,
       hints,
       ignoreUnresolved,
+      includeTooling,
       realCwd,
       resolveSettings,
       verbose,
@@ -975,11 +983,12 @@ export function resolveEcosystemConfig(
       bin: config?.bin || resolveBuildToolBin('dotnet', dir),
       buildOpts: parseBuildToolOpts(config?.dotnetOpts ?? undefined),
       excludeConfigs: config?.excludeConfigs ?? '',
-      ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+      ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
+      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: undefined,
       skipReason: getSkipReason(ecosystem, config),
-      verbose: Boolean(config?.verbose),
+      verbose: envAsBoolean(config?.verbose),
     }
   }
   if (ecosystem === 'sbt') {
@@ -989,11 +998,12 @@ export function resolveEcosystemConfig(
       bin: bin ?? 'sbt',
       buildOpts: parseBuildToolOpts(config?.sbtOpts ?? undefined),
       excludeConfigs: config?.excludeConfigs ?? '',
-      ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+      ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
+      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
-      verbose: Boolean(config?.verbose),
+      verbose: envAsBoolean(config?.verbose),
     }
   }
   if (ecosystem === 'gradle') {
@@ -1003,11 +1013,12 @@ export function resolveEcosystemConfig(
       bin: bin ? path.resolve(dir, bin) : resolveBuildToolBin('gradle', dir),
       buildOpts: parseBuildToolOpts(config?.gradleOpts ?? undefined),
       excludeConfigs: config?.excludeConfigs ?? '',
-      ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+      ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
+      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
-      verbose: Boolean(config?.verbose),
+      verbose: envAsBoolean(config?.verbose),
     }
   }
   const config = sockJson.defaults?.manifest?.maven
@@ -1016,11 +1027,12 @@ export function resolveEcosystemConfig(
     bin: bin ?? resolveBuildToolBin('maven', dir),
     buildOpts: parseBuildToolOpts(config?.mavenOpts ?? undefined),
     excludeConfigs: config?.excludeConfigs ?? '',
-    ignoreUnresolved: Boolean(config?.ignoreUnresolved),
+    ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
     includeConfigs: config?.includeConfigs ?? '',
+    includeTooling: envAsBoolean(config?.includeTooling),
     javaHome: config?.javaHome ?? undefined,
     skipReason: getSkipReason(ecosystem, config),
-    verbose: Boolean(config?.verbose),
+    verbose: envAsBoolean(config?.verbose),
   }
 }
 

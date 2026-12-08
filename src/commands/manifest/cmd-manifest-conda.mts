@@ -12,6 +12,7 @@ import constants, {
 } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -160,7 +161,7 @@ async function run(
     verbose === undefined &&
     sockJson.defaults?.manifest?.conda?.verbose !== undefined
   ) {
-    verbose = sockJson.defaults?.manifest?.conda?.verbose
+    verbose = envAsBoolean(sockJson.defaults?.manifest?.conda?.verbose)
     logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
   } else if (verbose === undefined) {
     verbose = false

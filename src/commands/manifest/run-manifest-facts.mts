@@ -52,6 +52,10 @@ const OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION = '15.15.8'
 // timeout.
 const BUILD_TIMEOUT_MIN_COANA_VERSION = '15.15.11'
 
+// The first Coana release whose `generate-socket-facts` request takes
+// `includeTooling`.
+const INCLUDE_TOOLING_MIN_COANA_VERSION = '15.15.11'
+
 // Building the project for reachability analysis takes longer than resolving
 // its dependencies.
 export const DEFAULT_BUILD_TIMEOUT_SECONDS = 600
@@ -212,6 +216,7 @@ type SocketFactsRequest = {
     continueOnInstallErrorsFlag?: string | undefined
     flags: BuildOption[]
   }
+  includeTooling?: true | undefined
   root: BuildRoot
   tool: BuildTool | 'bazel'
 }
@@ -302,11 +307,13 @@ function logCliFailure(reason: string): { failure: ResolutionFailure } {
 }
 
 function minimumCoanaVersion(
+  request: SocketFactsRequest,
   context: SocketFactsContext,
   buildTime: RootBuildTime | undefined,
 ): string {
   return [
     SOCKET_FACTS_MIN_COANA_VERSION,
+    ...(request.includeTooling ? [INCLUDE_TOOLING_MIN_COANA_VERSION] : []),
     ...(context.disableDependencyDownloads
       ? [OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION]
       : []),
@@ -389,7 +396,7 @@ async function runGenerateSocketFacts<T>(
           started = performance.now()
         },
         coanaVersion: context.coanaVersion,
-        minimumVersion: minimumCoanaVersion(context, buildTime),
+        minimumVersion: minimumCoanaVersion(request, context, buildTime),
         // Redirect Coana's logs to stderr to keep the command's stdout
         // machine-readable.
         stdio: ['inherit', 2, 'inherit'],
@@ -429,6 +436,9 @@ export type SocketFactsRequestOptions = {
   hints?: BuildOptionHints | undefined
   ignoreUnresolved?: boolean | undefined
   includeConfigs?: string | undefined
+  // Also resolve the build's own tooling: build plugins and extensions, sbt
+  // meta-builds, MSBuild project SDKs and .NET local tools.
+  includeTooling?: boolean | undefined
   // As written: Coana expands `$VAR` references itself.
   javaHome?: string | undefined
   reachability?: ReachabilitySettings | undefined
@@ -482,6 +492,7 @@ function socketFactsRequest(
     hints = FLAG_HINTS,
     ignoreUnresolved = false,
     includeConfigs,
+    includeTooling,
     javaHome,
     reachability,
     targets,
@@ -510,6 +521,7 @@ function socketFactsRequest(
     excludeBase: path.resolve(excludeBase ?? cwd),
     ...(excludePaths?.length ? { excludePaths } : {}),
     hints: requestHints(hints, context),
+    ...(includeTooling ? { includeTooling } : {}),
     root: { dir: path.resolve(cwd), ...(entryFile ? { entryFile } : {}) },
     tool,
   }

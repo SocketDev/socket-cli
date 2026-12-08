@@ -136,4 +136,25 @@ describe('handleManifestDynamicSbomInference', () => {
       'json',
     )
   })
+
+  it.for(['ignoreUnresolved', 'includeTooling'] as const)(
+    'passes %s on to every build',
+    async option => {
+      mockGenerateRecursiveManifests.mockResolvedValue([generated])
+
+      await handleManifestDynamicSbomInference({
+        buildTimeout: undefined,
+        continueOnResolutionErrors: false,
+        cwd: '/repo',
+        excludePaths: [],
+        [option]: true,
+        outputKind: 'json',
+        verbose: false,
+      })
+
+      expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+        expect.objectContaining({ [option]: true }),
+      )
+    },
+  )
 })

@@ -1,7 +1,7 @@
 import path from 'node:path'
 
 import { convertSbtToMaven } from './convert_sbt_to_maven.mts'
-import { excludePathsFlag } from './manifest-flags.mts'
+import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import constants, { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
@@ -9,6 +9,7 @@ import { commonFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { debugFn } from '../../utils/debug.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -58,6 +59,9 @@ const config: CliCommandConfig = {
       description:
         'When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
+    includeTooling: includeToolingFlag({
+      scope: 'When generating facts',
+    }),
     out: {
       type: 'string',
       description:
@@ -170,6 +174,7 @@ async function run(
     facts,
     ignoreUnresolved,
     includeConfigs,
+    includeTooling,
     out,
     sbtOpts,
     stdout,
@@ -229,13 +234,28 @@ async function run(
   }
   if (ignoreUnresolved === undefined) {
     if (sockJson.defaults?.manifest?.sbt?.ignoreUnresolved !== undefined) {
-      ignoreUnresolved = sockJson.defaults?.manifest?.sbt?.ignoreUnresolved
+      ignoreUnresolved = envAsBoolean(
+        sockJson.defaults?.manifest?.sbt?.ignoreUnresolved,
+      )
       logger.info(
         `Using default --ignore-unresolved from ${SOCKET_JSON}:`,
         ignoreUnresolved,
       )
     } else {
       ignoreUnresolved = false
+    }
+  }
+  if (includeTooling === undefined) {
+    if (sockJson.defaults?.manifest?.sbt?.includeTooling !== undefined) {
+      includeTooling = envAsBoolean(
+        sockJson.defaults.manifest.sbt.includeTooling,
+      )
+      logger.info(
+        `Using default --include-tooling from ${SOCKET_JSON}:`,
+        includeTooling,
+      )
+    } else {
+      includeTooling = false
     }
   }
   if (
@@ -267,25 +287,27 @@ async function run(
     verbose === undefined &&
     sockJson.defaults?.manifest?.sbt?.verbose !== undefined
   ) {
-    verbose = sockJson.defaults?.manifest?.sbt?.verbose
+    verbose = envAsBoolean(sockJson.defaults?.manifest?.sbt?.verbose)
     logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
   } else if (verbose === undefined) {
     verbose = false
   }
 
-  // `--include-configs`, `--exclude-configs`, and `--ignore-unresolved` only
-  // affect facts generation; the pom path (`sbt makePom`) has no equivalent
-  // knobs. Warn rather than silently ignore an explicitly-passed flag.
+  // `--include-configs`, `--exclude-configs`, `--ignore-unresolved` and
+  // `--include-tooling` only affect facts generation; the pom path
+  // (`sbt makePom`) has no equivalent knobs. Warn rather than silently ignore
+  // an explicitly-passed flag.
   // (socket.json defaults don't trip this — only a flag actually present on the
   // command line does.)
   if (
     !facts &&
     (cli.flags['includeConfigs'] !== undefined ||
       cli.flags['excludeConfigs'] !== undefined ||
-      cli.flags['ignoreUnresolved'] !== undefined)
+      cli.flags['ignoreUnresolved'] !== undefined ||
+      cli.flags['includeTooling'] !== undefined)
   ) {
     logger.warn(
-      'The `--include-configs`, `--exclude-configs`, and `--ignore-unresolved` options only apply when generating Socket facts (not with `--pom`); ignoring them.',
+      'The `--include-configs`, `--exclude-configs`, `--ignore-unresolved`, and `--include-tooling` options only apply when generating Socket facts (not with `--pom`); ignoring them.',
     )
   }
 
@@ -359,6 +381,7 @@ async function run(
       excludePaths,
       ignoreUnresolved: Boolean(ignoreUnresolved),
       includeConfigs: String(includeConfigs || ''),
+      includeTooling: Boolean(includeTooling),
       javaHome,
       verbose: Boolean(verbose),
     })

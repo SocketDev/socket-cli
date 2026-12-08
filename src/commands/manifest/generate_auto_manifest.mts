@@ -13,6 +13,7 @@ import {
   REQUIREMENTS_TXT,
   SOCKET_JSON,
 } from '../../constants.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { logger } from '../../utils/logger.mts'
 import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
 
@@ -179,7 +180,7 @@ export async function generateAutoManifest({
       filename: condaFile,
       outputKind,
       out: sockJson.defaults?.manifest?.conda?.outfile ?? REQUIREMENTS_TXT,
-      verbose: Boolean(sockJson.defaults?.manifest?.conda?.verbose),
+      verbose: envAsBoolean(sockJson.defaults?.manifest?.conda?.verbose),
     })
     abortManifestRunIfFailed('conda', beforeExitCode)
   }
@@ -198,7 +199,7 @@ export async function generateAutoManifest({
       cwd,
       out: bazelConfig?.out ?? cwd,
       outLayout: 'flat',
-      verbose: Boolean(bazelConfig?.verbose) || verbose,
+      verbose: envAsBoolean(bazelConfig?.verbose) || verbose,
     })
 
     // Only a hard failure (zero manifests, ecosystem present) aborts the

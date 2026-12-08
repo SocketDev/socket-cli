@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { convertDotnetToFacts } from './convert-dotnet-to-facts.mts'
 import { resolveEcosystemConfig } from './generate-recursive-manifests.mts'
-import { excludePathsFlag } from './manifest-flags.mts'
+import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import constants, { SOCKET_JSON } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
@@ -56,6 +56,7 @@ const config: CliCommandConfig = {
       description:
         'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
+    includeTooling: includeToolingFlag(),
     verbose: {
       type: 'boolean',
       description: 'Print debug messages',
@@ -141,6 +142,7 @@ async function run(
     excludeConfigs?: string | undefined
     ignoreUnresolved?: boolean | undefined
     includeConfigs?: string | undefined
+    includeTooling?: boolean | undefined
     verbose?: boolean | undefined
   }
   // An empty --bin or --dotnet-opts leaves the default in place.
@@ -155,6 +157,7 @@ async function run(
     'excludeConfigs',
     'ignoreUnresolved',
     'includeConfigs',
+    'includeTooling',
     'verbose',
   ] as const) {
     const configured = defaults?.[key]
@@ -180,6 +183,8 @@ async function run(
     flags.ignoreUnresolved ?? dotnetConfig.ignoreUnresolved
   dotnetConfig.includeConfigs =
     flags.includeConfigs ?? dotnetConfig.includeConfigs
+  dotnetConfig.includeTooling =
+    flags.includeTooling ?? dotnetConfig.includeTooling
   dotnetConfig.verbose = flags.verbose ?? dotnetConfig.verbose
   const { bin, verbose } = dotnetConfig
 
