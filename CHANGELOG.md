@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - Your SBOM now covers the build's own tooling by default: build plugins, sbt meta-builds, MSBuild SDKs and .NET local tools are reported as development dependencies. Leave it out with `--skip-tooling` (`--dynamic-sbom-inference-skip-tooling` on the scan commands) or `skipTooling` in `socket.json`, which `socket manifest setup` asks about.
+- Updated the Coana CLI to v `15.15.14`.
 
 ### Removed
 - `--include-tooling`, `--dynamic-sbom-inference-include-tooling` and `includeTooling` in `socket.json`, now that tooling is on by default. The old flags fail with a pointer to the skip flag, as does a stored `includeTooling: false` until `socket manifest setup` carries it over.
