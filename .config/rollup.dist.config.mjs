@@ -41,6 +41,7 @@ import {
 const {
   CONSTANTS,
   INLINED_SOCKET_CLI_LEGACY_BUILD,
+  INLINED_SOCKET_CLI_PUBLISHED_BUILD,
   INLINED_SOCKET_CLI_SENTRY_BUILD,
   INSTRUMENT_WITH_SENTRY,
   NODE_MODULES,
@@ -138,7 +139,11 @@ async function copyExternalPackages() {
     ),
   ])
 
-  const alwaysIgnoredPatterns = ['LICENSE*', 'README*']
+  // npm and pnpm include package.json and root README, COPYING, LICENSE, and
+  // LICENCE files by default. Here we preserve vendored licenses during cleanup.
+  // https://github.com/npm/npm-packlist/blob/v11.3.2/lib/index.js#L311-L319
+  // https://github.com/pnpm/pnpm/blob/v12.28.0/pnpm/crates/fs-packlist/src/ignore_walk.rs#L482-L492
+  const alwaysIgnoredPatterns = ['LICENSE*']
 
   // Cleanup package files.
   await Promise.all(
@@ -371,6 +376,9 @@ function resetDependencies(deps) {
 
 export default async () => {
   const { configPath, distPath, rootPath, srcPath } = constants
+  // npm packaging and native SEA builds both set the published-build flag.
+  // Keep source maps for debugging ordinary dist builds.
+  const sourcemap = !constants.ENV[INLINED_SOCKET_CLI_PUBLISHED_BUILD]
   const nmPath = normalizePath(path.join(rootPath, NODE_MODULES))
   const constantsSrcPath = normalizePath(path.join(srcPath, 'constants.mts'))
   const externalSrcPath = normalizePath(path.join(srcPath, 'external'))
@@ -459,8 +467,8 @@ export default async () => {
                 return null
             }
           },
-          sourcemap: true,
-          sourcemapDebugIds: true,
+          sourcemap,
+          sourcemapDebugIds: sourcemap,
         },
       ],
       plugins: [

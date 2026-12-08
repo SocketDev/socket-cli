@@ -1,28 +1,46 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import path from 'node:path'
+
+import * as tar from 'tar'
+
+import {
+  assertPackageContents,
+  packageTarballPath,
+  platformTarballPath,
+} from '../../src/paths/package-contents.mts'
 
 const { PKG, VERSION, TARGET, RUNNER_TEMP } = process.env
 if (!PKG || !VERSION || !RUNNER_TEMP) {
   throw new Error('PKG, VERSION, and RUNNER_TEMP are required.')
 }
-const consumer = mkdtempSync(join(RUNNER_TEMP, 'socket-consumer-'))
+const tarball = packageTarballPath(
+  path.join(RUNNER_TEMP, TARGET ? 'launcher' : 'dist'),
+  PKG,
+  VERSION,
+)
+const platformTarball = TARGET
+  ? platformTarballPath(RUNNER_TEMP, VERSION, TARGET)
+  : undefined
+const tarballs = platformTarball ? [tarball, platformTarball] : [tarball]
+for (const file of tarballs) {
+  const paths: string[] = []
+  await tar.list({ file, onReadEntry: entry => paths.push(entry.path) })
+  assertPackageContents(paths)
+}
+
+const consumer = mkdtempSync(path.join(RUNNER_TEMP, 'socket-consumer-'))
 try {
   writeFileSync(
-    join(consumer, 'package.json'),
+    path.join(consumer, 'package.json'),
     JSON.stringify({ name: 'socket-cli-smoke', private: true }),
   )
-  if (TARGET) {
+  if (platformTarball) {
     writeFileSync(
-      join(consumer, 'pnpm-workspace.yaml'),
-      `overrides:\n  "@socketsecurity/socket-cli-${TARGET}@${VERSION}": "file:../platform/socketsecurity-socket-cli-${TARGET}-${VERSION}.tgz"\n`,
+      path.join(consumer, 'pnpm-workspace.yaml'),
+      `overrides:\n  "@socketsecurity/socket-cli-${TARGET}@${VERSION}": "file:../platform/${path.basename(platformTarball)}"\n`,
     )
   }
-  const tarball = join(
-    RUNNER_TEMP,
-    TARGET ? 'launcher' : 'dist',
-    PKG.replace(/^@/u, '').replace('/', '-') + '-' + VERSION + '.tgz',
-  )
   // Git Bash runs both the Unix shims and the pnpm-generated Windows shell shims.
   execFileSync(
     'bash',
@@ -36,7 +54,7 @@ try {
     { cwd: consumer, stdio: 'inherit' },
   )
   const manifest = JSON.parse(
-    readFileSync(join(consumer, 'node_modules', PKG, 'package.json'), 'utf8'),
+    readFileSync(path.join(consumer, 'node_modules', PKG, 'package.json'), 'utf8'),
   )
   const main = PKG.split('/').pop()!
   if (

@@ -8,6 +8,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 
+import { assertPackageContents, isReadme } from '../paths/package-contents.mts'
 import { errorMessage } from '../utils/errors.mts'
 import { quotePowerShell } from '../utils/quote-powershell.mts'
 import { acquireBuildLock } from './build/lock.mts'
@@ -596,6 +597,7 @@ export async function stageCdxgenApi(
     )
   }
   await fs.cp(dataDirectory, path.join(payloadRoot, 'data'), {
+    filter: filename => !isReadme(path.basename(filename)),
     recursive: true,
   })
   await fs.copyFile(packagePath, path.join(payloadRoot, 'package.json'))
@@ -1226,6 +1228,12 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     // Native tools belong in the archive too, then are read from the VFS and
     // materialized only at invocation time.
     const archivePaths = seaArchivePaths(rootFiles)
+    const stagedPaths = await fs.readdir(stage, { recursive: true })
+    assertPackageContents(
+      stagedPaths
+        .map(filename => filename.split(path.sep).join('/'))
+        .filter(filename => archivePaths.includes(filename.split('/')[0]!)),
+    )
     if ((mainOptions.archiveOutput ?? process.platform) === 'win32') {
       // Windows PowerShell's Compress-Archive may emit backslashes in ZIP
       // entry names. Node's VFS resolves POSIX paths such as dist/cli.js.
