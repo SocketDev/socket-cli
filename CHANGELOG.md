@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.21.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.21.0) - 2026-12-08
 
 ### Added
 - See the build's own tooling in your SBOM: with `includeTooling` in `socket.json`, which `socket manifest setup` now asks about, build plugins and extensions, sbt meta-builds, MSBuild project SDKs and .NET local tools are reported as development dependencies. Set it for one run with `--include-tooling` on `socket manifest gradle`, `kotlin`, `scala`, `maven`, `dotnet` and `dynamic-sbom-inference`, or `--dynamic-sbom-inference-include-tooling` on `socket scan create`, `socket scan reach` and `socket fix`. Tooling that cannot be resolved fails the build unless unresolved dependencies are ignored. Needs Coana 15.15.11 or newer.
