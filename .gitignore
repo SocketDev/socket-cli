@@ -11,6 +11,9 @@
 !/.github/
 !/.github/actions/
 !/.github/actions/cache-downloads/
+!/.github/actions/cache-pnpm-store/
+!/.github/actions/cache-pnpm-store/action.yml
+!/.github/actions/cache-pnpm-store/index.mjs
 !/.github/actions/upload-artifact/
 !/.github/scripts/
 !/.github/workflows/
@@ -301,6 +304,9 @@
 !/scripts/babel/transform-url-parse-plugin.js
 !/scripts/check-commit-pii.js
 !/scripts/check.mts
+!/scripts/ci/cache-pnpm-store/
+!/scripts/ci/cache-pnpm-store/index.mjs
+!/scripts/ci/cache-pnpm-store/package.json
 !/scripts/ci/check-actions.mts
 !/scripts/ci/check-bin-eol.sh
 !/scripts/setup/node.mts
@@ -1003,3 +1009,5 @@
 /test/fixtures/commands/manifest/dynamic-sbom-inference/**/.gradle/
 /test/fixtures/commands/manifest/dynamic-sbom-inference/**/build/
 /test/fixtures/commands/manifest/dynamic-sbom-inference/**/target/
+!/test/unit/scripts/ci/cache-pnpm-store/
+!/test/unit/scripts/ci/cache-pnpm-store/index.test.mts

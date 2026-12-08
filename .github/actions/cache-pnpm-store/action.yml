@@ -1,0 +1,18 @@
+name: Cache pnpm package downloads
+description: Reuse package contents and their index across clean installs
+inputs:
+  store:
+    description: Versioned directory reported by pnpm store path
+    required: true
+  key:
+    description: Exact package store cache key
+    required: true
+  mode:
+    description: Restore or save the package store
+    required: true
+outputs:
+  cache-hit:
+    description: Whether the exact key was restored
+runs:
+  using: node24
+  main: index.mjs

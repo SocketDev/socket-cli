@@ -648,6 +648,12 @@ importers:
         specifier: 4.1.8
         version: 4.1.8
 
+  scripts/ci/cache-pnpm-store:
+    dependencies:
+      '@actions/cache':
+        specifier: 6.3.0
+        version: 6.3.0(supports-color@7.2.0)
+
   scripts/test/tools/pnpm10:
     devDependencies:
       pnpm:
