@@ -1,4 +1,5 @@
 packages:
+  - scripts/ci/cache-pnpm-store
   - 'scripts/test/tools/pnpm*'
 allowBuilds:
   '@appthreat/sqlite3': true
