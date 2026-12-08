@@ -339,7 +339,13 @@ describe('setup wizards', () => {
         tool,
       },
       { includeTooling: null, setup, shown: '', skipTooling: undefined, tool },
-      { includeTooling: true, setup, shown: '', skipTooling: undefined, tool },
+      {
+        includeTooling: true,
+        setup,
+        shown: 'no',
+        skipTooling: undefined,
+        tool,
+      },
       { includeTooling: false, setup, shown: 'no', skipTooling: false, tool },
     ]),
   )(
@@ -481,6 +487,27 @@ describe('setupGradle/setupMaven/setupSbt', () => {
       messages.some(message => message.includes('--include-configs')),
     ).toBe(false)
   })
+
+  it.for([
+    ['gradle', setupGradle],
+    ['sbt', setupSbt],
+  ] as const)(
+    '%s in pom mode replaces includeTooling without asking',
+    async ({ 1: setup }) => {
+      const { messages } = answerPrompts()
+      const config: Record<string, unknown> = {
+        facts: false,
+        includeTooling: false,
+      }
+
+      await setup(config)
+
+      expect(config['facts']).toBe(false)
+      expect(config).not.toHaveProperty('includeTooling')
+      expect(config['skipTooling']).toBe(true)
+      expect(messages.some(m => m.includes('--skip-tooling'))).toBe(false)
+    },
+  )
 
   it('skips the facts/pom question entirely when factsOnly is set, going straight to facts-only options', async () => {
     const { messages } = answerPrompts()

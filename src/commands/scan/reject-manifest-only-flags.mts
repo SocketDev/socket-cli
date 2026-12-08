@@ -8,6 +8,8 @@ import {
   MANIFEST_BUILD_TIMEOUT_KEY,
 } from './reachability-flags.mts'
 
+import type { MeowFlags } from '../../flags.mts'
+
 // Options `socket manifest dynamic-sbom-inference` and the scan commands both
 // take, under different flags.
 const RENAMED_FLAGS: ReadonlyArray<{
@@ -73,17 +75,19 @@ export function rejectManifestOnlyFlags(
   }
 }
 
-// The scan commands' spellings, which `socket manifest dynamic-sbom-inference`
-// would otherwise ignore.
+// The scan commands' spellings of the flags a `socket manifest` command
+// declares. It does not declare them, so each would take the next argument,
+// which can be the build directory, as its value.
 export function rejectScanOnlyFlags(
   flags: Record<string, unknown>,
   command: string,
+  declared: MeowFlags,
 ): void {
   rejectIncludeToolingFlags(flags, 'skipTooling')
   const parts: string[] = []
   for (const { boolean = false, manifest, scan } of RENAMED_FLAGS) {
     const value = flags[scan]
-    if (value !== undefined) {
+    if (value !== undefined && Object.hasOwn(declared, manifest)) {
       parts.push(
         `\`${command}\` takes ${flagFor(manifest, value, boolean)} in place of --${camelToKebab(scan)}.`,
       )

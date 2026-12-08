@@ -409,12 +409,6 @@ export function reachabilityFieldsOf(
   return REACHABILITY_FIELDS_BY_TOOL[tool]
 }
 
-// `includeTooling` is a boolean as `envAsBoolean` reads one: any value set
-// that does not read as on opts out.
-export function isIncludeToolingOptOut(value: unknown): boolean {
-  return value !== undefined && value !== null && !envAsBoolean(value)
-}
-
 // Only `skipTooling` opts out of tooling: a stored `includeTooling` opt-out
 // must not silently turn into tooling.
 export function rejectIncludeToolingOptOut(
@@ -424,7 +418,7 @@ export function rejectIncludeToolingOptOut(
 ): void {
   if (
     isRecord(section) &&
-    isIncludeToolingOptOut(section['includeTooling']) &&
+    skipToolingOf(section['includeTooling']) &&
     section['skipTooling'] === undefined
   ) {
     throw new InputError(
@@ -447,6 +441,14 @@ export function rejectRootIncludeToolingOptOut(
       MANIFEST_SETUP_COMMAND,
     )
   }
+}
+
+// The `skipTooling` a stored `includeTooling` states, unset where it is:
+// `includeTooling` is a boolean as `envAsBoolean` reads one.
+export function skipToolingOf(includeTooling: unknown): boolean | undefined {
+  return includeTooling === undefined || includeTooling === null
+    ? undefined
+    : !envAsBoolean(includeTooling)
 }
 
 export function socketJsonPath(dir: string): string {

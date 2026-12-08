@@ -575,6 +575,15 @@ async function walkTool(
       }
       continue
     }
+    // Only a build that generates facts resolves tooling: one skipped, or
+    // built by another, does not.
+    if (ctx.skipTooling === undefined) {
+      rejectIncludeToolingOptOut(
+        resolvedFor(next).sockJson.defaults?.manifest?.[ecosystem],
+        `The socket.json settings of ${buildRootPath(next.root)}`,
+        DSI_SETUP_COMMAND,
+      )
+    }
     // eslint-disable-next-line no-await-in-loop
     const run = await runCandidate(ctx, next, optionsFor(next))
     if ('failure' in run) {
@@ -917,16 +926,7 @@ export async function generateRecursiveManifests({
   // Invalid settings fail the scan before any build runs.
   for (const { 0: tool, 1: roots } of candidatesByTool) {
     for (const root of roots) {
-      const settings = resolveSettings(tool, root)
-      reachabilityOf(context, tool, settings)
-      const section = settings.sockJson.defaults?.manifest?.[tool]
-      if (skipTooling === undefined && !getSkipReason(tool, section)) {
-        rejectIncludeToolingOptOut(
-          section,
-          `The socket.json settings of ${buildRootPath(root)}`,
-          DSI_SETUP_COMMAND,
-        )
-      }
+      reachabilityOf(context, tool, resolveSettings(tool, root))
     }
   }
   // A failure another build excuses, or the run goes on past, leaves the exit

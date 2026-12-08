@@ -4,9 +4,9 @@ import { isDeepStrictEqual } from 'node:util'
 
 import {
   DOTNET_RUNTIME_VERSION_FORMAT,
-  isIncludeToolingOptOut,
   parseReachability,
   reachabilityFieldsOf,
+  skipToolingOf,
 } from './build-root-config.mts'
 import { detectManifestActions } from './detect-manifest-actions.mts'
 import { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
@@ -439,6 +439,8 @@ export async function setupGradle(
     if (!factsOptions.ok || factsOptions.data.canceled) {
       return factsOptions
     }
+  } else {
+    carryOverIncludeTooling(config)
   }
 
   if (applyYesNo(config, 'verbose', await askForVerboseFlag(config.verbose))) {
@@ -529,6 +531,7 @@ export async function setupSbt(
   // only apply when pom generation (--pom) is explicitly selected; otherwise
   // ask the facts-only options.
   if (!factsOnly && config.facts === false) {
+    carryOverIncludeTooling(config)
     const stdout = await askForStdout(config.stdout)
     if (stdout === undefined) {
       return canceledByUser()
@@ -993,23 +996,32 @@ async function setupFactsOptions(
     return canceledByUser()
   }
 
-  // A stored `includeTooling` opt-out carries over to `skipTooling`.
-  const { includeTooling } = config
-  delete config.includeTooling
+  carryOverIncludeTooling(config)
   if (
     applyYesNo(
       config,
       'skipTooling',
-      await askForSkipToolingFlag(
-        config.skipTooling ??
-          (isIncludeToolingOptOut(includeTooling) ? true : undefined),
-      ),
+      await askForSkipToolingFlag(config.skipTooling),
     )
   ) {
     return canceledByUser()
   }
 
   return notCanceled()
+}
+
+// A stored `includeTooling` carries over to `skipTooling`, an opt-in too: it
+// may override an inherited opt-out. Pom mode carries it over as well, for
+// when `--facts` generates facts after all.
+function carryOverIncludeTooling(config: {
+  includeTooling?: unknown
+  skipTooling?: boolean | undefined
+}): void {
+  const skipTooling = config.skipTooling ?? skipToolingOf(config.includeTooling)
+  delete config.includeTooling
+  if (skipTooling !== undefined) {
+    config.skipTooling = skipTooling
+  }
 }
 
 function canceledByUser(): CResult<{ canceled: boolean }> {

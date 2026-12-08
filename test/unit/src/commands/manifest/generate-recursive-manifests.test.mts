@@ -1440,46 +1440,66 @@ describe('generateRecursiveManifests', () => {
     },
   )
 
-  it('fails before any build runs on a stored includeTooling opt-out', async () => {
+  it('fails before running a build with a stored includeTooling opt-out', async () => {
     mockCascade(dir =>
       dir === dualMarkerDir
         ? { defaults: { manifest: { maven: { includeTooling: false } } } }
         : {},
     )
+    mockFacts(async ({ cwd }) => ({
+      factsPath: path.join(cwd, '.socket.facts.json'),
+      projects: [],
+    }))
 
     await expect(
       generateRecursiveManifests({ cwd: monorepo, verbose: false }),
     ).rejects.toThrow(
-      '`socket manifest setup --dynamic-sbom-inference` to keep leaving it out.',
+      `The socket.json settings of ${path.join(dualMarkerDir, 'pom.xml')}: \`includeTooling: false\` is no longer read`,
     )
-    expect(generateManifestFacts).not.toHaveBeenCalled()
+    expect(
+      vi
+        .mocked(generateManifestFacts)
+        .mock.calls.map(({ 0: o }) => `${o.ecosystem}:${relOf(o.cwd)}`),
+    ).not.toContain('maven:dual-marker-dir')
   })
 
   it.for([
     {
+      dir: dualMarkerDir,
       maven: { includeTooling: false, skipTooling: true },
       name: 'a skipTooling setting',
       skipTooling: undefined,
     },
     {
+      dir: dualMarkerDir,
       maven: { includeTooling: false },
       name: '--skip-tooling',
       skipTooling: false,
     },
     {
+      dir: dualMarkerDir,
       maven: { disabled: true, includeTooling: false },
       name: 'skipping the build',
       skipTooling: undefined,
     },
+    {
+      dir: path.join(reactor, 'moduleA'),
+      maven: { includeTooling: false },
+      name: 'the reactor building the module',
+      skipTooling: undefined,
+    },
   ])(
     'passes a stored includeTooling opt-out that $name decides',
-    async ({ maven, skipTooling }) => {
+    async ({ dir: optOutDir, maven, skipTooling }) => {
       mockCascade(dir =>
-        dir === dualMarkerDir ? { defaults: { manifest: { maven } } } : {},
+        dir === optOutDir ? { defaults: { manifest: { maven } } } : {},
       )
-      mockFacts(async ({ cwd }) => ({
+      mockFacts(async ({ cwd, ecosystem }) => ({
         factsPath: path.join(cwd, '.socket.facts.json'),
-        projects: [],
+        projects:
+          cwd === reactor && ecosystem === 'maven'
+            ? [mavenProject(cwd, 'moduleA'), mavenProject(cwd, 'moduleB')]
+            : [],
       }))
 
       await expect(
@@ -2077,6 +2097,10 @@ describe('generateRecursiveManifests', () => {
             defaults: {
               manifest: { builds: { 'settings.gradle': { disabled: true } } },
             },
+          },
+          // Settings of a build skipped with sub are never read.
+          [path.join(sub, 'a')]: {
+            defaults: { manifest: { gradle: { includeTooling: false } } },
           },
         })
         vi.mocked(listBuildProjects).mockResolvedValue(

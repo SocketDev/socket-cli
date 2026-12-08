@@ -94,7 +94,11 @@ async function run(
     },
     {
       checkFlags: flags =>
-        rejectScanOnlyFlags(flags, `${parentName} ${config.commandName}`),
+        rejectScanOnlyFlags(
+          flags,
+          `${parentName} ${config.commandName}`,
+          config.flags,
+        ),
     },
   )
 

@@ -2,11 +2,7 @@ import path from 'node:path'
 
 import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertGradleToMaven } from './convert_gradle_to_maven.mts'
-import {
-  excludePathsFlag,
-  rejectIncludeToolingFlags,
-  skipToolingFlag,
-} from './manifest-flags.mts'
+import { excludePathsFlag, skipToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
@@ -22,6 +18,7 @@ import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagListOutput } from '../../utils/output-formatting.mts'
 import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
 import { assertValidExcludePaths } from '../scan/exclude-paths.mts'
+import { rejectScanOnlyFlags } from '../scan/reject-manifest-only-flags.mts'
 
 import type {
   CliCommandConfig,
@@ -134,7 +131,14 @@ async function run(
       importMeta,
       parentName,
     },
-    { checkFlags: rejectIncludeToolingFlags },
+    {
+      checkFlags: flags =>
+        rejectScanOnlyFlags(
+          flags,
+          `${parentName} ${config.commandName}`,
+          config.flags,
+        ),
+    },
   )
 
   const { json = false, markdown = false } = cli.flags

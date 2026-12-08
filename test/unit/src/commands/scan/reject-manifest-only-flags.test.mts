@@ -24,6 +24,13 @@ const MANIFEST_FLAGS: MeowFlags = {
   skipTooling: { type: 'boolean', description: '' },
 }
 
+// As `socket manifest gradle` and the other single-build commands declare them.
+const DIRECT_MANIFEST_FLAGS: MeowFlags = {
+  ...JSON_FLAG,
+  ignoreUnresolved: { type: 'boolean', description: '' },
+  skipTooling: { type: 'boolean', description: '' },
+}
+
 function parse(argv: string[], flags = JSON_FLAG) {
   return meowOrExit({
     argv: [...argv, '--json', '.'],
@@ -145,7 +152,12 @@ describe('the removed --include-tooling flags', () => {
         reject: rejectManifestOnlyFlags,
         skipFlag: '--dynamic-sbom-inference-skip-tooling',
       },
-      { argv, reject: rejectScanOnlyFlags, skipFlag: '--skip-tooling' },
+      {
+        argv,
+        reject: (flags: Record<string, unknown>, command: string) =>
+          rejectScanOnlyFlags(flags, command, MANIFEST_FLAGS),
+        skipFlag: '--skip-tooling',
+      },
     ]),
   )('rejects $argv, pointing at $skipFlag', ({ argv, reject, skipFlag }) => {
     expect(() => reject(parse(argv), 'socket scan create')).toThrow(
@@ -167,6 +179,7 @@ describe('rejectScanOnlyFlags', () => {
           skipTooling: true,
         },
         command,
+        MANIFEST_FLAGS,
       ),
     ).not.toThrow()
   })
@@ -202,7 +215,43 @@ describe('rejectScanOnlyFlags', () => {
     },
   ])('rejects $argv', ({ argv, error }) => {
     expect(() =>
-      rejectScanOnlyFlags(parse(argv, MANIFEST_FLAGS), command),
+      rejectScanOnlyFlags(parse(argv, MANIFEST_FLAGS), command, MANIFEST_FLAGS),
     ).toThrow(error)
+  })
+
+  describe('on a command declaring only some of the flags', () => {
+    const gradle = 'socket manifest gradle'
+
+    it.for([
+      {
+        argv: ['--dynamic-sbom-inference-ignore-unresolved', 'subproject'],
+        error: `\`${gradle}\` takes --ignore-unresolved in place of --dynamic-sbom-inference-ignore-unresolved.`,
+      },
+      {
+        argv: ['--dynamic-sbom-inference-skip-tooling', 'subproject'],
+        error: `\`${gradle}\` takes --skip-tooling in place of --dynamic-sbom-inference-skip-tooling.`,
+      },
+    ])('rejects $argv before it takes the directory', ({ argv, error }) => {
+      expect(() =>
+        rejectScanOnlyFlags(
+          parse(argv, DIRECT_MANIFEST_FLAGS),
+          gradle,
+          DIRECT_MANIFEST_FLAGS,
+        ),
+      ).toThrow(error)
+    })
+
+    it('leaves alone the spelling of a flag it does not declare', () => {
+      expect(() =>
+        rejectScanOnlyFlags(
+          parse(
+            ['--dynamic-sbom-inference-build-timeout=0'],
+            DIRECT_MANIFEST_FLAGS,
+          ),
+          gradle,
+          DIRECT_MANIFEST_FLAGS,
+        ),
+      ).not.toThrow()
+    })
   })
 })

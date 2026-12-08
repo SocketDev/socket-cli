@@ -113,4 +113,24 @@ describe('socket manifest gradle', async () => {
       expect(code, '--facts --dry-run should exit with code 0').toBe(0)
     },
   )
+
+  cmdit(
+    [
+      'manifest',
+      'gradle',
+      '--dynamic-sbom-inference-skip-tooling',
+      'subproject',
+      FLAG_DRY_RUN,
+      FLAG_CONFIG,
+      '{}',
+    ],
+    'should reject the scan spelling of --skip-tooling before it takes the directory',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(stderr).toContain(
+        '`socket manifest gradle` takes --skip-tooling in place of --dynamic-sbom-inference-skip-tooling.',
+      )
+      expect(code).not.toBe(0)
+    },
+  )
 })

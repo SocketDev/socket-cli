@@ -3,11 +3,7 @@ import path from 'node:path'
 import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertDotnetToFacts } from './convert-dotnet-to-facts.mts'
 import { resolveEcosystemConfig } from './generate-recursive-manifests.mts'
-import {
-  excludePathsFlag,
-  rejectIncludeToolingFlags,
-  skipToolingFlag,
-} from './manifest-flags.mts'
+import { excludePathsFlag, skipToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import constants, { SOCKET_JSON } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
@@ -22,6 +18,7 @@ import { getFlagListOutput } from '../../utils/output-formatting.mts'
 import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
 import { camelToKebab } from '../../utils/strings.mts'
 import { assertValidExcludePaths } from '../scan/exclude-paths.mts'
+import { rejectScanOnlyFlags } from '../scan/reject-manifest-only-flags.mts'
 
 import type {
   CliCommandConfig,
@@ -114,7 +111,14 @@ async function run(
       importMeta,
       parentName,
     },
-    { checkFlags: rejectIncludeToolingFlags },
+    {
+      checkFlags: flags =>
+        rejectScanOnlyFlags(
+          flags,
+          `${parentName} ${config.commandName}`,
+          config.flags,
+        ),
+    },
   )
 
   const { json = false, markdown = false } = cli.flags
