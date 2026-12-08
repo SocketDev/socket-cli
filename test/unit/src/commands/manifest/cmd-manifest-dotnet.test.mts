@@ -28,7 +28,7 @@ describe('socket manifest dotnet', async () => {
             --exclude-paths     List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (\`--cwd\` if set): \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.
             --ignore-unresolved  Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)
             --include-configs   Comma-separated glob patterns matched against target frameworks (case-sensitive; \`*\`, \`?\`, and \`[...]\` wildcards). Only target frameworks matching at least one pattern are read, e.g. \`net8.0\`. A runtime-specific target (\`net8.0/win-x64\`) also matches its framework. Default: every target framework
-            --include-tooling   Also resolve the build's own tooling, such as build plugins or SDKs, and report it as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
+            --skip-tooling      Leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
             --verbose           Print debug messages
 
           Emits a \`<file>.socket.facts.json\` per solution or project describing its

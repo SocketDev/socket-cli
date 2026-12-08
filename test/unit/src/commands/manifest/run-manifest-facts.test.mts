@@ -187,6 +187,7 @@ describe('runManifestFacts', () => {
         setupCommand: 'socket manifest setup',
         socketJson: 'socket.json',
       },
+      includeTooling: true,
       root: { dir: cwd, entryFile: 'pom.xml' },
       tool: 'maven',
     })
@@ -216,17 +217,19 @@ describe('runManifestFacts', () => {
   })
 
   it.for([
-    { includeTooling: true, minimumVersion: '15.15.11', sent: true },
-    { includeTooling: false, minimumVersion: '15.15.4', sent: undefined },
-    { includeTooling: undefined, minimumVersion: '15.15.4', sent: undefined },
+    { runs: '15.15.11', sent: true, skipTooling: undefined },
+    { runs: '15.15.11', sent: true, skipTooling: false },
+    { runs: '15.15.11', sent: undefined, skipTooling: true },
+    { runs: '15.15.10', sent: undefined, skipTooling: undefined },
   ])(
-    'sends includeTooling $sent for $includeTooling, on Coana $minimumVersion or later',
-    async ({ includeTooling, minimumVersion, sent }) => {
+    'sends includeTooling $sent for skipTooling $skipTooling to Coana $runs',
+    async ({ runs, sent, skipTooling }) => {
+      coana = coanaRelease(runs)
       coanaAnswers({ status: 'empty' })
-      await runManifestFacts({ ...baseArgs, cwd, includeTooling })
+      await runManifestFacts({ ...baseArgs, cwd, skipTooling })
       expect(calls[0]!.request.includeTooling).toBe(sent)
       expect(vi.mocked(spawnCoana).mock.calls[0]![2]?.minimumVersion).toBe(
-        minimumVersion,
+        '15.15.4',
       )
     },
   )
@@ -623,6 +626,7 @@ describe('listDotnetSolutionMembers', () => {
         setupCommand: 'socket manifest setup',
         socketJson: 'socket.json',
       },
+      includeTooling: true,
       root: { dir: cwd, entryFile: 'All.sln' },
       tool: 'dotnet',
     })

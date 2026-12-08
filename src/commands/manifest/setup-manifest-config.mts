@@ -6,6 +6,7 @@ import {
   DOTNET_RUNTIME_VERSION_FORMAT,
   parseReachability,
   reachabilityFieldsOf,
+  skipToolingOf,
 } from './build-root-config.mts'
 import { detectManifestActions } from './detect-manifest-actions.mts'
 import { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
@@ -430,7 +431,7 @@ export async function setupGradle(
     }
   }
 
-  // The config filters, --ignore-unresolved and --include-tooling only apply to
+  // The config filters, --ignore-unresolved and --skip-tooling only apply to
   // facts generation (the default); skip them when pom generation (--pom) is
   // selected.
   if (factsOnly || config.facts !== false) {
@@ -438,6 +439,8 @@ export async function setupGradle(
     if (!factsOptions.ok || factsOptions.data.canceled) {
       return factsOptions
     }
+  } else {
+    carryOverIncludeTooling(config)
   }
 
   if (applyYesNo(config, 'verbose', await askForVerboseFlag(config.verbose))) {
@@ -528,6 +531,7 @@ export async function setupSbt(
   // only apply when pom generation (--pom) is explicitly selected; otherwise
   // ask the facts-only options.
   if (!factsOnly && config.facts === false) {
+    carryOverIncludeTooling(config)
     const stdout = await askForStdout(config.stdout)
     if (stdout === undefined) {
       return canceledByUser()
@@ -780,23 +784,23 @@ async function askForIgnoreUnresolvedFlag(
   })
 }
 
-async function askForIncludeToolingFlag(
+async function askForSkipToolingFlag(
   current: boolean | undefined,
 ): Promise<string | undefined> {
   return await select({
     message:
-      "(--include-tooling) Also report the build's own tooling, such as build plugins or SDKs, as development dependencies?",
+      "(--skip-tooling) Leave out the build's own tooling, such as build plugins or SDKs, which is otherwise reported as development dependencies?",
     choices: [
       {
         name: 'no',
         value: 'no',
-        description: "Resolve only the project's dependencies",
+        description:
+          'Also resolve the build tooling; tooling that cannot be resolved counts as an unresolved dependency',
       },
       {
         name: 'yes',
         value: 'yes',
-        description:
-          'Also resolve the build tooling; tooling that cannot be resolved counts as an unresolved dependency',
+        description: "Resolve only the project's dependencies",
       },
       {
         name: '(leave default)',
@@ -941,14 +945,16 @@ export async function setupReachability(
 }
 
 // Prompts for the facts-only options every facts generator shares: the config
-// include/exclude filters, --ignore-unresolved and --include-tooling. Mutates
+// include/exclude filters, --ignore-unresolved and --skip-tooling. Mutates
 // `config` in place.
 async function setupFactsOptions(
   config: {
     excludeConfigs?: string | undefined | null
     ignoreUnresolved?: boolean | undefined
     includeConfigs?: string | undefined | null
-    includeTooling?: boolean | undefined
+    // Replaced by `skipTooling`.
+    includeTooling?: unknown
+    skipTooling?: boolean | undefined
   },
   configNoun = 'config-name',
 ): Promise<CResult<{ canceled: boolean }>> {
@@ -990,17 +996,32 @@ async function setupFactsOptions(
     return canceledByUser()
   }
 
+  carryOverIncludeTooling(config)
   if (
     applyYesNo(
       config,
-      'includeTooling',
-      await askForIncludeToolingFlag(config.includeTooling),
+      'skipTooling',
+      await askForSkipToolingFlag(config.skipTooling),
     )
   ) {
     return canceledByUser()
   }
 
   return notCanceled()
+}
+
+// A stored `includeTooling` carries over to `skipTooling`, an opt-in too: it
+// may override an inherited opt-out. Pom mode carries it over as well, for
+// when `--facts` generates facts after all.
+function carryOverIncludeTooling(config: {
+  includeTooling?: unknown
+  skipTooling?: boolean | undefined
+}): void {
+  const skipTooling = config.skipTooling ?? skipToolingOf(config.includeTooling)
+  delete config.includeTooling
+  if (skipTooling !== undefined) {
+    config.skipTooling = skipTooling
+  }
 }
 
 function canceledByUser(): CResult<{ canceled: boolean }> {

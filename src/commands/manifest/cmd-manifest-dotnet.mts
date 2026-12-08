@@ -1,8 +1,9 @@
 import path from 'node:path'
 
+import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertDotnetToFacts } from './convert-dotnet-to-facts.mts'
 import { resolveEcosystemConfig } from './generate-recursive-manifests.mts'
-import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
+import { excludePathsFlag, skipToolingFlag } from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import constants, { SOCKET_JSON } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
@@ -17,6 +18,7 @@ import { getFlagListOutput } from '../../utils/output-formatting.mts'
 import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
 import { camelToKebab } from '../../utils/strings.mts'
 import { assertValidExcludePaths } from '../scan/exclude-paths.mts'
+import { rejectScanOnlyFlags } from '../scan/reject-manifest-only-flags.mts'
 
 import type {
   CliCommandConfig,
@@ -56,7 +58,7 @@ const config: CliCommandConfig = {
       description:
         'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
-    includeTooling: includeToolingFlag(),
+    skipTooling: skipToolingFlag(),
     verbose: {
       type: 'boolean',
       description: 'Print debug messages',
@@ -102,12 +104,22 @@ async function run(
   importMeta: ImportMeta,
   { parentName }: CliCommandContext,
 ): Promise<void> {
-  const cli = meowOrExit({
-    argv,
-    config,
-    importMeta,
-    parentName,
-  })
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      importMeta,
+      parentName,
+    },
+    {
+      checkFlags: flags =>
+        rejectScanOnlyFlags(
+          flags,
+          `${parentName} ${config.commandName}`,
+          config.flags,
+        ),
+    },
+  )
 
   const { json = false, markdown = false } = cli.flags
 
@@ -142,7 +154,7 @@ async function run(
     excludeConfigs?: string | undefined
     ignoreUnresolved?: boolean | undefined
     includeConfigs?: string | undefined
-    includeTooling?: boolean | undefined
+    skipTooling?: boolean | undefined
     verbose?: boolean | undefined
   }
   // An empty --bin or --dotnet-opts leaves the default in place.
@@ -157,7 +169,7 @@ async function run(
     'excludeConfigs',
     'ignoreUnresolved',
     'includeConfigs',
-    'includeTooling',
+    'skipTooling',
     'verbose',
   ] as const) {
     const configured = defaults?.[key]
@@ -183,8 +195,7 @@ async function run(
     flags.ignoreUnresolved ?? dotnetConfig.ignoreUnresolved
   dotnetConfig.includeConfigs =
     flags.includeConfigs ?? dotnetConfig.includeConfigs
-  dotnetConfig.includeTooling =
-    flags.includeTooling ?? dotnetConfig.includeTooling
+  dotnetConfig.skipTooling = flags.skipTooling ?? dotnetConfig.skipTooling
   dotnetConfig.verbose = flags.verbose ?? dotnetConfig.verbose
   const { bin, verbose } = dotnetConfig
 
@@ -209,6 +220,7 @@ async function run(
   const excludePaths = cmdFlagValueToArray(cli.flags['excludePaths'])
   assertValidExcludePaths(excludePaths)
 
+  rejectRootIncludeToolingOptOut(sockJson, 'dotnet', cli.flags['skipTooling'])
   await convertDotnetToFacts({
     config: dotnetConfig,
     cwd,

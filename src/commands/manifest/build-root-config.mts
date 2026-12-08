@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import { isBuildFile } from './discover-manifest-roots.mts'
+import { MANIFEST_SETUP_COMMAND } from './run-manifest-facts.mts'
 import {
   BUILD_FILES,
   BUILD_TOOLS,
@@ -9,6 +10,7 @@ import {
 } from './scripts/build-tool.mts'
 import { SOCKET_JSON } from '../../constants.mts'
 import { joinAnd, joinOr } from '../../utils/arrays.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { InputError } from '../../utils/errors.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
 import { logger } from '../../utils/logger.mts'
@@ -405,6 +407,48 @@ export function reachabilityFieldsOf(
   tool: BuildTool,
 ): readonly ReachabilityField[] {
   return REACHABILITY_FIELDS_BY_TOOL[tool]
+}
+
+// Only `skipTooling` opts out of tooling: a stored `includeTooling` opt-out
+// must not silently turn into tooling.
+export function rejectIncludeToolingOptOut(
+  section: unknown,
+  settings: string,
+  setupCommand: string,
+): void {
+  if (
+    isRecord(section) &&
+    skipToolingOf(section['includeTooling']) &&
+    section['skipTooling'] === undefined
+  ) {
+    throw new InputError(
+      `${settings}: \`includeTooling: ${JSON.stringify(section['includeTooling'])}\` is no longer read, since the build's own tooling is now resolved by default. Run \`${setupCommand}\` to keep leaving it out.`,
+    )
+  }
+}
+
+// The scan root's socket.json, as the single-build commands and auto-manifest
+// read it. A flag given decides on its own.
+export function rejectRootIncludeToolingOptOut(
+  sockJson: SocketJson,
+  tool: BuildTool,
+  flag?: unknown,
+): void {
+  if (flag === undefined) {
+    rejectIncludeToolingOptOut(
+      sockJson.defaults?.manifest?.[tool],
+      `defaults.manifest.${tool} in ${SOCKET_JSON}`,
+      MANIFEST_SETUP_COMMAND,
+    )
+  }
+}
+
+// The `skipTooling` a stored `includeTooling` states, unset where it is:
+// `includeTooling` is a boolean as `envAsBoolean` reads one.
+export function skipToolingOf(includeTooling: unknown): boolean | undefined {
+  return includeTooling === undefined || includeTooling === null
+    ? undefined
+    : !envAsBoolean(includeTooling)
 }
 
 export function socketJsonPath(dir: string): string {

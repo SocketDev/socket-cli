@@ -98,6 +98,8 @@ export const CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION = '15.15.13'
 export const DSI_SETUP_COMMAND =
   'socket manifest setup --dynamic-sbom-inference'
 
+export const MANIFEST_SETUP_COMMAND = 'socket manifest setup'
+
 export const EXCLUDE_PATHS_FLAG = '--exclude-paths'
 
 const REACH_CONTINUE_ON_INSTALL_ERRORS_FLAG =
@@ -112,7 +114,7 @@ export const EXCLUDE_PATHS_HINTS: CommandHints = {
 
 // Auto-manifest scans read every build option from the root socket.json.
 export const AUTO_MANIFEST_HINTS: Omit<BuildOptionHints, keyof CommandHints> = {
-  setupCommand: 'socket manifest setup',
+  setupCommand: MANIFEST_SETUP_COMMAND,
   socketJson: SOCKET_JSON,
 }
 
@@ -124,7 +126,7 @@ const FLAG_HINTS: BuildOptionHints = {
     'ignoreUnresolved',
     'verbose',
   ]),
-  setupCommand: 'socket manifest setup',
+  setupCommand: MANIFEST_SETUP_COMMAND,
   socketJson: SOCKET_JSON,
 }
 
@@ -307,13 +309,11 @@ function logCliFailure(reason: string): { failure: ResolutionFailure } {
 }
 
 function minimumCoanaVersion(
-  request: SocketFactsRequest,
   context: SocketFactsContext,
   buildTime: RootBuildTime | undefined,
 ): string {
   return [
     SOCKET_FACTS_MIN_COANA_VERSION,
-    ...(request.includeTooling ? [INCLUDE_TOOLING_MIN_COANA_VERSION] : []),
     ...(context.disableDependencyDownloads
       ? [OFFLINE_SOCKET_FACTS_MIN_COANA_VERSION]
       : []),
@@ -326,11 +326,16 @@ function minimumCoanaVersion(
   ].reduce((a, b) => (semver.gt(b, a) ? b : a))
 }
 
+// Defaults go only to a Coana that applies them.
 function requestFor(
-  request: SocketFactsRequest,
+  { includeTooling, ...rest }: SocketFactsRequest,
   buildTime: RootBuildTime | undefined,
   coana: ResolvedCoana,
 ): SocketFactsRequest {
+  const request =
+    includeTooling && coana.atLeast(INCLUDE_TOOLING_MIN_COANA_VERSION)
+      ? { ...rest, includeTooling }
+      : rest
   if (!buildTime || !coana.atLeast(BUILD_TIMEOUT_MIN_COANA_VERSION)) {
     return request
   }
@@ -396,7 +401,7 @@ async function runGenerateSocketFacts<T>(
           started = performance.now()
         },
         coanaVersion: context.coanaVersion,
-        minimumVersion: minimumCoanaVersion(request, context, buildTime),
+        minimumVersion: minimumCoanaVersion(context, buildTime),
         // Redirect Coana's logs to stderr to keep the command's stdout
         // machine-readable.
         stdio: ['inherit', 2, 'inherit'],
@@ -436,12 +441,12 @@ export type SocketFactsRequestOptions = {
   hints?: BuildOptionHints | undefined
   ignoreUnresolved?: boolean | undefined
   includeConfigs?: string | undefined
-  // Also resolve the build's own tooling: build plugins and extensions, sbt
-  // meta-builds, MSBuild project SDKs and .NET local tools.
-  includeTooling?: boolean | undefined
   // As written: Coana expands `$VAR` references itself.
   javaHome?: string | undefined
   reachability?: ReachabilitySettings | undefined
+  // Leave out the build's own tooling (build plugins and extensions, sbt
+  // meta-builds, MSBuild project SDKs, .NET local tools), resolved otherwise.
+  skipTooling?: boolean | undefined
   verbose?: boolean | undefined
 }
 
@@ -492,9 +497,9 @@ function socketFactsRequest(
     hints = FLAG_HINTS,
     ignoreUnresolved = false,
     includeConfigs,
-    includeTooling,
     javaHome,
     reachability,
+    skipTooling = false,
     targets,
     tool,
     verbose = false,
@@ -521,7 +526,7 @@ function socketFactsRequest(
     excludeBase: path.resolve(excludeBase ?? cwd),
     ...(excludePaths?.length ? { excludePaths } : {}),
     hints: requestHints(hints, context),
-    ...(includeTooling ? { includeTooling } : {}),
+    ...(skipTooling ? {} : { includeTooling: true }),
     root: { dir: path.resolve(cwd), ...(entryFile ? { entryFile } : {}) },
     tool,
   }
@@ -781,6 +786,8 @@ export async function runBazelFacts({
         ...(purposeOf(context) === 'reachability'
           ? { reachability: { build: 'compile' } }
           : {}),
+        // Coana resolves no tooling for Bazel.
+        skipTooling: true,
         targets,
         tool: 'bazel',
       },

@@ -5,6 +5,7 @@ import {
   createBuildRootSettingsResolver,
   describeDisabledBy,
   displayPath,
+  rejectIncludeToolingOptOut,
   socketJsonPath,
 } from './build-root-config.mts'
 import {
@@ -100,12 +101,12 @@ export type EcosystemBuildConfig = {
   excludeConfigs: string
   ignoreUnresolved: boolean
   includeConfigs: string
-  includeTooling: boolean
   javaHome: string | undefined
   // Set only by the dynamic SBOM inference walk, on a reachability scan.
   reachability?: ReachabilitySettings | undefined
   // Set when this build root should be skipped entirely (never invoked).
   skipReason: string | undefined
+  skipTooling: boolean
   verbose: boolean
 }
 
@@ -180,12 +181,12 @@ type WalkContext = {
   excludePaths: string[] | undefined
   hints: CommandHints
   ignoreUnresolved: boolean | undefined
-  includeTooling: boolean | undefined
   realCwd: string
   resolveSettings: (
     tool: BuildTool,
     root: BuildRoot,
   ) => ResolvedBuildRootSettings
+  skipTooling: boolean | undefined
   verbose: boolean
 }
 
@@ -241,9 +242,9 @@ export function socketFactsRunOptions(
     hints,
     ignoreUnresolved: config.ignoreUnresolved,
     includeConfigs: config.includeConfigs,
-    includeTooling: config.includeTooling,
     javaHome: config.javaHome,
     reachability: config.reachability,
+    skipTooling: config.skipTooling,
     verbose: config.verbose,
   }
 }
@@ -574,6 +575,15 @@ async function walkTool(
       }
       continue
     }
+    // Only a build that generates facts resolves tooling: one skipped, or
+    // built by another, does not.
+    if (ctx.skipTooling === undefined) {
+      rejectIncludeToolingOptOut(
+        resolvedFor(next).sockJson.defaults?.manifest?.[ecosystem],
+        `The socket.json settings of ${buildRootPath(next.root)}`,
+        DSI_SETUP_COMMAND,
+      )
+    }
     // eslint-disable-next-line no-await-in-loop
     const run = await runCandidate(ctx, next, optionsFor(next))
     if ('failure' in run) {
@@ -802,7 +812,7 @@ function runOptions(
       dirConfig.reachability?.build === 'compile',
     ),
     ignoreUnresolved: ctx.ignoreUnresolved ?? dirConfig.ignoreUnresolved,
-    includeTooling: ctx.includeTooling ?? dirConfig.includeTooling,
+    skipTooling: ctx.skipTooling ?? dirConfig.skipTooling,
     verbose: ctx.verbose || dirConfig.verbose,
   }
 }
@@ -879,8 +889,8 @@ export async function generateRecursiveManifests({
   excludePaths,
   hints,
   ignoreUnresolved,
-  includeTooling,
   purlTypes,
+  skipTooling,
   verbose,
 }: {
   // Every build root's, unset for none.
@@ -894,8 +904,8 @@ export async function generateRecursiveManifests({
   hints: CommandHints
   // When set, these override every build root's own socket.json setting.
   ignoreUnresolved?: boolean | undefined
-  includeTooling?: boolean | undefined
   purlTypes?: readonly PURL_Type[] | undefined
+  skipTooling?: boolean | undefined
   verbose: boolean
 }): Promise<RecursiveManifestOutcome[]> {
   const rootSockJson = readOrDefaultSocketJson(cwd)
@@ -930,9 +940,9 @@ export async function generateRecursiveManifests({
       excludePaths,
       hints,
       ignoreUnresolved,
-      includeTooling,
       realCwd,
       resolveSettings,
+      skipTooling,
       verbose,
     }
     const outcomes: RecursiveManifestOutcome[] = []
@@ -985,9 +995,9 @@ export function resolveEcosystemConfig(
       excludeConfigs: config?.excludeConfigs ?? '',
       ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
-      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: undefined,
       skipReason: getSkipReason(ecosystem, config),
+      skipTooling: envAsBoolean(config?.skipTooling),
       verbose: envAsBoolean(config?.verbose),
     }
   }
@@ -1000,9 +1010,9 @@ export function resolveEcosystemConfig(
       excludeConfigs: config?.excludeConfigs ?? '',
       ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
-      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
+      skipTooling: envAsBoolean(config?.skipTooling),
       verbose: envAsBoolean(config?.verbose),
     }
   }
@@ -1015,9 +1025,9 @@ export function resolveEcosystemConfig(
       excludeConfigs: config?.excludeConfigs ?? '',
       ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
       includeConfigs: config?.includeConfigs ?? '',
-      includeTooling: envAsBoolean(config?.includeTooling),
       javaHome: config?.javaHome ?? undefined,
       skipReason: getSkipReason(ecosystem, config),
+      skipTooling: envAsBoolean(config?.skipTooling),
       verbose: envAsBoolean(config?.verbose),
     }
   }
@@ -1029,9 +1039,9 @@ export function resolveEcosystemConfig(
     excludeConfigs: config?.excludeConfigs ?? '',
     ignoreUnresolved: envAsBoolean(config?.ignoreUnresolved),
     includeConfigs: config?.includeConfigs ?? '',
-    includeTooling: envAsBoolean(config?.includeTooling),
     javaHome: config?.javaHome ?? undefined,
     skipReason: getSkipReason(ecosystem, config),
+    skipTooling: envAsBoolean(config?.skipTooling),
     verbose: envAsBoolean(config?.verbose),
   }
 }

@@ -41,6 +41,10 @@ vi.mock(
   }),
 )
 
+import {
+  createBuildRootSettingsResolver,
+  rejectIncludeToolingOptOut,
+} from '../../../../../src/commands/manifest/build-root-config.mts'
 import { findBuildToolCandidates } from '../../../../../src/commands/manifest/discover-manifest-roots.mts'
 import { listBuildProjects } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
 import {
@@ -675,6 +679,38 @@ describe('setupRecursiveManifestConfig', () => {
     await setupRecursiveManifestConfig(repo, false)
 
     expect((await readSettings('legacy')).defaults?.manifest?.maven).toEqual({})
+  })
+
+  it("keeps a build's includeTooling opt-in over an inherited opt-out", async () => {
+    await writeSettings('.', { maven: { includeTooling: false } })
+    await writeSettings('legacy', { maven: { includeTooling: true } })
+    loads({ 'legacy/pom.xml': ['old'] })
+    await useRealMavenWizard([
+      ['This project (maven)', 'configure'],
+      ['Review the', true],
+      ['tool (maven)', 'inherit'],
+      ['Write it?', true],
+    ])
+
+    expect(await setupRecursiveManifestConfig(file('legacy'), false)).toEqual({
+      ok: true,
+      data: { canceled: false },
+    })
+
+    const resolved = createBuildRootSettingsResolver()(
+      'maven',
+      mavenRoots(file('legacy'))[0]!,
+    )
+    expect(() =>
+      rejectIncludeToolingOptOut(
+        resolved.sockJson.defaults?.manifest?.maven,
+        'legacy',
+        'socket manifest setup',
+      ),
+    ).not.toThrow()
+    expect((await readSettings('legacy')).defaults?.manifest?.maven).toEqual({
+      skipTooling: false,
+    })
   })
 
   it('writes an inherited reachability setting only where it differs, field by field', async () => {

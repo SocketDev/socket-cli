@@ -30,8 +30,8 @@ describe('socket manifest gradle', async () => {
             --gradle-opts       Additional options to pass on to ./gradlew, see \`./gradlew --help\`
             --ignore-unresolved  When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)
             --include-configs   When generating facts: comma-separated glob patterns matched against Gradle configuration names (case-sensitive; \`*\`, \`?\`, and \`[...]\` wildcards). Only configurations matching at least one pattern are resolved. e.g. \`*CompileClasspath,*RuntimeClasspath\`. Default: every resolvable configuration
-            --include-tooling   When generating facts: also resolve the build's own tooling, such as build plugins or SDKs, and report it as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
             --pom               Generate \`pom.xml\` manifest file(s) instead of the default Socket facts file (\`gradle.socket.facts.json\`)
+            --skip-tooling      When generating facts: leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
             --verbose           Print debug messages
 
           By default, emits a single \`gradle.socket.facts.json\` describing the
@@ -111,6 +111,26 @@ describe('socket manifest gradle', async () => {
       `)
 
       expect(code, '--facts --dry-run should exit with code 0').toBe(0)
+    },
+  )
+
+  cmdit(
+    [
+      'manifest',
+      'gradle',
+      '--dynamic-sbom-inference-skip-tooling',
+      'subproject',
+      FLAG_DRY_RUN,
+      FLAG_CONFIG,
+      '{}',
+    ],
+    'should reject the scan spelling of --skip-tooling before it takes the directory',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(stderr).toContain(
+        '`socket manifest gradle` takes --skip-tooling in place of --dynamic-sbom-inference-skip-tooling.',
+      )
+      expect(code).not.toBe(0)
     },
   )
 })

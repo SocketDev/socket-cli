@@ -371,6 +371,28 @@ describe('generateAutoManifest — JVM facts', () => {
     expect(callFor('gradle')).toMatchObject({ cwd: '/tmp/repo' })
   })
 
+  it.for(['dotnet', 'maven'] as const)(
+    'fails on a stored includeTooling opt-out of %s before running it',
+    async tool => {
+      vi.mocked(convertDotnetToFacts).mockClear()
+      vi.mocked(readOrDefaultSocketJson).mockReturnValue({
+        defaults: { manifest: { [tool]: { includeTooling: false } } },
+      } as SocketJson)
+      await expect(
+        generateAutoManifest({
+          cwd: '/tmp/repo',
+          detected: { ...baseDetected, [tool]: true, count: 1 },
+          outputKind: 'text',
+          verbose: false,
+        }),
+      ).rejects.toThrow(
+        `defaults.manifest.${tool} in socket.json: \`includeTooling: false\` is no longer read`,
+      )
+      expect(convertDotnetToFacts).not.toHaveBeenCalled()
+      expect(runManifestFacts).not.toHaveBeenCalled()
+    },
+  )
+
   it('takes each JVM build tool its socket.json section as the walk does', async () => {
     vi.mocked(readOrDefaultSocketJson).mockReturnValue({
       defaults: {
@@ -379,7 +401,7 @@ describe('generateAutoManifest — JVM facts', () => {
             excludeConfigs: 'test*',
             gradleOpts: '--offline',
             ignoreUnresolved: true,
-            includeTooling: true,
+            skipTooling: true,
             javaHome: '$GRADLE_JDK',
           },
           maven: { bin: 'mvn', includeConfigs: 'compile', verbose: true },
@@ -400,7 +422,7 @@ describe('generateAutoManifest — JVM facts', () => {
       excludeConfigs: 'test*',
       excludePaths: ['docs/**'],
       ignoreUnresolved: true,
-      includeTooling: true,
+      skipTooling: true,
       javaHome: '$GRADLE_JDK',
     })
     expect(callFor('maven')).toMatchObject({
@@ -590,7 +612,7 @@ describe('generateAutoManifest — dotnet branch', () => {
             dotnetOpts: '-p:Configuration=Release',
             includeConfigs: 'net8.0',
             ignoreUnresolved: true,
-            includeTooling: true,
+            skipTooling: true,
           },
         },
       },
@@ -603,7 +625,7 @@ describe('generateAutoManifest — dotnet branch', () => {
           buildOpts: ['-p:Configuration=Release'],
           ignoreUnresolved: true,
           includeConfigs: 'net8.0',
-          includeTooling: true,
+          skipTooling: true,
         }),
         cwd: '/tmp/repo',
       }),
