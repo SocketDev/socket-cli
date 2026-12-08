@@ -409,13 +409,13 @@ export function reachabilityFieldsOf(
   return REACHABILITY_FIELDS_BY_TOOL[tool]
 }
 
-// `includeTooling` was read with `envAsBoolean`, so any value set that it
-// reads as off was an opt-out.
+// `includeTooling` is a boolean as `envAsBoolean` reads one: any value set
+// that does not read as on opts out.
 export function isIncludeToolingOptOut(value: unknown): boolean {
   return value !== undefined && value !== null && !envAsBoolean(value)
 }
 
-// A stored `includeTooling` opt-out is one only `skipTooling` now makes: it
+// Only `skipTooling` opts out of tooling: a stored `includeTooling` opt-out
 // must not silently turn into tooling.
 export function rejectIncludeToolingOptOut(
   section: unknown,
