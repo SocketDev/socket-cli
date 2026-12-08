@@ -120,8 +120,8 @@ export interface SocketJson {
         excludeConfigs?: string | undefined | null
         includeConfigs?: string | undefined | null
         ignoreUnresolved?: boolean | undefined
-        includeTooling?: boolean | undefined
         reachability?: ReachabilityDefaults<'dotnet'> | undefined
+        skipTooling?: boolean | undefined
         verbose?: boolean | undefined
       }
       gradle?: {
@@ -137,11 +137,11 @@ export interface SocketJson {
         facts?: boolean | undefined
         gradleOpts?: string | undefined | null
         ignoreUnresolved?: boolean | undefined
-        includeTooling?: boolean | undefined
         // JDK path; sets JAVA_HOME for this ecosystem's build tool. Supports
         // $VAR/${VAR} expansion against the CLI's own environment.
         javaHome?: string | undefined | null
         reachability?: ReachabilityDefaults<'gradle'> | undefined
+        skipTooling?: boolean | undefined
         verbose?: boolean | undefined
       }
       maven?: {
@@ -153,12 +153,12 @@ export interface SocketJson {
         excludeConfigs?: string | undefined | null
         includeConfigs?: string | undefined | null
         ignoreUnresolved?: boolean | undefined
-        includeTooling?: boolean | undefined
         // JDK path; sets JAVA_HOME for this ecosystem's build tool. Supports
         // $VAR/${VAR} expansion against the CLI's own environment.
         javaHome?: string | undefined | null
         mavenOpts?: string | undefined | null
         reachability?: ReachabilityDefaults<'maven'> | undefined
+        skipTooling?: boolean | undefined
         verbose?: boolean | undefined
       }
       sbt?: {
@@ -173,13 +173,13 @@ export interface SocketJson {
         includeConfigs?: string | undefined | null
         facts?: boolean | undefined
         ignoreUnresolved?: boolean | undefined
-        includeTooling?: boolean | undefined
         // JDK path; sets JAVA_HOME for this ecosystem's build tool. Supports
         // $VAR/${VAR} expansion against the CLI's own environment.
         javaHome?: string | undefined | null
         outfile?: string | undefined | null
         reachability?: ReachabilityDefaults<'sbt'> | undefined
         sbtOpts?: string | undefined | null
+        skipTooling?: boolean | undefined
         stdout?: boolean | undefined
         verbose?: boolean | undefined
       }

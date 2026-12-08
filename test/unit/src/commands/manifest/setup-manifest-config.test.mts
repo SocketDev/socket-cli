@@ -35,6 +35,14 @@ import {
 import type { BuildTool } from '../../../../../src/commands/manifest/scripts/build-tool.mts'
 import type { ReachabilityDefaults } from '../../../../../src/utils/socket-json.mts'
 
+// The wizards that end with the shared facts options.
+const FACTS_SETUPS = [
+  ['dotnet', setupDotnet],
+  ['gradle', setupGradle],
+  ['maven', setupMaven],
+  ['sbt', setupSbt],
+] as const
+
 afterEach(() => {
   vi.restoreAllMocks()
   vi.mocked(input).mockReset()
@@ -276,12 +284,7 @@ describe('manifest setup selection', () => {
 })
 
 describe('setup wizards', () => {
-  it.for([
-    ['dotnet', setupDotnet],
-    ['gradle', setupGradle],
-    ['maven', setupMaven],
-    ['sbt', setupSbt],
-  ] as const)(
+  it.for(FACTS_SETUPS)(
     '%s returns canceled when the user cancels a shared config filter',
     async ({ 1: setup }) => {
       answerPrompts()
@@ -300,38 +303,51 @@ describe('setup wizards', () => {
   )
 
   it.for(
-    (
-      [
-        ['dotnet', setupDotnet],
-        ['gradle', setupGradle],
-        ['maven', setupMaven],
-        ['sbt', setupSbt],
-      ] as const
-    ).flatMap(({ 0: tool, 1: setup }) => [
+    FACTS_SETUPS.flatMap(({ 0: tool, 1: setup }) => [
       { answer: 'yes', canceled: false, setup, stored: true, tool },
       { answer: 'no', canceled: false, setup, stored: false, tool },
       { answer: undefined, canceled: true, setup, stored: undefined, tool },
     ]),
   )(
-    '$tool stores the --include-tooling answer $answer',
+    '$tool stores the --skip-tooling answer $answer',
     async ({ answer, canceled, setup, stored }) => {
-      answerPrompts({ '(--include-tooling)': answer })
-      const config: { includeTooling?: boolean | undefined } = {}
+      answerPrompts({ '(--skip-tooling)': answer })
+      const config: { skipTooling?: boolean | undefined } = {}
 
       await expect(setup(config)).resolves.toEqual({
         ok: true,
         data: { canceled },
       })
-      expect(config.includeTooling).toBe(stored)
+      expect(config.skipTooling).toBe(stored)
     },
   )
 
-  it.for([
-    ['dotnet', setupDotnet],
-    ['gradle', setupGradle],
-    ['maven', setupMaven],
-    ['sbt', setupSbt],
-  ] as const)(
+  it.for(
+    FACTS_SETUPS.flatMap(({ 0: tool, 1: setup }) => [
+      {
+        includeTooling: false,
+        setup,
+        shown: 'yes',
+        skipTooling: undefined,
+        tool,
+      },
+      { includeTooling: true, setup, shown: '', skipTooling: undefined, tool },
+      { includeTooling: false, setup, shown: 'no', skipTooling: false, tool },
+    ]),
+  )(
+    '$tool replaces includeTooling $includeTooling, offering --skip-tooling $shown',
+    async ({ includeTooling, setup, shown, skipTooling }) => {
+      const prompts = answerPrompts({ '(--skip-tooling)': '' })
+      const config: Record<string, unknown> = { includeTooling, skipTooling }
+
+      await setup(config)
+
+      expect(prompts.shown('(--skip-tooling)')).toEqual([shown])
+      expect(config).not.toHaveProperty('includeTooling')
+    },
+  )
+
+  it.for(FACTS_SETUPS)(
     '%s returns canceled when the user cancels the default verbose preference',
     async ({ 1: setup }) => {
       answerPrompts()
@@ -349,12 +365,7 @@ describe('setup wizards', () => {
     },
   )
 
-  it.for([
-    ['dotnet', setupDotnet],
-    ['gradle', setupGradle],
-    ['maven', setupMaven],
-    ['sbt', setupSbt],
-  ] as const)(
+  it.for(FACTS_SETUPS)(
     '%s leaves a fresh config empty when every prompt is left blank, instead of freezing the hardcoded bin fallback',
     async ({ 1: setup }) => {
       const config: Record<string, unknown> = {}
@@ -366,12 +377,7 @@ describe('setup wizards', () => {
     },
   )
 
-  it.for([
-    ['dotnet', setupDotnet],
-    ['gradle', setupGradle],
-    ['maven', setupMaven],
-    ['sbt', setupSbt],
-  ] as const)(
+  it.for(FACTS_SETUPS)(
     '%s returns canceled when its executable prompt is canceled',
     async ({ 1: setup }) => {
       answerPrompts()
@@ -482,12 +488,7 @@ describe('setupGradle/setupMaven/setupSbt', () => {
 })
 
 describe('setup wizards without dynamic SBOM inference', () => {
-  it.for([
-    ['dotnet', setupDotnet],
-    ['gradle', setupGradle],
-    ['maven', setupMaven],
-    ['sbt', setupSbt],
-  ] as const)(
+  it.for(FACTS_SETUPS)(
     '%s never asks for the reachability settings, leaving them as they are',
     async ({ 1: setup }) => {
       const { messages } = answerPrompts()

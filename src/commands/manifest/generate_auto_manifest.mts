@@ -1,4 +1,5 @@
 import { extractBazelToMaven } from './bazel/extract_bazel_to_maven.mts'
+import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertDotnetToFacts } from './convert-dotnet-to-facts.mts'
 import { convertGradleToMaven } from './convert_gradle_to_maven.mts'
 import { convertSbtToMaven } from './convert_sbt_to_maven.mts'
@@ -91,6 +92,7 @@ export async function generateAutoManifest({
     tool: BuildTool,
     config: EcosystemBuildConfig,
   ) => {
+    rejectRootIncludeToolingOptOut(sockJson, tool)
     const outcome = await runManifestFacts(
       socketFactsRunOptions(tool, { dir: cwd }, config, {
         context,

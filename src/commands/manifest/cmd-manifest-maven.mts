@@ -1,6 +1,11 @@
 import path from 'node:path'
 
-import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
+import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
+import {
+  excludePathsFlag,
+  rejectIncludeToolingFlags,
+  skipToolingFlag,
+} from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
@@ -50,7 +55,7 @@ const config: CliCommandConfig = {
       description:
         'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
-    includeTooling: includeToolingFlag(),
+    skipTooling: skipToolingFlag(),
     mavenOpts: {
       type: 'string',
       description:
@@ -101,12 +106,15 @@ async function run(
   importMeta: ImportMeta,
   { parentName }: CliCommandContext,
 ): Promise<void> {
-  const cli = meowOrExit({
-    argv,
-    config,
-    importMeta,
-    parentName,
-  })
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      importMeta,
+      parentName,
+    },
+    { checkFlags: rejectIncludeToolingFlags },
+  )
 
   const { json = false, markdown = false } = cli.flags
 
@@ -133,8 +141,8 @@ async function run(
     excludeConfigs,
     ignoreUnresolved,
     includeConfigs,
-    includeTooling,
     mavenOpts,
+    skipTooling,
     verbose,
   } = cli.flags
 
@@ -191,17 +199,15 @@ async function run(
       ignoreUnresolved = false
     }
   }
-  if (includeTooling === undefined) {
-    if (sockJson.defaults?.manifest?.maven?.includeTooling !== undefined) {
-      includeTooling = envAsBoolean(
-        sockJson.defaults.manifest.maven.includeTooling,
-      )
+  if (skipTooling === undefined) {
+    if (sockJson.defaults?.manifest?.maven?.skipTooling !== undefined) {
+      skipTooling = envAsBoolean(sockJson.defaults.manifest.maven.skipTooling)
       logger.info(
-        `Using default --include-tooling from ${SOCKET_JSON}:`,
-        includeTooling,
+        `Using default --skip-tooling from ${SOCKET_JSON}:`,
+        skipTooling,
       )
     } else {
-      includeTooling = false
+      skipTooling = false
     }
   }
   if (verbose === undefined) {
@@ -251,6 +257,7 @@ async function run(
   const excludePaths = cmdFlagValueToArray(cli.flags['excludePaths'])
   assertValidExcludePaths(excludePaths)
 
+  rejectRootIncludeToolingOptOut(sockJson, 'maven', cli.flags['skipTooling'])
   await runManifestFacts({
     bin: String(bin),
     buildOpts: parsedMavenOpts,
@@ -260,8 +267,8 @@ async function run(
     excludePaths,
     ignoreUnresolved: Boolean(ignoreUnresolved),
     includeConfigs: String(includeConfigs || ''),
-    includeTooling: Boolean(includeTooling),
     javaHome,
+    skipTooling: Boolean(skipTooling),
     verbose: Boolean(verbose),
   })
 }

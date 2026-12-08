@@ -1,7 +1,12 @@
 import path from 'node:path'
 
+import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertGradleToMaven } from './convert_gradle_to_maven.mts'
-import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
+import {
+  excludePathsFlag,
+  rejectIncludeToolingFlags,
+  skipToolingFlag,
+} from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
@@ -66,7 +71,7 @@ const config: CliCommandConfig = {
       description:
         'When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
     },
-    includeTooling: includeToolingFlag({
+    skipTooling: skipToolingFlag({
       scope: 'When generating facts',
     }),
     gradleOpts: {
@@ -127,12 +132,15 @@ async function run(
   importMeta: ImportMeta,
   { parentName }: CliCommandContext,
 ): Promise<void> {
-  const cli = meowOrExit({
-    argv,
-    config,
-    importMeta,
-    parentName,
-  })
+  const cli = meowOrExit(
+    {
+      argv,
+      config,
+      importMeta,
+      parentName,
+    },
+    { checkFlags: rejectIncludeToolingFlags },
+  )
 
   const { json = false, markdown = false } = cli.flags
 
@@ -161,7 +169,7 @@ async function run(
     gradleOpts,
     ignoreUnresolved,
     includeConfigs,
-    includeTooling,
+    skipTooling,
     verbose,
   } = cli.flags
 
@@ -249,32 +257,30 @@ async function run(
       ignoreUnresolved = false
     }
   }
-  if (includeTooling === undefined) {
-    if (sockJson.defaults?.manifest?.gradle?.includeTooling !== undefined) {
-      includeTooling = envAsBoolean(
-        sockJson.defaults.manifest.gradle.includeTooling,
-      )
+  if (skipTooling === undefined) {
+    if (sockJson.defaults?.manifest?.gradle?.skipTooling !== undefined) {
+      skipTooling = envAsBoolean(sockJson.defaults.manifest.gradle.skipTooling)
       logger.info(
-        `Using default --include-tooling from ${SOCKET_JSON}:`,
-        includeTooling,
+        `Using default --skip-tooling from ${SOCKET_JSON}:`,
+        skipTooling,
       )
     } else {
-      includeTooling = false
+      skipTooling = false
     }
   }
 
   // `--include-configs`, `--exclude-configs`, `--ignore-unresolved` and
-  // `--include-tooling` only affect facts generation; the pom path has no
+  // `--skip-tooling` only affect facts generation; the pom path has no
   // equivalent knobs.
   if (
     !facts &&
     (cli.flags['includeConfigs'] !== undefined ||
       cli.flags['excludeConfigs'] !== undefined ||
       cli.flags['ignoreUnresolved'] !== undefined ||
-      cli.flags['includeTooling'] !== undefined)
+      cli.flags['skipTooling'] !== undefined)
   ) {
     logger.warn(
-      'The `--include-configs`, `--exclude-configs`, `--ignore-unresolved`, and `--include-tooling` options only apply when generating Socket facts (not with `--pom`); ignoring them.',
+      'The `--include-configs`, `--exclude-configs`, `--ignore-unresolved`, and `--skip-tooling` options only apply when generating Socket facts (not with `--pom`); ignoring them.',
     )
   }
 
@@ -321,6 +327,7 @@ async function run(
   assertValidExcludePaths(excludePaths)
 
   if (facts) {
+    rejectRootIncludeToolingOptOut(sockJson, 'gradle', cli.flags['skipTooling'])
     await runManifestFacts({
       bin: String(bin),
       buildOpts: parsedGradleOpts,
@@ -330,8 +337,8 @@ async function run(
       excludePaths,
       ignoreUnresolved: Boolean(ignoreUnresolved),
       includeConfigs: String(includeConfigs || ''),
-      includeTooling: Boolean(includeTooling),
       javaHome,
+      skipTooling: Boolean(skipTooling),
       verbose: Boolean(verbose),
     })
     return

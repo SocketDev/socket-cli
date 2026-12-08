@@ -1,6 +1,7 @@
 import { joinAnd } from '../../utils/arrays.mts'
 import { InputError } from '../../utils/errors.mts'
 import { camelToKebab } from '../../utils/strings.mts'
+import { rejectIncludeToolingFlags } from '../manifest/manifest-flags.mts'
 import { DSI_SETUP_COMMAND } from '../manifest/run-manifest-facts.mts'
 import {
   DSI_BUILD_TIMEOUT_KEY,
@@ -27,8 +28,8 @@ const RENAMED_FLAGS: ReadonlyArray<{
   },
   {
     boolean: true,
-    manifest: 'includeTooling',
-    scan: 'dynamicSbomInferenceIncludeTooling',
+    manifest: 'skipTooling',
+    scan: 'dynamicSbomInferenceSkipTooling',
   },
 ]
 
@@ -50,6 +51,7 @@ export function rejectManifestOnlyFlags(
   flags: Record<string, unknown>,
   command: string,
 ): void {
+  rejectIncludeToolingFlags(flags, 'dynamicSbomInferenceSkipTooling')
   const parts: string[] = []
   for (const { boolean = false, manifest, scan } of RENAMED_FLAGS) {
     const value = flags[manifest]
@@ -77,6 +79,7 @@ export function rejectScanOnlyFlags(
   flags: Record<string, unknown>,
   command: string,
 ): void {
+  rejectIncludeToolingFlags(flags, 'skipTooling')
   const parts: string[] = []
   for (const { boolean = false, manifest, scan } of RENAMED_FLAGS) {
     const value = flags[scan]

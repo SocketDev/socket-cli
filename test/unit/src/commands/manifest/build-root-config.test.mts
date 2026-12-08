@@ -8,6 +8,7 @@ import {
   createBuildRootSettingsResolver,
   describeDisabledBy,
   displayPath,
+  rejectIncludeToolingOptOut,
 } from '../../../../../src/commands/manifest/build-root-config.mts'
 import { InputError } from '../../../../../src/utils/errors.mts'
 import { escapeRegExp } from '../../../../../src/utils/escape-regexp.mts'
@@ -415,5 +416,34 @@ describe('createBuildRootSettingsResolver', () => {
           ?.manifest?.maven?.mavenOpts,
       ).toBe('-B')
     })
+  })
+})
+
+function rejectGradleSection(section: unknown): () => void {
+  return () =>
+    rejectIncludeToolingOptOut(
+      section,
+      'defaults.manifest.gradle in socket.json',
+      'socket manifest setup',
+    )
+}
+
+describe('rejectIncludeToolingOptOut', () => {
+  it('rejects an opt-out stored as includeTooling: false', () => {
+    expect(rejectGradleSection({ includeTooling: false })).toThrow(
+      new InputError(
+        "defaults.manifest.gradle in socket.json: `includeTooling: false` is no longer read, since the build's own tooling is now resolved by default. Run `socket manifest setup` to keep leaving it out.",
+      ),
+    )
+  })
+
+  it.for([
+    { includeTooling: false, skipTooling: false },
+    { includeTooling: false, skipTooling: true },
+    { includeTooling: true },
+    {},
+    undefined,
+  ])('passes %j', section => {
+    expect(rejectGradleSection(section)).not.toThrow()
   })
 })

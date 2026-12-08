@@ -430,7 +430,7 @@ export async function setupGradle(
     }
   }
 
-  // The config filters, --ignore-unresolved and --include-tooling only apply to
+  // The config filters, --ignore-unresolved and --skip-tooling only apply to
   // facts generation (the default); skip them when pom generation (--pom) is
   // selected.
   if (factsOnly || config.facts !== false) {
@@ -780,23 +780,23 @@ async function askForIgnoreUnresolvedFlag(
   })
 }
 
-async function askForIncludeToolingFlag(
+async function askForSkipToolingFlag(
   current: boolean | undefined,
 ): Promise<string | undefined> {
   return await select({
     message:
-      "(--include-tooling) Also report the build's own tooling, such as build plugins or SDKs, as development dependencies?",
+      "(--skip-tooling) Leave out the build's own tooling, such as build plugins or SDKs, which is otherwise reported as development dependencies?",
     choices: [
       {
         name: 'no',
         value: 'no',
-        description: "Resolve only the project's dependencies",
+        description:
+          'Also resolve the build tooling; tooling that cannot be resolved counts as an unresolved dependency',
       },
       {
         name: 'yes',
         value: 'yes',
-        description:
-          'Also resolve the build tooling; tooling that cannot be resolved counts as an unresolved dependency',
+        description: "Resolve only the project's dependencies",
       },
       {
         name: '(leave default)',
@@ -941,14 +941,16 @@ export async function setupReachability(
 }
 
 // Prompts for the facts-only options every facts generator shares: the config
-// include/exclude filters, --ignore-unresolved and --include-tooling. Mutates
+// include/exclude filters, --ignore-unresolved and --skip-tooling. Mutates
 // `config` in place.
 async function setupFactsOptions(
   config: {
     excludeConfigs?: string | undefined | null
     ignoreUnresolved?: boolean | undefined
     includeConfigs?: string | undefined | null
-    includeTooling?: boolean | undefined
+    // Replaced by `skipTooling`.
+    includeTooling?: unknown
+    skipTooling?: boolean | undefined
   },
   configNoun = 'config-name',
 ): Promise<CResult<{ canceled: boolean }>> {
@@ -990,11 +992,16 @@ async function setupFactsOptions(
     return canceledByUser()
   }
 
+  // A stored `includeTooling: false` opts out of tooling: carry it over.
+  const { includeTooling } = config
+  delete config.includeTooling
   if (
     applyYesNo(
       config,
-      'includeTooling',
-      await askForIncludeToolingFlag(config.includeTooling),
+      'skipTooling',
+      await askForSkipToolingFlag(
+        config.skipTooling ?? (includeTooling === false ? true : undefined),
+      ),
     )
   ) {
     return canceledByUser()

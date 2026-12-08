@@ -137,7 +137,7 @@ describe('handleManifestDynamicSbomInference', () => {
     )
   })
 
-  it.for(['ignoreUnresolved', 'includeTooling'] as const)(
+  it.for(['ignoreUnresolved', 'skipTooling'] as const)(
     'passes %s on to every build',
     async option => {
       mockGenerateRecursiveManifests.mockResolvedValue([generated])

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import { isBuildFile } from './discover-manifest-roots.mts'
+import { MANIFEST_SETUP_COMMAND } from './run-manifest-facts.mts'
 import {
   BUILD_FILES,
   BUILD_TOOLS,
@@ -405,6 +406,40 @@ export function reachabilityFieldsOf(
   tool: BuildTool,
 ): readonly ReachabilityField[] {
   return REACHABILITY_FIELDS_BY_TOOL[tool]
+}
+
+// A stored `includeTooling: false` opts out of tooling, which only
+// `skipTooling` now does: it must not silently turn into tooling.
+export function rejectIncludeToolingOptOut(
+  section: unknown,
+  settings: string,
+  setupCommand: string,
+): void {
+  if (
+    isRecord(section) &&
+    section['includeTooling'] === false &&
+    section['skipTooling'] === undefined
+  ) {
+    throw new InputError(
+      `${settings}: \`includeTooling: false\` is no longer read, since the build's own tooling is now resolved by default. Run \`${setupCommand}\` to keep leaving it out.`,
+    )
+  }
+}
+
+// The scan root's socket.json, as the single-build commands and auto-manifest
+// read it. A flag given decides on its own.
+export function rejectRootIncludeToolingOptOut(
+  sockJson: SocketJson,
+  tool: BuildTool,
+  flag?: unknown,
+): void {
+  if (flag === undefined) {
+    rejectIncludeToolingOptOut(
+      sockJson.defaults?.manifest?.[tool],
+      `defaults.manifest.${tool} in ${SOCKET_JSON}`,
+      MANIFEST_SETUP_COMMAND,
+    )
+  }
 }
 
 export function socketJsonPath(dir: string): string {

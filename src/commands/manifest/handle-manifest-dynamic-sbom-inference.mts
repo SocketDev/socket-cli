@@ -18,8 +18,8 @@ export async function handleManifestDynamicSbomInference({
   cwd,
   excludePaths,
   ignoreUnresolved,
-  includeTooling,
   outputKind,
+  skipTooling,
   verbose,
 }: {
   buildTimeout: BuildTimeout | undefined
@@ -27,8 +27,8 @@ export async function handleManifestDynamicSbomInference({
   cwd: string
   excludePaths: string[]
   ignoreUnresolved?: boolean | undefined
-  includeTooling?: boolean | undefined
   outputKind: OutputKind
+  skipTooling?: boolean | undefined
   verbose: boolean
 }): Promise<void> {
   const outcomes = await generateRecursiveManifests({
@@ -37,11 +37,11 @@ export async function handleManifestDynamicSbomInference({
     cwd,
     excludePaths,
     ignoreUnresolved,
-    includeTooling,
     hints: {
       excludePathsFlag: EXCLUDE_PATHS_FLAG,
       flags: new Set(['ignoreUnresolved', 'verbose']),
     },
+    skipTooling,
     verbose,
   })
 

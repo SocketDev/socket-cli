@@ -194,7 +194,7 @@ describe('socket fix --dynamic-sbom-inference', () => {
     expect(generated.remove).toHaveBeenCalledTimes(1)
   })
 
-  it.for(['ignoreUnresolved', 'includeTooling'] as const)(
+  it.for(['ignoreUnresolved', 'skipTooling'] as const)(
     'passes %s on to facts generation',
     async option => {
       await coanaFix({

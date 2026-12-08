@@ -1,7 +1,7 @@
 import path from 'node:path'
 
 import { handleManifestDynamicSbomInference } from './handle-manifest-dynamic-sbom-inference.mts'
-import { excludePathsFlag, includeToolingFlag } from './manifest-flags.mts'
+import { excludePathsFlag, skipToolingFlag } from './manifest-flags.mts'
 import constants, { FLAG_JSON, FLAG_MARKDOWN } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -44,7 +44,7 @@ const config: CliCommandConfig = {
       description:
         "Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting",
     },
-    includeTooling: includeToolingFlag({ overridesSocketJson: true }),
+    skipTooling: skipToolingFlag({ overridesSocketJson: true }),
     verbose: {
       type: 'boolean',
       default: false,
@@ -102,17 +102,17 @@ async function run(
     continueOnResolutionErrors,
     dryRun,
     ignoreUnresolved,
-    includeTooling,
     json,
     markdown,
+    skipTooling,
     verbose: verboseFlag,
   } = cli.flags as {
     continueOnResolutionErrors: boolean
     dryRun: boolean
     ignoreUnresolved: boolean | undefined
-    includeTooling: boolean | undefined
     json: boolean
     markdown: boolean
+    skipTooling: boolean | undefined
     verbose: boolean | undefined
   }
   const verbose = !!verboseFlag
@@ -168,8 +168,8 @@ async function run(
     cwd,
     excludePaths,
     ignoreUnresolved,
-    includeTooling,
     outputKind,
+    skipTooling,
     verbose,
   })
 }

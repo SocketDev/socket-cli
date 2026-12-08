@@ -98,7 +98,7 @@ describe('runDynamicSbomInference', () => {
   )
 
   it.for(
-    (['ignoreUnresolved', 'includeTooling'] as const).flatMap(option =>
+    (['ignoreUnresolved', 'skipTooling'] as const).flatMap(option =>
       [true, false].map(value => ({ option, value })),
     ),
   )('passes $option ($value) on to every build', async ({ option, value }) => {
