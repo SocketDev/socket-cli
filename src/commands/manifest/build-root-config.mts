@@ -10,6 +10,7 @@ import {
 } from './scripts/build-tool.mts'
 import { SOCKET_JSON } from '../../constants.mts'
 import { joinAnd, joinOr } from '../../utils/arrays.mts'
+import { envAsBoolean } from '../../utils/env.mts'
 import { InputError } from '../../utils/errors.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
 import { logger } from '../../utils/logger.mts'
@@ -408,8 +409,14 @@ export function reachabilityFieldsOf(
   return REACHABILITY_FIELDS_BY_TOOL[tool]
 }
 
-// A stored `includeTooling: false` opts out of tooling, which only
-// `skipTooling` now does: it must not silently turn into tooling.
+// `includeTooling` was read with `envAsBoolean`, so any value set that it
+// reads as off was an opt-out.
+export function isIncludeToolingOptOut(value: unknown): boolean {
+  return value !== undefined && value !== null && !envAsBoolean(value)
+}
+
+// A stored `includeTooling` opt-out is one only `skipTooling` now makes: it
+// must not silently turn into tooling.
 export function rejectIncludeToolingOptOut(
   section: unknown,
   settings: string,
@@ -417,11 +424,11 @@ export function rejectIncludeToolingOptOut(
 ): void {
   if (
     isRecord(section) &&
-    section['includeTooling'] === false &&
+    isIncludeToolingOptOut(section['includeTooling']) &&
     section['skipTooling'] === undefined
   ) {
     throw new InputError(
-      `${settings}: \`includeTooling: false\` is no longer read, since the build's own tooling is now resolved by default. Run \`${setupCommand}\` to keep leaving it out.`,
+      `${settings}: \`includeTooling: ${JSON.stringify(section['includeTooling'])}\` is no longer read, since the build's own tooling is now resolved by default. Run \`${setupCommand}\` to keep leaving it out.`,
     )
   }
 }

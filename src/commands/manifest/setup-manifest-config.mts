@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 import {
   DOTNET_RUNTIME_VERSION_FORMAT,
+  isIncludeToolingOptOut,
   parseReachability,
   reachabilityFieldsOf,
 } from './build-root-config.mts'
@@ -992,7 +993,7 @@ async function setupFactsOptions(
     return canceledByUser()
   }
 
-  // A stored `includeTooling: false` opts out of tooling: carry it over.
+  // A stored `includeTooling` opt-out carries over to `skipTooling`.
   const { includeTooling } = config
   delete config.includeTooling
   if (
@@ -1000,7 +1001,8 @@ async function setupFactsOptions(
       config,
       'skipTooling',
       await askForSkipToolingFlag(
-        config.skipTooling ?? (includeTooling === false ? true : undefined),
+        config.skipTooling ??
+          (isIncludeToolingOptOut(includeTooling) ? true : undefined),
       ),
     )
   ) {

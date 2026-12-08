@@ -438,8 +438,20 @@ describe('rejectIncludeToolingOptOut', () => {
   })
 
   it.for([
+    { includeTooling: '0', shown: '"0"' },
+    { includeTooling: 'false', shown: '"false"' },
+    { includeTooling: 0, shown: '0' },
+  ])('rejects an opt-out stored as $shown', ({ includeTooling, shown }) => {
+    expect(rejectGradleSection({ includeTooling })).toThrow(
+      `\`includeTooling: ${shown}\` is no longer read`,
+    )
+  })
+
+  it.for([
     { includeTooling: false, skipTooling: false },
     { includeTooling: false, skipTooling: true },
+    { includeTooling: null },
+    { includeTooling: 'true' },
     { includeTooling: true },
     {},
     undefined,

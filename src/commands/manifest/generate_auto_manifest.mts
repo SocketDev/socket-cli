@@ -160,6 +160,7 @@ export async function generateAutoManifest({
     logger.log(
       'Detected a .NET solution or project, generating Socket facts...',
     )
+    rejectRootIncludeToolingOptOut(sockJson, 'dotnet')
     const outcome = await convertDotnetToFacts({
       config: configOf('dotnet'),
       context,

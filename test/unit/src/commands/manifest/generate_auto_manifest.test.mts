@@ -371,22 +371,27 @@ describe('generateAutoManifest — JVM facts', () => {
     expect(callFor('gradle')).toMatchObject({ cwd: '/tmp/repo' })
   })
 
-  it('fails on a stored includeTooling opt-out of a build tool it runs', async () => {
-    vi.mocked(readOrDefaultSocketJson).mockReturnValue({
-      defaults: { manifest: { maven: { includeTooling: false } } },
-    } as SocketJson)
-    await expect(
-      generateAutoManifest({
-        cwd: '/tmp/repo',
-        detected: { ...baseDetected, maven: true, count: 1 },
-        outputKind: 'text',
-        verbose: false,
-      }),
-    ).rejects.toThrow(
-      'defaults.manifest.maven in socket.json: `includeTooling: false` is no longer read',
-    )
-    expect(runManifestFacts).not.toHaveBeenCalled()
-  })
+  it.for(['dotnet', 'maven'] as const)(
+    'fails on a stored includeTooling opt-out of %s before running it',
+    async tool => {
+      vi.mocked(convertDotnetToFacts).mockClear()
+      vi.mocked(readOrDefaultSocketJson).mockReturnValue({
+        defaults: { manifest: { [tool]: { includeTooling: false } } },
+      } as SocketJson)
+      await expect(
+        generateAutoManifest({
+          cwd: '/tmp/repo',
+          detected: { ...baseDetected, [tool]: true, count: 1 },
+          outputKind: 'text',
+          verbose: false,
+        }),
+      ).rejects.toThrow(
+        `defaults.manifest.${tool} in socket.json: \`includeTooling: false\` is no longer read`,
+      )
+      expect(convertDotnetToFacts).not.toHaveBeenCalled()
+      expect(runManifestFacts).not.toHaveBeenCalled()
+    },
+  )
 
   it('takes each JVM build tool its socket.json section as the walk does', async () => {
     vi.mocked(readOrDefaultSocketJson).mockReturnValue({
