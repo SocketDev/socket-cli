@@ -22,7 +22,6 @@
 !/.github/actions/cache-downloads/action.yml
 !/.github/actions/cache-downloads/index.mts
 !/.github/scripts/download-release-artifacts.mts
-!/.github/scripts/pin-readme-assets.mjs
 !/.github/scripts/smoke-test-tarball.mts
 !/.github/scripts/reserved-release.mts
 !/.github/scripts/verify-release.mts
@@ -38,11 +37,12 @@
 !/docs/dynamic-sbom-inference-settings.md
 !/patches/
 !/scripts/
+!/scripts/babel/
 !/scripts/build-package-matrix.mts
+!/scripts/ci/
 !/scripts/coverage-focused.mts
 !/scripts/estimate-coverage.mts
-!/scripts/babel/
-!/scripts/ci/
+!/scripts/install.sh
 !/scripts/lib/
 !/scripts/refresh/
 !/scripts/refresh/**
@@ -50,10 +50,10 @@
 !/scripts/rollup/
 !/scripts/setup/
 !/scripts/test/
+!/scripts/test/terminal-report.mts
 !/scripts/test/tools/
 !/scripts/test/tools/pnpm*/
 !/scripts/test/tools/pnpm*/package.json
-!/scripts/test/terminal-report.mts
 !/scripts/utils/
 !/shadow-bin/
 !/src/
@@ -325,10 +325,12 @@
 !/scripts/release/native-packages.mts
 !/scripts/release/native-launcher.cjs
 !/scripts/release/approve-npm.mts
+!/scripts/release/pin-readme-assets.mts
 !/scripts/release/prepare.mts
 !/scripts/release/changelog.mts
 !/scripts/release/github-api.mts
 !/scripts/release/history.mts
+!/scripts/release/installer-version.mts
 !/scripts/release/mint-app-token.mjs
 !/scripts/release/native-sequence.mts
 !/scripts/release/npm-history.mts

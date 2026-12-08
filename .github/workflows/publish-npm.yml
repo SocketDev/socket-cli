@@ -92,6 +92,13 @@ permissions:
   contents: read
 
 env:
+  # Both patch steps use these Git path patterns. The release PR then checks
+  # which of these files the selected lane must actually change.
+  RELEASE_PATCH_PATHS: >-
+    CHANGELOG.md
+    package.json
+    scripts/install.sh
+    test/snapshots/termless/*.svg
   RELEASE_LANE: ${{ inputs.release-lane != 'paired' && inputs.release-lane || ((inputs.version != '' || inputs.release-major == '2') && 'v2-rc' || 'paired') }}
 
 concurrency:
@@ -359,7 +366,8 @@ jobs:
           SOCKET_CLI_DEBUG: ${{ inputs.debug }}
         run: |
           set -euo pipefail
-          node .github/scripts/pin-readme-assets.mjs
+          node scripts/release/installer-version.mts
+          node scripts/release/pin-readme-assets.mts
 
           mkdir -p "$RUNNER_TEMP/dist"
           jq 'del(.socketCliPrereleaseVersion)' package.json > "$RUNNER_TEMP/stable-package.json"
@@ -800,7 +808,8 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/release-bump"
-          git diff --binary HEAD -- CHANGELOG.md package.json test/snapshots/termless > "$RUNNER_TEMP/release-bump/release.patch"
+          read -r -a paths <<< "$RELEASE_PATCH_PATHS"
+          git diff --binary HEAD -- "${paths[@]}" > "$RUNNER_TEMP/release-bump/release.patch"
           git diff --stat HEAD
 
       - name: Upload the prepared release patch
@@ -844,7 +853,8 @@ jobs:
           DIST_DIRECTORY: ${{ runner.temp }}/release-bump
         run: |
           node .github/scripts/download-release-artifacts.mts
-          git apply --index --include=package.json --include=CHANGELOG.md --include='test/snapshots/termless/*.svg' "$DIST_DIRECTORY/release.patch"
+          read -r -a paths <<< "$RELEASE_PATCH_PATHS"
+          git apply --index "${paths[@]/#/--include=}" "$DIST_DIRECTORY/release.patch"
           # Release bumps may only edit existing regular files.
           test -z "$(git diff --cached --summary HEAD)"
 

@@ -1,4 +1,5 @@
 if [ -z "${DISABLE_PRECOMMIT_LINT}" ]; then
+  node scripts/release/installer-version.mts || exit 1
   bash scripts/ci/check-bin-eol.sh || exit 1
   pnpm run lint-staged
 else

@@ -177,6 +177,11 @@ describe('prepareRelease', () => {
     root = mkdtempSync(path.join(tmpdir(), 'socket-release-prepare-'))
     manifestPath = path.join(root, 'package.json')
     changelogPath = path.join(root, 'CHANGELOG.md')
+    mkdirSync(path.join(root, 'scripts'))
+    writeFileSync(
+      path.join(root, 'scripts/install.sh'),
+      '  default_version=2.1.0-rc.0\n',
+    )
     mkdirSync(path.join(root, '.config'))
     writeFileSync(
       path.join(root, '.config', 'release.json'),
@@ -262,6 +267,9 @@ describe('prepareRelease', () => {
       )
 
       await prepareRelease([], root, refreshSnapshots)
+      expect(readFileSync(path.join(root, 'scripts/install.sh'), 'utf8')).toBe(
+        `  default_version=${expected}\n`,
+      )
       expect(refreshSnapshots).toHaveBeenCalledTimes(1)
 
       expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toMatchObject({

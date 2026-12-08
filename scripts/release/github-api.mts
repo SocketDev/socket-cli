@@ -138,6 +138,7 @@ export async function deleteBranchRef(config: BranchRefConfig): Promise<void> {
 
 export interface CommitFile {
   // UTF-8 text to write at `path`.
+  readonly executable?: boolean
   readonly content: string
   // Repo-relative path with POSIX separators, e.g. `package.json`.
   readonly path: string
@@ -169,9 +170,9 @@ export async function commitViaGithubApi(
   const cfg = { __proto__: null, ...config } as CommitViaGithubApiConfig
   const gitPath = `/repos/${cfg.repo}/git`
   // The tree API creates UTF-8 blobs inline, including the native SVGs.
-  const tree = cfg.files.map(({ content, path }) => ({
+  const tree = cfg.files.map(({ content, executable, path }) => ({
     content,
-    mode: '100644',
+    mode: executable ? '100755' : '100644',
     path,
     type: 'blob',
   }))

@@ -15,10 +15,11 @@
 // `src`/`srcset` attribute values that start with `assets/` are pinned.
 import { readFileSync, writeFileSync } from 'node:fs'
 
+import type { Definition, Html, Image, Link, Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
-import { parseFragment } from 'parse5'
+import { type DefaultTreeAdapterTypes, parseFragment } from 'parse5'
 
 const RELATIVE_PREFIX = 'assets/'
 const PINNED_ATTRS = new Set(['src', 'srcset'])
@@ -30,12 +31,10 @@ const readme = readFileSync('README.md', 'utf8')
 /**
  * Byte offsets in the README where `base` gets inserted, each sitting
  * immediately before a relative ref's leading `assets/`.
- * @type {number[]}
  */
-const insertAt = []
+const insertAt: number[] = []
 
-/** @param {import('mdast').Nodes} node */
-function walkMdast(node) {
+function walkMdast(node: Nodes) {
   if (
     node.type === 'image' ||
     node.type === 'link' ||
@@ -57,9 +56,8 @@ function walkMdast(node) {
  * own span in `position`. The destination is the last occurrence of that url
  * inside the span (label text precedes it), so the insertion point derives
  * from the node position rather than a scan of the document.
- * @param {import('mdast').Image | import('mdast').Link | import('mdast').Definition} node
  */
-function collectMarkdownUrl(node) {
+function collectMarkdownUrl(node: Definition | Image | Link) {
   if (!node.url.startsWith(RELATIVE_PREFIX)) {
     return
   }
@@ -78,9 +76,8 @@ function collectMarkdownUrl(node) {
 /**
  * Parse the html node's source slice with locations on and pin `src`/`srcset`
  * values that start with `assets/`, using parse5's attribute byte ranges.
- * @param {import('mdast').Html} node
  */
-function collectHtmlAttrs(node) {
+function collectHtmlAttrs(node: Html) {
   const nodeStart = node.position?.start?.offset
   const nodeEnd = node.position?.end?.offset
   if (nodeStart === undefined || nodeEnd === undefined) {
@@ -116,17 +113,18 @@ function collectHtmlAttrs(node) {
 
 /**
  * Visit every element in a parse5 tree, including template contents.
- * @param {object} node
- * @param {(element: { attrs: Array<{ name: string, value: string }>, sourceCodeLocation?: { attrs?: Record<string, { startOffset: number, endOffset: number }> } }) => void} visit
  */
-function walkParse5(node, visit) {
-  if (Array.isArray(node.attrs)) {
+function walkParse5(
+  node: DefaultTreeAdapterTypes.Node,
+  visit: (element: DefaultTreeAdapterTypes.Element) => void,
+) {
+  if ('attrs' in node) {
     visit(node)
   }
-  if (node.content) {
+  if ('content' in node) {
     walkParse5(node.content, visit)
   }
-  if (Array.isArray(node.childNodes)) {
+  if ('childNodes' in node) {
     for (const child of node.childNodes) {
       walkParse5(child, visit)
     }
