@@ -126,8 +126,17 @@ describe('closing superseded lane preparations', () => {
 
 describe('releasePullRequestBody', () => {
   it('tells the reviewer how to publish from the release line', () => {
-    const body = releasePullRequestBody('v1.x', '1.5.1', 'paired')
-    expect(body).toContain('1.5.1')
+    const body = releasePullRequestBody('v1.x', '1.5.1', 'paired', '2.1.0-rc.0')
+    const pkg = '[`socket`](https://www.npmjs.com/package/socket)'
+    expect(body).toContain(
+      `Prepares ${pkg}\`@1.5.1\` and ${pkg}\`@2.1.0-rc.0\` for npm.`,
+    )
+    expect(body).toContain('`publish-npm.yml`')
+    expect(body).toContain('`mode: publish`')
+    expect(body).toContain('`dry-run: false`')
+    expect(body).toContain(
+      'Approve the RC launcher after its platform packages.',
+    )
     expect(body).toContain('squash-merge')
     expect(body).toContain('`v1.x`')
     expect(body).toContain('pnpm run approve:npm <stage-id>')
@@ -143,7 +152,8 @@ describe('releasePullRequestBody', () => {
       if (lane === 'v2-rc') {
         expect(body).not.toContain('CHANGELOG.md')
       } else {
-        expect(body).toContain('CHANGELOG.md')
+        expect(body).toContain('`CHANGELOG.md`')
+        expect(body).not.toContain('Approve the RC launcher')
       }
     },
   )

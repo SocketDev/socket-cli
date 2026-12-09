@@ -141,19 +141,25 @@ export function releasePullRequestBody(
   pairedVersion?: string,
 ): string {
   const stable = lane !== 'v2-rc'
+  const pkg = '[`socket`](https://www.npmjs.com/package/socket)'
+  const packages = pairedVersion
+    ? `${pkg}\`@${version}\` and ${pkg}\`@${pairedVersion}\``
+    : `${pkg}\`@${version}\``
   return [
-    `Records ${releaseVersionLabel(version, pairedVersion)} in package.json.` +
-      (stable ? ' Updates CHANGELOG.md for the stable version.' : ''),
-    '',
-    'To release:',
+    `Prepares ${packages} for npm.` +
+      (stable ? ' Updates `CHANGELOG.md` for the stable release.' : ''),
     '',
     stable
-      ? '1. Review the release versions and stable changelog, then squash-merge this PR.'
-      : '1. Review the RC version, then squash-merge this PR.',
-    `2. Dispatch **Publish to npm registry** on \`${releaseLine}\` with \`release-lane: ${lane}\` and \`dry-run: false\`. It reserves the prepared versions and stages their npm packages.`,
-    '3. Approve each package with `pnpm run approve:npm <stage-id>`. Approve the RC launcher after its platform packages. GitHub releases are finalized after the packages for each version become public.',
+      ? '1. Check the versions and release notes, then squash-merge this PR.'
+      : '1. Check the RC version, then squash-merge this PR.',
+    `2. Run \`publish-npm.yml\` on \`${releaseLine}\` with \`mode: publish\`, \`release-lane: ${lane}\`, and \`dry-run: false\`.`,
+    '3. Approve each package with `pnpm run approve:npm <stage-id>`.' +
+      (lane === 'v1.x'
+        ? ''
+        : ' Approve the RC launcher after its platform packages.'),
+    'GitHub posts each release after its packages are live on npm.',
     '',
-    `If ${releaseLine} moves before this merges, re-dispatch with \`mode: release-pr\` and the same lane to rebuild the bump on the new tip.`,
+    `If \`${releaseLine}\` changes before this PR merges, run \`publish-npm.yml\` again with \`mode: release-pr\`, \`release-lane: ${lane}\`, and \`dry-run: false\`.`,
   ].join('\n')
 }
 
