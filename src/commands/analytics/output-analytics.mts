@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 
 import constants from '../../constants.mts'
+import { withNativeUi } from '../../sea/native-ui.mts'
 import { debugFileOp } from '../../utils/debug.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
@@ -120,6 +121,21 @@ export async function outputAnalytics(
     } else {
       logger.log(serialized)
     }
+  } else if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+    if (process.stdout.isTTY && process.stdin.isTTY) {
+      await withNativeUi(ui =>
+        ui.showAnalyticsDashboard(
+          analyticsSeries(fdata).map(([, values, title, heading]) => ({
+            heading,
+            title,
+            values,
+          })),
+          fdata.top_five_alert_types,
+        ),
+      )
+    } else {
+      logger.log(renderMarkdown(fdata, time, repo))
+    }
   } else {
     displayAnalyticsScreen(fdata)
   }
@@ -141,6 +157,46 @@ export interface FormattedData {
   total_low_prevented: Record<string, number>
 }
 
+function analyticsSeries(
+  data: FormattedData,
+): Array<[string, Record<string, number>, string, string?]> {
+  return [
+    ['Total critical alerts', data.total_critical_alerts, 'Critical alerts'],
+    ['Total high alerts', data.total_high_alerts, 'High alerts'],
+    [
+      'Total critical alerts added to the main branch',
+      data.total_critical_added,
+      'Critical added',
+      'Main branch alerts',
+    ],
+    [
+      'Total high alerts added to the main branch',
+      data.total_high_added,
+      'High added',
+    ],
+    [
+      'Total critical alerts prevented from the main branch',
+      data.total_critical_prevented,
+      'Critical blocked',
+    ],
+    [
+      'Total high alerts prevented from the main branch',
+      data.total_high_prevented,
+      'High blocked',
+    ],
+    [
+      'Total medium alerts prevented from the main branch',
+      data.total_medium_prevented,
+      'Medium blocked',
+    ],
+    [
+      'Total low alerts prevented from the main branch',
+      data.total_low_prevented,
+      'Low blocked',
+    ],
+  ]
+}
+
 export function renderMarkdown(
   data: FormattedData,
   days: number,
@@ -152,45 +208,12 @@ export function renderMarkdown(
 
 These are the Socket.dev analytics for the ${repoSlug ? `${repoSlug} repo` : 'org'} of the past ${days} days
 
-${[
-  [
-    'Total critical alerts',
-    mdTableStringNumber('Date', 'Counts', data['total_critical_alerts']),
-  ],
-  [
-    'Total high alerts',
-    mdTableStringNumber('Date', 'Counts', data['total_high_alerts']),
-  ],
-  [
-    'Total critical alerts added to the main branch',
-    mdTableStringNumber('Date', 'Counts', data['total_critical_added']),
-  ],
-  [
-    'Total high alerts added to the main branch',
-    mdTableStringNumber('Date', 'Counts', data['total_high_added']),
-  ],
-  [
-    'Total critical alerts prevented from the main branch',
-    mdTableStringNumber('Date', 'Counts', data['total_critical_prevented']),
-  ],
-  [
-    'Total high alerts prevented from the main branch',
-    mdTableStringNumber('Date', 'Counts', data['total_high_prevented']),
-  ],
-  [
-    'Total medium alerts prevented from the main branch',
-    mdTableStringNumber('Date', 'Counts', data['total_medium_prevented']),
-  ],
-  [
-    'Total low alerts prevented from the main branch',
-    mdTableStringNumber('Date', 'Counts', data['total_low_prevented']),
-  ],
-]
-  .map(([title, table]) =>
+${analyticsSeries(data)
+  .map(([title, values]) =>
     `
 ## ${title}
 
-${table}
+${mdTableStringNumber('Date', 'Counts', values)}
 `.trim(),
   )
   .join('\n\n')}

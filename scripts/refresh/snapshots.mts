@@ -94,6 +94,7 @@ export function terminalSnapshotArgs(update: boolean): string[] {
     '--config',
     '.config/vitest.terminal.config.mts',
     'test/e2e/termless.test.mts',
+    'test/e2e/tui.npm.test.mts',
     'test/e2e/src/utils/self-update.e2e.test.mts',
     ...(update ? ['--update'] : []),
   ]

@@ -5,6 +5,7 @@ import constants, {
   OUTPUT_JSON,
   OUTPUT_MARKDOWN,
 } from '../../constants.mts'
+import { withNativeUi } from '../../sea/native-ui.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
@@ -47,6 +48,9 @@ export async function outputAuditLog(
         perPage,
       }),
     )
+    if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+      return
+    }
   }
 
   if (!result.ok) {
@@ -54,7 +58,11 @@ export async function outputAuditLog(
     return
   }
 
-  if (outputKind === OUTPUT_MARKDOWN) {
+  if (
+    outputKind === OUTPUT_MARKDOWN ||
+    (process.env['SOCKET_SEA_BUILD'] === 'true' &&
+      (!process.stdin.isTTY || !process.stdout.isTTY))
+  ) {
     logger.log(
       await outputAsMarkdown(result.data, {
         logType,
@@ -66,7 +74,31 @@ export async function outputAuditLog(
     return
   }
 
-  await outputWithBlessed(result.data, orgSlug)
+  if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+    const { results } = result.data
+    const index = await withNativeUi(ui =>
+      ui.showNativeTable(
+        `Audit Logs for ${orgSlug}`,
+        [
+          'Event id',
+          'Created at',
+          'Event type',
+          'User email',
+          'IP address',
+          'User agent',
+        ],
+        auditRows(results),
+        index => formatResult(results[index]),
+      ),
+    )
+    if (index !== undefined) {
+      logger.log(
+        `Last selection:\n${formatResult(results[index], true).trim()}`,
+      )
+    }
+  } else {
+    await outputWithBlessed(result.data, orgSlug)
+  }
 }
 
 function formatResult(
@@ -194,12 +226,10 @@ ${table}
   }
 }
 
-async function outputWithBlessed(
-  data: SocketSdkSuccessResult<'getAuditLogEvents'>['data'],
-  orgSlug: string,
-) {
-  const filteredLogs = data.results
-  const formattedOutput: string[][] = filteredLogs.map(
+function auditRows(
+  logs: SocketSdkSuccessResult<'getAuditLogEvents'>['data']['results'],
+): string[][] {
+  return logs.map(
     (
       logs: SocketSdkSuccessResult<'getAuditLogEvents'>['data']['results'][number],
     ) => [
@@ -211,6 +241,14 @@ async function outputWithBlessed(
       logs.user_agent ?? '',
     ],
   )
+}
+
+async function outputWithBlessed(
+  data: SocketSdkSuccessResult<'getAuditLogEvents'>['data'],
+  orgSlug: string,
+) {
+  const filteredLogs = data.results
+  const formattedOutput = auditRows(filteredLogs)
   const headers = [
     ' Event id',
     ' Created at',

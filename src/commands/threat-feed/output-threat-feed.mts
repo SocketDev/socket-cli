@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 
 import constants from '../../constants.mts'
+import { withNativeUi } from '../../sea/native-ui.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
@@ -34,8 +35,43 @@ export async function outputThreatFeed(
     return
   }
 
-  const formattedOutput = formatResults(result.data.results)
-  const descriptions = result.data.results.map(d => d.description)
+  const { results } = result.data
+  const formattedOutput = formatResults(results)
+  const detailsAt = (index: number) => {
+    const row = formattedOutput[index]
+    return row ? formatDetailBox(row, results[index]!.description) : ''
+  }
+  const logSelection = (index: number | undefined) => {
+    if (index !== undefined && formattedOutput[index]) {
+      logger.log(`Last selection:\n${detailsAt(index)}`)
+    }
+  }
+
+  if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+    if (process.stdout.isTTY && process.stdin.isTTY) {
+      const selected = await withNativeUi(ui =>
+        ui.showNativeTable(
+          'Threat feed',
+          [
+            'Ecosystem',
+            'Name',
+            'Version',
+            'Threat type',
+            'Detected at',
+            'Details',
+          ],
+          formattedOutput,
+          detailsAt,
+        ),
+      )
+      logSelection(selected)
+    } else {
+      logger.log(
+        formattedOutput.map((_, index) => detailsAt(index)).join('\n\n'),
+      )
+    }
+    return
+  }
 
   // Note: this temporarily takes over the terminal (just like `man` does).
   const ScreenWidget = /*@__PURE__*/ require('blessed/lib/widgets/screen.js')
@@ -116,13 +152,7 @@ export async function outputThreatFeed(
     data: formattedOutput,
   })
 
-  // Initialize details box with the first selection if available
-  if (formattedOutput.length > 0) {
-    const selectedRow = formattedOutput[0]
-    if (selectedRow) {
-      detailsBox.setContent(formatDetailBox(selectedRow, descriptions, 0))
-    }
-  }
+  detailsBox.setContent(detailsAt(0))
 
   // allow control the table with the keyboard
   table.focus()
@@ -135,15 +165,9 @@ export async function outputThreatFeed(
   // Update details box when selection changes
   table.rows.on('select item', () => {
     const selectedIndex = table.rows.selected
-    if (selectedIndex !== undefined && selectedIndex >= 0) {
-      const selectedRow = formattedOutput[selectedIndex]
-      if (selectedRow) {
-        // Note: the spacing works around issues with the table; it refuses to pad!
-        detailsBox.setContent(
-          formatDetailBox(selectedRow, descriptions, selectedIndex),
-        )
-        screen.render()
-      }
+    if (formattedOutput[selectedIndex]) {
+      detailsBox.setContent(detailsAt(selectedIndex))
+      screen.render()
     }
   })
 
@@ -152,16 +176,11 @@ export async function outputThreatFeed(
   screen.key(['return'], () => {
     const selectedIndex = table.rows.selected
     screen.destroy()
-    const selectedRow = formattedOutput[selectedIndex]
-    logger.log('Last selection:\n', selectedRow)
+    logSelection(selectedIndex)
   })
 }
 
-function formatDetailBox(
-  selectedRow: string[],
-  descriptions: string[],
-  selectedIndex: number,
-): string {
+function formatDetailBox(selectedRow: string[], description: string): string {
   return (
     `Ecosystem:    ${selectedRow[0]?.trim()}\n` +
     `Name:         ${selectedRow[1]?.trim()}\n` +
@@ -169,7 +188,7 @@ function formatDetailBox(
     `Threat type:  ${selectedRow[3]?.trim()}\n` +
     `Detected at:  ${selectedRow[4]?.trim()}\n` +
     `Details:      ${selectedRow[5]?.trim()}\n` +
-    `Description:  ${descriptions[selectedIndex]?.trim()}`
+    `Description:  ${description?.trim() ?? ''}`
   )
 }
 

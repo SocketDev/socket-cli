@@ -1,5 +1,7 @@
 import process from 'node:process'
 
+import type { trackWorkingHeader } from './terminal-header.mts'
+
 export type SpinnerStyle = { frames: string[]; interval?: number | undefined }
 export type SpinnerOptions = {
   color?: string | undefined
@@ -39,6 +41,8 @@ export class Spinner {
   spinner: SpinnerStyle
   #stream: NodeJS.WriteStream
   #timer: NodeJS.Timeout | undefined
+  workingHeader: ReturnType<typeof trackWorkingHeader>
+  #started = 0
   #frame = 0
   #indent = 0
   #spinning = false
@@ -96,12 +100,13 @@ export class Spinner {
     if (this.isSpinning) {
       return this
     }
+    this.#started = Date.now()
     this.#spinning = true
     this.#render()
     if (this.#interactive) {
       this.#timer = setInterval(
         () => this.#render(),
-        this.spinner.interval ?? 80,
+        this.workingHeader?.interval ?? this.spinner.interval ?? 80,
       )
     }
     return this
@@ -114,6 +119,8 @@ export class Spinner {
     if (this.#timer) {
       clearInterval(this.#timer)
     }
+    this.workingHeader?.stop()
+    this.workingHeader = undefined
     this.#timer = undefined
     this.#spinning = false
     if (this.#interactive) {
@@ -197,6 +204,17 @@ export class Spinner {
   }
 
   #render(): void {
+    if (this.workingHeader) {
+      if (
+        this.workingHeader.render(
+          ' '.repeat(this.#indent) + this.text,
+          Date.now() - this.#started,
+        )
+      ) {
+        return
+      }
+      this.workingHeader = undefined
+    }
     const frames = this.spinner.frames
     const frame = frames[this.#frame++ % frames.length] ?? ''
     const value = `${' '.repeat(this.#indent)}${frame ? `${frame} ` : ''}${this.text}`

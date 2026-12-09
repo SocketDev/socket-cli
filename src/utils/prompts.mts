@@ -4,11 +4,16 @@ import passwordPrompt from '@inquirer/password'
 import selectPrompt, { Separator as InquirerSeparator } from '@inquirer/select'
 
 import spinner from './spinner.mts'
+import { withNativeUi } from '../sea/native-ui.mts'
+import { isSea } from '../sea/runtime.mts'
+
+import type { NativePrompt } from '../sea/opentui.mts'
 
 type PromptContext = { signal?: AbortSignal; spinner?: typeof spinner }
 type PromptSeparator = InstanceType<typeof InquirerSeparator>
 type PromptOptions<Value = unknown> = {
   message?: string
+  validate?: (value: string) => string | boolean
   choices?: ReadonlyArray<string | Choice<Value> | PromptSeparator>
   [key: string]: unknown
 }
@@ -33,7 +38,52 @@ type PromptImplementation<Result> = (
   context?: never,
 ) => Promise<Result>
 
-function wrapPrompt<Result>(prompt: PromptImplementation<Result>) {
+type NativePromptAdapter<Result> = (
+  config: PromptOptions,
+) =>
+  | { prompt: NativePrompt; result: (value: number | string) => Result }
+  | undefined
+
+function nativeSelect(config: PromptOptions, choices = config.choices) {
+  if (
+    !choices?.length ||
+    choices.some(
+      choice =>
+        choice instanceof InquirerSeparator ||
+        (typeof choice !== 'string' && choice.disabled),
+    )
+  ) {
+    return undefined
+  }
+  const options = choices.map(choice => {
+    if (typeof choice === 'string') {
+      return { name: choice, description: '', value: choice }
+    }
+    const { description, name, value } = choice as Choice<unknown>
+    return {
+      name: name ?? String(value),
+      description: description ?? '',
+      value,
+    }
+  })
+  return {
+    prompt: {
+      kind: 'select' as const,
+      message: config.message ?? '',
+      options,
+      selectedIndex: Math.max(
+        0,
+        options.findIndex(option => option.value === config['default']),
+      ),
+    },
+    result: (index: number | string) => options[Number(index)]?.value,
+  }
+}
+
+function wrapPrompt<Result>(
+  prompt: PromptImplementation<Result>,
+  native?: NativePromptAdapter<Result>,
+) {
   return async (
     config: PromptOptions,
     context?: PromptContext,
@@ -47,38 +97,85 @@ function wrapPrompt<Result>(prompt: PromptImplementation<Result>) {
     const wasSpinning = !!activeSpinner?.isSpinning
     activeSpinner?.stop()
     let result: Result | undefined
+    let usedNativeUi = false
     try {
-      result = await (
-        prompt as unknown as (
-          config: PromptOptions,
-          context?: PromptContext,
-        ) => Promise<Result>
-      )(config, promptContext)
+      const view =
+        native && isSea() && process.stdin.isTTY && process.stdout.isTTY
+          ? native(config)
+          : undefined
+      if (view) {
+        usedNativeUi = true
+        const value = await withNativeUi(ui =>
+          ui.showNativePrompt(view.prompt, promptContext.signal),
+        )
+        result = value === undefined ? undefined : view.result(value)
+      } else {
+        result = await (
+          prompt as unknown as (
+            config: PromptOptions,
+            context?: PromptContext,
+          ) => Promise<Result>
+        )(config, promptContext)
+      }
     } catch (error) {
       if (error instanceof TypeError) {
         throw error
       }
-    }
-    if (wasSpinning) {
-      activeSpinner?.start()
+      // Native initialization failures need to be visible, unlike a canceled prompt.
+      if (usedNativeUi) {
+        throw error
+      }
+    } finally {
+      if (wasSpinning) {
+        activeSpinner?.start()
+      }
     }
     return typeof result === 'string' ? (result.trim() as Result) : result
   }
 }
 
-export const confirm = wrapPrompt(confirmPrompt) as (
+export const confirm = wrapPrompt(confirmPrompt, config =>
+  nativeSelect({ ...config, default: config['default'] !== false }, [
+    { name: 'Yes', value: true },
+    { name: 'No', value: false },
+  ]),
+) as (
   config: PromptOptions<boolean>,
   context?: PromptContext,
 ) => Promise<boolean | undefined>
-export const input = wrapPrompt(inputPrompt) as (
+export const input = wrapPrompt(inputPrompt, config =>
+  config['transformer'] || config['prefill']
+    ? undefined
+    : {
+        prompt: {
+          kind: 'input',
+          validate: config.validate,
+          message: config.message ?? '',
+          defaultValue: String(config['default'] ?? ''),
+          required: config['required'] === true,
+        },
+        result: String,
+      },
+) as (
   config: PromptOptions<string>,
   context?: PromptContext,
 ) => Promise<string | undefined>
-export const password = wrapPrompt(passwordPrompt) as (
+export const password = wrapPrompt(passwordPrompt, config => ({
+  prompt: {
+    kind: 'password',
+    message: config.message ?? '',
+    defaultValue: '',
+    required: config['required'] === true,
+    validate: config.validate,
+  },
+  result: String,
+})) as (
   config: PromptOptions<string>,
   context?: PromptContext,
 ) => Promise<string | undefined>
-export const select = wrapPrompt(selectPrompt) as unknown as <Value = string>(
+export const select = wrapPrompt(selectPrompt, nativeSelect) as <
+  Value = string,
+>(
   config: PromptOptions<Value>,
   context?: PromptContext,
 ) => Promise<Value | undefined>

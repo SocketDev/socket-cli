@@ -37,6 +37,8 @@
 !/docs/dynamic-sbom-inference-settings.md
 !/patches/
 !/scripts/
+!/scripts/assets/
+!/scripts/assets/*.mts
 !/scripts/babel/
 !/scripts/build-package-matrix.mts
 !/scripts/ci/
@@ -933,6 +935,9 @@
 !/src/utils/glob.mts
 !/src/utils/glob.test.mts
 !/src/utils/globs.mts
+!/src/utils/header/
+!/src/utils/header/*.mts
+!/src/utils/header/sprites.generated.json
 !/src/utils/logger.mts
 !/src/utils/map-to-object.mts
 !/src/utils/map-to-object.test.mts
@@ -988,6 +993,7 @@
 !/src/utils/telemetry/service.mts
 !/src/utils/telemetry/service.test.mts
 !/src/utils/telemetry/types.mts
+!/src/utils/terminal-header.mts
 !/src/utils/terminal-link.mts
 !/src/utils/tildify.mts
 !/src/utils/translations.mts

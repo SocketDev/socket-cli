@@ -12,6 +12,7 @@ import {
   createRecording,
   expectTerminalAnimation,
 } from '../../../../scripts/test/termless/animation.mts'
+import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 
@@ -89,7 +90,12 @@ describe('native CLI behavior', () => {
     const fixture = await createNativeTerminalFixture(24)
     await fixture.terminal.spawn([binary!, 'manifest', 'setup'], {
       cwd: fixture.cwd,
-      env: { NO_COLOR: '', CI: '1', SOCKET_CLI_CONFIG: '{}' },
+      env: {
+        ...openTuiTerminalEnv,
+        NO_COLOR: '',
+        CI: '1',
+        SOCKET_CLI_CONFIG: '{}',
+      },
     })
     await fixture.terminal.waitFor(
       'Select ecosystem manifest generator to configure',

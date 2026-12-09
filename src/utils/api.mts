@@ -481,12 +481,20 @@ export async function handleApiCall<R extends SocketSdkReturnedResult>(
     commandPath,
     description,
     silence = false,
-    spinner,
+    spinner: providedSpinner,
   } = {
     __proto__: null,
     ...options,
   } as HandleApiCallOptions
 
+  const spinner =
+    providedSpinner ??
+    (!silence &&
+    process.env['SOCKET_SEA_BUILD'] === 'true' &&
+    constants.spinner.workingHeader?.visible() &&
+    !constants.spinner.isSpinning
+      ? constants.spinner
+      : undefined)
   if (!silence) {
     if (description) {
       spinner?.start(`Requesting ${description} from API...`)

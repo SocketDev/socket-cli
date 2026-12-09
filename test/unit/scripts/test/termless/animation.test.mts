@@ -54,11 +54,12 @@ describe('terminal animation recorder', () => {
     const keyframes = [
       ...css!.matchAll(/@keyframes f\d \{([\s\S]*?)\}\s*\.f\d \{/g),
     ]
-    expect(keyframes).toHaveLength(3)
-    for (const [, body] of keyframes) {
-      expect(body).toMatch(/0% \{ opacity: [01] \}/)
-      expect(body).toMatch(/\d+(?:\.\d+)?% \{ opacity: [01] \}/)
-    }
+    // Keyframe endpoints follow the original 100, 250 and 400 ms holds.
+    expect(keyframes.map(match => match[1])).toEqual([
+      ' 0% { opacity: 1 } 13.33% { opacity: 1 } 13.34% { opacity: 0 } 100% { opacity: 0 } ',
+      ' 0% { opacity: 0 } 13.33% { opacity: 0 } 13.34% { opacity: 1 } 46.67% { opacity: 1 } 46.68% { opacity: 0 } 100% { opacity: 0 } ',
+      ' 0% { opacity: 0 } 46.67% { opacity: 0 } 46.68% { opacity: 1 } 100.00% { opacity: 1 } ',
+    ])
   })
 
   it('detects visible cells and styled blank cells', () => {
@@ -268,6 +269,46 @@ describe('terminal animation recorder', () => {
     // The first resvg use may load the bundled font inventory on Windows.
   }, 60_000)
 
+  it('rejects a change in a later frame before writing the animation', async () => {
+    const scratch = await mkdtemp(path.join(os.tmpdir(), 'termless-frames-'))
+    onTestFinished(() => rm(scratch, { recursive: true, force: true }))
+    const captured = {
+      cols: 1,
+      height: 1,
+      rows: [[emptyCell()]],
+      cursor: {
+        col: 0,
+        row: 0,
+        x: 0,
+        y: 0,
+        visible: false,
+        style: 'block' as const,
+      },
+    }
+    const first = colorSvg('blue')
+    // The cleanup plugin removes metadata. This frame styles its next sibling.
+    const second = first.replace(
+      '<rect',
+      '<style>metadata + rect { fill: red }</style><metadata>icon</metadata><rect',
+    )
+    const recording = createRecording([
+      { captured, name: 'first', svg: first },
+      { captured, name: 'second', svg: second },
+    ])
+    await expect(
+      expectTerminalAnimation(recording, {
+        flow: 'colors',
+        snapshotsDir: scratch,
+        artifactsDir: scratch,
+        expectedSequence: ['first', 'second'],
+        durations: [150, 350],
+      }),
+    ).rejects.toThrow(
+      /Terminal checkpoint second at 150 ms \(350 ms\).*SVG pixels changed at 1×/,
+    )
+    await expect(readdir(scratch)).resolves.toEqual([])
+  })
+
   it('writes only failure SVGs for CI snapshot comparisons', async () => {
     const scratchDir = await mkdtemp(path.join(os.tmpdir(), 'termless-ci-'))
     const terminal = createTerminal({
@@ -284,7 +325,7 @@ describe('terminal animation recorder', () => {
     })
     terminal.feed('captured')
     const checkpoint = await captureCheckpoint(terminal, 'screen')
-    const actual = optimizeSvg(checkpoint.svg)
+    const actual = await optimizeSvg(checkpoint.svg)
     const recording = { checkpoints: [checkpoint] }
     const baseline = path.join(scratchDir, 'animation.ci-fixture.svg')
     const options = {

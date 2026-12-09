@@ -26,10 +26,12 @@ import {
 import {
   SEA_NODE_LICENSE_PATH,
   SEA_SOCKET_PATCH_LICENSE_PATH,
+  detectLinuxLibc,
   seaNativeToolPaths,
 } from './paths/native-tools.mts'
 import { findLockedPackageIntegrity } from './pnpm-lock.mts'
 import { updateSeaReadmeVersion } from './readme-version.mts'
+import { validateNativeBinary } from './stage/native-binary.mts'
 import { stageSynp } from './stage/synp.mts'
 import { stageUv } from './stage/uv.mts'
 import { SEA_VERSION } from './version.mts'
@@ -64,13 +66,6 @@ export function getSocketPatchPackageName(
   }
   const packagePlatform = platform === 'win32' ? 'win32' : platform
   return `@socketsecurity/socket-patch-${packagePlatform}-${arch}`
-}
-
-function detectLinuxLibc(): 'glibc' | 'musl' {
-  const { header } = process.report.getReport() as {
-    header?: { glibcVersionRuntime?: string }
-  }
-  return header?.glibcVersionRuntime ? 'glibc' : 'musl'
 }
 
 function sha256(data: Buffer): string {
@@ -305,46 +300,6 @@ export function readTarEntries(
   return files
 }
 
-/** @internal Exposed for focused native binary validation tests. */
-export function validateNativeBinary(
-  bytes: Buffer,
-  platform: string,
-  arch: string,
-): void {
-  let valid = false
-  if (platform === 'darwin') {
-    const magic = bytes.readUInt32LE(0)
-    const cpu = bytes.readUInt32LE(4)
-    valid =
-      (magic === 0xfeedfacf || magic === 0xcffaedfe) &&
-      ((arch === 'arm64' && (cpu === 0x0100000c || cpu === 0x0c000001)) ||
-        (arch === 'x64' && (cpu === 0x01000007 || cpu === 0x07000001)))
-  } else if (platform === 'linux') {
-    const machine =
-      bytes[5] === 2 ? bytes.readUInt16BE(18) : bytes.readUInt16LE(18)
-    valid =
-      bytes.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])) &&
-      ((arch === 'arm64' && machine === 183) ||
-        (arch === 'x64' && machine === 62))
-  } else if (
-    platform === 'win32' &&
-    bytes.length >= 64 &&
-    bytes.toString('ascii', 0, 2) === 'MZ'
-  ) {
-    const peOffset = bytes.readUInt32LE(0x3c)
-    valid =
-      peOffset + 6 <= bytes.length &&
-      bytes.toString('ascii', peOffset, peOffset + 4) === 'PE\0\0' &&
-      ((arch === 'arm64' && bytes.readUInt16LE(peOffset + 4) === 0xaa64) ||
-        (arch === 'x64' && bytes.readUInt16LE(peOffset + 4) === 0x8664))
-  }
-  if (!valid) {
-    throw new Error(
-      `socket-patch binary does not match target ${platform}-${arch}`,
-    )
-  }
-}
-
 export async function stageSocketPatch(
   target: readonly [string, string, string],
   stage: string,
@@ -417,7 +372,7 @@ export async function stageSocketPatch(
     )
   }
   const binary = entries.get(binaryEntry)!
-  validateNativeBinary(binary, platform, arch)
+  validateNativeBinary(binary, platform, arch, 'socket-patch')
   const output = path.join(stage, binaryPath)
   await fs.mkdir(path.dirname(output), { recursive: true })
   await fs.writeFile(output, binary, {
@@ -1032,9 +987,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       path.join(os.tmpdir(), `socket-sea-${process.pid}-`),
     ))
     const stageDist = path.join(stage, 'dist')
-    const stageExternal = path.join(stage, 'external')
     await fs.mkdir(stageDist, { recursive: true })
-    await fs.mkdir(stageExternal, { recursive: true })
     await fs.mkdir(path.join(stage, SEA_RESOURCES_DIRECTORY), {
       recursive: true,
     })
@@ -1076,7 +1029,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         node,
       ),
       (mainOptions.stageUv ?? stageUv)(stage, target[0], target[1]),
-      // Rollup only writes dist and external while native payloads are staged.
+      // Rollup writes dist while native payloads are staged.
       (mainOptions.run ?? run)(
         'pnpm',
         [
@@ -1094,7 +1047,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         {
           SOCKET_SEA_BUILD: 'true',
           SOCKET_SEA_DIST_DIR: stageDist,
-          SOCKET_SEA_EXTERNAL_DIR: stageExternal,
           INLINED_SOCKET_CLI_VERSION: SEA_VERSION,
           INLINED_SOCKET_CLI_LEGACY_BUILD: 'false',
           INLINED_SOCKET_CLI_SENTRY_BUILD: 'false',
@@ -1186,8 +1138,10 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       }
       if (filename === 'package.json') {
         const packageJson = JSON.parse(await fs.readFile(source, 'utf8')) as {
+          devDependencies?: unknown
           version?: string
         }
+        delete packageJson.devDependencies
         packageJson.version = SEA_VERSION
         await fs.writeFile(
           path.join(stage, filename),
@@ -1197,20 +1151,13 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         await fs.copyFile(source, path.join(stage, filename))
       }
     }
-    const requiredPayloads = ['dist/cli.js', 'external']
-    for (const filename of requiredPayloads) {
-      const fullPath = path.join(stage, filename)
-      const stat = await fs.stat(fullPath).catch(() => undefined)
-      if (
-        !stat ||
-        (filename === 'dist/cli.js'
-          ? !stat.isFile() || stat.size === 0
-          : !stat.isDirectory())
-      ) {
-        throw new Error(
-          `Required SEA payload is missing or malformed: ${filename}`,
-        )
-      }
+    const cli = await fs
+      .stat(path.join(stage, 'dist/cli.js'))
+      .catch(() => undefined)
+    if (!cli?.isFile() || cli.size === 0) {
+      throw new Error(
+        'Required SEA payload is missing or malformed: dist/cli.js',
+      )
     }
     const capabilities = createSeaCapabilities({
       triple,
@@ -1282,7 +1229,10 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       disableExperimentalSEAWarning: true,
       useVfs: true,
       vfsArchive: archive,
-      execArgv: ['--no-global-search-paths'],
+      execArgv: [
+        '--no-global-search-paths',
+        '--disable-warning=ExperimentalWarning',
+      ],
       execArgvExtension: 'none',
     }
     await fs.writeFile(seaConfig, JSON.stringify(config, null, 2))
@@ -1335,12 +1285,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         version: appVersion,
         file: 'dist/',
         sha256: await digestTree(path.join(stage, 'dist')),
-      },
-      {
-        id: 'external-dependencies',
-        version: appVersion,
-        file: 'external/',
-        sha256: await digestTree(path.join(stage, 'external')),
       },
       ...(await Promise.all(
         rootFiles.map(async filename => ({
@@ -1467,10 +1411,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
           path.join(stage, 'dist'),
           'dist',
         ),
-        externalDependencies: await listThirdPartyArtifacts(
-          path.join(stage, 'external'),
-          'external',
-        ),
+        externalDependencies: [],
       },
       runtimeRequirements: [
         {

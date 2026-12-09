@@ -485,6 +485,8 @@ jobs:
       - name: Test screenshot and signing helpers
         id: terminal-helpers
         env:
+          # Both dashboard suites serve fixture data on a random loopback port.
+          SFW_CUSTOM_REGISTRIES: &fixture_registries bypass:127.0.0.1
           SOCKET_CLI_NATIVE_TEST_ARTIFACTS: &terminal_artifacts build/terminal-test-artifacts/${{ matrix.target }}
           NODE_OPTIONS: ${{ matrix.target == 'darwin-arm64' && '--max-old-space-size=4096' || '' }}
         shell: bash
@@ -527,8 +529,7 @@ jobs:
       - name: Run native screenshot tests
         shell: bash
         env:
-          # The mock Socket API listens on a random IPv4 loopback port.
-          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
+          SFW_CUSTOM_REGISTRIES: *fixture_registries
           SOCKET_CLI_NATIVE_TEST_ARTIFACTS: build/native-test-artifacts/${{ matrix.target }}
           APPLE_DEVELOPER_ID_IDENTITY: ${{ matrix.target == 'darwin-arm64' && github.event_name != 'pull_request' && github.repository == 'SocketDev/socket-cli' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-')) && secrets.APPLE_DEVELOPER_ID_IDENTITY || '' }}
           APPLE_TEAM_ID: ${{ matrix.target == 'darwin-arm64' && github.event_name != 'pull_request' && github.repository == 'SocketDev/socket-cli' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-')) && secrets.APPLE_TEAM_ID || '' }}
