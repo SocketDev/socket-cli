@@ -84,6 +84,7 @@
 !/src/commands/raw-npx/
 !/src/commands/repository/
 !/src/commands/scan/
+!/src/commands/scan/fossa-compat.mts
 !/src/commands/scan/companion-artifacts.mts
 !/src/commands/scan/gitlab-dependency-report.mts
 !/src/commands/scan/gitlab-dependency-report.test.mts
