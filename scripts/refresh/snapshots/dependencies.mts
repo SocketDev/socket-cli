@@ -1,6 +1,9 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
+import { TERMINAL_SNAPSHOTS_DIR } from '../../paths/terminal-tests.mts'
+
+const PATCH_VERSION_SCREENSHOT = `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-version.svg`
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 
 export interface SnapshotDependency {
@@ -18,9 +21,9 @@ export const SNAPSHOT_DEPENDENCIES = {
     source: 'src/constants.mts',
     versionPattern: /const COANA_CLI_VERSION = ['"]([^'"]+)['"]/,
     snapshots: [
-      'test/snapshots/termless/cli.native.socket-help-fix.svg',
-      'test/snapshots/termless/cli.native.socket-help-scan-create.svg',
-      'test/snapshots/termless/cli.native.socket-help-scan-reach.svg',
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-fix.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-scan-create.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-scan-reach.svg`,
     ],
     testNamePattern: 'captures native help for (fix|scan create|scan reach)',
   },
@@ -29,19 +32,17 @@ export const SNAPSHOT_DEPENDENCIES = {
     source: 'package.json',
     versionPattern: /"@socketsecurity\/socket-patch"\s*:\s*"([^"]+)"/,
     snapshots: [
-      'test/snapshots/termless/cli.native.socket-patch-apply-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-rollback-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-get-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-scan-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-list-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-remove-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-setup-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-repair-help.svg',
-      'test/snapshots/termless/cli.native.socket-patch-version.svg',
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-apply-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-rollback-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-get-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-scan-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-list-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-remove-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-setup-help.svg`,
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-repair-help.svg`,
+      PATCH_VERSION_SCREENSHOT,
     ],
-    versionSnapshots: [
-      'test/snapshots/termless/cli.native.socket-patch-version.svg',
-    ],
+    versionSnapshots: [PATCH_VERSION_SCREENSHOT],
     testNamePattern:
       'captures bundled patch help for (apply|rollback|get|scan|list|remove|setup|repair)|captures bundled socket-patch version',
   },

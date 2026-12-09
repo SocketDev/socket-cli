@@ -18,8 +18,8 @@ import {
   findLastOccupiedRow,
   isVisiblyOccupied,
   renderCaptured,
-} from '../../../lib/termless/animation.mts'
-import { optimizeSvg } from '../../../lib/termless/svgo.mts'
+} from '../../../../../scripts/test/termless/animation.mts'
+import { optimizeSvg } from '../../../../../scripts/test/termless/svgo.mts'
 
 import type { AnimationFrame } from '@termless/core'
 

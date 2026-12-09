@@ -1,8 +1,24 @@
+import { REDACTED } from '../../../src/constants/redaction.mts'
+
 import type { TerminalBackend } from '@termless/core'
 
 export interface LiteralReplacement {
   readonly search: string
   readonly replacement: string
+}
+
+export function cliVersionRedactions(
+  version: string | undefined,
+): LiteralReplacement[] {
+  return version
+    ? [
+        {
+          search: `CLI: v${version}`,
+          replacement: `CLI: ${REDACTED}`,
+        },
+        { search: version, replacement: REDACTED },
+      ]
+    : []
 }
 
 /** Replace known fixture paths before terminal layout, including split PTY chunks. */

@@ -169,7 +169,7 @@ export async function commitViaGithubApi(
 ): Promise<string> {
   const cfg = { __proto__: null, ...config } as CommitViaGithubApiConfig
   const gitPath = `/repos/${cfg.repo}/git`
-  // The tree API creates UTF-8 blobs inline, including the native SVGs.
+  // The tree API creates UTF-8 blobs inline.
   const tree = cfg.files.map(({ content, executable, path }) => ({
     content,
     mode: executable ? '100755' : '100644',

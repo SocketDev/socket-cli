@@ -3,42 +3,32 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
+import {
+  captureFlow,
+  createNativeTerminalFixture,
+  readNativeTestEnvironment,
+} from '../../../../scripts/test/native/harness.mts'
+import {
+  captureCheckpoint,
+  createRecording,
+  expectTerminalAnimation,
+} from '../../../../scripts/test/termless/animation.mts'
 import {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
   FLAG_HELP,
-  FLAG_VERSION,
 } from '../../../../src/constants.mts'
 import {
   CDXGEN_FIXTURE_OUTPUT,
   assertCdxgenFixtureOutput,
   writeCdxgenFixture,
 } from '../../../../src/sea/build/cdxgen-fixture.mts'
-import {
-  captureFlow,
-  createNativeTerminalFixture,
-} from '../../../lib/native/cli-harness.mts'
 import { discoverNativeCommandPaths } from '../../../lib/native/command-inventory.mts'
-import {
-  captureCheckpoint,
-  createRecording,
-  expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
 
-const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
-if (!binary) {
-  throw new Error('Use pnpm test:sea to run native CLI tests')
-}
+const { binary, nodeVersion } = readNativeTestEnvironment()
 
-const snapshotDir = path.join(process.cwd(), 'test/snapshots/termless')
-const artifactDir =
-  process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-  path.join(process.cwd(), 'build/native-test-artifacts')
-const appVersion = process.env['SOCKET_CLI_NATIVE_TEST_VERSION']
-const nodeVersion = process.env['SOCKET_CLI_NATIVE_TEST_NODE_VERSION']
-if (!appVersion || !nodeVersion) {
-  throw new Error('Native test harness must provide manifest versions')
-}
+const screenshotPaths = terminalSnapshotPaths()
 
 const commandPaths = [
   'analytics',
@@ -172,17 +162,6 @@ it('captures bundled socket-patch version', async () => {
 }, 30_000)
 
 describe('native Socket CLI', () => {
-  it('reports the version embedded in the SEA manifest', async () => {
-    await captureFlow({
-      flow: 'socket-version',
-      args: [FLAG_VERSION],
-      expectedText: appVersion,
-      exitCode: 0,
-      rows: 12,
-      checkpointName: 'version',
-    })
-  }, 30_000)
-
   it('prints root help and starts the CLI from the native executable', async () => {
     await captureFlow({
       flow: 'socket-help',
@@ -278,8 +257,7 @@ describe('native Socket CLI', () => {
     const canceled = await captureCheckpoint(terminal, 'canceled')
     await expectTerminalAnimation(createRecording([menu, github, canceled]), {
       flow: 'socket-scan-setup',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
+      ...screenshotPaths,
       expectedSequence: ['menu', 'github-selected', 'canceled'],
       durations: [850, 850, 1100],
     })

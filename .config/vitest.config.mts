@@ -30,9 +30,9 @@ export default {
       // Native process tests require the explicitly built SEA artifact.
       '**/*.native.test.mts',
       // Termless requires Node 23.6+; these focused UI captures run in the Node 26 lane.
-      'test/unit/lib/termless/animation.test.mts',
-      'test/unit/lib/termless/svgo.test.mts',
-      'test/unit/lib/native/cli-harness.test.mts',
+      'test/unit/scripts/test/termless/animation.test.mts',
+      'test/unit/scripts/test/termless/svgo.test.mts',
+      'test/unit/scripts/test/native/harness.test.mts',
       // Exclude test fixtures — directories like test/fixtures/commands/optimize/pnpm{8,9}/
       // contain full repo copies populated by `socket optimize` runs; their .test.mts
       // files would otherwise be globbed and run as if they were the real suite.

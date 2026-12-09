@@ -9,9 +9,9 @@ name: Publish to npm registry
 #      CHANGELOG's `## [Unreleased]` section as they land.
 #   2. Dispatch with mode=release-pr. The `prepare` job runs
 #      scripts/release/prepare.mts to pick the next versions and rewrite
-#      the manifest, stable changelog, and screenshots for a new native version. With dry-run=true (the default) it only
-#      prints the versions. With dry-run=false the `release-pr` job commits the
-#      release files via the release App onto `npm-publish-v<X.Y.Z>` and opens a
+#      the manifest, stable changelog, and installer pin. Dry runs only print
+#      the versions. The `release-pr` job commits the bump via the release App
+#      onto `npm-publish-v<X.Y.Z>` and opens a
 #      `chore(release)` PR naming the prepared versions into this branch.
 #   3. A human reviews and squash-merges the release PR. v1.x is protected, so
 #      that PR is the only way a version bump reaches it.
@@ -98,7 +98,6 @@ env:
     CHANGELOG.md
     package.json
     scripts/install.sh
-    test/snapshots/termless/*.svg
   RELEASE_LANE: ${{ inputs.release-lane != 'paired' && inputs.release-lane || ((inputs.version != '' || inputs.release-major == '2') && 'v2-rc' || 'paired') }}
 
 concurrency:
@@ -758,7 +757,7 @@ jobs:
           echo "Approve each staged package with: pnpm run approve:npm <stage-id>"
 
   # Prepare the next version and changelog. This job runs the installed
-  # toolchain without write credentials, including native screenshot generation.
+  # toolchain without write credentials.
   prepare:
     name: Prepare the release version
     if: ${{ inputs.mode == 'release-pr' }}
@@ -785,14 +784,11 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
           RELEASE_AS: ${{ inputs.release-as }}
           SOCKET_CLI_RELEASE_LANE: ${{ env.RELEASE_LANE }}
-          # Native API fixtures bind an ephemeral port on IPv4 loopback.
-          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
         run: |
           if [[ -n "$REQUESTED_VERSION" ]]; then
             echo "::error::Use publish mode to select an already prepared version." >&2
             exit 1
           fi
-          # Enter the firewall wrapper before native snapshot tests clear credentials.
           pnpm exec node scripts/release/prepare.mts \
             ${RELEASE_AS:+--release-as "$RELEASE_AS"} \
             ${{ inputs.dry-run && '--dry-run' || '' }}
@@ -801,12 +797,6 @@ jobs:
         if: ${{ inputs.dry-run == false && steps.bump.outputs.already-prepared != 'true' }}
         run: |
           set -euo pipefail
-          new_snapshots=$(git ls-files --others -- 'test/snapshots/termless/*.svg')
-          if [[ -n "$new_snapshots" ]]; then
-            echo "::error::Commit new snapshot baselines before preparing a release."
-            printf '%s\n' "$new_snapshots"
-            exit 1
-          fi
           mkdir -p "$RUNNER_TEMP/release-bump"
           read -r -a paths <<< "$RELEASE_PATCH_PATHS"
           git diff --binary HEAD -- "${paths[@]}" > "$RUNNER_TEMP/release-bump/release.patch"

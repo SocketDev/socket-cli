@@ -4,6 +4,7 @@
     "src/**/*.mts",
     "scripts/ci/**/*.mts",
     "scripts/lib/**/*.mts",
+    "scripts/paths/**/*.mts",
     "scripts/release/**/*.mts",
     "scripts/setup/**/*.mts",
     "scripts/utils/**/*.mts"
