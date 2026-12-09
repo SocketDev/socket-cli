@@ -1,0 +1,236 @@
+import AjvCtor from 'ajv'
+import addFormats from 'ajv-formats'
+import { describe, expect, it } from 'vitest'
+
+import { createReachabilitySarif } from '../../../../../src/commands/scan/reach-sarif.mts'
+import sarifSchema from '../../../../fixtures/schemas/sarif/sarif-schema-2.1.0.json' with {
+  type: 'json',
+}
+
+const ajv = new AjvCtor({ strict: false, unicodeRegExp: false })
+addFormats(ajv)
+const validateSarif = ajv.compile(sarifSchema)
+
+function component(version: string, state: string) {
+  return {
+    type: 'npm',
+    namespace: '@example',
+    name: 'lib',
+    version,
+    manifestFiles: [
+      'app one/package-lock.json',
+      { file: 'package-lock.json' },
+      'package-lock.json',
+    ],
+    vulnerabilities: [{ ghsaId: 'GHSA-a', cveId: 'CVE-b' }],
+    reachability: [{ ghsa_id: 'GHSA-a', reachability: [{ type: state }] }],
+  }
+}
+const facts = {
+  components: [
+    component('1.0.0', 'reachable'),
+    component('2.0.0', 'unknown'),
+    component('3.0.0', 'unreachable'),
+    component('4.0.0', 'not_applicable'),
+  ],
+}
+
+describe('full-scan SARIF', () => {
+  it.each([
+    ['all', 6],
+    ['reachable', 2],
+    ['potentially', 2],
+    ['reachable-or-potentially', 4],
+  ] as const)('selects %s instances before grouping', (filter, count) => {
+    const run = createReachabilitySarif(facts, 'instance', filter).runs[0]!
+    expect(run.results).toHaveLength(count)
+    expect(
+      run.results[0]!.locations?.[0]?.physicalLocation.artifactLocation.uri,
+    ).toBe('app%20one/package-lock.json')
+  })
+
+  it.each(['alert', 'instance'] as const)(
+    'validates %s reports against the SARIF schema',
+    grouping => {
+      const report = createReachabilitySarif(facts, grouping, 'all')
+      expect(validateSarif(report), JSON.stringify(validateSarif.errors)).toBe(
+        true,
+      )
+    },
+  )
+
+  it.each([false, true])(
+    'finds reachable evidence across workspaces and advisory aliases (reversed: %s)',
+    reverse => {
+      const entries = [
+        { ghsa_id: 'GHSA-a', reachability: [{ type: 'not_applicable' }] },
+        {
+          cve_id: 'CVE-b',
+          reachability: [{ type: 'unreachable' }, { type: 'reachable' }],
+        },
+      ]
+      if (reverse) {
+        entries.reverse()
+      }
+      const comp = {
+        ...component('1', 'unknown'),
+        reachability: entries,
+      }
+      const { results } = createReachabilitySarif(
+        { components: [comp] },
+        'instance',
+        'reachable',
+      ).runs[0]!
+      expect(results).toHaveLength(2)
+      expect(results[0]).toMatchObject({
+        level: 'error',
+        properties: { reachability: 'reachable' },
+      })
+    },
+  )
+
+  it.each(['instance', 'alert'] as const)(
+    'preserves the selected manifest range in %s results',
+    grouping => {
+      const comp = {
+        ...component('1', 'reachable'),
+        manifestFiles: [
+          'a.lock',
+          { file: 'b.lock', start: 3, end: 4 },
+          { file: 'a.lock', start: 12, end: 14 },
+          { file: 'a.lock', start: 8, end: 9 },
+        ],
+      }
+      const report = createReachabilitySarif(
+        { components: [comp] },
+        grouping,
+        'all',
+      )
+      expect(validateSarif(report), JSON.stringify(validateSarif.errors)).toBe(
+        true,
+      )
+      expect(
+        report.runs[0]!.results[0]!.locations?.[0]?.physicalLocation,
+      ).toEqual({
+        artifactLocation: { uri: 'a.lock' },
+        region: { startLine: 8, endLine: 9 },
+      })
+    },
+  )
+
+  it('omits unknown manifest ranges and ignores a backwards end line', () => {
+    const comp = {
+      ...component('1', 'reachable'),
+      manifestFiles: [
+        'a',
+        { file: 'b', start: 0, end: 0 },
+        { file: 'c', start: 3, end: 1 },
+      ],
+    }
+    const run = createReachabilitySarif(
+      { components: [comp] },
+      'instance',
+      'all',
+    ).runs[0]!
+    expect(
+      run.results.map(result => result.locations?.[0]?.physicalLocation.region),
+    ).toEqual([undefined, undefined, { startLine: 3 }])
+  })
+
+  it('groups the same advisory across versions, including all selected manifests and states', () => {
+    const run = createReachabilitySarif(
+      facts,
+      'alert',
+      'reachable-or-potentially',
+    ).runs[0]!
+    expect(run.results).toHaveLength(1)
+    expect(run.results[0]).toMatchObject({
+      level: 'error',
+      properties: {
+        reachability: 'reachable',
+        reachabilityStates: ['reachable', 'unknown'],
+        versions: ['1.0.0', '2.0.0'],
+        manifestUris: ['app one/package-lock.json', 'package-lock.json'],
+        purls: ['pkg:npm/%40example/lib@1.0.0', 'pkg:npm/%40example/lib@2.0.0'],
+      },
+    })
+  })
+  it.each([false, true])(
+    'uses the same verdict for the grouped alert level and state (reversed: %s)',
+    reverse => {
+      const components = [
+        component('1', 'unreachable'),
+        component('2', 'unknown'),
+      ]
+      if (reverse) {
+        components.reverse()
+      }
+      const { results } = createReachabilitySarif(
+        { components },
+        'alert',
+        'all',
+      ).runs[0]!
+      expect(results).toHaveLength(1)
+      expect(results[0]).toMatchObject({
+        level: 'error',
+        properties: {
+          reachability: 'unknown',
+          reachabilityStates: ['unknown', 'unreachable'],
+        },
+      })
+    },
+  )
+  it('honors undeterminable evidence and skips vulnerabilities without a matching applicable entry', () => {
+    const comp = {
+      ...component('2.0.0', 'unknown'),
+      reachability: [],
+      vulnerabilities: [
+        {
+          cveId: 'CVE-a',
+          reachabilityData: { undeterminableReachability: true },
+        },
+        { cveId: 'CVE-b', reachabilityData: {} },
+      ],
+      manifestFiles: [],
+    }
+    const run = createReachabilitySarif(
+      { components: [comp] },
+      'instance',
+      'potentially',
+    ).runs[0]!
+    expect(run.results).toHaveLength(1)
+    expect(run.results[0]).toMatchObject({
+      properties: { cveId: 'CVE-a', reachability: 'unknown' },
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: 'pkg:npm/%40example/lib@2.0.0' },
+          },
+        },
+      ],
+    })
+  })
+  it('distinguishes empty facts from invalid facts and unknown verdict strings', () => {
+    expect(
+      createReachabilitySarif({ components: [] }, 'instance', 'all').runs[0]!
+        .results,
+    ).toEqual([])
+    expect(() => createReachabilitySarif({}, 'instance', 'all')).toThrow(
+      'components',
+    )
+    expect(() =>
+      createReachabilitySarif(
+        { components: [facts.components[0], { vulnerabilities: 'broken' }] },
+        'instance',
+        'all',
+      ),
+    ).toThrow('vulnerabilities')
+    const other = { components: [component('1', 'new-verdict')] }
+    expect(
+      createReachabilitySarif(other, 'instance', 'reachable').runs[0]!.results,
+    ).toEqual([])
+    expect(
+      createReachabilitySarif(other, 'instance', 'all').runs[0]!.results[0],
+    ).toMatchObject({ properties: { reachability: 'new_verdict' } })
+  })
+})

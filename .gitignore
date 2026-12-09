@@ -680,6 +680,7 @@
 !/src/commands/scan/cmd-scan-metadata.test.mts
 !/src/commands/scan/cmd-scan-reach.e2e.test.mts
 !/src/commands/scan/cmd-scan-reach.mts
+!/src/commands/scan/cmd-scan-reach-sarif.mts
 !/src/commands/scan/cmd-scan-reach.test.mts
 !/src/commands/scan/cmd-scan-report.mts
 !/src/commands/scan/cmd-scan-report.test.mts
@@ -738,6 +739,7 @@
 !/src/commands/scan/perform-reachability-analysis.mts
 !/src/commands/scan/perform-reachability-analysis.test.mts
 !/src/commands/scan/reach-advisories.mts
+!/src/commands/scan/reach-sarif.mts
 !/src/commands/scan/reach-advisories.test.mts
 !/src/commands/scan/reachability-flags.mts
 !/src/commands/scan/reachability-flags.test.mts

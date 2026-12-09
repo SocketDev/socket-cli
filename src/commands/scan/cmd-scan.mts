@@ -4,6 +4,7 @@ import { cmdScanDiff } from './cmd-scan-diff.mts'
 import { cmdScanGithub } from './cmd-scan-github.mts'
 import { cmdScanList } from './cmd-scan-list.mts'
 import { cmdScanMetadata } from './cmd-scan-metadata.mts'
+import { cmdScanReachSarif } from './cmd-scan-reach-sarif.mts'
 import { cmdScanReach } from './cmd-scan-reach.mts'
 import { cmdScanReport } from './cmd-scan-report.mts'
 import { cmdScanSetup } from './cmd-scan-setup.mts'
@@ -30,6 +31,7 @@ export const cmdScan: CliSubcommand = {
           list: cmdScanList,
           metadata: cmdScanMetadata,
           reach: cmdScanReach,
+          'reach-sarif': cmdScanReachSarif,
           report: cmdScanReport,
           setup: cmdScanSetup,
           view: cmdScanView,

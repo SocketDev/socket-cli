@@ -109,6 +109,7 @@ const commandPaths = [
   'scan list',
   'scan metadata',
   'scan reach',
+  'scan reach-sarif',
   'scan report',
   'scan setup',
   'scan view',

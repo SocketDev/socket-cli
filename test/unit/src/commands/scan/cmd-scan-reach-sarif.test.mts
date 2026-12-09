@@ -1,0 +1,58 @@
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { cmdScanReachSarif } from '../../../../../src/commands/scan/cmd-scan-reach-sarif.mts'
+
+function run(...argv: string[]) {
+  return cmdScanReachSarif.run(argv, import.meta, {
+    parentName: 'socket scan',
+  })
+}
+
+describe('socket scan reach-sarif', () => {
+  let dir: string
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'facts-sarif-'))
+  })
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true })
+  })
+
+  it('writes an offline report without overwriting its source or earlier output', async () => {
+    const facts = path.join(dir, 'facts.json')
+    const dest = path.join(dir, 'reports', 'out.sarif')
+    const data = '{"components":[]}'
+    await fs.writeFile(facts, data)
+    await run(facts, '--file', dest)
+    expect(JSON.parse(await fs.readFile(dest, 'utf8'))).toMatchObject({
+      version: '2.1.0',
+      runs: [{ results: [] }],
+    })
+    await expect(run(facts, '--file', facts)).rejects.toThrow()
+    expect(await fs.readFile(facts, 'utf8')).toBe(data)
+  })
+  it('includes the facts path when a read error has no message', async () => {
+    const facts = path.join(dir, 'facts.json')
+    const read = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(new Error())
+    try {
+      await expect(run(facts)).rejects.toThrow(
+        `Could not read reachability facts from ${facts}: Unknown error`,
+      )
+    } finally {
+      read.mockRestore()
+    }
+  })
+  it('reports a missing or malformed input without creating an output', async () => {
+    const facts = path.join(dir, 'missing.json')
+    const dest = path.join(dir, 'out.sarif')
+    await expect(run(facts, '--file', dest)).rejects.toThrow('missing.json')
+    await fs.writeFile(facts, '{')
+    await expect(run(facts, '--file', dest)).rejects.toThrow(
+      'Could not read reachability facts',
+    )
+    await expect(fs.stat(dest)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
