@@ -7,9 +7,13 @@ cd "$root"
 node_version=$(tr -d '\r\n' < src/sea/.node-version)
 # Windows jq can emit CRLF when invoked from Git Bash.
 read_setting() { jq -er "$@" | tr -d '\r'; }
-pnpm_version=$(read_setting '.packageManager | capture("^pnpm@(?<v>[0-9]+\\.[0-9]+\\.[0-9]+)$").v' package.json)
+# Checkout-free staging can resume a release that used the old manifest pin.
+if ! pnpm_version=$(read_setting '.pnpm.version // empty' .config/release-tools.json); then
+  pnpm_version=$(read_setting '.packageManager | capture("^pnpm@(?<v>[0-9]+\\.[0-9]+\\.[0-9]+)$").v' package.json)
+fi
 npm_version=$(read_setting '.npm.version' .config/release-tools.json)
 [[ "$node_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+[[ "$pnpm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ "$npm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 case "${RUNNER_OS:?}" in
   Linux) os=linux ;;

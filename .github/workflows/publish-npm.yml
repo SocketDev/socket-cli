@@ -250,7 +250,7 @@ jobs:
         shell: bash
         run: bash scripts/setup/release-tools.sh
 
-      # Run from a neutral cwd so packageManager delegation cannot replace
+      # Run from a neutral cwd so package manager delegation cannot replace
       # the pinned tool. Check the publish subcommand's tag support explicitly.
       - &verify-stage-tag
         name: Require pnpm stage publish support for --tag
@@ -699,7 +699,7 @@ jobs:
       # `npm publish` dies at the OIDC token exchange.
       #
       # Run the pinned pnpm from runner.temp: pnpm
-      # self-delegates to a packageManager pin whenever its cwd sits under a
+      # can switch versions when its cwd sits under a
       # manifest, and the firewall shim guards inbound package fetches while
       # a stage upload is outbound. This job has neither a checkout nor a
       # shim, so both hazards are structurally absent.
