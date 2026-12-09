@@ -142,18 +142,23 @@ describe('npm stage approval', () => {
   })
 
   it('uses the pinned pnpm for stage commands', () => {
-    const { packageManager } = JSON.parse(
+    const { pnpm } = JSON.parse(
       readFileSync(
-        new URL('../../../../package.json', import.meta.url),
+        new URL('../../../../.config/release-tools.json', import.meta.url),
         'utf8',
       ),
-    ) as { packageManager: string }
-    const pinnedVersion = packageManager.slice('pnpm@'.length)
+    ) as { pnpm: { version: string } }
     expect(pnpmStageInvocation('10.33.0', ['stage', 'view', id])).toEqual({
       command: 'corepack',
-      args: [packageManager, '--pm-on-fail=ignore', 'stage', 'view', id],
+      args: [
+        `pnpm@${pnpm.version}`,
+        '--pm-on-fail=ignore',
+        'stage',
+        'view',
+        id,
+      ],
     })
-    expect(pnpmStageInvocation(pinnedVersion, ['stage', 'view', id])).toEqual({
+    expect(pnpmStageInvocation(pnpm.version, ['stage', 'view', id])).toEqual({
       command: 'pnpm',
       args: ['stage', 'view', id],
     })
