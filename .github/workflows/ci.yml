@@ -314,6 +314,7 @@ jobs:
         shell: bash
         run: |
           test "$(node --version)" = v18.20.8
+          node --test test/integration/patches/packageurl-node18.test.mjs
           test "$(node bin/cli.js --version)" = "$(node -p "require('./package.json').version")"
 
       - name: Build for E2E tests

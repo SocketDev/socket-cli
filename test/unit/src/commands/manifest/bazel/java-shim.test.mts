@@ -1,65 +1,51 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ensureJavaOnPath } from '../../../../../../src/commands/manifest/bazel/java-shim.mts'
-import {
-  findBazelExecutable,
-  getBazelEnvironment,
-} from '../../../../../../src/commands/manifest/bazel/process.mts'
 
-const java = await findBazelExecutable(
-  'java',
-  getBazelEnvironment(),
-  process.cwd(),
-)
+vi.mock('node:child_process', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  execFileSync: vi.fn(),
+}))
+
+const probe = vi.mocked(execFileSync)
+const cwd = path.resolve('bazel project')
+const executable = process.platform === 'win32' ? 'java.exe' : 'java'
 
 describe('ensureJavaOnPath', () => {
-  let cwd: string
-
   beforeEach(() => {
-    cwd = mkdtempSync(path.join(os.tmpdir(), 'bazel java '))
+    probe.mockReset()
   })
 
-  afterEach(() => {
-    rmSync(cwd, { recursive: true, force: true })
+  it('runs java from the supplied PATH when JAVA_HOME is unset', () => {
+    const env = { PATH: path.join(cwd, 'tools') }
+    ensureJavaOnPath(env, cwd)
+    expect(probe).toHaveBeenCalledWith(
+      executable,
+      ['-version'],
+      expect.objectContaining({ cwd, env }),
+    )
   })
 
-  it.skipIf(!java)(
-    'runs the installed Java executable',
-    () => {
-      expect(() => ensureJavaOnPath(getBazelEnvironment(), cwd)).not.toThrow()
-    },
-    15_000,
-  )
-
-  it('reports missing Java in the supplied environment', () => {
-    expect(() =>
-      ensureJavaOnPath(getBazelEnvironment({ PATH: cwd, JAVA_HOME: '' }), cwd),
-    ).toThrow(/Java is required/)
+  it('uses the JDK under JAVA_HOME before searching PATH', () => {
+    const env = { JAVA_HOME: 'local jdk', PATH: path.join(cwd, 'other jdk') }
+    ensureJavaOnPath(env, cwd)
+    expect(probe).toHaveBeenCalledWith(
+      path.join(cwd, 'local jdk', 'bin', executable),
+      ['-version'],
+      expect.objectContaining({ cwd, env }),
+    )
   })
 
-  it('checks the supplied JAVA_HOME before PATH', () => {
-    expect(() =>
-      ensureJavaOnPath(
-        getBazelEnvironment({ JAVA_HOME: path.join(cwd, 'missing jdk') }),
-        cwd,
-      ),
-    ).toThrow(/JAVA_HOME/)
+  it('reports a failed probe even after another environment succeeded', () => {
+    ensureJavaOnPath({ JAVA_HOME: 'working jdk' }, cwd)
+    probe.mockImplementationOnce(() => {
+      throw new Error('java unavailable')
+    })
+    expect(() => ensureJavaOnPath({ PATH: '' }, cwd)).toThrow(
+      /Java is required/,
+    )
   })
-
-  it.skipIf(!java)(
-    'does not reuse a successful check with a different environment',
-    () => {
-      ensureJavaOnPath(getBazelEnvironment(), cwd)
-      expect(() =>
-        ensureJavaOnPath(
-          getBazelEnvironment({ PATH: cwd, JAVA_HOME: '' }),
-          cwd,
-        ),
-      ).toThrow(/Java is required/)
-    },
-  )
 })
