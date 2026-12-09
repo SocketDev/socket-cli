@@ -74,3 +74,11 @@ The defaults are `socket-report.json`, `socket-summary.txt`,
 `--license-file` to choose explicit paths. The license inventory comes from the
 head scan and Socket's package license metadata; the SBOM comes from Socket's
 CycloneDX export. A failed export prevents the bundle from being written.
+
+Use `--legal-format fossa` for a job that reads FOSSA files. It writes
+`fossa-analyze.json` (project and issues), `fossa-test.txt` (summary),
+`fossa-link.txt` (report URL when available), and `fossa-sbom.json` (direct and
+transitive dependencies with license attribution). Override these paths with
+`--json-file`, `--summary-file`, `--report-link-file`, and `--license-file`.
+The analysis includes current and unchanged findings. A partial comparison
+fails so it cannot produce a clean-looking FOSSA report.
