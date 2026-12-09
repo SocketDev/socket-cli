@@ -9,6 +9,12 @@ import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
 const maxBytes = 512 * 1024 * 1024
+// The PowerShell runner has Windows libarchive tar, while release jobs use unzip.
+const windows = process.platform === 'win32'
+const archiveTool = windows ? path.join(required('SystemRoot'), 'System32', 'tar.exe') : 'unzip'
+const listEntry = windows
+  ? /^-\S*\s+\d+\s+\d+\s+\d+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+([^\s]+)$/u
+  : /^-\S*\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+\S+\s+\S+\s+([^\s]+)$/u
 
 function required(name: string): string {
   const value = process.env[name]
@@ -86,18 +92,20 @@ async function download(name: string, receipt: unknown, expected: string[], scra
     throw new Error(`Artifact digest does not match the verified upload for ${name}.`)
   }
 
-  const { stdout } = await execute('unzip', ['-Z', '-l', archive], { env: { ...process.env, LC_ALL: 'C' } })
-  const entries = stdout.trimEnd().split(/\r?\n/u).slice(2, -1)
+  const listArgs = windows ? ['--numeric-owner', '-tvf', archive] : ['-Z', '-l', archive]
+  const { stdout } = await execute(archiveTool, listArgs, { env: { ...process.env, LC_ALL: 'C' } })
+  const lines = stdout.trimEnd().split(/\r?\n/u)
+  const entries = windows ? lines : lines.slice(2, -1)
   const remaining = new Set(expected)
   for (const entry of entries) {
-    // zipinfo's long listing includes the Unix file type and unpacked size.
-    const fields = /^-\S*\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+\S+\s+\S+\s+([^\s]+)$/u.exec(entry)
+    const fields = listEntry.exec(entry)
     const filename = fields?.[2]
     const size = Number(fields?.[1])
     if (!filename || !remaining.delete(filename) || !(size > 0 && size <= maxBytes)) {
       throw new Error(`Invalid tarball entry in ${name}.`)
     }
-    const written = await streamFile('unzip', ['-p', archive, filename], path.join(destination, filename), true)
+    const extractArgs = windows ? ['-xOf', archive, filename] : ['-p', archive, filename]
+    const written = await streamFile(archiveTool, extractArgs, path.join(destination, filename), true)
     if (written !== size) {
       throw new Error(`Invalid tarball size in ${name}.`)
     }

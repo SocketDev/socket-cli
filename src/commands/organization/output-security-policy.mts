@@ -1,6 +1,7 @@
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTableOfPairs } from '../../utils/markdown.mts'
+import { isRecord } from '../../utils/objects.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
@@ -34,13 +35,18 @@ export async function outputSecurityPolicy(
   )
   logger.log('')
   const rules = result.data.securityPolicyRules
-  const entries: Array<
-    [string, { action: 'defer' | 'error' | 'warn' | 'monitor' | 'ignore' }]
-  > = rules ? Object.entries(rules) : []
-  const mapped: Array<[string, string]> = entries.map(
-    ({ 0: key, 1: value }) => [key, value.action],
-  )
-  mapped.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const mapped: Array<[string, string]> = []
+  if (rules) {
+    const keys = Object.keys(rules)
+    for (let i = 0, { length } = keys; i < length; i += 1) {
+      const key = keys[i]!
+      const rule = rules[key]
+      if (isRecord(rule) && typeof rule['action'] === 'string') {
+        mapped.push([key, rule['action']])
+      }
+    }
+  }
+  mapped.sort(({ 0: a }, { 0: b }) => (a < b ? -1 : a > b ? 1 : 0))
   logger.log(mdTableOfPairs(mapped, ['name', 'action']))
   logger.log('')
 }

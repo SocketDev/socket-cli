@@ -255,7 +255,6 @@ patchedDependencies:
   '@cyclonedx/cdxgen@12.9.2': ea8b0d76a1f95182f5ca3612360ca194dd1d34acc7d11e9179f4a809c72868d6
   '@rollup/plugin-commonjs@28.0.6': 4d412c02fa3df1b1f5b29b135bd3f0997f85248ceb3a578d01e7f40fba27c21b
   '@socketregistry/packageurl-js@1.7.0': d7dfd1df1887f1b1c7f7f623f4030a1a0533dc7b0ec6aafaf1936fe3ad36864a
-  '@socketsecurity/sdk@4.3.0': ad4358a99d126acec0aee629ee0685022eb2efe69b4490f7fa6a003dd47a13b7
   '@termless/core@0.11.0': 38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400
   ansi-term@0.0.2: 06bb5127b7689d6ab2ea833f9617b2c3fbe9fe0048ce1c6b59b81f7e25ccbccb
   blessed-contrib@4.11.0: 2c9f0a87aa8ce9ed95ce201819ef3fcdb9a00f1cabe12815f586d2a3c0bff69e
@@ -402,8 +401,8 @@ importers:
         specifier: 3.0.1
         version: 3.0.1
       '@socketsecurity/sdk':
-        specifier: 4.3.0
-        version: 4.3.0(patch_hash=ad4358a99d126acec0aee629ee0685022eb2efe69b4490f7fa6a003dd47a13b7)
+        specifier: 4.4.0
+        version: 4.4.0
       '@termless/core':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400)(node-pty@1.2.0-beta.18)
@@ -2595,8 +2594,8 @@ packages:
     resolution: {integrity: sha512-kLKdSqi4W7SDSm5z+wYnfVRnZCVhxzbzuKcdOZSrcHoEGOT4Gl844uzoaML+f5eiQMxY+nISiETwRph/aXrIaQ==}
     engines: {node: 18.20.7 || ^20.18.3 || >=22.14.0}
 
-  '@socketsecurity/sdk@4.3.0':
-    resolution: {integrity: sha512-CtqYv5o10aW7d1fXjhltuLMYSsnfRaGtET5Y+SMiQ9XQI4U9SBHIo0YnjtzZkdsANW4ILthto7ip9kBhRqmhVQ==}
+  '@socketsecurity/sdk@4.4.0':
+    resolution: {integrity: sha512-aDSfTNnKn1OSyq8sVnvcn38td4I4jX2PK7xxiVOlVyuclzbE0Lqzv9w7pRbgcQTMiMNlm1bWEQ/oa5xtXqN1tg==}
     engines: {node: '>=18.20.8', npm: '>=12.2.0', pnpm: '>=12.12.0'}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
@@ -7958,7 +7957,7 @@ snapshots:
       pony-cause: 2.1.11
       yaml: 2.8.1
 
-  '@socketsecurity/sdk@4.3.0(patch_hash=ad4358a99d126acec0aee629ee0685022eb2efe69b4490f7fa6a003dd47a13b7)': {}
+  '@socketsecurity/sdk@4.4.0': {}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
     optional: true

@@ -6,7 +6,12 @@ import type { CResult } from '../../types.mts'
 
 type DiffScan = DiffScanData['diff_scan']
 type DiffArtifact = DiffScan['artifacts']['added'][number]
-type DiffArtifactGroup = keyof DiffScan['artifacts']
+type DiffArtifactGroup =
+  | 'added'
+  | 'updated'
+  | 'removed'
+  | 'replaced'
+  | 'unchanged'
 type DiffArtifacts = DiffScan['artifacts']
 type ArtifactLink = NonNullable<DiffArtifact['head']>[number]
 type SocketAlert = NonNullable<DiffArtifact['alerts']>[number]

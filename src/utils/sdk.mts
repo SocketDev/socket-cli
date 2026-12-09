@@ -48,7 +48,11 @@ import { trackCliEvent } from './telemetry/integration.mts'
 import { isUrl } from './url.mts'
 
 import type { CResult } from '../types.mts'
-import type { RequestInfo, ResponseInfo } from '@socketsecurity/sdk'
+import type {
+  RequestInfo,
+  ResponseInfo,
+  SocketSdkOptions,
+} from '@socketsecurity/sdk'
 
 // SDK v4 rejects request timeouts outside this range (see the SDK's
 // MIN_HTTP_TIMEOUT / MAX_HTTP_TIMEOUT). The SDK does not re-export those
@@ -294,14 +298,18 @@ export async function setupSdk(
 
   const { apiBaseUrl = getDefaultApiBaseUrl() } = opts
 
-  // Usage of HttpProxyAgent vs. HttpsProxyAgent based on the chart at:
-  // https://github.com/delvedor/hpagent?tab=readme-ov-file#usage
-  const isHttp = apiBaseUrl?.startsWith('http:')
-  const ProxyAgent = isHttp ? HttpProxyAgent : HttpsProxyAgent
-
   // Load extra CA certificates for SSL_CERT_FILE support when
   // NODE_EXTRA_CA_CERTS was not set at process startup.
   const ca = getExtraCaCerts()
+  const proxyOptions = apiProxy
+    ? { proxy: apiProxy, ...(ca ? { proxyRequestOptions: { ca } } : {}) }
+    : undefined
+  const httpAgent = proxyOptions
+    ? new HttpProxyAgent(proxyOptions)
+    : new HttpAgent()
+  const httpsAgent = proxyOptions
+    ? new HttpsProxyAgent({ ...proxyOptions, ...(ca ? { ca } : {}) })
+    : new HttpsAgent(ca ? { ca } : undefined)
 
   // Always pass an explicit agent. Node >=19's global agent enables keepAlive
   // with a 5s socket timeout that Node applies as a per-socket inactivity
@@ -312,15 +320,9 @@ export async function setupSdk(
   // sending any response byte. A fresh Agent carries no timeout, so a request
   // is bounded only by a real SOCKET_CLI_API_TIMEOUT (applied below via the
   // SDK's timeout option) or until interrupted.
-  const sdkOptions = {
-    agent: apiProxy
-      ? new ProxyAgent({
-          proxy: apiProxy,
-          ...(ca ? { ca, proxyConnectOptions: { ca } } : {}),
-        })
-      : isHttp
-        ? new HttpAgent()
-        : new HttpsAgent(ca ? { ca } : undefined),
+  const sdkOptions: SocketSdkOptions = {
+    httpAgent,
+    httpsAgent,
     ...(apiBaseUrl ? { baseUrl: apiBaseUrl } : {}),
     // SDK v4 validates the request timeout to be within [5000, 300000] ms and
     // throws otherwise. Only forward a truthy timeout; when unset (0) omit it
@@ -397,8 +399,9 @@ export async function setupSdk(
   }
 
   if (constants.ENV.SOCKET_CLI_DEBUG) {
+    const { baseUrl, timeout, userAgent } = sdkOptions
     logger.info(
-      `[DEBUG] ${new Date().toISOString()} SDK options: ${JSON.stringify(sdkOptions)}`,
+      `[DEBUG] ${new Date().toISOString()} SDK options: ${JSON.stringify({ baseUrl, timeout, userAgent })}`,
     )
   }
 

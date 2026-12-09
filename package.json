@@ -160,7 +160,7 @@
     "@socketregistry/indent-string": "1.0.14",
     "@socketregistry/is-interactive": "1.0.6",
     "@socketsecurity/config": "3.0.1",
-    "@socketsecurity/sdk": "4.3.0",
+    "@socketsecurity/sdk": "4.4.0",
     "@termless/core": "0.11.0",
     "@termless/xtermjs": "0.11.0",
     "@types/blessed": "0.1.25",

@@ -9,12 +9,13 @@ allowBuilds:
   unrs-resolver: true
 enableGlobalVirtualStore: true
 minimumReleaseAgeExclude:
+  - "@socketsecurity/sdk@4.4.0"
   - "@vitest/coverage-v8@5.1.1"
   - "@vitest/mocker@5.1.1"
   - "@vitest/spy@5.1.1"
   - minimatch@11.0.10
-  - vitest@5.1.1
   - tar@8.0.5
+  - vitest@5.1.1
 packageExtensions:
   "@actions/cache@6.3.0":
     dependencies:
@@ -90,7 +91,6 @@ overrides:
 patchedDependencies:
   "@actions/glob@0.7.0": "patches/@actions__glob@0.7.0.patch"
   "@socketregistry/packageurl-js@1.7.0": "patches/@socketregistry__packageurl-js@1.7.0.patch"
-  "@socketsecurity/sdk@4.3.0": "patches/@socketsecurity__sdk@4.3.0.patch"
   "@cyclonedx/cdxgen@12.9.2": "patches/@cyclonedx__cdxgen@12.9.2.patch"
   "node-gyp@13.1.0": "patches/node-gyp@13.1.0.patch"
   "pacote@22.0.1": "patches/pacote@22.0.1.patch"

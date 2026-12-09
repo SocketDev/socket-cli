@@ -171,6 +171,42 @@ describe('output-analytics', () => {
     expect(screenMock.key.mock.calls[0]?.[0]).toEqual(['escape', 'q', 'C-c'])
   })
   describe('format data', () => {
+    it('skips extra fields that are not alert counts', () => {
+      const data = FIXTURE.map(entry => ({
+        ...entry,
+        top_five_alert_types: {
+          ...entry.top_five_alert_types,
+          extra: { source: 'api' },
+        },
+      }))
+      expect(formatDataRepo(data)).toEqual(formatDataRepo(FIXTURE))
+      expect(formatDataOrg(data)).toEqual(formatDataOrg(FIXTURE))
+    })
+
+    it('ranks the five highest alert counts and preserves tie order', () => {
+      const data = [
+        {
+          ...FIXTURE[0]!,
+          top_five_alert_types: {
+            first: 5,
+            second: 5,
+            third: 3,
+            fourth: 3,
+            dropped: 3,
+            lowest: 1,
+            highest: 6,
+          },
+        },
+      ]
+      const expected = ['highest', 'first', 'second', 'third', 'fourth']
+      expect(Object.keys(formatDataRepo(data).top_five_alert_types)).toEqual(
+        expected,
+      )
+      expect(Object.keys(formatDataOrg(data).top_five_alert_types)).toEqual(
+        expected,
+      )
+    })
+
     it('should formatDataRepo', () => {
       const str = formatDataRepo(JSON.parse(JSON.stringify(FIXTURE)))
 
