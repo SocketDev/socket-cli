@@ -82,3 +82,18 @@ transitive dependencies with license attribution). Override these paths with
 `--json-file`, `--summary-file`, `--report-link-file`, and `--license-file`.
 The analysis includes current and unchanged findings. A partial comparison
 fails so it cannot produce a clean-looking FOSSA report.
+
+## Compare saved JSON and companion files
+
+To keep both the versioned diff JSON and the full set of companion files, write
+the comparison to a file and enable `--save-report`:
+
+```sh
+socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" \
+  --json-format python-v1 --file diff.json --save-report
+```
+
+`diff.json` and `socket-report.json` contain the same Python-compatible
+payload. Socket writes the report files even when a blocking finding makes the
+command exit nonzero; a clean comparison writes the same artifacts with a
+passing decision and exits successfully.
