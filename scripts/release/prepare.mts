@@ -25,6 +25,7 @@ import {
   readReleaseHistory,
   readTaggedPrereleaseVersions,
 } from './history.mts'
+import { INSTALLER_PATH, pinInstallerVersion } from './installer-version.mts'
 import { readPublishedVersion, readPublishedVersions } from './registry.mts'
 import { requireReleaseLane } from './release-branch.mts'
 import {
@@ -382,6 +383,12 @@ async function main(
     writeFileSync(changelogPath, promoted.changelog)
   }
   if (nativeVersionChanged) {
+    const installer = path.join(root, INSTALLER_PATH)
+    const pinned = pinInstallerVersion(
+      readFileSync(installer, 'utf8'),
+      pairedVersion ?? derived.version,
+    )
+    writeFileSync(installer, pinned)
     refreshSnapshots(root)
   }
   log(

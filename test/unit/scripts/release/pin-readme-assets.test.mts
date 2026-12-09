@@ -12,9 +12,9 @@ const rootPath = path.resolve(
 )
 const scriptPath = path.join(
   rootPath,
-  '.github',
   'scripts',
-  'pin-readme-assets.mjs',
+  'release',
+  'pin-readme-assets.mts',
 )
 
 const tempDirs: string[] = []

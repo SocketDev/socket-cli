@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 import { commitViaGithubApi } from './github-api.mts'
+import { INSTALLER_PATH, pinInstallerVersion } from './installer-version.mts'
 import {
   closeSupersededReleasePullRequests,
   discardReleaseBranch,
@@ -70,6 +71,9 @@ export function assertBumpOnly(
   nativeVersionChanged = false,
 ): void {
   const expected = bumpFiles(lane)
+  if (nativeVersionChanged) {
+    expected.push(INSTALLER_PATH)
+  }
   const snapshotPath =
     /^test\/snapshots\/termless\/[\w.-]+\.native\.[\w.-]+\.svg$/u
   const sorted = changedFiles
@@ -147,8 +151,18 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     policy,
   )
   assertBumpOnly(changed, lane, nativeVersionChanged)
+  if (nativeVersionChanged) {
+    const original = await git(['show', `HEAD:${INSTALLER_PATH}`])
+    const installer = readFileSync(path.join(rootPath, INSTALLER_PATH), 'utf8')
+    if (installer !== pinInstallerVersion(original, pairedVersion ?? version)) {
+      throw new Error(
+        'Expected only the version pin to change in the installer.',
+      )
+    }
+  }
   const files = changed.map(relPath => ({
     content: readFileSync(path.join(rootPath, relPath), 'utf8'),
+    executable: relPath === INSTALLER_PATH,
     path: relPath,
   }))
   const releaseBranch = await openReleaseBranch({ env, parentSha, version })
