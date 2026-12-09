@@ -56,7 +56,7 @@ install_socket() (
   command -v jq >/dev/null 2>&1 || fail 'Install jq to read GitHub release metadata.'
   repository=SocketDev/socket-cli
   api="https://api.github.com/repos/$repository/releases"
-  default_version=2.1.1-rc.1
+  default_version=2.1.1-rc.2
   version=${SOCKET_CLI_VERSION:-}
   install_dir=${SOCKET_INSTALL_DIR:-"$HOME/.local/bin"}
   mkdir -p "$install_dir"
