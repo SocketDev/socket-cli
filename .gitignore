@@ -321,6 +321,7 @@
 !/scripts/lib/linters.mts
 !/scripts/lib/run-main.mts
 !/scripts/lib/scope.mts
+!/scripts/lib/throw-rejected-results.mts
 !/scripts/lint.mts
 !/scripts/release/add-unreleased.mts
 !/scripts/release/availability.mts

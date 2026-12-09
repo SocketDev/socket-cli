@@ -14,6 +14,7 @@ import { parse as parseYaml } from 'yaml'
 
 import { isMainModule } from './lib/is-main-module.mts'
 import { type ScriptMeta, runMain } from './lib/run-main.mts'
+import { throwRejectedResults } from './lib/throw-rejected-results.mts'
 import { nativeOptionalDependencies } from './release/packages.mts'
 import { SEA_RELEASE_POLICY, SEA_VERSION } from '../src/sea/version.mts'
 
@@ -352,14 +353,16 @@ async function main(): Promise<void> {
     )
     const packagePath = path.join(workspace, 'package.json')
     const lockPath = path.join(workspace, 'pnpm-lock.yaml')
-    const basePackage = await fs.readFile(packagePath, 'utf8')
+    const [basePackage, baseLock] = await Promise.all([
+      fs.readFile(packagePath, 'utf8'),
+      fs.readFile(lockPath, 'utf8'),
+    ])
     const variants = makeVariants(
       stableMatrixVersion(
         (JSON.parse(basePackage) as { version: string }).version,
       ),
       currentPrereleaseVersion(SEA_VERSION),
     )
-    const baseLock = await fs.readFile(lockPath, 'utf8')
     run(
       workspace,
       'pnpm',
@@ -374,11 +377,12 @@ async function main(): Promise<void> {
     )
     await verifyPrivateVirtualStore(workspace)
     for (const variant of variants) {
-      await fs.writeFile(
-        packagePath,
-        updateRootManifest(basePackage, variant.version),
-      )
-      await fs.writeFile(lockPath, baseLock)
+      const manifest = updateRootManifest(basePackage, variant.version)
+      const writes = await Promise.allSettled([
+        fs.writeFile(packagePath, manifest),
+        fs.writeFile(lockPath, baseLock),
+      ])
+      throwRejectedResults(writes, 'Could not write the package matrix inputs.')
       if (variant.native) {
         // The release stages the native launcher for this version; platform
         // binaries are built and tested on their respective runners.
