@@ -197,6 +197,7 @@ export function generateChangelogSection(
 ): string {
   const cfg = { __proto__: null, ...config } as GenerateSectionConfig
   const bySection = new Map<string, string[]>()
+  const seen = new Set<string>()
   for (let i = 0, { length } = cfg.commits; i < length; i += 1) {
     const commit = cfg.commits[i]!
     const section =
@@ -205,9 +206,38 @@ export function generateChangelogSection(
     if (!section) {
       continue
     }
-    const bullets = bySection.get(section) ?? []
-    bullets.push(renderBullet(commit))
-    bySection.set(section, bullets)
+    // GitHub adds a PR number to squash subjects. Ignore it for grouping.
+    const description = commit.description.replace(/ \(#\d+\)$/u, '')
+    if (
+      !commit.breaking &&
+      (commit.scope === 'ci' ||
+        commit.scope === 'release' ||
+        commit.scope === 'wheelhouse' ||
+        /^(?:add|fix|refresh|remove|update) (?:the )?(?:README )?(?:coverage badges?|badge coverage)$/iu.test(
+          description,
+        ))
+    ) {
+      continue
+    }
+    const routineApiSync =
+      !commit.breaking &&
+      commit.scope === 'openapi' &&
+      /^(?:sync|update|refresh) API contracts$/iu.test(description)
+    const key = routineApiSync
+      ? 'openapi-sync'
+      : JSON.stringify([section, commit.scope, commit.breaking, description])
+    if (seen.has(key)) {
+      continue
+    }
+    seen.add(key)
+    const target = routineApiSync ? 'Changed' : section
+    const bullets = bySection.get(target) ?? []
+    bullets.push(
+      routineApiSync
+        ? '- Updated the Socket API contracts.'
+        : renderBullet(commit),
+    )
+    bySection.set(target, bullets)
   }
   return renderSectionMap(cfg.heading, bySection)
 }
