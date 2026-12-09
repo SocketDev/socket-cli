@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { estimateCumulativeCoverageFromFiles } from './estimate-coverage.mts'
 import { isMainModule } from './lib/is-main-module.mts'
 import { runMain } from './lib/run-main.mts'
+import { throwRejectedResults } from './lib/throw-rejected-results.mts'
 
 const BADGE_MARKER = '<!-- coverage-badge:start -->'
 const BADGE_END_MARKER = '<!-- coverage-badge:end -->'
@@ -91,11 +92,10 @@ export async function updateCoverageBadge({
   unitCoveragePath: string
   e2eCoveragePath: string
 }): Promise<void> {
-  const estimate = await estimateCumulativeCoverageFromFiles(unitCoveragePath, [
-    e2eCoveragePath,
+  const [estimate, readme] = await Promise.all([
+    estimateCumulativeCoverageFromFiles(unitCoveragePath, [e2eCoveragePath]),
+    fs.readFile(readmePath, 'utf8'),
   ])
-
-  const readme = await fs.readFile(readmePath, 'utf8')
   const start = readme.indexOf(BADGE_MARKER)
   const badgeStart = start + BADGE_MARKER.length
   const end = readme.indexOf(BADGE_END_MARKER, badgeStart)
@@ -107,8 +107,11 @@ export async function updateCoverageBadge({
   const updated = `${readme.slice(0, badgeStart)}${coverageBadgeReference(svg)}${readme.slice(end)}`
   const badgePath = path.join(path.dirname(readmePath), BADGE_PATH)
   await fs.mkdir(path.dirname(badgePath), { recursive: true })
-  await fs.writeFile(badgePath, svg)
-  await fs.writeFile(readmePath, updated)
+  const writes = await Promise.allSettled([
+    fs.writeFile(badgePath, svg),
+    fs.writeFile(readmePath, updated),
+  ])
+  throwRejectedResults(writes, 'Could not write the coverage badge files.')
 }
 
 const repositoryRoot = path.dirname(

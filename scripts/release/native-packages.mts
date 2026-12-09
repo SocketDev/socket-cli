@@ -23,6 +23,7 @@ import {
 } from '../lib/apple-signing.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
+import { throwRejectedResults } from '../lib/throw-rejected-results.mts'
 
 const root = path.resolve(import.meta.dirname, '../..')
 async function main() {
@@ -90,11 +91,14 @@ async function main() {
         binaryPath: staged,
         sourceSha256,
       })
-      await persistNativeSigningReceipt(
-        signing,
-        path.join(stage, 'signing.json'),
+      const writes = await Promise.allSettled([
+        persistNativeSigningReceipt(signing, path.join(stage, 'signing.json')),
+        writeFile(path.join(stage, 'manifest.json'), receiptText),
+      ])
+      throwRejectedResults(
+        writes,
+        'Could not write the native package receipts.',
       )
-      await writeFile(path.join(stage, 'manifest.json'), receiptText)
       manifest = {
         ...common,
         name,
