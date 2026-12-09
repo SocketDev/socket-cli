@@ -262,6 +262,7 @@ module.exports = [
             // Allow loose one-off scripts.
             'scripts/*.mts',
             'scripts/test/*.mts',
+            'scripts/test/*/*.mts',
             'scripts/refresh/*.mts',
             'scripts/refresh/snapshots/*.mts',
             'test/utils/*.mts',

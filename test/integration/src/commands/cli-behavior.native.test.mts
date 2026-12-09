@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest'
 import {
   captureFlow,
   createNativeTerminalFixture,
-} from '../../../lib/native/cli-harness.mts'
+} from '../../../../scripts/test/native/harness.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
 
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 

@@ -6,13 +6,13 @@ import { createTerminal } from '@termless/core'
 import { createXtermBackend } from '@termless/xtermjs'
 import { expect, onTestFinished, test } from 'vitest'
 
-import { nativeFixturePathReplacements } from '../lib/native/cli-harness.mts'
-import { normalizeBackendOutput } from '../lib/terminal/output.mts'
+import { nativeFixturePathReplacements } from '../../scripts/test/native/harness.mts'
+import { normalizeBackendOutput } from '../../scripts/test/terminal/output.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../lib/termless/animation.mts'
+} from '../../scripts/test/termless/animation.mts'
 
 test('shows and cancels scan setup through the built socket CLI', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'socket-cli-'))

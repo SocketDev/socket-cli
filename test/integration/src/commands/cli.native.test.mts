@@ -17,28 +17,21 @@ import {
 import {
   captureFlow,
   createNativeTerminalFixture,
-} from '../../../lib/native/cli-harness.mts'
+  readNativeTestEnvironment,
+} from '../../../../scripts/test/native/harness.mts'
 import { discoverNativeCommandPaths } from '../../../lib/native/command-inventory.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
 
-const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
-if (!binary) {
-  throw new Error('Use pnpm test:sea to run native CLI tests')
-}
+const { appVersion, binary, nodeVersion } = readNativeTestEnvironment()
 
 const snapshotDir = path.join(process.cwd(), 'test/snapshots/termless')
 const artifactDir =
   process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
   path.join(process.cwd(), 'build/native-test-artifacts')
-const appVersion = process.env['SOCKET_CLI_NATIVE_TEST_VERSION']
-const nodeVersion = process.env['SOCKET_CLI_NATIVE_TEST_NODE_VERSION']
-if (!appVersion || !nodeVersion) {
-  throw new Error('Native test harness must provide manifest versions')
-}
 
 const commandPaths = [
   'analytics',
@@ -180,6 +173,9 @@ describe('native Socket CLI', () => {
       exitCode: 0,
       rows: 12,
       checkpointName: 'version',
+      verify: ({ terminal }) => {
+        expect(terminal.screen.getText().trim()).toBe(appVersion)
+      },
     })
   }, 30_000)
 

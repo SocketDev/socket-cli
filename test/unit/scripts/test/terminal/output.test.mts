@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   normalizeBackendOutput,
   normalizeBackendPaths,
-} from '../../../lib/terminal/output.mts'
-import { readSeaNodeVersion } from '../../../utils/sea.mts'
+} from '../../../../../scripts/test/terminal/output.mts'
+import { readSeaNodeVersion } from '../../../../utils/sea.mts'
 
 import type { TerminalBackend } from '@termless/core'
 

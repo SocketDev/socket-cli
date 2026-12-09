@@ -2,13 +2,13 @@ import path from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createNativeTerminalFixture } from '../../../lib/native/cli-harness.mts'
+import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
 
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 if (!binary) {

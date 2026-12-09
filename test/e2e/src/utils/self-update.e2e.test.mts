@@ -11,7 +11,7 @@ import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
 
 const { loggerLog } = vi.hoisted(() => ({ loggerLog: vi.fn() }))
 
