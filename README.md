@@ -196,6 +196,32 @@ npm run build
 npm exec socket
 ```
 
+### Check image assets
+
+Run `pnpm install --frozen-lockfile` with the repo’s development Node version.
+Use `pnpm run check:assets` to check PNGs and SVGs across the checkout.
+Use `pnpm run assets:optimize` to write smaller files. Both commands accept
+a file or directory, such as `pnpm run check:assets assets`.
+
+Before saving a smaller static SVG, Sharp renders both versions at 1× and 2×.
+Every RGBA byte must match at both sizes. On failure, the check reports the
+first changed pixel and the BlazeDiff count. Termless applies this check to
+each checkpoint before building an animation.
+
+The terminal header uses three aligned PNGs in `scripts/refresh/header`.
+Run `pnpm run snapshots:header-gleam` after changing one to regenerate the
+startup wipe and shimmer in `src/utils/header/sprites.generated.json`.
+
+Header sprites and PNG snapshots must keep every pixel. Other PNGs can use
+Slimdeer if each color channel and alpha score at least 0.99 on SSIM and
+BlazeDiff finds zero pixels above its 0.05 threshold. The smallest file that
+passes its checks wins. Oxipng wins a tie. If every smaller candidate fails,
+the original stays in place. Images with animation or custom color profiles
+keep their original bytes when the check cannot verify them.
+Pass `--lossless` to require exact pixels for every PNG. The first lossless
+run downloads and verifies Oxipng 10.2.1, then caches it for later runs.
+Run `pnpm run test:assets` for the image and sprite unit tests.
+
 ### Development environment variables
 
 - `SOCKET_CLI_API_BASE_URL` - API base URL (default: `https://api.socket.dev/v0/`)

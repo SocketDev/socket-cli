@@ -1,0 +1,83 @@
+// A rejected candidate can be discarded while another encoder still succeeds.
+export class PngQualityError extends Error {}
+
+const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const displayChunks = new Set(['sRGB', 'pHYs'])
+const structuralChunks = new Set(['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'])
+
+function* chunks(png: Buffer) {
+  if (!png.subarray(0, 8).equals(signature)) {
+    throw new PngQualityError('Invalid PNG signature.')
+  }
+  for (let offset = 8; offset + 12 <= png.length; ) {
+    const length = png.readUInt32BE(offset)
+    const start = offset + 8
+    const end = start + length
+    if (end + 4 > png.length) {
+      break
+    }
+    const type = png.toString('ascii', start - 4, start)
+    yield { type, data: png.subarray(start, end) }
+    offset = end + 4
+    if (type === 'IEND' && offset === png.length) {
+      return
+    }
+  }
+  throw new PngQualityError('Incomplete PNG chunk stream.')
+}
+
+// Slimdeer records the unmarked file length so repeat checks do not recompress its output.
+export function isSlimdeerPng(png: Buffer): boolean {
+  for (const { data, type } of chunks(png)) {
+    if (type === 'IDAT') {
+      break
+    }
+    if (type === 'tEXt') {
+      const length = png.length - data.length - 12
+      if (
+        data.equals(Buffer.from(`Software\0pngdeer ${length}`)) ||
+        data.equals(Buffer.from(`Software\0slimdeer ${length}`))
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+// A single RGBA8 frame cannot verify animation, color profiles, or custom metadata.
+export function isSimplePng(
+  png: Buffer,
+  allowDisplayMetadata = false,
+): boolean {
+  for (const { data, type } of chunks(png)) {
+    if (type === 'IHDR' && data[8]! > 8) {
+      return false
+    }
+    if (
+      !structuralChunks.has(type) &&
+      !(allowDisplayMetadata && displayChunks.has(type))
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+// Color intent and physical pixel size affect display even when decoded pixels match.
+export function samePngDisplayMetadata(
+  original: Buffer,
+  candidate: Buffer,
+): boolean {
+  const display = (png: Buffer) =>
+    Array.from(chunks(png))
+      .filter(({ type }) => displayChunks.has(type))
+      .map(({ data, type }) => type + data.toString('hex'))
+      .sort()
+  const before = display(original)
+  const after = display(candidate)
+  return (
+    before.length === after.length &&
+    before.every((value, i) => value === after[i])
+  )
+}

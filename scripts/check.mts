@@ -146,6 +146,7 @@ export function buildSteps(forwardedArgs: readonly string[]): CheckStep[] {
       runStep('workflow-actions', process.execPath, [
         'scripts/ci/check-actions.mts',
       ]),
+    () => runStep('assets', process.execPath, ['scripts/assets/run.mts']),
     () =>
       runStep('lint', process.execPath, ['scripts/lint.mts', ...forwardedArgs]),
     () => runStep('tsc:src', 'tsgo', []),

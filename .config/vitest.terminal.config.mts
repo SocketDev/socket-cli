@@ -15,6 +15,7 @@ export default {
       : {},
     include: [
       'test/e2e/termless.test.mts',
+      'test/e2e/tui.npm.test.mts',
       'test/e2e/src/utils/self-update.e2e.test.mts',
       'test/unit/scripts/test/native/harness.test.mts',
       'test/unit/scripts/test/terminal/output.test.mts',

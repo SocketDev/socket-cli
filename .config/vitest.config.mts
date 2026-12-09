@@ -33,6 +33,8 @@ export default {
       'test/unit/scripts/test/termless/animation.test.mts',
       'test/unit/scripts/test/termless/svgo.test.mts',
       'test/unit/scripts/test/native/harness.test.mts',
+      'test/unit/scripts/assets/*.test.mts',
+      'test/unit/scripts/refresh/header/gleam.test.mts',
       // Exclude test fixtures — directories like test/fixtures/commands/optimize/pnpm{8,9}/
       // contain full repo copies populated by `socket optimize` runs; their .test.mts
       // files would otherwise be globbed and run as if they were the real suite.

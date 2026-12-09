@@ -30,6 +30,7 @@ const SOCKET_CLI_NPM_BIN_NAME = 'socket-npm'
 const SOCKET_CLI_NPX_BIN_NAME = 'socket-npx'
 const SOCKET_CLI_PNPM_BIN_NAME = 'socket-pnpm'
 const SOCKET_CLI_YARN_BIN_NAME = 'socket-yarn'
+const SOCKET_SEA_BUILD = 'SOCKET_SEA_BUILD'
 const SOCKET_CLI_PACKAGE_NAME = 'socket'
 const SOCKET_CLI_SENTRY_BIN_NAME = 'socket-with-sentry'
 const SOCKET_CLI_SENTRY_BIN_NAME_ALIAS = 'cli-with-sentry'
@@ -40,12 +41,11 @@ const SOCKET_CLI_SENTRY_YARN_BIN_NAME = 'socket-yarn-with-sentry'
 const SOCKET_CLI_SENTRY_PACKAGE_NAME = '@socketsecurity/cli-with-sentry'
 
 const rootPath = path.resolve(__dirname, '..')
-const externalPath = process.env['SOCKET_SEA_EXTERNAL_DIR']
-  ? path.resolve(process.env['SOCKET_SEA_EXTERNAL_DIR'])
-  : path.join(rootPath, 'external')
+const externalPath = path.join(rootPath, 'external')
 const getEnv = () =>
   Object.freeze({
     VITEST: envAsBoolean(process.env.VITEST),
+    [SOCKET_SEA_BUILD]: envAsBoolean(process.env[SOCKET_SEA_BUILD]),
     [INLINED_SOCKET_CLI_LEGACY_BUILD]: envAsBoolean(
       process.env[INLINED_SOCKET_CLI_LEGACY_BUILD],
     ),
@@ -94,6 +94,7 @@ module.exports = Object.freeze({
   SOCKET_CLI_SENTRY_PNPM_BIN_NAME,
   SOCKET_CLI_SENTRY_YARN_BIN_NAME,
   SOCKET_CLI_SENTRY_PACKAGE_NAME,
+  SOCKET_SEA_BUILD,
   get ENV() {
     return getEnv()
   },

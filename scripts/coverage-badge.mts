@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { optimizeSvgAsset } from './assets/svg.mts'
 import { estimateCumulativeCoverageFromFiles } from './estimate-coverage.mts'
 import { isMainModule } from './lib/is-main-module.mts'
 import { runMain } from './lib/run-main.mts'
@@ -103,7 +104,9 @@ export async function updateCoverageBadge({
     throw new Error('README is missing the coverage badge markers')
   }
 
-  const svg = renderCoverageBadge(estimate.lines.pct)
+  const svg = (
+    await optimizeSvgAsset(Buffer.from(renderCoverageBadge(estimate.lines.pct)))
+  ).toString('utf8')
   const updated = `${readme.slice(0, badgeStart)}${coverageBadgeReference(svg)}${readme.slice(end)}`
   const badgePath = path.join(path.dirname(readmePath), BADGE_PATH)
   await fs.mkdir(path.dirname(badgePath), { recursive: true })

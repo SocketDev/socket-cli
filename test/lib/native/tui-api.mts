@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:https'
-import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -9,32 +8,54 @@ export interface TuiApiFixture {
   readonly baseUrl: string
   readonly caFile: string
   readonly requests: string[]
-  readonly terminfoDir: string
   close(): Promise<void>
 }
 
-const require = createRequire(import.meta.url)
-
-const analytics = Array.from({ length: 3 }, (_, index) => ({
-  id: index + 1,
-  created_at: new Date(Date.UTC(2020, 0, index + 1)).toISOString(),
-  repository_id: 'fixture-repo',
-  organization_id: 'fixture-org',
-  repository_name: 'fixture-repo',
-  total_critical_alerts: index + 1,
-  total_high_alerts: index + 3,
-  total_medium_alerts: index + 6,
-  total_low_alerts: index + 9,
-  total_critical_added: index + 1,
-  total_high_added: index + 2,
-  total_medium_added: index + 3,
-  total_low_added: index + 4,
-  total_critical_prevented: index + 2,
-  total_high_prevented: index + 3,
-  total_medium_prevented: index + 4,
-  total_low_prevented: index + 5,
-  top_five_alert_types: { malware: index + 7, vuln: index + 4 },
-}))
+const analytics = [
+  [11, 27, 6, 12, 8, 14, 17, 12],
+  [14, 34, 9, 18, 12, 16, 22, 15],
+  [13, 30, 7, 15, 9, 14, 18, 13],
+  [8, 32, 5, 17, 15, 25, 28, 22],
+  [10, 23, 8, 12, 10, 18, 24, 18],
+  [7, 27, 4, 14, 14, 20, 21, 14],
+  [9, 21, 6, 10, 11, 16, 20, 16],
+].map((counts, index) => {
+  const [
+    critical,
+    high,
+    criticalAdded,
+    highAdded,
+    criticalPrevented,
+    highPrevented,
+    mediumPrevented,
+    lowPrevented,
+  ] = counts
+  return {
+    id: index + 1,
+    created_at: new Date(Date.UTC(2020, 0, index + 1)).toISOString(),
+    repository_id: 'fixture-repo',
+    organization_id: 'fixture-org',
+    repository_name: 'fixture-repo',
+    total_critical_alerts: critical,
+    total_high_alerts: high,
+    total_medium_alerts: index + 6,
+    total_low_alerts: index + 9,
+    total_critical_added: criticalAdded,
+    total_high_added: highAdded,
+    total_medium_added: index + 3,
+    total_low_added: index + 4,
+    total_critical_prevented: criticalPrevented,
+    total_high_prevented: highPrevented,
+    total_medium_prevented: mediumPrevented,
+    total_low_prevented: lowPrevented,
+    top_five_alert_types: {
+      malware: index + 7,
+      vuln: index + 4,
+      unmaintained: 2,
+      envVars: 1,
+    },
+  }
+})
 
 const audit = {
   results: [
@@ -70,15 +91,12 @@ const threatFeed = {
   nextPage: '',
 }
 
-export async function createTuiApiFixture(): Promise<TuiApiFixture> {
+export async function createTuiApiFixture(
+  waitForResponse?: Promise<void>,
+): Promise<TuiApiFixture> {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'socket-tui-api-'))
   const keyPath = path.join(tempDir, 'key.pem')
   const certPath = path.join(tempDir, 'cert.pem')
-  const terminfoDir = path.join(tempDir, 'terminfo')
-  const bundledTerminfo = path.resolve(
-    path.dirname(require.resolve('blessed')),
-    '../usr/xterm-256color',
-  )
   const requests: string[] = []
   let server: ReturnType<typeof createServer> | undefined
   try {
@@ -103,16 +121,12 @@ export async function createTuiApiFixture(): Promise<TuiApiFixture> {
       ],
       { stdio: 'ignore', timeout: 30_000 },
     )
-    await mkdir(path.join(terminfoDir, 'x'), { recursive: true })
-    await copyFile(
-      bundledTerminfo,
-      path.join(terminfoDir, 'x', 'xterm-256color'),
-    )
     server = createServer(
       { key: await readFile(keyPath), cert: await readFile(certPath) },
-      (request, response) => {
+      async (request, response) => {
         const route = request.url ?? ''
         requests.push(route)
+        await waitForResponse
         const body = route.startsWith('/orgs/fixture-org/threat-feed')
           ? threatFeed
           : route.startsWith('/analytics/org/')
@@ -146,7 +160,6 @@ export async function createTuiApiFixture(): Promise<TuiApiFixture> {
       baseUrl: `https://127.0.0.1:${address.port}`,
       caFile: certPath,
       requests,
-      terminfoDir,
       async close() {
         try {
           await new Promise<void>((resolve, reject) =>

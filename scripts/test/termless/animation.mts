@@ -18,6 +18,7 @@ import type {
   Cursor,
   TestTerminal,
 } from '@termless/core'
+import type { CustomPlugin } from 'svgo'
 
 export interface Checkpoint {
   readonly name: string
@@ -41,6 +42,7 @@ export interface RecordingOptions {
   readonly snapshotsDir: string
   readonly artifactsDir: string
   readonly durations?: readonly number[]
+  readonly svgPlugins?: CustomPlugin[]
   readonly expectedSequence: readonly string[]
 }
 
@@ -94,17 +96,26 @@ const svgOptions = {
 export async function captureCheckpoint(
   terminal: TestTerminal,
   name: string,
+  region?: { firstRow: number; rowCount: number },
 ): Promise<Checkpoint> {
   if (!safeName.test(name)) {
     throw new Error(`Unsafe checkpoint name: ${name}`)
   }
-  const rows = structuredClone(terminal.getRows())
+  const buffer = terminal.getRows()
+  const rows = structuredClone(
+    region
+      ? buffer.slice(region.firstRow, region.firstRow + region.rowCount)
+      : buffer,
+  )
   const cursor = structuredClone(terminal.getCursor())
   const scrollbackRows = Math.max(
     0,
     terminal.getScrollback().totalRows - terminal.getScrollback().screenRows,
   )
-  const cursorRow = cursor.row + scrollbackRows
+  const cursorRow = cursor.row + scrollbackRows - (region?.firstRow ?? 0)
+  if (region && (cursorRow < 0 || cursorRow >= region.rowCount)) {
+    cursor.visible = false
+  }
   const lastOccupied = findLastOccupiedRow(rows)
   const contentEnd = Math.max(
     lastOccupied,
@@ -206,13 +217,12 @@ export function createTermlessAnimationSvg(
   options?: AnimationOptions,
 ): string {
   const svg = createAnimatedSvg(frames, options)
-  return optimizeSvg(
-    svg.replace(/<style>([\s\S]*?)<\/style>/g, (styleBlock, css: string) => {
-      if (!css.includes('@keyframes')) {
-        return styleBlock
-      }
-      return `<style>${css.replace(/};\s*(?=\d+(?:\.\d+)?%\s*\{)/g, '} ')}</style>`
-    }),
+  // Only repair Termless's generated timeline. Frame artwork has already
+  // passed the pixel check and is copied into the animation as supplied.
+  return svg.replace(
+    /<style>(\s*@keyframes f0 \{[\s\S]*?)<\/style>/,
+    (_, css: string) =>
+      `<style>${css.replace(/};\s*(?=\d+(?:\.\d+)?%\s*\{)/g, '} ')}</style>`,
   )
 }
 
@@ -296,10 +306,22 @@ export async function expectTerminalAnimation(
     throw new Error('Each checkpoint needs a finite positive duration')
   }
   const flowDir = path.join(options.artifactsDir, options.flow)
-  const checkpoints = recording.checkpoints.map(checkpoint => ({
-    ...checkpoint,
-    svg: optimizeSvg(checkpoint.svg),
-  }))
+  const checkpoints: Array<{ name: string; svg: string; duration: number }> = []
+  let elapsed = 0
+  for (const [index, checkpoint] of recording.checkpoints.entries()) {
+    const duration = durations[index]!
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Bound memory while rendering two scales per frame.
+      const svg = await optimizeSvg(checkpoint.svg, options.svgPlugins)
+      checkpoints.push({ name: checkpoint.name, svg, duration })
+    } catch (error) {
+      throw new Error(
+        `Terminal checkpoint ${checkpoint.name} at ${elapsed} ms (${duration} ms) failed SVG optimization: ${String(error)}`,
+        { cause: error },
+      )
+    }
+    elapsed += duration
+  }
   const writeCheckpoints = async () => {
     await mkdir(flowDir, { recursive: true })
     await Promise.all(
@@ -314,12 +336,7 @@ export async function expectTerminalAnimation(
     if (checkpoints.length > 1) {
       await writeFile(
         path.join(flowDir, 'animation.svg'),
-        createTermlessAnimationSvg(
-          checkpoints.map((checkpoint, index) => ({
-            svg: checkpoint.svg,
-            duration: durations[index]!,
-          })),
-        ),
+        createTermlessAnimationSvg(checkpoints),
       )
     }
     await writeFile(

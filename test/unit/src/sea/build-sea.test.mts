@@ -20,8 +20,8 @@ import {
   stageCdxgenApi,
   stageNodeRuntime,
   stageSocketPatch,
-  validateNativeBinary,
 } from '../../../../src/sea/build-sea.mts'
+import { validateNativeBinary } from '../../../../src/sea/stage/native-binary.mts'
 import { NODE_VERSION } from '../../../../src/sea/node-version.mts'
 
 function tarEntry(name: string, bytes: Buffer): Buffer {
@@ -370,14 +370,9 @@ describe('SEA build arguments and pinned artifact metadata', () => {
           await fs.mkdir(path.dirname(env.SOCKET_SEA_DIST_DIR!), {
             recursive: true,
           })
-          await fs.mkdir(env.SOCKET_SEA_EXTERNAL_DIR!, { recursive: true })
           await fs.writeFile(
             path.join(env.SOCKET_SEA_DIST_DIR!, 'cli.js'),
             'cli',
-          )
-          await fs.writeFile(
-            path.join(env.SOCKET_SEA_EXTERNAL_DIR!, 'dependency.js'),
-            'external',
           )
         }
         const archiveArgument = args.find(argument =>
@@ -632,10 +627,6 @@ describe('SEA build arguments and pinned artifact metadata', () => {
           await fs.writeFile(
             path.join(env.SOCKET_SEA_DIST_DIR!, 'cli.js'),
             'cli',
-          )
-          await fs.writeFile(
-            path.join(env.SOCKET_SEA_EXTERNAL_DIR!, 'dependency.js'),
-            'external',
           )
         }
         const archiveArgument = args.find(argument =>
@@ -905,38 +896,50 @@ describe('socket-patch native architecture validation', () => {
     linux.set([0x7f, 0x45, 0x4c, 0x46])
     linux[5] = 1
     linux.writeUInt16LE(62, 18)
-    expect(() => validateNativeBinary(linux, 'linux', 'x64')).not.toThrow()
+    expect(() =>
+      validateNativeBinary(linux, 'linux', 'x64', 'socket-patch'),
+    ).not.toThrow()
     linux[5] = 2
     linux.writeUInt16BE(183, 18)
-    expect(() => validateNativeBinary(linux, 'linux', 'arm64')).not.toThrow()
+    expect(() =>
+      validateNativeBinary(linux, 'linux', 'arm64', 'socket-patch'),
+    ).not.toThrow()
 
     const darwin = Buffer.alloc(16)
     darwin.writeUInt32LE(0xfeedfacf, 0)
     darwin.writeUInt32LE(0x01000007, 4)
-    expect(() => validateNativeBinary(darwin, 'darwin', 'x64')).not.toThrow()
+    expect(() =>
+      validateNativeBinary(darwin, 'darwin', 'x64', 'socket-patch'),
+    ).not.toThrow()
     darwin.writeUInt32LE(0xcffaedfe, 0)
     darwin.writeUInt32LE(0x0c000001, 4)
-    expect(() => validateNativeBinary(darwin, 'darwin', 'arm64')).not.toThrow()
+    expect(() =>
+      validateNativeBinary(darwin, 'darwin', 'arm64', 'socket-patch'),
+    ).not.toThrow()
 
     const windows = Buffer.alloc(80)
     windows.write('MZ', 0)
     windows.writeUInt32LE(64, 0x3c)
     windows.write('PE\0\0', 64)
     windows.writeUInt16LE(0x8664, 68)
-    expect(() => validateNativeBinary(windows, 'win32', 'x64')).not.toThrow()
+    expect(() =>
+      validateNativeBinary(windows, 'win32', 'x64', 'socket-patch'),
+    ).not.toThrow()
     windows.writeUInt16LE(0xaa64, 68)
-    expect(() => validateNativeBinary(windows, 'win32', 'arm64')).not.toThrow()
+    expect(() =>
+      validateNativeBinary(windows, 'win32', 'arm64', 'socket-patch'),
+    ).not.toThrow()
   })
 
   it('rejects binaries with unsupported architecture metadata', () => {
     expect(() =>
-      validateNativeBinary(Buffer.alloc(64), 'linux', 'x64'),
+      validateNativeBinary(Buffer.alloc(64), 'linux', 'x64', 'socket-patch'),
     ).toThrow('does not match target linux-x64')
     expect(() =>
-      validateNativeBinary(Buffer.alloc(8), 'darwin', 'arm64'),
+      validateNativeBinary(Buffer.alloc(8), 'darwin', 'arm64', 'socket-patch'),
     ).toThrow('does not match target darwin-arm64')
     expect(() =>
-      validateNativeBinary(Buffer.alloc(64), 'win32', 'arm64'),
+      validateNativeBinary(Buffer.alloc(64), 'win32', 'arm64', 'socket-patch'),
     ).toThrow('does not match target win32-arm64')
   })
 })
