@@ -122,7 +122,8 @@ describe('native command inventory utilities', () => {
 
   it('discovers the complete sorted production registration set', async () => {
     const paths = await discoverNativeCommandPaths()
-    expect(paths).toHaveLength(71)
+    expect(paths).toHaveLength(72)
+    expect(paths).toContain('scan reach-sarif')
     expect(paths).toEqual([...paths].sort((a, b) => a.localeCompare(b)))
   })
 })
