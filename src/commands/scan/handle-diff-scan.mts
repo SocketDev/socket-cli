@@ -1,6 +1,11 @@
+import {
+  type CompanionPaths,
+  writeCompanionArtifacts,
+} from './companion-artifacts.mts'
 import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
+import { mapDiffScanToPythonJson } from './python-diff-json.mts'
 import { applyPrIgnoreCommands } from '../ci/pr-ignore-commands.mts'
 
 import type { NotificationMetadata } from './notifications/report.mts'
@@ -9,6 +14,7 @@ import type { OutputKind } from '../../types.mts'
 import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 
 export async function handleDiffScan({
+  companionPaths,
   depth,
   file,
   id1,
@@ -19,6 +25,7 @@ export async function handleDiffScan({
   pythonJsonFormat = false,
   strictBlocking,
 }: {
+  companionPaths?: CompanionPaths | undefined
   depth: number
   file: string
   id1: string
@@ -43,6 +50,13 @@ export async function handleDiffScan({
     pythonJsonFormat,
     pythonJsonContext,
   })
+  if (companionPaths && Object.values(companionPaths).some(Boolean)) {
+    await writeCompanionArtifacts(
+      mapDiffScanToPythonJson(data, { ...pythonJsonContext, strictBlocking }),
+      orgSlug,
+      companionPaths,
+    )
+  }
 }
 
 export async function handlePrDiffScan({

@@ -6,19 +6,20 @@ Compare two full scans:
 socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --json
 ```
 
-Use `--json-format python-v1` to emit a versioned payload with Python CLI field
-names. This selector implies JSON output and cannot be combined with
-`--markdown`:
+Use `--json-format python-v1` for versioned JSON. Save it to a file in CI
+with `--file`.
 
 ```sh
-socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --json-format python-v1
+socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" --json-format python-v1 --file diff.json
 ```
+
+This format implies JSON output and rules out `--markdown`.
 
 The JSON object includes `schema_version`, `comparison_status`, `decision`,
 `scan_failed`, scan and diff identifiers and URLs, alert lists, and direct
 package changes under `new_packages`, `updated_packages`, `removed_packages`,
 and `replaced_packages`. Package and alert identifiers retain the Socket IDs
-and alert keys. Findings include the Python-compatible names such as
+and alert keys. Findings include fields such as
 `pkg_type`, `pkg_name`, `pkg_version`, `pkg_id`, `key`, `type`, and `severity`.
 
 `new_alerts` contains error and warning findings for changed packages. With
@@ -32,6 +33,26 @@ comparisons also use empty arrays, with `comparison_status: "skipped"` and
 required diff fields produce `comparison_status: "incomplete"`,
 `decision: "unknown"`, and `incomplete_fields`; API errors use the same status
 with an `error` object. Unknown scalar package metadata and unavailable IDs or
-URLs are `null`. A blocking result has `decision: "fail"`; otherwise the
-comparison passes. Native JSON output remains unchanged when the selector is
-not used.
+URLs are `null`. Treat the comparison as passing only when `comparison_status`
+is `complete` and `decision` is `pass`.
+
+## Save report files in CI
+
+Save the comparison JSON, a summary, a report link, and an SBOM in a fresh
+output directory.
+
+```sh
+socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" --save-report
+```
+
+| File | Contents | Choose another path |
+| --- | --- | --- |
+| `socket-report.json` | Versioned comparison JSON | `--json-file` |
+| `socket-summary.txt` | Decision and findings as plain text | `--summary-file` |
+| `socket-report-link.txt` | The scan URL, or the diff URL if only that link is available | `--report-link-file` |
+| `socket-sbom.json` | CycloneDX export of the head scan | `--sbom-file` |
+
+Use a path flag on its own to save just that file. The SBOM export requires
+`report:read`. A comparison without a report URL produces no link file. If the
+head scan ID is missing, you can still save the JSON and summary. Requesting an
+SBOM in that case fails. Existing files are preserved.
