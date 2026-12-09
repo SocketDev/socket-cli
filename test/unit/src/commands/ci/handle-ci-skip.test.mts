@@ -54,6 +54,10 @@ vi.mock(
 vi.mock('../../../../../src/commands/scan/handle-create-new-scan.mts', () => ({
   handleCreateNewScan: mockHandleCreateNewScan,
 }))
+vi.mock('../../../../../src/commands/ci/pr-ignore-commands.mts', () => ({
+  readPrIgnoreCommands: async () => [],
+  markPrIgnoreCommandsProcessed: vi.fn(),
+}))
 vi.mock('../../../../../src/commands/ci/publish-pr-comments.mts', () => ({
   publishPullRequestComments: vi.fn(),
 }))

@@ -50,7 +50,6 @@ let cwd = ''
 let calls: Call[] = []
 // The Coana spawnCoana resolves; local, as new as any, unless a test says.
 let coana: ResolvedCoana = { atLeast: () => true }
-let runMs = 0
 
 function coanaRelease(version: string): ResolvedCoana {
   return { atLeast: minimum => semver.gte(version, minimum) }
@@ -59,7 +58,6 @@ function coanaRelease(version: string): ResolvedCoana {
 function coanaWritesResultFile(text: string | undefined, ok = true): void {
   vi.mocked(spawnCoana).mockImplementation(async (args, _org, options) => {
     await options?.beforeSpawn?.(coana)
-    await new Promise(resolve => setTimeout(resolve, runMs))
     const list = [...args]
     const request = JSON.parse(
       await fs.readFile(list[list.indexOf('--request') + 1]!, 'utf8'),
@@ -87,7 +85,6 @@ beforeEach(async () => {
   )
   calls = []
   coana = { atLeast: () => true }
-  runMs = 0
   vi.mocked(spawnCoana).mockReset()
   process.exitCode = undefined
 })
@@ -927,7 +924,12 @@ describe('build timeout', () => {
   it("charges every Coana run for a root to the root's one timeout", async () => {
     const buildTime = rootBuildTime(timeout('default'), false)
     const members = { buildOpts: [], buildTime, cwd, entryFile: 'App.sln' }
-    runMs = 50
+    // Two Coana runs take 50.6 ms and 48.4 ms, with a gap between them.
+    vi.spyOn(performance, 'now')
+      .mockReturnValueOnce(0)
+      .mockReturnValueOnce(50.6)
+      .mockReturnValueOnce(80)
+      .mockReturnValueOnce(128.4)
     coanaAnswers({ members: ['/r/A/A.csproj'], status: 'members' })
     await listDotnetSolutionMembers(members)
     coanaAnswers({ status: 'empty' })
@@ -936,9 +938,8 @@ describe('build timeout', () => {
       c => c.request.buildTimeout.spentMs,
     )
     expect(listing).toBe(0)
-    expect(generation).toBeGreaterThanOrEqual(50)
-    expect(buildTime!.spentMs).toBeGreaterThanOrEqual(generation + 50)
-    expect(Number.isInteger(buildTime!.spentMs)).toBe(true)
+    expect(generation).toBe(51)
+    expect(buildTime!.spentMs).toBe(99)
   })
 
   it("lists a solution's members once, whichever root's timeout the listing ran in", async () => {
