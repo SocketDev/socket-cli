@@ -254,11 +254,25 @@
     "ignore-files": "test/*",
     "strict": true
   },
+  "devEngines": {
+    "packageManager": [
+      {
+        "name": "npm",
+        "version": ">=11.20.0",
+        "onFail": "error"
+      },
+      {
+        "name": "pnpm",
+        "version": ">=12.23.0",
+        "onFail": "error"
+      }
+    ]
+  },
   "engines": {
     "node": ">=18.20.8",
     "pnpm": ">=12.23.0"
   },
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.28.0",
   "files": [
     "bin/**",
     "dist/**",

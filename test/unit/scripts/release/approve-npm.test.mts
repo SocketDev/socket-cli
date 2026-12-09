@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -140,11 +142,18 @@ describe('npm stage approval', () => {
   })
 
   it('uses the pinned pnpm for stage commands', () => {
+    const { packageManager } = JSON.parse(
+      readFileSync(
+        new URL('../../../../package.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { packageManager: string }
+    const pinnedVersion = packageManager.slice('pnpm@'.length)
     expect(pnpmStageInvocation('10.33.0', ['stage', 'view', id])).toEqual({
       command: 'corepack',
-      args: ['pnpm@12.23.0', '--pm-on-fail=ignore', 'stage', 'view', id],
+      args: [packageManager, '--pm-on-fail=ignore', 'stage', 'view', id],
     })
-    expect(pnpmStageInvocation('12.23.0', ['stage', 'view', id])).toEqual({
+    expect(pnpmStageInvocation(pinnedVersion, ['stage', 'view', id])).toEqual({
       command: 'pnpm',
       args: ['stage', 'view', id],
     })
