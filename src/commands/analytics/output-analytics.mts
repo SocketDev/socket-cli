@@ -294,18 +294,23 @@ function displayAnalyticsScreen(data: FormattedData): void {
 export function formatDataRepo(
   data: SocketSdkSuccessResult<'getRepoAnalytics'>['data'],
 ): FormattedData {
-  const sortedTopFiveAlerts: Record<string, number> = {}
   const totalTopAlerts: Record<string, number> = {}
 
   const formattedData = {} as Omit<FormattedData, 'top_five_alert_types'>
-  for (const metric of METRICS) {
-    formattedData[metric] = {}
+  for (let i = 0, { length } = METRICS; i < length; i += 1) {
+    formattedData[METRICS[i]!] = {}
   }
 
-  for (const entry of data) {
+  for (let i = 0, { length } = data; i < length; i += 1) {
+    const entry = data[i]!
     const topFiveAlertTypes = entry['top_five_alert_types']
-    for (const type of Object.keys(topFiveAlertTypes)) {
-      const count = topFiveAlertTypes[type] ?? 0
+    const types = Object.keys(topFiveAlertTypes)
+    for (let j = 0, { length: typeCount } = types; j < typeCount; j += 1) {
+      const type = types[j]!
+      const count = topFiveAlertTypes[type]
+      if (typeof count !== 'number') {
+        continue
+      }
       if (!totalTopAlerts[type]) {
         totalTopAlerts[type] = count
       } else if (count > (totalTopAlerts[type] ?? 0)) {
@@ -313,40 +318,45 @@ export function formatDataRepo(
       }
     }
   }
-  for (const entry of data) {
-    for (const metric of METRICS) {
-      formattedData[metric]![formatDate(entry['created_at'])] = entry[metric]
+  for (let i = 0, { length } = data; i < length; i += 1) {
+    const entry = data[i]!
+    const date = formatDate(entry['created_at'])
+    for (
+      let j = 0, { length: metricCount } = METRICS;
+      j < metricCount;
+      j += 1
+    ) {
+      const metric = METRICS[j]!
+      formattedData[metric][date] = entry[metric]
     }
-  }
-
-  const topFiveAlertEntries = Object.entries(totalTopAlerts)
-    .sort(([_keya, a], [_keyb, b]) => b - a)
-    .slice(0, 5)
-  for (const { 0: key, 1: value } of topFiveAlertEntries) {
-    sortedTopFiveAlerts[key] = value
   }
 
   return {
     ...formattedData,
-    top_five_alert_types: sortedTopFiveAlerts,
+    top_five_alert_types: getTopFiveAlerts(totalTopAlerts),
   }
 }
 
 export function formatDataOrg(
   data: SocketSdkSuccessResult<'getOrgAnalytics'>['data'],
 ): FormattedData {
-  const sortedTopFiveAlerts: Record<string, number> = {}
   const totalTopAlerts: Record<string, number> = {}
 
   const formattedData = {} as Omit<FormattedData, 'top_five_alert_types'>
-  for (const metric of METRICS) {
-    formattedData[metric] = {}
+  for (let i = 0, { length } = METRICS; i < length; i += 1) {
+    formattedData[METRICS[i]!] = {}
   }
 
-  for (const entry of data) {
+  for (let i = 0, { length } = data; i < length; i += 1) {
+    const entry = data[i]!
     const topFiveAlertTypes = entry['top_five_alert_types']
-    for (const type of Object.keys(topFiveAlertTypes)) {
-      const count = topFiveAlertTypes[type] ?? 0
+    const types = Object.keys(topFiveAlertTypes)
+    for (let j = 0, { length: typeCount } = types; j < typeCount; j += 1) {
+      const type = types[j]!
+      const count = topFiveAlertTypes[type]
+      if (typeof count !== 'number') {
+        continue
+      }
       if (totalTopAlerts[type]) {
         totalTopAlerts[type] += count
       } else {
@@ -355,9 +365,11 @@ export function formatDataOrg(
     }
   }
 
-  for (const metric of METRICS) {
+  for (let i = 0, { length } = METRICS; i < length; i += 1) {
+    const metric = METRICS[i]!
     const formatted = formattedData[metric]
-    for (const entry of data) {
+    for (let j = 0, { length: entryCount } = data; j < entryCount; j += 1) {
+      const entry = data[j]!
       const date = formatDate(entry['created_at'])
       if (formatted[date]) {
         formatted[date] += entry[metric]!
@@ -367,21 +379,27 @@ export function formatDataOrg(
     }
   }
 
-  const topFiveAlertEntries = Object.entries(totalTopAlerts)
-    .sort(([_keya, a], [_keyb, b]) => b - a)
-    .slice(0, 5)
-  for (const { 0: key, 1: value } of topFiveAlertEntries) {
-    sortedTopFiveAlerts[key] = value
-  }
-
   return {
     ...formattedData,
-    top_five_alert_types: sortedTopFiveAlerts,
+    top_five_alert_types: getTopFiveAlerts(totalTopAlerts),
   }
 }
 
-function formatDate(date: string): string {
-  return `${Months[new Date(date).getMonth()]} ${new Date(date).getDate()}`
+function getTopFiveAlerts(
+  totals: Record<string, number>,
+): Record<string, number> {
+  const types = Object.keys(totals).sort((a, b) => totals[b]! - totals[a]!)
+  const topFive: Record<string, number> = {}
+  for (let i = 0, length = Math.min(types.length, 5); i < length; i += 1) {
+    const type = types[i]!
+    topFive[type] = totals[type]!
+  }
+  return topFive
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value)
+  return `${Months[date.getMonth()]} ${date.getDate()}`
 }
 
 function renderLineCharts(

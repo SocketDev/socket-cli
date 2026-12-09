@@ -644,7 +644,12 @@ describe('SDK setup with telemetry hooks', () => {
 
       expect(result.ok).toBe(true)
       if (result.ok) {
-        expect(result.data.options.agent).toBeDefined()
+        expect(result.data.options.httpAgent).toMatchObject({
+          _isHttpProxyAgent: true,
+        })
+        expect(result.data.options.httpsAgent).toMatchObject({
+          _isHttpsProxyAgent: true,
+        })
       }
     })
 
@@ -692,7 +697,7 @@ describe('SDK setup with telemetry hooks', () => {
 
       expect(result.ok).toBe(true)
       if (result.ok) {
-        expect(result.data.options.agent).toBeDefined()
+        expect(result.data.options.httpsAgent).toBeDefined()
         expect(MockHttpsAgent).toHaveBeenCalled()
         const agentOpts = MockHttpsAgent.mock.calls.at(-1)?.[0]
         expect(agentOpts?.timeout).toBeUndefined()
@@ -939,7 +944,7 @@ describe('setupSdk with extra CA certificates', () => {
     expect(result.ok).toBe(true)
     if (result.ok) {
       // Should create an HttpsAgent with combined CA certs.
-      expect(result.data.options.agent).toBeDefined()
+      expect(result.data.options.httpsAgent).toBeDefined()
       expect(MockHttpsAgent).toHaveBeenCalledWith({
         ca: [...MOCK_ROOT_CERTS, fakePEM],
       })
@@ -961,17 +966,13 @@ describe('setupSdk with extra CA certificates', () => {
 
     expect(result.ok).toBe(true)
     if (result.ok) {
-      expect(result.data.options.agent).toBeDefined()
-      // Verify the proxy agent was constructed with CA and proxy connect options.
-      expect(MockSocketSdk).toHaveBeenCalledWith(
-        'test-token',
-        expect.objectContaining({
-          agent: expect.objectContaining({
-            ca: expectedCa,
-            proxyConnectOptions: { ca: expectedCa },
-          }),
-        }),
-      )
+      expect(result.data.options.httpsAgent).toMatchObject({
+        ca: expectedCa,
+        proxyRequestOptions: { ca: expectedCa },
+      })
+      expect(result.data.options.httpAgent).toMatchObject({
+        proxyRequestOptions: { ca: expectedCa },
+      })
     }
   })
 
@@ -983,7 +984,7 @@ describe('setupSdk with extra CA certificates', () => {
     if (result.ok) {
       // The default branch must still pass an explicit agent so requests do
       // not inherit Node's global agent (keepAlive plus a 5s socket timeout).
-      expect(result.data.options.agent).toBeDefined()
+      expect(result.data.options.httpsAgent).toBeDefined()
       expect(MockHttpsAgent).toHaveBeenCalledTimes(1)
       // A fresh agent carries no timeout, so no per-socket inactivity timeout.
       const agentOpts = MockHttpsAgent.mock.calls[0]?.[0]
