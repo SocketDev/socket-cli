@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,8 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
-  formatCoverageBadge,
+  coverageBadgeReference,
   isCoverageBadgeEntrypoint,
+  renderCoverageBadge,
+  textWidth,
   updateCoverageBadge,
 } from '../../../scripts/coverage-badge.mts'
 
@@ -38,10 +41,36 @@ describe('coverage badge generation', () => {
     }
   })
 
-  it('uses the coverage band matching the measured line percentage', () => {
-    expect(formatCoverageBadge(79.4)).toContain('coverage-79%25-red')
-    expect(formatCoverageBadge(79.5)).toContain('coverage-80%25-yellow')
-    expect(formatCoverageBadge(90)).toContain('coverage-90%25-brightgreen')
+  it.each([
+    [59.4, 59, '#f56565'],
+    [59.5, 60, '#ed8936'],
+    [79.4, 79, '#ed8936'],
+    [79.5, 80, '#48bb78'],
+    [100, 100, '#48bb78'],
+  ])(
+    'renders %s percent with the rounded value and matching color',
+    (input, rounded, color) => {
+      const svg = renderCoverageBadge(input)
+      expect(svg).toContain(`>${rounded}%</text>`)
+      expect(svg).toContain(`fill="${color}"`)
+    },
+  )
+
+  it('renders a gray n/a badge when coverage is unavailable', () => {
+    const svg = renderCoverageBadge()
+    expect(svg).toContain('>n/a</text>')
+    expect(svg).toContain('fill="#9f9f9f"')
+  })
+
+  it('rejects invalid line coverage', () => {
+    expect(() => renderCoverageBadge(-1)).toThrow(RangeError)
+    expect(() => renderCoverageBadge(101)).toThrow(RangeError)
+    expect(() => renderCoverageBadge(Number.NaN)).toThrow(RangeError)
+  })
+
+  it('assigns odd widths to badge text', () => {
+    expect(textWidth('Coverage')).toBe(53)
+    expect(textWidth('99%')).toBe(25)
   })
 
   it('recognizes the script when launched through a symlinked path', async () => {
@@ -80,8 +109,17 @@ describe('coverage badge generation', () => {
       unitCoveragePath,
     })
 
+    const svg = await readFile(
+      path.join(temporaryDirectory, 'assets/coverage.svg'),
+      'utf8',
+    )
+    expect(svg).toContain('>100%</text>')
+    const revision = createHash('sha256').update(svg).digest('hex').slice(0, 12)
+    expect(coverageBadgeReference(svg)).toBe(
+      `<picture><img src="assets/coverage.svg?v=${revision}" height="20" alt="Coverage" /></picture>`,
+    )
     expect(await readFile(readmePath, 'utf8')).toBe(
-      'intro <!-- coverage-badge:start -->[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/SocketDev/socket-cli/actions)<!-- coverage-badge:end -->\noutro\n',
+      `intro <!-- coverage-badge:start -->${coverageBadgeReference(svg)}<!-- coverage-badge:end -->\noutro\n`,
     )
   })
 })

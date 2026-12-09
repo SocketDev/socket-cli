@@ -14,6 +14,9 @@ test('project and social badges render in two rows before and after refresh', as
   t.after(() => fs.rm(dir, { force: true, recursive: true }))
   const readmePath = path.join(dir, 'README.md')
   await fs.writeFile(readmePath, await fs.readFile('README.md'))
+  const badgePath = path.join(dir, 'assets', 'coverage.svg')
+  await fs.mkdir(path.dirname(badgePath), { recursive: true })
+  await fs.copyFile('assets/coverage.svg', badgePath)
   const coveragePath = path.join(dir, 'coverage.json')
   await fs.writeFile(coveragePath, '{}')
 
@@ -22,6 +25,13 @@ test('project and social badges render in two rows before and after refresh', as
   const page = await browser.newPage({ viewport: { width: 960, height: 300 } })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
+    if (url.pathname === '/assets/coverage.svg') {
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: await fs.readFile(badgePath),
+      })
+      return
+    }
     const social = ['badge-follow-bluesky.svg', 'badge-follow-x.svg'].find(
       name => url.pathname === '/assets/' + name,
     )
@@ -33,10 +43,15 @@ test('project and social badges render in two rows before and after refresh', as
 
   async function verifyRows() {
     const header = (await fs.readFile(readmePath, 'utf8')).split(/^## /m)[0]
-    await page.setContent('<base href="https://readme.invalid/">' + marked.parse(header))
+    await page.setContent(
+      '<base href="https://readme.invalid/">' + marked.parse(header),
+    )
     // GitHub strips comments after Markdown has established paragraph boundaries.
     await page.evaluate(() => {
-      const walker = globalThis.document.createTreeWalker(globalThis.document.body, globalThis.NodeFilter.SHOW_COMMENT)
+      const walker = globalThis.document.createTreeWalker(
+        globalThis.document.body,
+        globalThis.NodeFilter.SHOW_COMMENT,
+      )
       const comments = []
       while (walker.nextNode()) {
         comments.push(walker.currentNode)
@@ -45,23 +60,45 @@ test('project and social badges render in two rows before and after refresh', as
         comment.remove()
       }
     })
-    const names = ['Socket Badge', 'Coverage', 'Follow @SocketSecurity', 'Follow @socket.dev on Bluesky']
-    const boxes = await Promise.all(names.map(async name => {
-      const image = page.getByRole('img', { name, exact: true })
-      await image.evaluate(element => element.decode())
-      return image.boundingBox()
-    }))
+    const names = [
+      'Socket Badge',
+      'Coverage',
+      'Follow @SocketSecurity',
+      'Follow @socket.dev on Bluesky',
+    ]
+    const boxes = await Promise.all(
+      names.map(async name => {
+        const image = page.getByRole('img', { name, exact: true })
+        await image.evaluate(element => element.decode())
+        return image.boundingBox()
+      }),
+    )
     const [socket, coverage, x, bluesky] = boxes
-    for (const [left, right] of [[socket, coverage], [x, bluesky]]) {
+    for (const [left, right] of [
+      [socket, coverage],
+      [x, bluesky],
+    ]) {
       assert.ok(left.x + left.width <= right.x, 'badges appear in order')
-      assert.ok(Math.max(left.y, right.y) < Math.min(left.y + left.height, right.y + right.height), 'badges share a row')
+      assert.ok(
+        Math.max(left.y, right.y) <
+          Math.min(left.y + left.height, right.y + right.height),
+        'badges share a row',
+      )
     }
-    assert.ok(Math.max(socket.y + socket.height, coverage.y + coverage.height) <= Math.min(x.y, bluesky.y), 'social badges are below project badges')
+    assert.ok(
+      Math.max(socket.y + socket.height, coverage.y + coverage.height) <=
+        Math.min(x.y, bluesky.y),
+      'social badges are below project badges',
+    )
   }
 
   try {
     await verifyRows()
-    await coverageBadge.updateCoverageBadge({ readmePath, unitCoveragePath: coveragePath, e2eCoveragePath: coveragePath })
+    await coverageBadge.updateCoverageBadge({
+      readmePath,
+      unitCoveragePath: coveragePath,
+      e2eCoveragePath: coveragePath,
+    })
     await verifyRows()
   } catch (error) {
     await page.screenshot({ path: 'readme-badge-layout-failure.png' })
