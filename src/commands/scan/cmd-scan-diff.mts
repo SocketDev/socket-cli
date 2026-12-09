@@ -1,3 +1,6 @@
+import path from 'node:path'
+
+import { resolveCompanionPaths } from './companion-artifacts.mts'
 import { handleDiffScan } from './handle-diff-scan.mts'
 import constants, { FLAG_JSON, FLAG_MARKDOWN } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
@@ -41,6 +44,27 @@ async function run(
     flags: {
       ...commonFlags,
       ...outputFlags,
+      saveReport: {
+        type: 'boolean',
+        description:
+          'Save the JSON report, summary, report link, and CycloneDX SBOM',
+      },
+      jsonFile: {
+        type: 'string',
+        description: 'Save the Python-compatible diff JSON to this file',
+      },
+      summaryFile: {
+        type: 'string',
+        description: 'Save the comparison summary to this file',
+      },
+      reportLinkFile: {
+        type: 'string',
+        description: 'Save the report URL to this file when available',
+      },
+      sbomFile: {
+        type: 'string',
+        description: 'Export the head scan as CycloneDX JSON to this file',
+      },
       depth: {
         type: 'number',
         default: 2,
@@ -131,6 +155,22 @@ async function run(
     strictBlocking: boolean
     jsonFormat: string
   }
+  const companionPaths = resolveCompanionPaths(
+    Boolean(cli.flags['saveReport']),
+    {
+      jsonFile: cli.flags['jsonFile'] as string | undefined,
+      summaryFile: cli.flags['summaryFile'] as string | undefined,
+      reportLinkFile: cli.flags['reportLinkFile'] as string | undefined,
+      sbomFile: cli.flags['sbomFile'] as string | undefined,
+    },
+  )
+  const destinations = Object.values(companionPaths).filter(
+    (dest): dest is string => Boolean(dest),
+  )
+  if (file && file !== '-') {
+    destinations.push(file)
+  }
+  const distinct = new Set(destinations.map(dest => path.resolve(dest)))
   const pythonJsonFormat = jsonFormat === 'python-v1'
 
   const interactive = !!cli.flags['interactive']
@@ -156,6 +196,12 @@ async function run(
 
   const wasValidInput = checkCommandInput(
     outputKind,
+    {
+      nook: true,
+      test: destinations.length === distinct.size,
+      message: 'Choose a different path for each report output.',
+      fail: 'duplicate output path',
+    },
     {
       test: !!(id1 && id2),
       message:
@@ -208,6 +254,7 @@ async function run(
   }
 
   await handleDiffScan({
+    companionPaths,
     id1,
     id2,
     depth,

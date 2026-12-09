@@ -42,10 +42,15 @@ describe('socket scan diff', async () => {
             --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
                                 defaulting them to cancel/no.
             --json              Output as JSON
+            --json-file         Save the Python-compatible diff JSON to this file
             --json-format       Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
+            --report-link-file  Save the report URL to this file when available
+            --save-report       Save the JSON report, summary, report link, and CycloneDX SBOM
+            --sbom-file         Export the head scan as CycloneDX JSON to this file
             --strict-blocking   Fail when unchanged blocking alerts are present in the scan diff
+            --summary-file      Save the comparison summary to this file
 
           Examples
             $ socket scan diff aaa0aa0a-aaaa-0000-0a0a-0000000a00a0 aaa1aa1a-aaaa-1111-1a1a-1111111a11a1
