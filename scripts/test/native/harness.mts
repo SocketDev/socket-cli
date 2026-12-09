@@ -5,7 +5,11 @@ import { createTerminal } from '@termless/core'
 import { createXtermBackend } from '@termless/xtermjs'
 import { expect, onTestFinished } from 'vitest'
 
-import { normalizeBackendOutput } from '../terminal/output.mts'
+import { terminalSnapshotPaths } from '../../paths/terminal-tests.mts'
+import {
+  cliVersionRedactions,
+  normalizeBackendOutput,
+} from '../terminal/output.mts'
 import {
   captureCheckpoint,
   createRecording,
@@ -13,6 +17,7 @@ import {
 } from '../termless/animation.mts'
 
 export interface NativeTestEnvironment {
+  readonly appVersion: string
   readonly binary: string
   readonly nodeVersion: string
   readonly stage: string
@@ -21,15 +26,16 @@ export interface NativeTestEnvironment {
 export function readNativeTestEnvironment(
   env: NodeJS.ProcessEnv = process.env,
 ): NativeTestEnvironment {
+  const appVersion = env['SOCKET_CLI_NATIVE_TEST_VERSION']
   const binary = env['SOCKET_CLI_NATIVE_TEST_BINARY']
   const nodeVersion = env['SOCKET_CLI_NATIVE_TEST_NODE_VERSION']
   const stage = env['SOCKET_CLI_NATIVE_TEST_STAGE']
-  if (!binary || !nodeVersion || !stage) {
+  if (!appVersion || !binary || !nodeVersion || !stage) {
     throw new Error(
-      'Native test harness requires binary, Node version, and stage environment values',
+      'Native test harness requires the binary, CLI and Node versions, and stage environment values. Run pnpm test:sea.',
     )
   }
-  return { binary, nodeVersion, stage }
+  return { appVersion, binary, nodeVersion, stage }
 }
 
 export interface NativeTerminalFixture {
@@ -63,8 +69,8 @@ export function nativeFixturePathReplacements(cwd: string, actualCwd: string) {
 
 export function nativeSpawnEnvironment(
   args: readonly string[],
-  env: NodeJS.ProcessEnv = {},
-): NodeJS.ProcessEnv {
+  env: Record<string, string> = {},
+): Record<string, string> {
   return {
     NO_COLOR: '',
     CI: '1',
@@ -79,7 +85,7 @@ export async function createNativeTerminalFixture(
   env: NodeJS.ProcessEnv = process.env,
   cols = 100,
 ): Promise<NativeTerminalFixture> {
-  const { nodeVersion, stage } = readNativeTestEnvironment(env)
+  const { appVersion, nodeVersion, stage } = readNativeTestEnvironment(env)
   const cwd = path.join(stage, 'f')
   if (process.platform === 'win32') {
     expect(
@@ -92,6 +98,7 @@ export async function createNativeTerminalFixture(
   const actualCwd = await realpath(cwd)
   const normalizer = normalizeBackendOutput(backend, [
     ...nativeFixturePathReplacements(cwd, actualCwd),
+    ...cliVersionRedactions(appVersion),
     { search: `v${nodeVersion}`, replacement: 'v<NODE_VERSION>' },
     { search: nodeVersion, replacement: '<NODE_VERSION>' },
     { search: 'socket-patch.exe', replacement: 'socket-patch' },
@@ -112,13 +119,14 @@ export async function captureFlow(options: {
   rows?: number
   cols?: number
   checkpointName?: string
-  env?: NodeJS.ProcessEnv
+  env?: Record<string, string>
   prepare?: (fixture: NativeTerminalFixture) => Promise<void>
-  verify?: (fixture: NativeTerminalFixture) => Promise<void>
+  verify?: (fixture: NativeTerminalFixture) => void | Promise<void>
 }): Promise<void> {
   const { binary } = readNativeTestEnvironment()
   const {
     args,
+    checkpointName = 'help',
     cols = 100,
     env = {},
     exitCode,
@@ -145,16 +153,10 @@ export async function captureFlow(options: {
   expect(fixture.terminal.scrollback.getText().trim()).toBe('')
   expect(fixture.terminal.screen.getText()).toContain(expectedText)
   await options.verify?.(fixture)
-  const checkpoint = await captureCheckpoint(
-    fixture.terminal,
-    options.checkpointName ?? 'help',
-  )
+  const checkpoint = await captureCheckpoint(fixture.terminal, checkpointName)
   await expectTerminalAnimation(createRecording([checkpoint]), {
     flow,
-    snapshotsDir: path.join(process.cwd(), 'test/snapshots/termless'),
-    artifactsDir:
-      process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-      path.join(process.cwd(), 'build/native-test-artifacts'),
-    expectedSequence: [options.checkpointName ?? 'help'],
+    ...terminalSnapshotPaths(),
+    expectedSequence: [checkpointName],
   })
 }

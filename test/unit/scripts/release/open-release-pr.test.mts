@@ -48,20 +48,18 @@ describe('release lane', () => {
 })
 
 describe('assertBumpOnly', () => {
-  it('requires the version screenshot for a native bump and rejects unrelated files', () => {
-    const screenshot = 'test/snapshots/termless/cli.native.socket-version.svg'
-    const files = [
-      'package.json',
-      screenshot,
-      'scripts/install.sh',
-      'test/snapshots/termless/cli-behavior.native.config-get.svg',
-    ]
+  it('requires the installer pin on a native bump and rejects screenshot edits', () => {
+    const files = ['package.json', 'scripts/install.sh']
     expect(() => assertBumpOnly(files, 'v2-rc', true)).not.toThrow()
     expect(() => assertBumpOnly(['package.json'], 'v2-rc', true)).toThrow(
-      /version screenshot/,
+      /scripts\/install\.sh/,
     )
     expect(() =>
-      assertBumpOnly([...files, 'scripts/test/native.mts'], 'v2-rc', true),
+      assertBumpOnly(
+        [...files, 'test/snapshots/termless/cli.native.socket-help.svg'],
+        'v2-rc',
+        true,
+      ),
     ).toThrow()
     expect(() => assertBumpOnly([...files, 'CHANGELOG.md'], 'v1.x')).toThrow()
   })

@@ -12,6 +12,10 @@ import {
 } from '../lib/apple-signing.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
+import {
+  NATIVE_TEST_FILES,
+  nativeTestArtifactsRoot,
+} from '../paths/terminal-tests.mts'
 import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
 
 import type { ScriptMeta } from '../lib/run-main.mts'
@@ -26,11 +30,6 @@ type NativeManifest = {
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const PACKAGE_PATH = path.join(ROOT, 'package.json')
-const DEFAULT_NATIVE_TESTS = [
-  'test/integration/src/commands/cli.native.test.mts',
-  'test/integration/src/commands/cli-behavior.native.test.mts',
-  'test/integration/src/commands/tui.native.test.mts',
-] as const
 type PackageMetadata = {
   name: string
   version: string
@@ -137,7 +136,7 @@ async function main(): Promise<number> {
     arg => arg !== '--build' && arg !== '--require-apple-signature',
   )
   if (vitestArgs.length === 0) {
-    vitestArgs.push(...DEFAULT_NATIVE_TESTS)
+    vitestArgs.push(...NATIVE_TEST_FILES)
   }
   const updatesSnapshots = vitestArgs.some(
     arg => arg === '-u' || arg === '--update',
@@ -146,9 +145,8 @@ async function main(): Promise<number> {
     !updatesSnapshots &&
     vitestArgs.some(
       arg =>
-        DEFAULT_NATIVE_TESTS.includes(
-          arg as (typeof DEFAULT_NATIVE_TESTS)[number],
-        ) || arg.endsWith('cli.native.test.mts'),
+        NATIVE_TEST_FILES.includes(arg as (typeof NATIVE_TEST_FILES)[number]) ||
+        arg.endsWith('cli.native.test.mts'),
     )
   ) {
     await assertSnapshotDependenciesCurrent()
@@ -160,7 +158,7 @@ async function main(): Promise<number> {
     ? path.resolve(process.env['RUNNER_TEMP'])
     : os.tmpdir()
   const stageDir = await fs.mkdtemp(path.join(stageRoot, 'sn-'))
-  const artifactsRoot = path.join(ROOT, 'build/native-test-artifacts')
+  const artifactsRoot = nativeTestArtifactsRoot(ROOT)
   await fs.mkdir(artifactsRoot, { recursive: true })
   const artifactsDir = process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS']
     ? path.resolve(process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'])
@@ -305,10 +303,7 @@ async function main(): Promise<number> {
     if (version.error) {
       throw version.error
     }
-    if (
-      version.status !== 0 ||
-      !version.stdout.trim().startsWith(nativeApp.version)
-    ) {
+    if (version.status !== 0 || version.stdout.trim() !== nativeApp.version) {
       throw new Error(
         `Native --version check failed (status ${version.status}): ${version.stdout}${version.stderr}`,
       )

@@ -1,24 +1,20 @@
-import path from 'node:path'
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createNativeTerminalFixture } from '../../../lib/native/cli-harness.mts'
-import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
+import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
+import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
+import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 if (!binary) {
   throw new Error('Use pnpm test:sea to run native CLI tests')
 }
 
-const snapshotDir = path.join(process.cwd(), 'test/snapshots/termless')
-const artifactDir =
-  process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-  path.join(process.cwd(), 'build/native-test-artifacts')
+const screenshotPaths = terminalSnapshotPaths()
 const tuiEnv: NodeJS.ProcessEnv = {}
 let api: Awaited<ReturnType<typeof createTuiApiFixture>>
 
@@ -75,8 +71,7 @@ describe('native blessed terminal interfaces', () => {
     normalizer.flush()
     await expectTerminalAnimation(createRecording([checkpoint]), {
       flow: 'analytics',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
+      ...screenshotPaths,
       expectedSequence: ['charts'],
     })
   }, 60_000)
@@ -99,8 +94,7 @@ describe('native blessed terminal interfaces', () => {
     normalizer.flush()
     await expectTerminalAnimation(createRecording([checkpoint]), {
       flow: 'audit-log',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
+      ...screenshotPaths,
       expectedSequence: ['table'],
     })
   }, 60_000)
@@ -123,8 +117,7 @@ describe('native blessed terminal interfaces', () => {
     normalizer.flush()
     await expectTerminalAnimation(createRecording([checkpoint]), {
       flow: 'threat-feed',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
+      ...screenshotPaths,
       expectedSequence: ['table'],
     })
   }, 60_000)

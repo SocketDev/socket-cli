@@ -3,21 +3,24 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type {
-  RuntimeConstants,
-  RuntimeEnv as RuntimeConstantsEnv,
-  RuntimeInternals as RuntimeConstantsInternals,
-} from './constants/runtime.mts'
+
+import { REDACTED } from './constants/redaction.mts'
 import runtimeConstants, {
   createConstantsObject,
   getIpc,
   runtimeConstantsAttribs,
 } from './constants/runtime.mts'
 import { envAsBoolean, envAsNumber, envAsString } from './utils/env.mts'
+import { spawnSync } from './utils/spawn-sync.mts'
+
+import type {
+  RuntimeConstants,
+  RuntimeEnv as RuntimeConstantsEnv,
+  RuntimeInternals as RuntimeConstantsInternals,
+} from './constants/runtime.mts'
 import type { Remap } from './utils/objects.mts'
 import type { Agent } from './utils/package-environment.mts'
 import type { SpawnOptions } from './utils/spawn.mts'
-import { spawnSync } from './utils/spawn-sync.mts'
 
 const require = createRequire(import.meta.url)
 const __filename = fileURLToPath(import.meta.url)
@@ -254,7 +257,6 @@ const OUTPUT_JSON = 'json'
 const OUTPUT_MARKDOWN = 'markdown'
 const OUTPUT_TEXT = 'text'
 const PNPM_WORKSPACE_YAML = 'pnpm-workspace.yaml'
-const REDACTED = '<redacted>'
 const REPORT_LEVEL_DEFER = 'defer'
 const REPORT_LEVEL_ERROR = 'error'
 const REPORT_LEVEL_IGNORE = 'ignore'

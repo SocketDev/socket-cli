@@ -6,13 +6,17 @@ import { createTerminal } from '@termless/core'
 import { createXtermBackend } from '@termless/xtermjs'
 import { expect, onTestFinished, test } from 'vitest'
 
-import { nativeFixturePathReplacements } from '../lib/native/cli-harness.mts'
-import { normalizeBackendOutput } from '../lib/terminal/output.mts'
+import { terminalSnapshotPaths } from '../../scripts/paths/terminal-tests.mts'
+import { nativeFixturePathReplacements } from '../../scripts/test/native/harness.mts'
+import {
+  cliVersionRedactions,
+  normalizeBackendOutput,
+} from '../../scripts/test/terminal/output.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../lib/termless/animation.mts'
+} from '../../scripts/test/termless/animation.mts'
 
 test('shows and cancels scan setup through the built socket CLI', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'socket-cli-'))
@@ -22,7 +26,7 @@ test('shows and cancels scan setup through the built socket CLI', async () => {
   const backend = createXtermBackend()
   const normalizer = normalizeBackendOutput(backend, [
     ...nativeFixturePathReplacements(cwd, await realpath(cwd)),
-    { search: version, replacement: '<SOCKET_CLI_VERSION>' },
+    ...cliVersionRedactions(version),
   ])
   const terminal = createTerminal({ backend, cols: 128, rows: 30 })
   onTestFinished(async () => {
@@ -57,9 +61,6 @@ test('shows and cancels scan setup through the built socket CLI', async () => {
   await expectTerminalAnimation(createRecording([menu, canceled]), {
     flow: 'npm-scan-setup',
     expectedSequence: ['menu', 'canceled'],
-    snapshotsDir: join(process.cwd(), 'test/snapshots/termless'),
-    artifactsDir:
-      process.env.SOCKET_CLI_NATIVE_TEST_ARTIFACTS ??
-      join(process.cwd(), 'build/native-test-artifacts'),
+    ...terminalSnapshotPaths(),
   })
 }, 60_000)

@@ -43,7 +43,7 @@ const rootPath = path.join(
   '..',
 )
 
-// Required metadata files for each lane. Native bumps also carry rendered SVGs.
+// Native bumps add the installer pin in assertBumpOnly.
 export function bumpFiles(lane: ReleaseLane): string[] {
   return lane === 'v2-rc' ? ['package.json'] : ['CHANGELOG.md', 'package.json']
 }
@@ -74,21 +74,7 @@ export function assertBumpOnly(
   if (nativeVersionChanged) {
     expected.push(INSTALLER_PATH)
   }
-  const snapshotPath =
-    /^test\/snapshots\/termless\/[\w.-]+\.native\.[\w.-]+\.svg$/u
-  const sorted = changedFiles
-    .filter(file => !nativeVersionChanged || !snapshotPath.test(file))
-    .sort()
-  if (
-    nativeVersionChanged &&
-    !changedFiles.includes(
-      'test/snapshots/termless/cli.native.socket-version.svg',
-    )
-  ) {
-    throw new Error(
-      '[open-release-pr] The native version changed without its version screenshot.',
-    )
-  }
+  const sorted = [...changedFiles].sort()
   if (
     sorted.length !== expected.length ||
     sorted.some((file, i) => file !== expected[i])
