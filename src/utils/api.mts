@@ -824,6 +824,7 @@ export type SendApiRequestOptions = {
   body?: unknown | undefined
   description?: string | undefined
   commandPath?: string | undefined
+  responseFormat?: 'json' | 'text' | undefined
 }
 
 /**
@@ -853,7 +854,13 @@ export async function sendApiRequest<T>(
     }
   }
 
-  const { body, commandPath, description, method } = {
+  const {
+    body,
+    commandPath,
+    description,
+    method,
+    responseFormat = 'json',
+  } = {
     __proto__: null,
     ...options,
   } as SendApiRequestOptions
@@ -926,18 +933,26 @@ export async function sendApiRequest<T>(
   }
 
   try {
-    const data = await result.json()
+    const data =
+      responseFormat === 'text' ? await result.text() : await result.json()
     return {
       ok: true,
       data: data as T,
     }
   } catch (e) {
-    debugFn('error', 'Failed to parse API response JSON')
+    debugFn(
+      'error',
+      responseFormat === 'text'
+        ? 'Failed to read API response text'
+        : 'Failed to parse API response JSON',
+    )
     debugDir('error', e)
     const cause =
       isErrnoException(e) && e.code === 'ETIMEDOUT'
         ? `${errorMessage(e)} (path: ${path})`
-        : `Unexpected error parsing response JSON (path: ${path})`
+        : responseFormat === 'text'
+          ? `Unexpected error reading response text (path: ${path})`
+          : `Unexpected error parsing response JSON (path: ${path})`
     return {
       ok: false,
       message: 'API request failed',

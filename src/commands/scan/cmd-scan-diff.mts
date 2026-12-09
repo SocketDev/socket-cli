@@ -49,6 +49,11 @@ async function run(
         description:
           'Save the JSON report, summary, report link, and CycloneDX SBOM',
       },
+      legal: {
+        type: 'boolean',
+        description:
+          'Save the Socket legal bundle, including the package license inventory',
+      },
       jsonFile: {
         type: 'string',
         description: 'Save the Python-compatible diff JSON to this file',
@@ -64,6 +69,10 @@ async function run(
       sbomFile: {
         type: 'string',
         description: 'Export the head scan as CycloneDX JSON to this file',
+      },
+      licenseFile: {
+        type: 'string',
+        description: 'Save the Socket license inventory to this file',
       },
       depth: {
         type: 'number',
@@ -156,7 +165,7 @@ async function run(
     jsonFormat: string
   }
   const companionPaths = resolveCompanionPaths(
-    Boolean(cli.flags['saveReport']),
+    Boolean(cli.flags['saveReport'] || cli.flags['legal']),
     {
       jsonFile: cli.flags['jsonFile'] as string | undefined,
       summaryFile: cli.flags['summaryFile'] as string | undefined,
@@ -164,9 +173,17 @@ async function run(
       sbomFile: cli.flags['sbomFile'] as string | undefined,
     },
   )
+  const licensesFile = cli.flags['licenseFile']
+    ? String(cli.flags['licenseFile'])
+    : cli.flags['legal']
+      ? 'socket-license.json'
+      : undefined
   const destinations = Object.values(companionPaths).filter(
     (dest): dest is string => Boolean(dest),
   )
+  if (licensesFile) {
+    destinations.push(licensesFile)
+  }
   if (file && file !== '-') {
     destinations.push(file)
   }
@@ -255,6 +272,7 @@ async function run(
 
   await handleDiffScan({
     companionPaths,
+    licensesFile,
     id1,
     id2,
     depth,
@@ -263,5 +281,6 @@ async function run(
     file,
     strictBlocking,
     pythonJsonFormat,
+    pythonJsonContext: { legalMode: Boolean(cli.flags['legal']) },
   })
 }

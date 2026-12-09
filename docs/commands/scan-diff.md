@@ -56,3 +56,21 @@ Use a path flag on its own to save just that file. The SBOM export requires
 `report:read`. A comparison without a report URL produces no link file. If the
 head scan ID is missing, you can still save the JSON and summary. Requesting an
 SBOM in that case fails. Existing files are preserved.
+
+## Save the Socket legal bundle
+
+Use `--legal` to save the standard Socket compliance bundle alongside the
+comparison. It includes the report JSON, summary, report link, CycloneDX SBOM,
+and a package-keyed license inventory enriched with Socket license details and
+attribution:
+
+```sh
+socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" --legal
+```
+
+The defaults are `socket-report.json`, `socket-summary.txt`,
+`socket-report-link.txt`, `socket-sbom.json`, and `socket-license.json`. Use
+`--json-file`, `--summary-file`, `--report-link-file`, `--sbom-file`, and
+`--license-file` to choose explicit paths. The license inventory comes from the
+head scan and Socket's package license metadata; the SBOM comes from Socket's
+CycloneDX export. A failed export prevents the bundle from being written.

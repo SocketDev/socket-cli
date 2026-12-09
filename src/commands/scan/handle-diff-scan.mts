@@ -4,6 +4,7 @@ import {
 } from './companion-artifacts.mts'
 import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
+import { writeSocketLegalArtifacts } from './legal-artifacts.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 import { mapDiffScanToPythonJson } from './python-diff-json.mts'
 import { applyPrIgnoreCommands } from '../ci/pr-ignore-commands.mts'
@@ -19,6 +20,7 @@ export async function handleDiffScan({
   file,
   id1,
   id2,
+  licensesFile,
   orgSlug,
   outputKind,
   pythonJsonContext = {},
@@ -30,6 +32,7 @@ export async function handleDiffScan({
   file: string
   id1: string
   id2: string
+  licensesFile?: string | undefined
   orgSlug: string
   outputKind: OutputKind
   strictBlocking: boolean
@@ -50,12 +53,22 @@ export async function handleDiffScan({
     pythonJsonFormat,
     pythonJsonContext,
   })
-  if (companionPaths && Object.values(companionPaths).some(Boolean)) {
-    await writeCompanionArtifacts(
-      mapDiffScanToPythonJson(data, { ...pythonJsonContext, strictBlocking }),
-      orgSlug,
-      companionPaths,
-    )
+  if (
+    licensesFile ||
+    (companionPaths && Object.values(companionPaths).some(Boolean))
+  ) {
+    const report = mapDiffScanToPythonJson(data, {
+      ...pythonJsonContext,
+      strictBlocking,
+    })
+    if (licensesFile) {
+      await writeSocketLegalArtifacts(report, orgSlug, {
+        ...companionPaths,
+        licensesFile,
+      })
+    } else if (companionPaths) {
+      await writeCompanionArtifacts(report, orgSlug, companionPaths)
+    }
   }
 }
 

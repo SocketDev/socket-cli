@@ -1,0 +1,185 @@
+import { writeCompanionArtifacts } from './companion-artifacts.mts'
+import { fetchScanData } from './fetch-report-data.mts'
+import { sendApiRequest } from '../../utils/api.mts'
+import { createPurlObject, getPurlObject } from '../../utils/purl.mts'
+import { getSocketDevPackageOverviewUrlFromPurl } from '../../utils/socket-url.mts'
+
+import type { CompanionPaths } from './companion-artifacts.mts'
+import type { PythonDiffJson } from './python-diff-json.mts'
+import type { CResult } from '../../types.mts'
+import type { SocketArtifact } from '../../utils/alert/artifact.mts'
+
+/** The Socket-native license inventory written by the legal bundle. */
+export type SocketLicenseArtifactEntry = {
+  id: string
+  name: string | null
+  version: string | null
+  ecosystem: string
+  direct: boolean
+  url: string | null
+  license: string | null
+  licenseDetails: unknown
+  licenseAttrib: unknown
+  purl: string | null
+}
+
+function artifactPurl(artifact: SocketArtifact): string | undefined {
+  return createPurlObject({
+    type: artifact.type,
+    namespace: artifact.namespace,
+    name: artifact.name,
+    version: artifact.version,
+    throws: false,
+  })?.toString()
+}
+
+/** Map API scan artifacts to the package keyed Socket license artifact. */
+export function buildSocketLicenseArtifact(
+  artifacts: SocketArtifact[],
+  metadata: LicenseMetadata[] = [],
+): Record<string, SocketLicenseArtifactEntry> {
+  const metadataByPurl = new Map(
+    metadata.map(item => [licenseMetadataPurl(item), item]),
+  )
+  const output: Record<string, SocketLicenseArtifactEntry> = {}
+  for (const artifact of artifacts) {
+    if (!artifact.id) {
+      continue
+    }
+    const purl = artifactPurl(artifact) ?? null
+    const enriched = purl ? metadataByPurl.get(normalizePurl(purl)) : undefined
+    let url: string | null = null
+    if (artifact.type && artifact.name) {
+      try {
+        url = getSocketDevPackageOverviewUrlFromPurl(artifact)
+      } catch {
+        // Incomplete package identity does not have a package overview URL.
+      }
+    }
+    output[artifact.id] = {
+      id: artifact.id,
+      name: artifact.name ?? null,
+      version: artifact.version ?? null,
+      ecosystem: artifact.type,
+      direct: artifact.direct ?? false,
+      url,
+      license: enriched?.license ?? artifact.license ?? null,
+      licenseDetails:
+        enriched?.licenseDetails ?? artifact.licenseDetails ?? null,
+      licenseAttrib: enriched?.licenseAttrib ?? artifact.licenseAttrib ?? null,
+      purl,
+    }
+  }
+  return output
+}
+
+type LicenseMetadata = SocketArtifact & { inputPurl?: string | undefined }
+
+function normalizePurl(purl: string): string {
+  return getPurlObject(purl, { throws: false })?.toString() ?? purl
+}
+
+function licenseMetadataPurl(item: LicenseMetadata): string {
+  return normalizePurl(item.inputPurl ?? artifactPurl(item) ?? '')
+}
+
+/** Fetch enriched license attribution/details by PURL from Socket's API. */
+export async function fetchLicenseMetadata(
+  orgSlug: string,
+  artifacts: SocketArtifact[],
+): Promise<CResult<LicenseMetadata[]>> {
+  const components = artifacts
+    .map(artifactPurl)
+    .filter((purl): purl is string => typeof purl === 'string' && !!purl)
+    .map(normalizePurl)
+    .filter((purl, index, purls) => purls.indexOf(purl) === index)
+    .map(purl => ({ purl }))
+  if (components.length === 0) {
+    return { ok: true, data: [] }
+  }
+  const metadata: LicenseMetadata[] = []
+  const path = `orgs/${encodeURIComponent(orgSlug)}/purl?licenseattrib=true&licensedetails=true`
+  for (let offset = 0; offset < components.length; offset += 1024) {
+    // eslint-disable-next-line no-await-in-loop -- Keep metadata batches serial to avoid API bursts.
+    const result = await sendApiRequest<string>(path, {
+      method: 'POST',
+      body: { components: components.slice(offset, offset + 1024) },
+      description: 'license metadata',
+      commandPath: 'scan:diff',
+      responseFormat: 'text',
+    })
+    if (!result.ok) {
+      return result
+    }
+    for (const line of result.data.split('\n').filter(Boolean)) {
+      let record: unknown
+      try {
+        record = JSON.parse(line)
+      } catch (error) {
+        return {
+          ok: false,
+          message: 'Invalid Socket API response',
+          cause: `Could not parse license metadata NDJSON: ${error instanceof Error ? error.message : String(error)}`,
+        }
+      }
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        return {
+          ok: false,
+          message: 'Invalid Socket API response',
+          cause: 'License metadata response contained a non-object row.',
+        }
+      }
+      if ('_type' in record) {
+        // Unknown PURLs have no available license metadata; retain their
+        // inventory row with null metadata rather than failing the bundle.
+        continue
+      }
+      metadata.push(record as LicenseMetadata)
+    }
+  }
+  return { ok: true, data: metadata }
+}
+
+export type LegalArtifactPaths = CompanionPaths & {
+  licensesFile?: string | undefined
+}
+
+/** Fetch complete scan inventory, enrich license metadata, and publish legal files. */
+export async function writeSocketLegalArtifacts(
+  report: PythonDiffJson,
+  orgSlug: string,
+  paths: LegalArtifactPaths,
+): Promise<void> {
+  if (!report.head_scan_id) {
+    throw new Error('Cannot export a license inventory without a head scan ID.')
+  }
+  const legalReport = { ...report, legal_mode: true }
+  const scanResult = await fetchScanData(orgSlug, report.head_scan_id, {
+    includeLicensePolicy: true,
+  })
+  if (!scanResult.ok) {
+    throw new Error(
+      `Could not fetch package license data for scan ${report.head_scan_id}: ${scanResult.message}`,
+    )
+  }
+  const metadataResult = await fetchLicenseMetadata(
+    orgSlug,
+    scanResult.data.scan,
+  )
+  if (!metadataResult.ok) {
+    throw new Error(
+      `Could not fetch package license metadata: ${metadataResult.message}`,
+    )
+  }
+  const licenseMap = buildSocketLicenseArtifact(
+    scanResult.data.scan,
+    metadataResult.data,
+  )
+  const extraFiles = [
+    {
+      path: paths.licensesFile ?? 'socket-license.json',
+      content: `${JSON.stringify(licenseMap, null, 2)}\n`,
+    },
+  ]
+  await writeCompanionArtifacts(legalReport, orgSlug, paths, extraFiles)
+}

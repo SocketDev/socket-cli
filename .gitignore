@@ -87,6 +87,8 @@
 !/src/commands/scan/companion-artifacts.mts
 !/src/commands/scan/gitlab-dependency-report.mts
 !/src/commands/scan/gitlab-dependency-report.test.mts
+!/src/commands/scan/legal-artifacts.mts
+!/test/unit/src/commands/scan/legal-artifacts.test.mts
 !/src/commands/threat-feed/
 !/src/commands/uninstall/
 !/src/commands/wrapper/
