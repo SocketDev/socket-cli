@@ -291,11 +291,17 @@ jobs:
       - name: Run full unit and integration suite • Bash
         if: matrix.suite == 'regular' && matrix.shell == 'bash'
         shell: bash
+        env:
+          # Local API fixtures listen on an ephemeral loopback port.
+          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
         run: pnpm run test:ci
 
       - name: Run full unit and integration suite • PowerShell
         if: matrix.suite == 'regular' && matrix.shell == 'pwsh'
         shell: pwsh
+        env:
+          # Local API fixtures listen on an ephemeral loopback port.
+          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
         run: pnpm run test:ci
 
       - name: Install the minimum supported Node.js for the built CLI
