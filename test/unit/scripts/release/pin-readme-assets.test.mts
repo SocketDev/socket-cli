@@ -76,6 +76,19 @@ describe('pin-readme-assets', () => {
     },
   )
 
+  testPinReadmeAssets(
+    'pins the generated coverage SVG and keeps its cache key',
+    () => {
+      const dir = stageWorkspace({
+        readme:
+          '<picture><img src="assets/coverage.svg?v=abc" height="20" alt="Coverage" /></picture>\n',
+      })
+      const { status } = runPin(dir)
+      expect(status).toBe(0)
+      expect(readmeIn(dir)).toContain(`${base}assets/coverage.svg?v=abc`)
+    },
+  )
+
   testPinReadmeAssets('pins a relative srcset ref', () => {
     const dir = stageWorkspace({
       readme:
