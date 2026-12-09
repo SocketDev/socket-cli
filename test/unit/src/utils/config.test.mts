@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -17,6 +18,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mockConfigDirectory = vi.hoisted(() => ({
   value: undefined as string | undefined,
 }))
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return { ...actual, renameSync: vi.fn(actual.renameSync) }
+})
 
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
@@ -165,6 +171,22 @@ describe('utils/config', () => {
       ).toEqual({ defaultOrg: 'socket-team' })
     })
 
+    it('keeps the current token and file formatting when removing a legacy key', async () => {
+      const dir = useIsolatedAppDataDirectory()
+      const configFile = path.join(dir, 'config.json')
+      const existing =
+        '{\r\n\t"apiKey": "old-token",\r\n\t"apiToken": "current-token"\r\n}\r\n'
+      writeFileSync(configFile, Buffer.from(existing).toString('base64'))
+      resetConfigForTesting()
+
+      expect(getConfigValueOrUndef('apiToken')).toBe('current-token')
+      await flushConfigWrites()
+      const saved = Buffer.from(readFileSync(configFile, 'utf8'), 'base64')
+      expect(saved.toString()).toBe(
+        '{\r\n\t"apiToken": "current-token"\r\n}\r\n',
+      )
+    })
+
     it('migrates a saved apiKey to apiToken and writes the migrated config', async () => {
       const configDirectory = useIsolatedAppDataDirectory()
       const configFile = path.join(configDirectory, 'config.json')
@@ -186,6 +208,53 @@ describe('utils/config', () => {
   })
 
   describe.skipIf(process.platform === 'win32')('file permissions', () => {
+    it('keeps the saved config when replacement fails and uses a new path on retry', async () => {
+      const configDirectory = useIsolatedAppDataDirectory()
+      const configFile = path.join(configDirectory, 'config.json')
+      const original = Buffer.from(
+        JSON.stringify({ apiToken: 'saved-token', defaultOrg: 'old-org' }),
+      ).toString('base64')
+      writeFileSync(configFile, original)
+      resetConfigForTesting()
+      expect(getConfigValueOrUndef('defaultOrg')).toBe('old-org')
+
+      const replacementError = new Error('Config replacement failed')
+      const rename = vi.mocked(renameSync)
+      rename.mockClear()
+      rename.mockImplementationOnce(() => {
+        throw replacementError
+      })
+      let save: (() => void) | undefined
+      // Run the scheduled write directly so the test can catch its error.
+      const nextTick = vi
+        .spyOn(process, 'nextTick')
+        .mockImplementationOnce(callback => {
+          save = () => callback()
+        })
+      try {
+        updateConfigValue('defaultOrg', 'new-org')
+      } finally {
+        nextTick.mockRestore()
+      }
+
+      expect(save).toThrow(replacementError)
+      expect(readFileSync(configFile, 'utf8')).toBe(original)
+      expect(readdirSync(configDirectory)).toEqual(['config.json'])
+      expect(rename).toHaveBeenCalledOnce()
+
+      updateConfigValue('defaultOrg', 'new-org')
+      await flushConfigWrites()
+
+      expect(rename).toHaveBeenCalledTimes(2)
+      expect(rename.mock.calls[0]![0]).not.toBe(rename.mock.calls[1]![0])
+      expect(readdirSync(configDirectory)).toEqual(['config.json'])
+      expect(
+        JSON.parse(
+          Buffer.from(readFileSync(configFile, 'utf8'), 'base64').toString(),
+        ),
+      ).toEqual({ apiToken: 'saved-token', defaultOrg: 'new-org' })
+    })
+
     it('creates the settings directory and config file owner-only', async () => {
       const settingsDirectory = path.join(
         useIsolatedAppDataDirectory(),

@@ -1,9 +1,7 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -119,6 +117,36 @@ runs:
     ])
   })
 
+  it('reports a local action whose directory has no action manifest', () => {
+    const reference = './.github/actions/renamed'
+    const { actions, github, workflow } = actionFixture(reference)
+    const dir = path.join(actions, 'renamed')
+    mkdirSync(dir)
+    writeFileSync(path.join(dir, 'index.mjs'), '')
+    expect(checkWorkflowActions(github)).toEqual([`${workflow}: ${reference}`])
+  })
+
+  it('checks the pre and post entries of a Node action', () => {
+    const { actions, github } = actionFixture('./.github/actions/tool')
+    const dir = path.join(actions, 'tool')
+    mkdirSync(dir)
+    const manifest = path.join(dir, 'action.yml')
+    writeFileSync(
+      manifest,
+      'runs:\n  using: node24\n  main: main.mjs\n  pre: pre.mjs\n  post: post.mjs\n',
+    )
+    writeFileSync(path.join(dir, 'main.mjs'), '')
+    const post = path.join(dir, 'post.mjs')
+    writeFileSync(post, 'import "./cleanup.mjs"\n')
+    expect(checkWorkflowActions(github)).toEqual([
+      `${manifest}: cannot find pre.mjs`,
+      `${post}: ./cleanup.mjs`,
+    ])
+    writeFileSync(path.join(dir, 'pre.mjs'), '')
+    writeFileSync(path.join(dir, 'cleanup.mjs'), '')
+    expect(checkWorkflowActions(github)).toEqual([])
+  })
+
   it('rejects a linked action directory without following it', () => {
     const fixture = actionFixture('./.github/actions/linked')
     const outside = path.join(fixture.root, 'external-action')
@@ -130,8 +158,10 @@ runs:
     const linked = path.join(fixture.actions, 'linked')
     symlinkSync(outside, linked, 'dir')
     const findings = checkWorkflowActions(fixture.github)
-    expect(findings).toHaveLength(1)
-    expect(findings[0]).toContain(linked)
+    expect(findings).toEqual([
+      `${linked}: symbolic links are not permitted`,
+      `${fixture.workflow}: ./.github/actions/linked`,
+    ])
   })
 
   it('rejects linked action files and broken links', () => {
@@ -141,40 +171,44 @@ runs:
     const linked = path.join(directory, 'action.yml')
     symlinkSync(path.join(fixture.root, 'absent-action.yml'), linked)
     const findings = checkWorkflowActions(fixture.github)
-    expect(findings).toHaveLength(1)
-    expect(findings[0]).toContain(linked)
+    expect(findings).toEqual([
+      `${linked}: symbolic links are not permitted`,
+      `${fixture.workflow}: ./.github/actions/linked`,
+    ])
   })
 
   it('rejects a linked scan root', () => {
     const fixture = actionFixture('./.github/actions/tool')
     const linked = path.join(fixture.root, 'linked-github')
     symlinkSync(fixture.github, linked, 'dir')
-    const findings = checkWorkflowActions(linked)
-    expect(findings).toHaveLength(1)
-    expect(findings[0]).toContain(linked)
+    expect(checkWorkflowActions(linked)).toEqual([
+      `${linked}: symbolic links are not permitted`,
+    ])
   })
 
   it('enforces the policy for every repository workflow and local action', () => {
     expect(checkWorkflowActions('.github')).toEqual([])
   })
 
-  it("resolves every relative import of a local action's entry", () => {
-    const actions = path.join('.github', 'actions')
-    const unresolved = readdirSync(actions).flatMap(action =>
-      readdirSync(path.join(actions, action))
-        .filter(file => /^index\.m?[jt]s$/.test(file))
-        .flatMap(file => {
-          const entry = path.join(actions, action, file)
-          return [...readFileSync(entry, 'utf8').matchAll(/from '(\.[^']+)'/g)]
-            .map(match => match[1]!)
-            .filter(
-              specifier =>
-                !existsSync(path.resolve(path.dirname(entry), specifier)),
-            )
-            .map(specifier => `${entry}: ${specifier}`)
-        }),
-    )
-    expect(unresolved).toEqual([])
+  it('checks a renamed entry point under a nested action directory', () => {
+    const { actions, github } = actionFixture('./.github/actions/build/tool')
+    const directory = path.join(actions, 'build', 'tool')
+    const definition = path.join(directory, 'action.yaml')
+    const entry = path.join(directory, 'upload.mjs')
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(definition, 'runs:\n  using: node24\n')
+    expect(checkWorkflowActions(github)).toEqual([
+      `${definition}: missing runs.main`,
+    ])
+    writeFileSync(definition, 'runs:\n  using: node24\n  main: upload.mjs\n')
+
+    expect(checkWorkflowActions(github)).toEqual([
+      `${definition}: cannot find upload.mjs`,
+    ])
+    writeFileSync(entry, 'import "./helper.mjs"\n')
+    expect(checkWorkflowActions(github)).toEqual([`${entry}: ./helper.mjs`])
+    writeFileSync(path.join(directory, 'helper.mjs'), '')
+    expect(checkWorkflowActions(github)).toEqual([])
   })
 })
 

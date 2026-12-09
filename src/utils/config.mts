@@ -22,13 +22,19 @@
  * - updateConfigValue: Persist configuration changes
  */
 
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import config from '@socketsecurity/config'
 
 import { debugConfig, debugDir, debugFn } from './debug.mts'
-import { getEditableJsonClass } from './editable-json.mts'
+import { EditableJson } from './editable-json.mts'
 import { errorMessage } from './errors.mts'
 import { safeReadFileSync } from './fs.mts'
 import { logger } from './logger.mts'
@@ -130,7 +136,7 @@ function getConfigValues(): LocalConfig {
         // Normalize apiKey to apiToken and persist it.
         // This is a one time migration per user.
         if (_cachedConfig['apiKey']) {
-          const token = _cachedConfig['apiKey']
+          const token = _cachedConfig['apiToken'] || _cachedConfig['apiKey']
           delete _cachedConfig['apiKey']
           updateConfigValue(CONFIG_KEY_API_TOKEN, token)
         }
@@ -177,15 +183,15 @@ function writeConfigFileSync(filePath: string, content: string): void {
     writeFileSync(filePath, content)
     return
   }
-  // Writing a new owner-only file and renaming it over the old one keeps the
-  // saved token intact if the write fails, and replaces any looser mode.
-  const tempPath = `${filePath}.${process.pid}.tmp`
+  // Keep the owner-only replacement in a unique directory beside the config
+  // so renaming it over the original is atomic.
+  const tempDir = mkdtempSync(`${filePath}.`)
+  const tempPath = path.join(tempDir, path.basename(filePath))
   try {
     writeFileSync(tempPath, content, { flag: 'wx', mode: CONFIG_FILE_MODE })
     renameSync(tempPath, filePath)
-  } catch (e) {
-    rmSync(tempPath, { force: true })
-    throw e
+  } finally {
+    rmSync(tempDir, { force: true, recursive: true })
   }
 }
 
@@ -412,63 +418,19 @@ export function updateConfigValue<Key extends keyof LocalConfig>(
         const configFilePath = path.join(socketAppDataPath, 'config.json')
         // Read existing file to preserve formatting, then update with new values.
         const existingRaw = safeReadFileSync(configFilePath)
-        const EditableJson = getEditableJsonClass<LocalConfig>()
         const editor = new EditableJson()
         if (existingRaw !== undefined) {
-          const rawString = Buffer.isBuffer(existingRaw)
-            ? existingRaw.toString('utf8')
-            : existingRaw
           try {
-            const decoded = Buffer.from(rawString, 'base64').toString('utf8')
-            editor.fromJSON(decoded)
+            editor.fromJSON(
+              Buffer.from(existingRaw.toString(), 'base64').toString(),
+            )
           } catch {
-            // If decoding fails, start fresh.
-          }
-        } else {
-          // Initialize empty editor for new file.
-          editor.create(configFilePath)
-        }
-        // Update with the captured config state.
-        // Note: We need to handle deletions explicitly since editor.update() only merges.
-        // First, get all keys from the existing content.
-        const existingKeys = new Set(
-          Object.keys(editor.content).filter(k => typeof k === 'string'),
-        )
-        const newKeys = new Set(Object.keys(configToSave))
-
-        // Delete keys that are in existing but not in new config.
-        for (const key of existingKeys) {
-          if (!newKeys.has(key)) {
-            delete (editor.content as any)[key]
+            // Use default formatting when the saved config is unreadable.
           }
         }
-
-        // Now update with new values.
-        editor.update(configToSave)
-        // Use the editor's internal stringify which preserves formatting.
-        // Extract the formatting symbols from the content.
-        const INDENT_SYMBOL = Symbol.for('indent')
-        const NEWLINE_SYMBOL = Symbol.for('newline')
-        const indent = (editor.content as any)[INDENT_SYMBOL] ?? 2
-        const newline = (editor.content as any)[NEWLINE_SYMBOL] ?? '\n'
-
-        // Strip formatting symbols from content.
-        const contentToSave: Record<string, unknown> = {}
-        for (const [key, val] of Object.entries(editor.content)) {
-          if (typeof key === 'string') {
-            contentToSave[key] = val
-          }
-        }
-
-        // Stringify with formatting preserved.
-        const jsonContent = JSON.stringify(
-          contentToSave,
-          undefined,
-          indent,
-        ).replace(/\n/g, newline)
         writeConfigFileSync(
           configFilePath,
-          Buffer.from(jsonContent + newline).toString('base64'),
+          Buffer.from(editor.stringify(configToSave)).toString('base64'),
         )
       }
     })

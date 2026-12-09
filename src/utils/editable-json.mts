@@ -320,6 +320,13 @@ export class EditableJson<T = Record<string, unknown>> {
     return this
   }
 
+  stringify(content: Record<string, unknown> = this._content): string {
+    return stringifyWithFormatting(
+      content,
+      getFormattingFromContent(this._content),
+    )
+  }
+
   /**
    * Save JSON file to disk asynchronously.
    */
@@ -339,8 +346,7 @@ export class EditableJson<T = Record<string, unknown>> {
     }
     const content = stripFormattingSymbols(this._content)
     const sortedContent = options?.sort ? sortKeys(content) : content
-    const formatting = getFormattingFromContent(this._content)
-    const fileContent = stringifyWithFormatting(sortedContent, formatting)
+    const fileContent = this.stringify(sortedContent)
     await retryWrite(this.filename, fileContent)
     this._readFileContent = fileContent
     this._readFileJson = parseJson(fileContent)
