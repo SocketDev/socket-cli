@@ -61,6 +61,8 @@
 !/scripts/rollup/
 !/scripts/setup/
 !/scripts/test/
+!/scripts/test/coana/
+!/scripts/test/coana/release.mts
 !/scripts/test/native/
 !/scripts/test/terminal/
 !/scripts/test/termless/
@@ -343,7 +345,6 @@
 !/scripts/ci/check-actions.mts
 !/scripts/ci/check-gitignore.mts
 !/scripts/ci/check-bin-eol.sh
-!/scripts/ci/check-coana-release.mts
 !/scripts/setup/node.mts
 !/scripts/setup/firewall.sh
 !/scripts/setup/release-tools.sh
@@ -357,8 +358,8 @@
 !/scripts/lib/throw-rejected-results.mts
 !/scripts/lint.mts
 !/scripts/release/add-unreleased.mts
-!/scripts/release/bump-coana.mts
-!/scripts/release/coana-inputs.mts
+!/scripts/release/coana/
+!/scripts/release/coana/*.mts
 !/scripts/release/availability.mts
 !/scripts/release/native-packages.mts
 !/scripts/release/native-launcher.cjs
@@ -1025,4 +1026,6 @@
 /test/fixtures/commands/manifest/dynamic-sbom-inference/**/target/
 !/test/unit/scripts/ci/cache-pnpm-store/
 !/test/unit/scripts/ci/cache-pnpm-store/index.test.mts
-!/test/unit/scripts/ci/check-coana-release.test.mts
+!/test/unit/scripts/release/
+!/test/unit/scripts/release/coana/
+!/test/unit/scripts/release/coana/*.test.mts

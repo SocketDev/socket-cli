@@ -4,7 +4,7 @@ import path from 'node:path'
 import {
   SNAPSHOT_DEPENDENCIES,
   swapVersionInSnapshot,
-} from '../refresh/snapshots/dependencies.mts'
+} from '../../refresh/snapshots/dependencies.mts'
 
 import type { Buffer } from 'node:buffer'
 
@@ -99,7 +99,7 @@ export async function deriveReleaseFiles(
   previous: string,
   version: string,
 ): Promise<Map<string, string>> {
-  const { addUnreleasedEntry } = await import('./changelog.mts')
+  const { addUnreleasedEntry } = await import('../changelog.mts')
   const files = new Map<string, string>()
   files.set(
     CHANGELOG,

@@ -4,6 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
 
+import { checkCoanaRelease } from './check.mts'
 import {
   MANIFEST,
   METADATA,
@@ -13,10 +14,9 @@ import {
   parseMetadata,
   parseReleasePin,
   readRegularFile,
-} from './coana-inputs.mts'
-import { checkCoanaRelease } from '../ci/check-coana-release.mts'
-import { isMainModule } from '../lib/is-main-module.mts'
-import { runMain } from '../lib/run-main.mts'
+} from './inputs.mts'
+import { isMainModule } from '../../lib/is-main-module.mts'
+import { runMain } from '../../lib/run-main.mts'
 
 import type { Buffer } from 'node:buffer'
 

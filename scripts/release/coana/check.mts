@@ -3,8 +3,6 @@ import { execFileSync } from 'node:child_process'
 import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
 
-import { isMainModule } from '../lib/is-main-module.mts'
-import { runMain } from '../lib/run-main.mts'
 import {
   CHANGELOG,
   MANIFEST,
@@ -16,7 +14,9 @@ import {
   parseManifest,
   parseMetadata,
   readRegularFile,
-} from '../release/coana-inputs.mts'
+} from './inputs.mts'
+import { isMainModule } from '../../lib/is-main-module.mts'
+import { runMain } from '../../lib/run-main.mts'
 
 function git(root: string, args: readonly string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' })
@@ -134,7 +134,7 @@ if (isMainModule(import.meta.url)) {
     {
       describe:
         'Verifies the Coana release inputs and generated release branch changes',
-      help: 'Usage: node scripts/ci/check-coana-release.mts\n\nSet COANA_RELEASE_BRANCH and COANA_BASE_REF to check a coana-<version> branch against its base commit.',
+      help: 'Usage: pnpm run check:coana-release\n\nSet COANA_RELEASE_BRANCH and COANA_BASE_REF to check a coana-<version> branch against its base commit.',
     },
   )
 }

@@ -149,7 +149,7 @@ export function buildSteps(forwardedArgs: readonly string[]): CheckStep[] {
     () => runStep('assets', process.execPath, ['scripts/assets/run.mts']),
     () =>
       runStep('coana-release', process.execPath, [
-        'scripts/ci/check-coana-release.mts',
+        'scripts/release/coana/check.mts',
       ]),
     () =>
       runStep('lint', process.execPath, ['scripts/lint.mts', ...forwardedArgs]),
