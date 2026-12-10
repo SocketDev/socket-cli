@@ -16,6 +16,7 @@ import { isMainModule } from './lib/is-main-module.mts'
 import { type ScriptMeta, runMain } from './lib/run-main.mts'
 import { throwRejectedResults } from './lib/throw-rejected-results.mts'
 import { nativeOptionalDependencies } from './release/packages.mts'
+import { readNpmReleaseVersion } from '../src/sea/manifest.mts'
 import { SEA_RELEASE_POLICY, SEA_VERSION } from '../src/sea/version.mts'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -104,20 +105,17 @@ export function makeVariants(
 }
 
 export function updateRootManifest(raw: string, version: string): string {
-  const manifest = JSON.parse(raw) as { name?: string; version?: string }
+  const manifest = JSON.parse(raw) as {
+    name?: string
+    version?: string
+    private?: boolean
+  }
   if (!manifest.name || !manifest.version) {
     throw new Error('Root manifest is missing name or version')
   }
-  const updated = raw
-    .replace(/^ {2}"name": "[^"]+",$/m, '  "name": "socket",')
-    .replace(/^ {2}"version": "[^"]+",$/m, `  "version": "${version}",`)
-  const checked = JSON.parse(updated) as { name: string; version: string }
-  if (checked.name !== 'socket' || checked.version !== version) {
-    throw new Error(
-      'Could not set root package name and version for this build',
-    )
-  }
-  return updated
+  const publishable = { ...manifest, name: 'socket', version }
+  delete publishable.private
+  return JSON.stringify(publishable, null, 2) + '\n'
 }
 
 export async function validatePrivateVirtualStore(
@@ -359,7 +357,7 @@ async function main(): Promise<void> {
     ])
     const variants = makeVariants(
       stableMatrixVersion(
-        (JSON.parse(basePackage) as { version: string }).version,
+        readNpmReleaseVersion(JSON.parse(basePackage)) ?? '0.0.0',
       ),
       currentPrereleaseVersion(SEA_VERSION),
     )

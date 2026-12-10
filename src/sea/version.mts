@@ -101,7 +101,10 @@ export function seaVersionForManifestVersion(
     }
     return version
   }
-  if (manifestMajor === '1' && pairedPrerelease !== undefined) {
+  if (
+    (version === '0.0.0' || manifestMajor === '1') &&
+    pairedPrerelease !== undefined
+  ) {
     if (
       typeof pairedPrerelease !== 'string' ||
       !matchesReleasePolicy(pairedPrerelease, policy)

@@ -6,7 +6,10 @@ import { parseArgs } from 'node:util'
 import { waitForNpmVersion } from './availability.mts'
 import { releasePackagesForVersion } from './packages.mts'
 import { npmDistTagForRelease } from './validate-npm-policy.mts'
-import { readSeaRcVersion } from '../../src/sea/manifest.mts'
+import {
+  readNpmReleaseVersion,
+  readSeaRcVersion,
+} from '../../src/sea/manifest.mts'
 import {
   type ReleasePolicy,
   readReleasePolicy,
@@ -113,7 +116,7 @@ export function verifyTaggedReleaseManifest(
   stage: { name: string; version: string },
 ): void {
   const versionMatches =
-    manifest.version === stage.version ||
+    readNpmReleaseVersion(manifest) === stage.version ||
     (stage.version.includes('-') &&
       readSeaRcVersion(manifest) === stage.version)
   if (manifest.name !== 'socket' || !versionMatches) {

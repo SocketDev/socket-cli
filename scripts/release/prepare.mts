@@ -35,7 +35,10 @@ import {
   parseConventionalCommits,
   releaseVersionsForLine,
 } from './version.mts'
-import { readSeaRcVersion } from '../../src/sea/manifest.mts'
+import {
+  readNpmReleaseVersion,
+  readSeaRcVersion,
+} from '../../src/sea/manifest.mts'
 import {
   nativeReleaseVersionChanged,
   readReleasePolicy,
@@ -89,6 +92,17 @@ export function writeManifestVersion(raw: string, version: string): string {
   return manifest.version === version
     ? raw
     : formatManifest(raw, { ...manifest, version })
+}
+
+export function writeNpmReleaseVersion(raw: string, version: string): string {
+  const manifest = JSON.parse(raw) as PackageJsonShape
+  const socket = (manifest.socket ??= {})
+  const publish = (socket.publish ??= {})
+  const npm = (publish.npm ??= {})
+  npm.version = version
+  manifest.version = '0.0.0'
+  manifest.private = true
+  return formatManifest(raw, manifest)
 }
 
 export function writePairedPrerelease(raw: string, version: string): string {
@@ -154,7 +168,7 @@ async function main(
   const releaseLane = laneValue ? requireReleaseLane(laneValue) : undefined
   const manifest = readPackageJson(root)
   const releasePolicy = readReleasePolicy(root)
-  const manifestVersion = manifest.parsed.version ?? '0.0.0'
+  const manifestVersion = readNpmReleaseVersion(manifest.parsed) ?? '0.0.0'
   const prereleasePolicy =
     releasePolicy.mode === 'prerelease-only' ? releasePolicy : undefined
   const prereleaseMajor = prereleasePolicy
@@ -311,12 +325,18 @@ async function main(
     log(`changelog section taken from the ${promoted.source} entries.`)
   }
 
-  let rawManifest =
-    prereleaseTrack &&
+  let rawManifest: string
+  if (!prereleaseTrack) {
+    rawManifest = writeNpmReleaseVersion(manifest.raw, derived.version)
+  } else if (
     manifestVersion.startsWith(`${STABLE_RELEASE_MAJOR}.`) &&
     !manifestVersion.includes('-')
-      ? writePairedPrerelease(manifest.raw, derived.version)
-      : writeManifestVersion(manifest.raw, derived.version)
+  ) {
+    rawManifest = writePairedPrerelease(manifest.raw, derived.version)
+  } else {
+    // Older native-only branches used the top-level version.
+    rawManifest = writeManifestVersion(manifest.raw, derived.version)
+  }
   if (pairedVersion) {
     rawManifest = writePairedPrerelease(rawManifest, pairedVersion)
     log(`paired native prerelease ${pairedVersion}.`)

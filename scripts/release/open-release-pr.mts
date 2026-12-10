@@ -25,7 +25,10 @@ import {
   requireReleaseLane,
   resolveReleaseEnv,
 } from './release-branch.mts'
-import { readSeaRcVersion } from '../../src/sea/manifest.mts'
+import {
+  readNpmReleaseVersion,
+  readSeaRcVersion,
+} from '../../src/sea/manifest.mts'
 import {
   nativeReleaseVersionChanged,
   readReleasePolicy,
@@ -105,7 +108,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const manifest = JSON.parse(
     readFileSync(path.join(rootPath, 'package.json'), 'utf8'),
   ) as SeaReleaseManifest
-  if (manifest.version !== version && readSeaRcVersion(manifest) !== version) {
+  if (
+    readNpmReleaseVersion(manifest) !== version &&
+    readSeaRcVersion(manifest) !== version
+  ) {
     throw new Error(
       `[open-release-pr] package.json does not record ${version}.\n` +
         '  Fix: re-dispatch with mode release-pr so the patch and the version output agree.',
@@ -117,7 +123,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     (lane === 'paired' && !pairedVersion) ||
     (pairedVersion &&
       (lane !== 'paired' ||
-        manifest.version !== version ||
+        readNpmReleaseVersion(manifest) !== version ||
         readSeaRcVersion(manifest) !== pairedVersion))
   ) {
     throw new Error(

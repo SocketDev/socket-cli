@@ -73,6 +73,20 @@ describe('npm stage approval', () => {
     }
   })
 
+  it('matches a stable stage to the version recorded by the private manifest', () => {
+    expect(() =>
+      verifyTaggedReleaseManifest(
+        {
+          name: 'socket',
+          version: '0.0.0',
+          private: true,
+          socket: { publish: { npm: { version: '1.23.0' } } },
+        },
+        { name: 'socket', version: '1.23.0' },
+      ),
+    ).not.toThrow()
+  })
+
   it('matches an RC stage to the prerelease version recorded by the tagged manifest', () => {
     const stage = { name: 'socket', version: '2.1.0-rc.2' }
     expect(() =>

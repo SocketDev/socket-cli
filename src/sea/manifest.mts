@@ -1,7 +1,11 @@
 export interface SeaReleaseManifest {
   version?: string | undefined
+  private?: boolean
   socket?: {
-    publish?: { sea?: { version?: unknown } }
+    publish?: {
+      npm?: { version?: string }
+      sea?: { version?: unknown }
+    }
   }
   socketCliPrereleaseVersion?: unknown
 }
@@ -12,4 +16,11 @@ export function readSeaRcVersion(manifest: SeaReleaseManifest): unknown {
     manifest.socket?.publish?.sea?.version ??
     manifest.socketCliPrereleaseVersion
   )
+}
+
+/** Historical manifests put the release version at the top level. */
+export function readNpmReleaseVersion(
+  manifest: SeaReleaseManifest,
+): string | undefined {
+  return manifest.socket?.publish?.npm?.version ?? manifest.version
 }

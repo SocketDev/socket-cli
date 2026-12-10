@@ -2,7 +2,10 @@ import { execFile as execFileCallback } from 'node:child_process'
 import { promisify } from 'node:util'
 
 import { COMMIT_LOG_FORMAT, releaseVersionsForLine } from './version.mts'
-import { readSeaRcVersion } from '../../src/sea/manifest.mts'
+import {
+  readNpmReleaseVersion,
+  readSeaRcVersion,
+} from '../../src/sea/manifest.mts'
 
 import type { SeaReleaseManifest } from '../../src/sea/manifest.mts'
 
@@ -30,7 +33,7 @@ async function readReleaseGit(
 
 function readVersions(manifest: SeaReleaseManifest) {
   return {
-    version: manifest.version,
+    version: readNpmReleaseVersion(manifest),
     seaRcVersion: readSeaRcVersion(manifest),
   }
 }

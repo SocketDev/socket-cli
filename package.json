@@ -1,6 +1,7 @@
 {
   "name": "socket",
-  "version": "1.23.0",
+  "version": "0.0.0",
+  "private": true,
   "socket": {
     "build": {
       "dependencies": {
@@ -13,6 +14,9 @@
       }
     },
     "publish": {
+      "npm": {
+        "version": "1.23.0"
+      },
       "sea": {
         "version": "2.1.1-rc.2"
       }
@@ -67,7 +71,7 @@
     "check": "node scripts/check.mts",
     "check:actions": "node scripts/ci/check-actions.mts",
     "check:assets": "node scripts/assets/run.mts",
-    "check:ci": "run-s check:actions check:assets test:assets check:coana-release check:installer check:lint",
+    "check:ci": "node scripts/check/ci.mts",
     "check:coana-release": "node scripts/ci/check-coana-release.mts",
     "check:installer": "node scripts/release/installer-version.mts",
     "check:lint": "eslint --report-unused-disable-directives .",

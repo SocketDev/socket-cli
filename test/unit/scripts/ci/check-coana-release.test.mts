@@ -45,12 +45,16 @@ function fixture() {
     write(
       METADATA,
       JSON.stringify({
-        version: '1.23.0',
+        version: '0.0.0',
+        private: true,
         socket: {
           build: {
             dependencies: { coana: { ...BASE_METADATA, ...overrides } },
           },
-          publish: { sea: { version: seaRcVersion } },
+          publish: {
+            npm: { version: '1.23.0' },
+            sea: { version: seaRcVersion },
+          },
         },
       }),
     )

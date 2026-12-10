@@ -41,6 +41,8 @@
 !/scripts/assets/*.mts
 !/scripts/babel/
 !/scripts/build-package-matrix.mts
+!/scripts/check/
+!/scripts/check/*.mts
 !/scripts/ci/
 !/scripts/coverage-focused.mts
 !/scripts/estimate-coverage.mts

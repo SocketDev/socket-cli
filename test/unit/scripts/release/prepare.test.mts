@@ -213,7 +213,12 @@ describe('prepareRelease', () => {
     )
     writeFileSync(
       manifestPath,
-      JSON.stringify({ name: 'socket', version: stable }),
+      JSON.stringify({
+        name: 'socket',
+        version: '0.0.0',
+        private: true,
+        socket: { publish: { npm: { version: stable } } },
+      }),
     )
     writeFileSync(changelogPath, originalChangelog)
 
@@ -243,8 +248,14 @@ describe('prepareRelease', () => {
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stableNext,
-      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: {
+          npm: { version: stableNext },
+          sea: { version: '2.1.0-rc.1' },
+        },
+      },
     })
     const sections = readFileSync(changelogPath, 'utf8').split(/^## /mu)
     expect(
@@ -291,8 +302,11 @@ describe('prepareRelease', () => {
       )
 
       expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toMatchObject({
-        version: stableNext,
-        socket: { publish: { sea: { version: expected } } },
+        version: '0.0.0',
+        private: true,
+        socket: {
+          publish: { npm: { version: stableNext }, sea: { version: expected } },
+        },
       })
     },
   )
@@ -346,8 +360,14 @@ describe('prepareRelease', () => {
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stableNext,
-      socket: { publish: { sea: { version: '2.1.0-rc.4' } } },
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: {
+          npm: { version: stableNext },
+          sea: { version: '2.1.0-rc.4' },
+        },
+      },
     })
     expect(readTaggedPrereleaseVersions).not.toHaveBeenCalled()
     const changelog = readFileSync(changelogPath, 'utf8')
@@ -372,15 +392,18 @@ describe('prepareRelease', () => {
     expect(readFileSync(manifestPath, 'utf8')).toBe(raw)
   })
 
-  it('prepares v2-rc by itself while preserving the v1.x manifest version', async () => {
+  it('prepares v2-rc by itself while preserving the npm release version', async () => {
     vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'v2-rc')
 
     await prepareRelease([], root)
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stable,
-      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: { npm: { version: stable }, sea: { version: '2.1.0-rc.1' } },
+      },
     })
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })
@@ -422,8 +445,11 @@ describe('prepareRelease', () => {
     )
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stable,
-      socket: { publish: { sea: { version: '3.4.0-rc.2' } } },
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: { npm: { version: stable }, sea: { version: '3.4.0-rc.2' } },
+      },
     })
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })

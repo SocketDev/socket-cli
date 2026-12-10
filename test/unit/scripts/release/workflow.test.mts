@@ -15,7 +15,10 @@ import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 import { npmDistTagForRelease } from '../../../../scripts/release/validate-npm-policy.mts'
-import { SEA_RELEASE_POLICY } from '../../../../src/sea/version.mts'
+import {
+  SEA_RELEASE_POLICY,
+  matchesReleasePolicy,
+} from '../../../../src/sea/version.mts'
 
 interface ReleaseStep {
   id?: string
@@ -142,6 +145,58 @@ describe('v1 release workflow contract', () => {
       'package.json',
       'scripts/install.sh',
     ])
+  })
+
+  it('selects the commit that changed the npm version before the manifest migration', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'npm-release-history-'))
+    try {
+      git(directory, ['init', '--quiet', '--template='])
+      function commit(manifest: object) {
+        writeFileSync(
+          path.join(directory, 'package.json'),
+          JSON.stringify(manifest),
+        )
+        git(directory, ['add', 'package.json'])
+        git(directory, [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.test',
+          '-c',
+          'commit.gpgSign=false',
+          'commit',
+          '-m',
+          'fixture',
+        ])
+        return git(directory, ['rev-parse', 'HEAD']).trim()
+      }
+      commit({ version: '1.22.0' })
+      const released = commit({ version: '1.23.0' })
+      commit({
+        version: '0.0.0',
+        private: true,
+        socket: { publish: { npm: { version: '1.23.0' } } },
+      })
+      const output = path.join(directory, 'output')
+      const step = workflow.jobs.verify.steps.find(
+        step => step.id === 'release-source',
+      )!
+      const result = spawnSync('bash', ['-c', step.run!], {
+        cwd: directory,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          RELEASE_LANE: 'v1.x',
+          REQUESTED_VERSION: '',
+          GITHUB_OUTPUT: output,
+        },
+      })
+      expect(result.status, result.stderr).toBe(0)
+      expect(readFileSync(output, 'utf8')).toContain('version=1.23.0')
+      expect(git(directory, ['rev-parse', 'HEAD']).trim()).toBe(released)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('publishes the merged release commit, not whatever HEAD is', () => {
@@ -661,32 +716,14 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
         new URL('../../../../package.json', import.meta.url),
         'utf8',
       ),
-    ) as { publishConfig?: { tag?: string }; version: string }
-    const releasePolicy = JSON.parse(
-      readFileSync(
-        new URL('../../../../.config/release.json', import.meta.url),
-        'utf8',
-      ),
-    ) as { distTag: string; identifier: string; versionHint: string }
-    const manifestVersion = semver.parse(manifest.version)
-    const releaseHint = semver.parse(releasePolicy.versionHint)
-    expect(manifestVersion).not.toBeNull()
-    expect(releaseHint).not.toBeNull()
-    const isStableV1 =
-      manifestVersion?.major === 1 &&
-      manifestVersion.prerelease.length === 0 &&
-      manifestVersion.build.length === 0
-    const isConfiguredPrerelease =
-      manifestVersion?.major === releaseHint?.major &&
-      manifestVersion.minor === releaseHint?.minor &&
-      manifestVersion.patch === releaseHint?.patch &&
-      manifestVersion.prerelease[0] === releasePolicy.identifier &&
-      manifestVersion.prerelease.length === 2 &&
-      typeof manifestVersion.prerelease[1] === 'number' &&
-      manifestVersion.build.length === 0
-    expect(isStableV1 || isConfiguredPrerelease).toBe(true)
-    expect(npmDistTagForRelease(manifest.version, SEA_RELEASE_POLICY)).toBe(
-      isStableV1 ? 'latest' : SEA_RELEASE_POLICY.distTag,
+    )
+    expect(manifest).toMatchObject({ private: true, version: '0.0.0' })
+    const { npm, sea } = manifest.socket.publish
+    expect(semver.satisfies(npm.version, '1.x')).toBe(true)
+    expect(npmDistTagForRelease(npm.version, SEA_RELEASE_POLICY)).toBe('latest')
+    expect(matchesReleasePolicy(sea.version, SEA_RELEASE_POLICY)).toBe(true)
+    expect(npmDistTagForRelease(sea.version, SEA_RELEASE_POLICY)).toBe(
+      SEA_RELEASE_POLICY.distTag,
     )
     expect(manifest.publishConfig?.tag).toBeUndefined()
     expect(workflow.on.workflow_dispatch.inputs['release-lane']).toMatchObject({
