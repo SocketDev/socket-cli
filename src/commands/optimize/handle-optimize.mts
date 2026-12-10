@@ -5,6 +5,7 @@ import {
 } from './apply-optimization.mts'
 import { outputOptimizeResult } from './output-optimize-result.mts'
 import { listOverrideInventory } from './override-ledger.mts'
+import { pruneOverrides } from './prune-overrides.mts'
 import { CMD_NAME } from './shared.mts'
 import constants from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
@@ -25,10 +26,12 @@ export async function handleOptimize({
   outputKind,
   pin,
   prod,
+  prune,
 }: {
   cwd: string
   dryRun: boolean
   listOverrides?: boolean
+  prune?: boolean
   outputKind: OutputKind
   pin: boolean
   prod: boolean
@@ -70,6 +73,40 @@ export async function handleOptimize({
   )
   debugDir('inspect', { pkgEnvDetails })
 
+  if (prune) {
+    if (listOverrides || pin || prod) {
+      await outputOptimizeResult(
+        {
+          ok: false,
+          message: 'Use --prune on its own or with --dry-run.',
+        },
+        outputKind,
+      )
+      return
+    }
+    try {
+      const overrides = await pruneOverrides(pkgEnvDetails, dryRun)
+      if (outputKind === 'json') {
+        logger.log(serializeResultJson({ ok: true, data: { overrides } }))
+      } else if (!overrides.length) {
+        logger.log('No pnpm workspace overrides.')
+      } else {
+        for (const row of overrides) {
+          logger.log(`${row.selector}: ${row.status}. ${row.reason}`)
+        }
+      }
+    } catch (error) {
+      await outputOptimizeResult(
+        {
+          ok: false,
+          message: 'Cannot prune pnpm overrides',
+          cause: getErrorMessageOr(error, 'Could not verify the workspace.'),
+        },
+        outputKind,
+      )
+    }
+    return
+  }
   if (listOverrides) {
     try {
       const overrides = await listOverrideInventory(pkgEnvDetails)

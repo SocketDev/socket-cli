@@ -47,6 +47,11 @@ async function run(
         default: false,
         description: 'Pin overrides to latest version',
       },
+      prune: {
+        type: 'boolean',
+        default: false,
+        description: 'Remove unused pnpm overrides added by Socket',
+      },
       prod: {
         type: 'boolean',
         default: false,
@@ -90,6 +95,7 @@ async function run(
   await handleOptimize({
     cwd,
     dryRun,
+    prune: Boolean(cli.flags['prune']),
     listOverrides: Boolean(cli.flags['listOverrides']),
     pin: Boolean(pin),
     outputKind,

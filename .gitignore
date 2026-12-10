@@ -580,6 +580,7 @@
 !/src/commands/optimize/optimization-transaction.mts
 !/src/commands/optimize/output-optimize-result.mts
 !/src/commands/optimize/override-ledger.mts
+!/src/commands/optimize/prune-overrides.mts
 !/src/commands/optimize/shared.mts
 !/src/commands/optimize/types.mts
 !/src/commands/optimize/update-lockfile.mts
