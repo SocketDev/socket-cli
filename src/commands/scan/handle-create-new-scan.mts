@@ -9,7 +9,6 @@ import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.m
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { handlePrDiffScan } from './handle-diff-scan.mts'
 import { handleScanReport } from './handle-scan-report.mts'
-import { writeSubmittedFilesList } from './submitted-files-artifacts.mts'
 import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
@@ -18,6 +17,10 @@ import {
   warnOfLeftOutManifests,
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
+import {
+  writeManifestArchive,
+  writeSubmittedFilesList,
+} from './submitted-files-artifacts.mts'
 import constants from '../../constants.mts'
 import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -46,7 +49,6 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
-import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -55,6 +57,7 @@ import type { OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { Remap } from '../../utils/objects.mts'
+import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type {
   CommandHints,
   SocketFactsContext,
@@ -156,6 +159,7 @@ export type HandleCreateNewScanConfig = {
   report: boolean
   reportLevel: REPORT_LEVEL
   saveSubmittedFilesList?: string | undefined
+  saveManifestTar?: string | undefined
   targets: string[]
   tmp: boolean
   workspace?: string | undefined
@@ -222,6 +226,7 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    saveManifestTar: manifestTarPath,
     saveSubmittedFilesList: submittedFilesListPath,
     strictBlocking = false,
     targets,
@@ -598,6 +603,16 @@ async function createNewScan(
         setCiExitCode('infrastructure')
         logger.fail(
           `Could not write submitted file list to ${submittedFilesListPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
+    if (scanId && manifestTarPath) {
+      try {
+        await writeManifestArchive(scanPaths, cwd, manifestTarPath)
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not write submitted manifest archive to ${manifestTarPath}: ${errorMessage(error)}`,
         )
       }
     }

@@ -197,6 +197,11 @@ const generalFlags: MeowFlags = {
     description:
       'Write a JSON file listing submitted manifest paths relative to the scan root.',
   },
+  saveManifestTar: {
+    type: 'string',
+    description:
+      'Save submitted manifest and generated input files to a compressed tar.gz archive.',
+  },
   tmp: {
     type: 'boolean',
     default: false,
@@ -353,6 +358,7 @@ async function run(
     reachVersion,
     readOnly,
     reportLevel,
+    saveManifestTar,
     saveSubmittedFilesList,
     setAsAlertsPage: pendingHeadFlag,
     tmp,
@@ -370,6 +376,7 @@ async function run(
     readOnly: boolean
     reportLevel: REPORT_LEVEL
     saveSubmittedFilesList: string
+    saveManifestTar: string
     setAsAlertsPage: boolean
     tmp: boolean
     // Reachability flags.
@@ -835,6 +842,7 @@ async function run(
     report,
     reportLevel,
     saveSubmittedFilesList,
+    saveManifestTar,
     targets,
     tmp: Boolean(tmp),
     workspace: (workspace && String(workspace)) || '',

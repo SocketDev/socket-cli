@@ -1,11 +1,15 @@
-import { promises as fs } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync, promises as fs } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { extract } from 'tar'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { writeSubmittedFilesList } from '../../../../../src/commands/scan/submitted-files-artifacts.mts'
+import {
+  writeManifestArchive,
+  writeSubmittedFilesList,
+} from '../../../../../src/commands/scan/submitted-files-artifacts.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 const temporaryDirectories: string[] = []
@@ -88,17 +92,61 @@ describe('writeSubmittedFilesList', () => {
     await expect(writeSubmittedFilesList([], cwd, output)).rejects.toThrow()
     expect(await readFile(output, 'utf8')).toBe('keep')
   })
+})
 
-  it('rejects external generated paths that collide after privacy-safe naming', async () => {
+describe('writeManifestArchive', () => {
+  it('archives submitted files with their original paths and contents even when the archive is named files', async () => {
     const cwd = await makeDirectory()
-    const output = path.join(cwd, 'submitted.json')
+    const nested = path.join(cwd, 'packages', 'api', 'package-lock.json')
+    const generated = path.join(cwd, 'generated.cdx.json')
+    await mkdir(path.dirname(nested), { recursive: true })
+    await writeFile(nested, 'lock data')
+    await writeFile(generated, 'sbom data')
+    const archive = path.join(cwd, 'files')
+    const secondArchive = path.join(cwd, 'submitted-copy.tar.gz')
+    const extracted = path.join(cwd, 'extracted')
+
+    await writeManifestArchive([generated, nested], cwd, archive)
+    await writeManifestArchive([nested, generated], cwd, secondArchive)
+    expect(await readFile(archive)).toEqual(await readFile(secondArchive))
+    await mkdir(extracted)
+    await extract({ cwd: extracted, file: archive })
+
+    expect(
+      await readFile(path.join(extracted, 'generated.cdx.json'), 'utf8'),
+    ).toBe('sbom data')
+    expect(
+      await readFile(
+        path.join(extracted, 'packages/api/package-lock.json'),
+        'utf8',
+      ),
+    ).toBe('lock data')
+  })
+
+  it('removes temporary output and preserves an existing archive on failure', async () => {
+    const cwd = await makeDirectory()
+    const archive = path.join(cwd, 'submitted.tar.gz')
+    await writeFile(archive, 'keep')
 
     await expect(
-      writeSubmittedFilesList(
-        ['/private/build-a/facts.json', '/private/build-b/facts.json'],
-        cwd,
-        output,
-      ),
-    ).rejects.toThrow('Multiple submitted files map to path facts.json')
+      writeManifestArchive([path.join(cwd, 'missing.json')], cwd, archive),
+    ).rejects.toThrow()
+    expect(await readFile(archive, 'utf8')).toBe('keep')
+  })
+
+  it('rejects external files with colliding archive basenames', async () => {
+    const cwd = await makeDirectory()
+    const left = path.join(cwd, 'left', 'generated.json')
+    const right = path.join(cwd, 'right', 'generated.json')
+    await mkdir(path.dirname(left), { recursive: true })
+    await mkdir(path.dirname(right), { recursive: true })
+    await writeFile(left, 'left')
+    await writeFile(right, 'right')
+    const archive = path.join(cwd, 'submitted.tar.gz')
+
+    await expect(
+      writeManifestArchive([left, right], path.join(cwd, 'elsewhere'), archive),
+    ).rejects.toThrow('Multiple submitted files map to path generated.json')
+    expect(existsSync(archive)).toBe(false)
   })
 })

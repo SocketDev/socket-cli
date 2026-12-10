@@ -1,6 +1,8 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
+import { create as createTar } from 'tar'
+
 import { errorMessage } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 
@@ -45,10 +47,7 @@ async function writeAtomicallyWithoutOverwrite(
   const temporaryDirectory = await fs.mkdtemp(
     path.join(directory, '.socket-artifact-'),
   )
-  const temporaryPath = path.join(
-    temporaryDirectory,
-    path.basename(destination),
-  )
+  const temporaryPath = path.join(temporaryDirectory, 'artifact')
   try {
     await writeTemporary(temporaryPath)
     await fs.link(temporaryPath, destination)
@@ -75,4 +74,43 @@ export async function writeSubmittedFilesList(
   await writeAtomicallyWithoutOverwrite(outputPath, temporaryPath =>
     fs.writeFile(temporaryPath, contents, { encoding: 'utf8', flag: 'wx' }),
   )
+}
+
+/** Save the uploaded files under their repository relative names in a tar.gz. */
+export async function writeManifestArchive(
+  files: string[],
+  cwd: string,
+  outputPath: string,
+): Promise<void> {
+  await writeAtomicallyWithoutOverwrite(outputPath, async temporaryArchive => {
+    const stagingDirectory = path.join(path.dirname(temporaryArchive), 'files')
+    await fs.mkdir(stagingDirectory)
+    const entries = submittedFileEntries(files, cwd)
+    const stagedResults = await Promise.allSettled(
+      entries.map(async ({ member, source }) => {
+        if (!(await fs.stat(source)).isFile()) {
+          throw new Error(`Submitted file is not a regular file: ${member}`)
+        }
+        const stagedPath = path.join(stagingDirectory, ...member.split('/'))
+        await fs.mkdir(path.dirname(stagedPath), { recursive: true })
+        await fs.copyFile(source, stagedPath)
+      }),
+    )
+    const stagingFailure = stagedResults.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    if (stagingFailure) {
+      throw stagingFailure.reason
+    }
+    await createTar(
+      {
+        cwd: stagingDirectory,
+        file: temporaryArchive,
+        gzip: true,
+        mtime: new Date(0),
+        portable: true,
+      },
+      entries.map(({ member }) => member),
+    )
+  })
 }

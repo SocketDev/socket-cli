@@ -293,7 +293,9 @@ describe('handleCreateNewScan excludePaths', () => {
   it('writes the submitted path list only after a successful upload', async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'socket-submitted-list-'))
     const output = path.join(cwd, 'submitted.json')
+    const archive = path.join(cwd, 'submitted.tar.gz')
     try {
+      writeFileSync(path.join(cwd, 'generated.cdx.json'), 'sbom data')
       await handleCreateNewScan(
         createConfig({
           cwd,
@@ -302,13 +304,16 @@ describe('handleCreateNewScan excludePaths', () => {
             files: [path.join(cwd, 'generated.cdx.json')],
           }),
           saveSubmittedFilesList: output,
+          saveManifestTar: archive,
         }),
       )
       expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual({
         files: ['generated.cdx.json'],
       })
+      expect(existsSync(archive)).toBe(true)
 
       rmSync(output)
+      rmSync(archive)
       mockFetchCreateOrgFullScan.mockRejectedValueOnce(
         new Error('upload failed'),
       )
@@ -321,10 +326,12 @@ describe('handleCreateNewScan excludePaths', () => {
               files: [path.join(cwd, 'generated.cdx.json')],
             }),
             saveSubmittedFilesList: output,
+            saveManifestTar: archive,
           }),
         ),
       ).rejects.toThrow('upload failed')
       expect(existsSync(output)).toBe(false)
+      expect(existsSync(archive)).toBe(false)
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
