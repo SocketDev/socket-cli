@@ -1,3 +1,4 @@
+import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -5,14 +6,14 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { isMap, parseAllDocuments, parseDocument } from 'yaml'
 
-import { listPnpmLockfileNames } from './ls-by-agent.mts'
+import { listPnpmLockfileNames } from './package-managers/pnpm/dependency-graph.mts'
 import { applyOptimizationFiles } from './optimization-transaction.mts'
 import {
   overrideInventory,
   planLedgerUpdate,
   readOverrideLedger,
 } from './override-ledger.mts'
-import { assertPnpmOverrideChanges } from './update-manifest-by-agent.mts'
+import { assertPnpmOverrideChanges } from './package-managers/pnpm/overrides.mts'
 import constants, {
   PACKAGE_JSON,
   PNPM,
@@ -293,7 +294,7 @@ export async function pruneOverrides(
   env: EnvDetails,
   dryRun: boolean,
 ): Promise<Row[]> {
-  if (env.agent !== PNPM || env.agentVersion.major < 12) {
+  if (!tracksPnpmOverrides(env)) {
     throw new Error('Use pnpm 12 or later to prune overrides.')
   }
   const root = env.pkgPath

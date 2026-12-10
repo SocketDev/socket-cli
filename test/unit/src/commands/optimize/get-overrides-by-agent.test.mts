@@ -1,3 +1,4 @@
+import { readPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,7 +16,6 @@ import {
   getOverridesDataVlt,
   getOverridesDataYarn,
   getOverridesDataYarnClassic,
-  readPnpmWorkspaceOverrides,
 } from '../../../../../src/commands/optimize/get-overrides-by-agent.mts'
 import {
   BUN,

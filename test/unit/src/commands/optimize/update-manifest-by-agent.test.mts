@@ -1,3 +1,4 @@
+import { renderPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,11 +7,8 @@ import crossSpawn from 'cross-spawn'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseAllDocuments } from 'yaml'
 
-import { readPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/get-overrides-by-agent.mts'
-import {
-  renderPnpmWorkspaceOverrides,
-  updateManifest,
-} from '../../../../../src/commands/optimize/update-manifest-by-agent.mts'
+import { readPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
+import { updateManifest } from '../../../../../src/commands/optimize/update-manifest-by-agent.mts'
 import {
   BUN,
   NPM,

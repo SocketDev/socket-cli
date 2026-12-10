@@ -3,10 +3,10 @@ import { expect, it, vi } from 'vitest'
 import {
   collectPnpmDependencyNames,
   lsPnpm,
-} from '../../../../../src/commands/optimize/ls-by-agent.mts'
-import { spawn } from '../../../../../src/utils/spawn.mts'
+} from '../../../../../../../src/commands/optimize/package-managers/pnpm/dependency-graph.mts'
+import { spawn } from '../../../../../../../src/utils/spawn.mts'
 
-vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn: vi.fn() }))
+vi.mock('../../../../../../../src/utils/spawn.mts', () => ({ spawn: vi.fn() }))
 
 it('includes the real name and install name of a nested pnpm alias', () => {
   const projects = [
@@ -25,7 +25,11 @@ it('includes the real name and install name of a nested pnpm alias', () => {
 
 it.each([11, 12])('reads the production lockfile with pnpm %i', async major => {
   vi.mocked(spawn).mockResolvedValueOnce({ stdout: '[]' } as never)
-  await lsPnpm({ agentExecPath: 'pnpm', agentVersion: { major } } as never)
+  await lsPnpm({
+    agent: 'pnpm',
+    agentExecPath: 'pnpm',
+    agentVersion: { major },
+  } as never)
   expect(spawn).toHaveBeenLastCalledWith(
     'pnpm',
     [
