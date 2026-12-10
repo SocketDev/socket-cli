@@ -3,10 +3,38 @@
 set -eu
 
 readonly INSTALL_ORIGIN=https://install.socket.dev
+readonly NETWORK_ADVICE='Check your network or proxy settings and retry.'
 
 fail() {
   echo "Socket CLI: $*" >&2
   exit 1
+}
+
+require_tool() {
+  tool=$1
+  command -v "$tool" >/dev/null 2>&1 && return
+  if [ "$2" = Darwin ]; then
+    if [ "$tool" = curl ]; then
+      fail 'macOS includes curl in /usr/bin. Add /usr/bin to PATH and retry.' \
+        'If curl is missing, run brew install curl, then export PATH="$(brew --prefix curl)/bin:$PATH".'
+    fi
+    fail "Install $tool with brew install $tool and retry."
+  fi
+
+  for manager in apt-get dnf yum zypper pacman; do
+    command -v "$manager" >/dev/null 2>&1 || continue
+    case "$manager" in
+      pacman) action=-S ;;
+      *) action=install ;;
+    esac
+    fail "Install $tool with sudo $manager $action $tool and retry."
+  done
+  fail "Install $tool with your Linux distribution's package manager and retry."
+}
+
+download_file() {
+  curl -fsSL "$1" -o "$2" \
+    || fail "$3" "$NETWORK_ADVICE" "$4"
 }
 
 release_metadata() (
@@ -44,58 +72,67 @@ release_metadata() (
 )
 
 install_socket() (
-  case "$(uname -s)/$(uname -m)" in
+  platform=$(uname -s)
+  case "$platform/$(uname -m)" in
     Darwin/arm64) asset=socket-darwin-arm64 ;;
     Linux/x86_64) asset=socket-linux-x64 ;;
     Linux/aarch64|Linux/arm64) asset=socket-linux-arm64 ;;
     *) fail 'Supported platforms are Apple silicon and glibc Linux on x64 or ARM64.' ;;
   esac
-  if [ "$(uname -s)" = Linux ]; then
+  if [ "$platform" = Linux ]; then
     getconf GNU_LIBC_VERSION >/dev/null 2>&1 || fail 'Linux requires glibc.'
   fi
-  command -v jq >/dev/null 2>&1 || fail 'Install jq to read GitHub release metadata.'
+  require_tool curl "$platform"
+  require_tool jq "$platform"
   repository=SocketDev/socket-cli
   api="https://api.github.com/repos/$repository/releases"
+  releases="https://github.com/$repository/releases"
   default_version=2.1.1-rc.2
   version=${SOCKET_CLI_VERSION:-}
   install_dir=${SOCKET_INSTALL_DIR:-"$HOME/.local/bin"}
   mkdir -p "$install_dir"
-  [ ! -d "$install_dir/socket" ] || fail "Install destination is a directory: $install_dir/socket"
+  executable=$install_dir/socket
+  [ ! -d "$executable" ] || fail "Install destination is a directory: $executable"
   temp=$(mktemp -d "$install_dir/.socket-install.XXXXXXXX")
+  metadata_file=$temp/release
+  binary_file=$temp/socket
   trap 'rm -rf "$temp"' EXIT
   trap 'exit 1' HUP INT TERM
 
   if [ -z "$version" ]; then
-    status=$(curl -sSL -w '%{http_code}' "$INSTALL_ORIGIN/cli/latest/$asset" -o "$temp/release")
+    status=$(curl -sSL -w '%{http_code}' "$INSTALL_ORIGIN/cli/latest/$asset" -o "$metadata_file") \
+      || fail "Could not reach $INSTALL_ORIGIN." "$NETWORK_ADVICE"
     case "$status" in
       200) ;;
       # The hosted installer can go live before the metadata route does.
       404) version=$default_version ;;
-      *) fail "Release lookup returned HTTP $status." ;;
+      *) fail "Release lookup returned HTTP $status from $INSTALL_ORIGIN. Retry or set SOCKET_CLI_VERSION to a published RC from $releases." ;;
     esac
   fi
   if [ -n "$version" ]; then
     # Check an explicit or fallback pin before putting it into a URL.
     release_metadata "$asset" "$version" -n >/dev/null \
       || fail "Expected a version such as $default_version."
-    curl -fsSL "$api/tags/v$version" -o "$temp/release"
+    download_file "$api/tags/v$version" "$metadata_file" \
+      "Could not fetch metadata for $version." "Verify the RC at $releases."
   fi
 
   # Validate the tag and checksum before passing either value to the shell.
-  metadata=$(release_metadata "$asset" "$version" < "$temp/release") \
+  metadata=$(release_metadata "$asset" "$version" < "$metadata_file") \
     || fail "Expected an immutable RC with a valid tag and one SHA-256 checksum for $asset."
   tag=${metadata%% *}
   digest=${metadata#* }
-  curl -fsSL "https://github.com/$repository/releases/download/$tag/$asset" -o "$temp/socket"
+  download_file "$releases/download/$tag/$asset" "$binary_file" \
+    "Could not download $asset for ${tag#v}." "Verify the asset at $releases/tag/$tag."
   if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum < "$temp/socket")
+    actual=$(sha256sum < "$binary_file")
   else
-    actual=$(shasum -a 256 < "$temp/socket")
+    actual=$(shasum -a 256 < "$binary_file")
   fi
   [ "sha256:${actual%% *}" = "$digest" ] || fail 'Binary failed its SHA-256 check.'
-  chmod 755 "$temp/socket"
-  mv -f "$temp/socket" "$install_dir/socket"
-  echo "Installed Socket CLI ${tag#v} at $install_dir/socket"
+  chmod 755 "$binary_file"
+  mv -f "$binary_file" "$executable"
+  echo "Installed Socket CLI ${tag#v} at $executable"
 )
 
 install_socket

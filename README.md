@@ -20,6 +20,25 @@ The `-g` flag installs Socket globally. Node version managers such as
 is missing after switching versions, run `npm install -g socket` with that Node
 version active.
 
+### Native release candidate
+
+The native release candidate runs without Node.js. The installer requires
+`curl` and `jq` and supports Apple silicon and glibc Linux on x64 and ARM64.
+
+```sh
+curl -fsSL https://install.socket.dev/cli | sh
+```
+
+If the release lookup fails, install the published RC directly.
+
+```sh
+curl -fsSL https://install.socket.dev/cli | SOCKET_CLI_VERSION=2.1.1-rc.1 sh
+```
+
+The installer verifies the binary's SHA-256 checksum and installs it to
+`~/.local/bin/socket`. Make sure `~/.local/bin` is on your `PATH`. You can also
+download a native binary from [GitHub Releases](https://github.com/SocketDev/socket-cli/releases).
+
 ## Usage
 
 ### Commands
