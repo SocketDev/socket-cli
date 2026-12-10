@@ -1,9 +1,9 @@
 # Coana pin and snapshot paths
 
-- Coana's release updates `socket.build.dependencies.coana` in `package.json`
-  and copies the generated cache script to `src/vendor/coana-cache.generated.mjs`.
-  The manifest pins the launcher and cache script. Socket CLI reads the Coana
-  version from the manifest.
+- `package.json` stores the Coana version, launcher checksum and size, and
+  cache checksum under `socket.build.dependencies.coana`.
+- Socket CLI vendors the executable cache helper at
+  `src/vendor/coana-cache.generated.mjs` and ships it as `dist/coana-cache.mjs`.
 - `pnpm run check:coana-release` verifies the pin and cache hash. On a
   `coana-<version>` PR, it also checks the branch version, changed files,
   changelog entry, and native help snapshots against the base revision.

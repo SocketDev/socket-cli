@@ -10,18 +10,20 @@ user-invocable: true
 Use the exact release version as `$VERSION`. Check for an open
 `coana-$VERSION` PR first. Continue on that PR if it exists.
 
-1. Download `manifest.json` from the `github-release` artifact and
-   `coana-cache.mjs` from the `coana-cache` artifact of the same Coana
-   publish run. Put both artifacts outside the Socket CLI checkout.
+1. From the same Coana publish run, download the release metadata
+   (`github-release/manifest.json`) and the executable cache helper
+   (`coana-cache/coana-cache.mjs`). Put both outside the Socket CLI checkout.
 2. Start a clean `coana-$VERSION` branch from the latest `origin/v1.x`.
    Install Socket CLI's pinned dependencies with `pnpm install --frozen-lockfile`.
-3. Run the bump script. It writes the pin, cache script, changelog, and help
-   snapshots, then checks the diff:
+3. Run the bump script. It writes the Coana pin under
+   `socket.build.dependencies.coana` in `package.json` and copies the executable
+   helper to `src/vendor/coana-cache.generated.mjs`. It also updates the
+   changelog and help snapshots, then checks the diff.
 
    ```sh
    pnpm run bump:coana --version "$VERSION" \
-     --manifest "$ARTIFACTS/github-release/manifest.json" \
-     --cache "$ARTIFACTS/coana-cache/coana-cache.mjs"
+     --release-manifest "$ARTIFACTS/github-release/manifest.json" \
+     --cache-script "$ARTIFACTS/coana-cache/coana-cache.mjs"
    ```
 
 4. Review the diff. Create one signed commit titled

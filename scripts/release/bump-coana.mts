@@ -109,19 +109,23 @@ export async function bumpCoanaRelease({
 async function main() {
   const { values } = parseArgs({
     options: {
-      cache: { type: 'string' },
-      manifest: { type: 'string' },
+      'cache-script': { type: 'string' },
+      'release-manifest': { type: 'string' },
       version: { type: 'string' },
     },
   })
-  if (!values.cache || !values.manifest || !values.version) {
+  if (
+    !values['cache-script'] ||
+    !values['release-manifest'] ||
+    !values.version
+  ) {
     throw new Error(
-      'Pass --version, --manifest and --cache from the same Coana release.',
+      'Pass --version, --release-manifest and --cache-script from the same Coana release.',
     )
   }
   const result = await bumpCoanaRelease({
-    cache: readFileSync(values.cache),
-    release: readFileSync(values.manifest, 'utf8'),
+    cache: readFileSync(values['cache-script']),
+    release: readFileSync(values['release-manifest'], 'utf8'),
     root: process.cwd(),
     version: values.version,
   })
@@ -132,6 +136,6 @@ if (isMainModule(import.meta.url)) {
   runMain(main, {
     describe:
       'Prepares and checks a Socket CLI bump from Coana release artifacts.',
-    help: 'Usage: pnpm run bump:coana --version X.Y.Z --manifest <manifest.json> --cache <coana-cache.mjs>',
+    help: 'Usage: pnpm run bump:coana --version X.Y.Z --release-manifest <manifest.json> --cache-script <coana-cache.mjs>',
   })
 }
