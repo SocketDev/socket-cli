@@ -57,7 +57,7 @@ async function findSquashLandedReleases(
       '--first-parent',
       '--format=%H',
       '-G',
-      '"(version|seaRcVersion|socketCliPrereleaseVersion)":',
+      '"(version|socketCliPrereleaseVersion)":',
       'HEAD',
       '--',
       'package.json',

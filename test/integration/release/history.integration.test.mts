@@ -67,7 +67,7 @@ function createReleaseRepository() {
             ...(seaRcVersion &&
               (legacyManifest
                 ? { socketCliPrereleaseVersion: seaRcVersion }
-                : { socket: { publish: { seaRcVersion } } })),
+                : { socket: { publish: { sea: { version: seaRcVersion } } } })),
           },
           null,
           2,

@@ -107,7 +107,7 @@ describe('writePairedPrerelease', () => {
       const initial = writePairedPrerelease(raw, '2.1.0-rc.0')
       expect(JSON.parse(initial)).toEqual({
         ...JSON.parse(raw),
-        socket: { publish: { seaRcVersion: '2.1.0-rc.0' } },
+        socket: { publish: { sea: { version: '2.1.0-rc.0' } } },
       })
       expect(writePairedPrerelease(initial, '2.1.0-rc.1')).toBe(
         initial.replace('2.1.0-rc.0', '2.1.0-rc.1'),
@@ -124,7 +124,7 @@ describe('writePairedPrerelease', () => {
     })
     expect(JSON.parse(writePairedPrerelease(raw, '2.1.1-rc.3'))).toEqual({
       version: '1.19.0',
-      socket: { build, publish: { seaRcVersion: '2.1.1-rc.3' } },
+      socket: { build, publish: { sea: { version: '2.1.1-rc.3' } } },
     })
   })
 })
@@ -244,7 +244,7 @@ describe('prepareRelease', () => {
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
       version: stableNext,
-      socket: { publish: { seaRcVersion: '2.1.0-rc.1' } },
+      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
     })
     const sections = readFileSync(changelogPath, 'utf8').split(/^## /mu)
     expect(
@@ -281,7 +281,7 @@ describe('prepareRelease', () => {
         JSON.stringify({
           name: 'socket',
           version: stable,
-          socket: { publish: { seaRcVersion: prepared } },
+          socket: { publish: { sea: { version: prepared } } },
         }),
       )
 
@@ -292,7 +292,7 @@ describe('prepareRelease', () => {
 
       expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toMatchObject({
         version: stableNext,
-        socket: { publish: { seaRcVersion: expected } },
+        socket: { publish: { sea: { version: expected } } },
       })
     },
   )
@@ -301,7 +301,7 @@ describe('prepareRelease', () => {
     const manifest = JSON.stringify({
       name: 'socket',
       version: stable,
-      socket: { publish: { seaRcVersion: '2.1.0-rc.1' } },
+      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
     })
     writeFileSync(manifestPath, manifest)
 
@@ -338,7 +338,7 @@ describe('prepareRelease', () => {
       JSON.stringify({
         name: 'socket',
         version: stable,
-        socket: { publish: { seaRcVersion: '2.1.0-rc.4' } },
+        socket: { publish: { sea: { version: '2.1.0-rc.4' } } },
       }),
     )
 
@@ -347,7 +347,7 @@ describe('prepareRelease', () => {
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
       version: stableNext,
-      socket: { publish: { seaRcVersion: '2.1.0-rc.4' } },
+      socket: { publish: { sea: { version: '2.1.0-rc.4' } } },
     })
     expect(readTaggedPrereleaseVersions).not.toHaveBeenCalled()
     const changelog = readFileSync(changelogPath, 'utf8')
@@ -362,7 +362,7 @@ describe('prepareRelease', () => {
     const raw = JSON.stringify({
       name: 'socket',
       version: stable,
-      socket: { publish: { seaRcVersion: '2.1.0-rc.1' } },
+      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
     })
     writeFileSync(manifestPath, raw)
 
@@ -380,7 +380,7 @@ describe('prepareRelease', () => {
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
       version: stable,
-      socket: { publish: { seaRcVersion: '2.1.0-rc.1' } },
+      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
     })
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })
@@ -390,8 +390,7 @@ describe('prepareRelease', () => {
     registryVersions([stable, '2.1.0-rc.9'])
     await prepareRelease([], root)
     expect(
-      JSON.parse(readFileSync(manifestPath, 'utf8')).socket.publish
-        .seaRcVersion,
+      JSON.parse(readFileSync(manifestPath, 'utf8')).socket.publish.sea.version,
     ).toBe('2.1.0-rc.10')
     expect(readFileSync(path.join(root, 'scripts/install.sh'), 'utf8')).toBe(
       '  default_version=2.1.0-rc.10\n',
@@ -424,7 +423,7 @@ describe('prepareRelease', () => {
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
       version: stable,
-      socket: { publish: { seaRcVersion: '3.4.0-rc.2' } },
+      socket: { publish: { sea: { version: '3.4.0-rc.2' } } },
     })
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })

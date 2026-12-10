@@ -86,7 +86,7 @@ describe('npm stage approval', () => {
         {
           name: 'socket',
           version: '1.18.1',
-          socket: { publish: { seaRcVersion: stage.version } },
+          socket: { publish: { sea: { version: stage.version } } },
         },
         stage,
       ),

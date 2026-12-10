@@ -50,7 +50,7 @@ function fixture() {
           build: {
             dependencies: { coana: { ...BASE_METADATA, ...overrides } },
           },
-          publish: { seaRcVersion },
+          publish: { sea: { version: seaRcVersion } },
         },
       }),
     )

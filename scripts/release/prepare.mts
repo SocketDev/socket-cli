@@ -95,7 +95,8 @@ export function writePairedPrerelease(raw: string, version: string): string {
   const manifest = JSON.parse(raw) as PackageJsonShape
   const socket = (manifest.socket ??= {})
   const publish = (socket.publish ??= {})
-  publish.seaRcVersion = version
+  const sea = (publish.sea ??= {})
+  sea.version = version
   delete manifest.socketCliPrereleaseVersion
   return formatManifest(raw, manifest)
 }
