@@ -6,7 +6,13 @@ export type ListOptions = {
   npmExecPath?: string | undefined
 }
 
+export type ManifestOverrideField =
+  | 'overrides'
+  | 'pnpm.overrides'
+  | 'resolutions'
+
 export type PackageManager = {
+  manifestField: ManifestOverrideField
   listPackages: (
     env: EnvDetails,
     options?: ListOptions,

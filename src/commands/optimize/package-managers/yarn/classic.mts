@@ -31,6 +31,7 @@ async function lsYarnClassic(
 }
 
 export const yarnClassic: PackageManager = {
+  manifestField: 'resolutions',
   listPackages: lsYarnClassic,
   lockfileIncludes: yarnLockSrcIncludes,
   listingIncludes: matchLsCmdViewHumanStdout,

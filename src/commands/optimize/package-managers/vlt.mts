@@ -40,6 +40,7 @@ export function vltLockSrcIncludes(lockSrc: string, name: string) {
 }
 
 export const vlt: PackageManager = {
+  manifestField: 'overrides',
   listPackages: lsVlt,
   lockfileIncludes: vltLockSrcIncludes,
   listingIncludes: matchQueryCmdStdout,

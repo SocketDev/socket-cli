@@ -19,6 +19,7 @@ export function pnpmLockSrcIncludes(lockSrc: string, name: string) {
 }
 
 export const pnpm: PackageManager = {
+  manifestField: 'pnpm.overrides',
   listPackages: lsPnpm,
   lockfileIncludes: pnpmLockSrcIncludes,
   listingIncludes: matchQueryCmdStdout,

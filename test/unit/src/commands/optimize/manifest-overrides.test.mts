@@ -1,3 +1,4 @@
+import { resolvePackageManager } from '../../../../../src/commands/optimize/package-managers/resolve.mts'
 import { renderPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -8,7 +9,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parseAllDocuments } from 'yaml'
 
 import { readPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
-import { updateManifest } from '../../../../../src/commands/optimize/update-manifest-by-agent.mts'
+import {
+  readManifestOverrides,
+  writeManifestOverrides,
+} from '../../../../../src/commands/optimize/manifest-overrides.mts'
 import {
   BUN,
   NPM,
@@ -61,9 +65,19 @@ describe('optimizer manifest persistence', () => {
     'saves $agent overrides in order without changing unrelated fields',
     async ({ agent, field, value }) => {
       const { editable, filename } = await manifestFixture(manifest)
-      updateManifest(agent, editable, overrides)
+      writeManifestOverrides(
+        editable,
+        resolvePackageManager(agent).manifestField,
+        overrides,
+      )
       expect(await editable.save()).toBe(true)
       const saved = await readPackageJson(filename)
+      expect(
+        readManifestOverrides(
+          saved,
+          resolvePackageManager(agent).manifestField,
+        ),
+      ).toEqual(overrides)
       expect(saved).toEqual({ ...manifest, [field]: value })
       expect(Object.keys(saved)).toEqual([
         'name',
@@ -92,7 +106,11 @@ describe('optimizer manifest persistence', () => {
         ...manifest,
         ...initial,
       })
-      updateManifest(agent, editable, {})
+      writeManifestOverrides(
+        editable,
+        resolvePackageManager(agent).manifestField,
+        {},
+      )
       await editable.save()
       expect(await readPackageJson(filename)).toEqual({
         ...manifest,
@@ -108,7 +126,11 @@ describe('optimizer manifest persistence', () => {
     'inserts overrides in a dependency-free manifest $name',
     async original => {
       const { editable, filename } = await manifestFixture(original)
-      updateManifest(NPM, editable, overrides)
+      writeManifestOverrides(
+        editable,
+        resolvePackageManager(NPM).manifestField,
+        overrides,
+      )
       await editable.save()
       const saved = await readPackageJson(filename)
       expect(saved).toEqual({ ...original, overrides })
@@ -119,13 +141,37 @@ describe('optimizer manifest persistence', () => {
     },
   )
 
+  it('reads legacy pnpm overrides when a pnpm 10 project also has workspace settings', async () => {
+    const { directory, editable } = await manifestFixture({
+      ...manifest,
+      pnpm: { overrides },
+    })
+    await writeFile(
+      path.join(directory, PNPM_WORKSPACE_YAML),
+      'overrides:\n  custom: 1.0.0\n',
+    )
+    expect(
+      readManifestOverrides(
+        editable.content,
+        resolvePackageManager(PNPM).manifestField,
+      ),
+    ).toEqual(overrides)
+    expect((await readPnpmWorkspaceOverrides(directory)).overrides).toEqual({
+      custom: '1.0.0',
+    })
+  })
+
   it('preserves existing pnpm settings when saving overrides', async () => {
     const original = {
       ...manifest,
       pnpm: { onlyBuiltDependencies: ['fixture-build-tool'] },
     }
     const { editable, filename } = await manifestFixture(original)
-    updateManifest(PNPM, editable, overrides)
+    writeManifestOverrides(
+      editable,
+      resolvePackageManager(PNPM).manifestField,
+      overrides,
+    )
     expect(await editable.save()).toBe(true)
     const saved = await readPackageJson(filename)
     expect(saved).toEqual({

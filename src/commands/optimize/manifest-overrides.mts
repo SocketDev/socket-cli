@@ -1,18 +1,20 @@
-import {
-  BUN,
-  NPM,
-  OVERRIDES,
-  PNPM,
-  RESOLUTIONS,
-  VLT,
-  YARN_BERRY,
-  YARN_CLASSIC,
-} from '../../constants.mts'
-import { hasKeys, isObject } from '../../utils/objects.mts'
+import { OVERRIDES, PNPM, RESOLUTIONS } from '../../constants.mts'
+import { hasKeys, isObject, isRecord } from '../../utils/objects.mts'
 
+import type { ManifestOverrideField } from './package-managers/types.mts'
 import type { Overrides } from './types.mts'
-import type { Agent } from '../../utils/package-environment.mts'
-import type { EditablePackageJson } from '../../utils/packages.mts'
+import type { EditablePackageJson, PackageJson } from '../../utils/packages.mts'
+
+export function readManifestOverrides(
+  pkg: PackageJson,
+  field: ManifestOverrideField,
+): Overrides {
+  if (field === 'pnpm.overrides') {
+    const settings = pkg[PNPM]
+    return (isRecord(settings) ? (settings[OVERRIDES] ?? {}) : {}) as Overrides
+  }
+  return (pkg[field] ?? {}) as Overrides
+}
 
 const depFields = [
   'dependencies',
@@ -47,11 +49,12 @@ function getHighestEntryIndex(
   return getEntryIndexes(entries, keys).at(-1) ?? -1
 }
 
-function updatePkgJsonField(
+export function writeManifestOverrides(
   editablePkgJson: EditablePackageJson,
-  field: string,
-  value: any,
+  manifestField: ManifestOverrideField,
+  value: Overrides,
 ) {
+  const field = manifestField === 'pnpm.overrides' ? PNPM : manifestField
   const oldValue = editablePkgJson.content[field]
   if (oldValue) {
     // The field already exists so we simply update the field value.
@@ -137,53 +140,4 @@ function updatePkgJsonField(
   editablePkgJson.fromJSON(
     `${JSON.stringify(Object.fromEntries(entries), null, 2)}\n`,
   )
-}
-
-export function updateOverridesField(
-  editablePkgJson: EditablePackageJson,
-  overrides: Overrides,
-) {
-  updatePkgJsonField(editablePkgJson, OVERRIDES, overrides)
-}
-
-export function updateResolutionsField(
-  editablePkgJson: EditablePackageJson,
-  overrides: Overrides,
-) {
-  updatePkgJsonField(editablePkgJson, RESOLUTIONS, overrides)
-}
-
-export function updatePnpmField(
-  editablePkgJson: EditablePackageJson,
-  overrides: Overrides,
-) {
-  updatePkgJsonField(editablePkgJson, PNPM, overrides)
-}
-
-export function updateManifest(
-  agent: Agent,
-  editablePkgJson: EditablePackageJson,
-  overrides: Overrides,
-): void {
-  switch (agent) {
-    case BUN:
-      updateResolutionsField(editablePkgJson, overrides)
-      return
-    case PNPM:
-      updatePnpmField(editablePkgJson, overrides)
-      return
-    case VLT:
-      updateOverridesField(editablePkgJson, overrides)
-      return
-    case YARN_BERRY:
-      updateResolutionsField(editablePkgJson, overrides)
-      return
-    case YARN_CLASSIC:
-      updateResolutionsField(editablePkgJson, overrides)
-      return
-    case NPM:
-    default:
-      updateOverridesField(editablePkgJson, overrides)
-      return
-  }
 }

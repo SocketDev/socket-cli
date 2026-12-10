@@ -48,6 +48,7 @@ export function bunLockSrcIncludes(
 }
 
 export const bun: PackageManager = {
+  manifestField: 'resolutions',
   listPackages: lsBun,
   lockfileIncludes: bunLockSrcIncludes,
   listingIncludes: matchLsCmdViewHumanStdout,

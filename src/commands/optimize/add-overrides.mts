@@ -10,13 +10,13 @@ import path from 'node:path'
 import semver from 'semver'
 
 import { getDependencyEntries } from './get-dependency-entries.mts'
-import {
-  getOverridesData,
-  getOverridesDataNpm,
-  getOverridesDataYarnClassic,
-} from './get-overrides-by-agent.mts'
 import { CMD_NAME } from './shared.mts'
-import { updateManifest } from './update-manifest-by-agent.mts'
+import {
+  readManifestOverrides,
+  writeManifestOverrides,
+} from './manifest-overrides.mts'
+import { npm } from './package-managers/npm.mts'
+import { yarnClassic } from './package-managers/yarn/classic.mts'
 import {
   NPM,
   PACKAGE_JSON,
@@ -34,7 +34,8 @@ import { getMajor } from '../../utils/semver.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { Spinner } from '../../utils/spinner.mts'
 
-import type { GetOverridesResult } from './get-overrides-by-agent.mts'
+import type { PackageManager } from './package-managers/types.mts'
+import type { Overrides } from './types.mts'
 import type {
   OptimizationChange,
   OptimizationFile,
@@ -186,7 +187,18 @@ export async function addOverrides(
     spinner?.start()
   }
 
-  const overridesDataObjects = [] as GetOverridesResult[]
+  const overrideTargets: Array<{
+    manager: PackageManager
+    workspaceFile?: string
+    overrides: Overrides
+  }> = []
+  const manifestTarget = (manager: PackageManager) => ({
+    manager,
+    overrides: readManifestOverrides(
+      pkgEnvDetails.editablePkgJson.content,
+      manager.manifestField,
+    ),
+  })
   // pnpm 11 moved its settings out of the package.json pnpm field.
   const pnpmWorkspaceOverrides = pnpmHasLockfileList
     ? await readPnpmWorkspaceOverrides(rootPath, {
@@ -199,16 +211,14 @@ export async function addOverrides(
       .map(entry => [entry.selector, entry.value]),
   )
   if (!isWorkspace && !pkgEnvDetails.editablePkgJson.content['private']) {
-    overridesDataObjects.push(
-      getOverridesDataNpm(pkgEnvDetails),
-      getOverridesDataYarnClassic(pkgEnvDetails),
-    )
+    overrideTargets.push(manifestTarget(npm), manifestTarget(yarnClassic))
   } else if (!pnpmWorkspaceOverrides) {
-    overridesDataObjects.push(getOverridesData(pkgEnvDetails))
+    overrideTargets.push(manifestTarget(packageManager))
   }
   if (pnpmWorkspaceOverrides) {
-    overridesDataObjects.push({
-      type: PNPM,
+    overrideTargets.push({
+      manager: packageManager,
+      workspaceFile: pnpmWorkspaceOverrides.filename,
       overrides: pnpmWorkspaceOverrides.overrides,
     })
   }
@@ -240,7 +250,7 @@ export async function addOverrides(
   // Preserve version-specific overrides. A new unqualified override for the
   // same package can change the result for the other versions in the tree.
   const qualifiedOverrideNames = new Set<string>()
-  for (const { overrides } of overridesDataObjects) {
+  for (const { overrides } of overrideTargets) {
     for (const selector of Object.keys(overrides)) {
       const name = safeNpa(selector)?.name
       if (name && name !== selector) {
@@ -266,7 +276,7 @@ export async function addOverrides(
           hasOwn(pnpmWorkspaceOverrides.originalOverrides, origPkgName) &&
           owned.get(origPkgName) !==
             pnpmWorkspaceOverrides.originalOverrides[origPkgName]) ||
-        overridesDataObjects.some(({ overrides }) => {
+        overrideTargets.some(({ overrides }) => {
           if (!hasOwn(overrides, origPkgName)) {
             return false
           }
@@ -353,13 +363,13 @@ export async function addOverrides(
       const requireGraph = pnpmHasLockfileList || devOnly
       // Chunk package names to process them in parallel 3 at a time.
       await pEach(
-        overridesDataObjects,
-        async ({ overrides, type }) => {
+        overrideTargets,
+        async ({ manager, overrides, workspaceFile }) => {
           const overrideExists = hasOwn(overrides, origPkgName)
           if (inGraph || (overrideExists && !requireGraph)) {
             const oldSpec = overrideExists ? overrides[origPkgName]! : undefined
             let newSpec = sockOverrideSpec
-            if (type === NPM && origDepAlias) {
+            if (manager === npm && origDepAlias) {
               // With npm one may not set an override for a package that one directly
               // depends on unless both the dependency and the override itself share
               // the exact same spec. To make this limitation easier to deal with,
@@ -400,17 +410,11 @@ export async function addOverrides(
               }
             }
             if (newSpec !== oldSpec) {
-              const yaml = type === PNPM && pnpmWorkspaceOverrides
               changes.push({
                 path: normalizePath(
-                  path.relative(rootPath, yaml ? yaml.filename : root.filename),
+                  path.relative(rootPath, workspaceFile ?? root.filename),
                 ),
-                field:
-                  type === NPM || yaml
-                    ? 'overrides'
-                    : type === PNPM
-                      ? 'pnpm.overrides'
-                      : 'resolutions',
+                field: workspaceFile ? 'overrides' : manager.manifestField,
                 selector: origPkgName,
                 before: oldSpec,
                 after: newSpec,
@@ -420,7 +424,7 @@ export async function addOverrides(
               overrides[origPkgName] = newSpec
               const addedOrUpdated = overrideExists ? 'updated' : 'added'
               state[addedOrUpdated].add(sockRegPkgName)
-              if (type !== PNPM || !pnpmWorkspaceOverrides) {
+              if (!workspaceFile) {
                 root.changed = true
               }
             }
@@ -441,9 +445,13 @@ export async function addOverrides(
     spinner?.setText(`Adding overrides to ${workspace}...`)
     current.editor.update(Object.fromEntries(current.entries) as PackageJson)
     if (current === root) {
-      for (const { overrides, type } of overridesDataObjects) {
-        if (type !== PNPM || !pnpmWorkspaceOverrides) {
-          updateManifest(type, current.editor, toSortedObject(overrides))
+      for (const { manager, overrides, workspaceFile } of overrideTargets) {
+        if (!workspaceFile) {
+          writeManifestOverrides(
+            current.editor,
+            manager.manifestField,
+            toSortedObject(overrides),
+          )
         }
       }
     }

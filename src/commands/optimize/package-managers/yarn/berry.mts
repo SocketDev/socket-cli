@@ -33,6 +33,7 @@ async function lsYarnBerry(
 }
 
 export const yarnBerry: PackageManager = {
+  manifestField: 'resolutions',
   listPackages: lsYarnBerry,
   lockfileIncludes: yarnLockSrcIncludes,
   listingIncludes: matchLsCmdViewHumanStdout,
