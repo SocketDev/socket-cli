@@ -2,6 +2,9 @@ import { execFile as execFileCallback } from 'node:child_process'
 import { promisify } from 'node:util'
 
 import { COMMIT_LOG_FORMAT, releaseVersionsForLine } from './version.mts'
+import { readSeaRcVersion } from '../../src/sea/manifest.mts'
+
+import type { SeaReleaseManifest } from '../../src/sea/manifest.mts'
 
 const execFile = promisify(execFileCallback)
 
@@ -23,6 +26,13 @@ async function readReleaseGit(
     timeout: 30_000,
   })
   return stdout
+}
+
+function readVersions(manifest: SeaReleaseManifest) {
+  return {
+    version: manifest.version,
+    seaRcVersion: readSeaRcVersion(manifest),
+  }
 }
 
 /**
@@ -47,7 +57,7 @@ async function findSquashLandedReleases(
       '--first-parent',
       '--format=%H',
       '-G',
-      '"(version|socketCliPrereleaseVersion)":',
+      '"(version|seaRcVersion|socketCliPrereleaseVersion)":',
       'HEAD',
       '--',
       'package.json',
@@ -55,15 +65,14 @@ async function findSquashLandedReleases(
   )
     .split('\n')
     .filter(Boolean)
-  const versionFields = ['version', 'socketCliPrereleaseVersion'] as const
-  type ReleaseManifest = Partial<Record<(typeof versionFields)[number], string>>
+  const versionFields = ['version', 'seaRcVersion'] as const
   for (const sha of shas) {
     // eslint-disable-next-line no-await-in-loop
     const manifest = await readReleaseGit(cwd, ['show', `${sha}:package.json`])
-    const current = JSON.parse(manifest) as ReleaseManifest
+    const current = readVersions(JSON.parse(manifest) as SeaReleaseManifest)
     const candidates = versionFields.flatMap(field => {
       const version = current[field]
-      const tag = version ? wanted.get(version) : undefined
+      const tag = typeof version === 'string' ? wanted.get(version) : undefined
       return tag && !landed.has(tag) ? [{ field, tag }] : []
     })
     if (!candidates.length) {
@@ -76,7 +85,9 @@ async function findSquashLandedReleases(
       'show',
       `${sha}^:package.json`,
     ]).catch(() => '{}')
-    const parent = JSON.parse(parentManifest) as ReleaseManifest
+    const parent = readVersions(
+      JSON.parse(parentManifest) as SeaReleaseManifest,
+    )
     for (const { field, tag } of candidates) {
       if (parent[field] !== current[field]) {
         landed.set(tag, sha)

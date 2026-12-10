@@ -6,12 +6,15 @@ import { parseArgs } from 'node:util'
 import { waitForNpmVersion } from './availability.mts'
 import { releasePackagesForVersion } from './packages.mts'
 import { npmDistTagForRelease } from './validate-npm-policy.mts'
+import { readSeaRcVersion } from '../../src/sea/manifest.mts'
 import {
   type ReleasePolicy,
   readReleasePolicy,
 } from '../../src/sea/version.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
+
+import type { SeaReleaseManifest } from '../../src/sea/manifest.mts'
 
 const STAGE_ID =
   /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/iu
@@ -106,17 +109,13 @@ function validateStage(
 }
 
 export function verifyTaggedReleaseManifest(
-  manifest: {
-    name?: string
-    version?: string
-    socketCliPrereleaseVersion?: string
-  },
+  manifest: SeaReleaseManifest & { name?: string },
   stage: { name: string; version: string },
 ): void {
   const versionMatches =
     manifest.version === stage.version ||
     (stage.version.includes('-') &&
-      manifest.socketCliPrereleaseVersion === stage.version)
+      readSeaRcVersion(manifest) === stage.version)
   if (manifest.name !== 'socket' || !versionMatches) {
     throw new Error(
       `Tag v${stage.version} does not contain ${stage.name}@${stage.version}.`,

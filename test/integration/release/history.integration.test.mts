@@ -53,14 +53,22 @@ function createReleaseRepository() {
     subject: string,
     version: string,
     parent?: string,
-    socketCliPrereleaseVersion?: string,
+    seaRcVersion?: string,
+    legacyManifest = false,
   ): string {
     const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], {
       cwd,
       encoding: 'utf8',
       input:
         JSON.stringify(
-          { name: 'fixture', version, socketCliPrereleaseVersion },
+          {
+            name: 'fixture',
+            version,
+            ...(seaRcVersion &&
+              (legacyManifest
+                ? { socketCliPrereleaseVersion: seaRcVersion }
+                : { socket: { publish: { seaRcVersion } } })),
+          },
           null,
           2,
         ) + '\n',
@@ -247,6 +255,24 @@ describe('release history and version reservations', () => {
         tagVersions: history.tagVersions,
       }),
     ).toMatchObject({ level: 'minor', version: '1.19.0' })
+  })
+
+  it('keeps the release anchor when a commit moves the SEA RC field', async () => {
+    const { commitManifest, cwd, git } = createReleaseRepository()
+    const rc = '2.1.0-rc.0'
+    const base = commitManifest('initial commit', '1.18.0')
+    const tagged = commitManifest('prepare RC', '1.18.0', base, rc, true)
+    const landed = commitManifest('prepare RC (#123)', '1.18.0', base, rc, true)
+    const migrated = commitManifest(
+      'move the SEA RC field',
+      '1.18.0',
+      landed,
+      rc,
+    )
+    git(['tag', `v${rc}`, tagged])
+    git(['update-ref', 'refs/heads/fixture-release', migrated])
+    const history = await readReleaseHistory(cwd, rc, 2, rc)
+    expect(history.anchorRef).toBe(landed)
   })
 
   it('uses the complete history for an untagged release line', async () => {

@@ -176,7 +176,7 @@ jobs:
               echo "::error::Publish native RCs from v1.x with the native release lane." >&2
               exit 1
             fi
-            native=$(jq -r '.socketCliPrereleaseVersion // empty' package.json)
+            native=$(jq -r '.socket.publish.seaRcVersion // .socketCliPrereleaseVersion // empty' package.json)
             if [[ ! "$native" =~ ^2\.[0-9]+\.[0-9]+-rc\.(0|[1-9][0-9]*)$ ]]; then
               echo "::error::Expected a prepared 2.x RC in package.json." >&2
               exit 1
@@ -203,8 +203,8 @@ jobs:
                 native=$version
               fi
             else
-              paired=$(jq -r '.socketCliPrereleaseVersion // empty' <<< "$manifest")
-              previous_paired=$(jq -r '.socketCliPrereleaseVersion // empty' <<< "$parent")
+              paired=$(jq -r '.socket.publish.seaRcVersion // .socketCliPrereleaseVersion // empty' <<< "$manifest")
+              previous_paired=$(jq -r '.socket.publish.seaRcVersion // .socketCliPrereleaseVersion // empty' <<< "$parent")
               if [[ "$paired" != "$previous_paired" && "$paired" =~ $native_pattern ]]; then
                 native=$paired
               fi
@@ -369,7 +369,7 @@ jobs:
           node scripts/release/pin-readme-assets.mts
 
           mkdir -p "$RUNNER_TEMP/dist"
-          jq 'del(.socketCliPrereleaseVersion)' package.json > "$RUNNER_TEMP/stable-package.json"
+          jq 'del(.socket.publish, .socketCliPrereleaseVersion)' package.json > "$RUNNER_TEMP/stable-package.json"
           mv "$RUNNER_TEMP/stable-package.json" package.json
           pack() {
             local package=$1

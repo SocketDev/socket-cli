@@ -20,7 +20,7 @@ proposed versions and the stable changelog, when selected. Set `dry-run=false`
 when the user asks to create the release preparation PR.
 
 Keep changelog entries for stable releases. An RC-only preparation updates
-`socketCliPrereleaseVersion` in `package.json` and leaves `CHANGELOG.md`
+`socket.publish.seaRcVersion` in `package.json` and leaves `CHANGELOG.md`
 untouched. A paired preparation adds a changelog section for the stable
 version only. GitHub finalizes native RCs with a version tag and no release
 notes.

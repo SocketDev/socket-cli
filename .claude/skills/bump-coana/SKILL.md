@@ -12,9 +12,9 @@ For a new release, check for the Socket CLI PR created by Coana's `Publish CLI` 
 Take the exact Coana version as `$ARGUMENTS` in `X.Y.Z` form; ask if it is
 missing. Read [the pin and snapshot notes](references/pin-and-snapshots.md).
 
-1. Read the current version from `src/vendor/coana-release.generated.json`
+1. Read the current version from `package.json` at `socket.build.dependencies.coana.version`
    as `$CURRENT_VERSION`. Copy the release's cache script to
-   `src/vendor/coana-cache.generated.mjs`. Update the generated JSON using the
+   `src/vendor/coana-cache.generated.mjs`. Update `socket.build.dependencies.coana` using the
    release manifest's version, launcher SHA-256, and launcher size. Record the
    SHA-256 of the copied cache script in `cacheSha256`. Use a
    `coana-<version>` branch.

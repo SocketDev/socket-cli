@@ -843,6 +843,7 @@
 !/src/sea/runtime.mts
 !/src/sea/download-bytes.mts
 !/src/sea/vfs-digest.mts
+!/src/sea/manifest.mts
 !/src/sea/version.mts
 !/src/shadow/common.mts
 !/src/shadow/npm-base.mts
@@ -1005,7 +1006,6 @@
 !/src/utils/yarn-paths.mts
 !/src/utils/yarn-version.mts
 !/src/vendor/coana-cache.generated.mjs
-!/src/vendor/coana-release.generated.json
 !/src/yarn-cli.mts
 !/taze.config.mts
 !/translations.json

@@ -25,6 +25,7 @@ import {
   requireReleaseLane,
   resolveReleaseEnv,
 } from './release-branch.mts'
+import { readSeaRcVersion } from '../../src/sea/manifest.mts'
 import {
   nativeReleaseVersionChanged,
   readReleasePolicy,
@@ -33,6 +34,7 @@ import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 
 import type { ReleaseLane } from './release-branch.mts'
+import type { SeaReleaseManifest } from '../../src/sea/manifest.mts'
 import type { ScriptMeta } from '../lib/run-main.mts'
 
 const execFile = promisify(execFileCallback)
@@ -102,11 +104,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     .filter(Boolean)
   const manifest = JSON.parse(
     readFileSync(path.join(rootPath, 'package.json'), 'utf8'),
-  ) as { version?: string; socketCliPrereleaseVersion?: string }
-  if (
-    manifest.version !== version &&
-    manifest.socketCliPrereleaseVersion !== version
-  ) {
+  ) as SeaReleaseManifest
+  if (manifest.version !== version && readSeaRcVersion(manifest) !== version) {
     throw new Error(
       `[open-release-pr] package.json does not record ${version}.\n` +
         '  Fix: re-dispatch with mode release-pr so the patch and the version output agree.',
@@ -119,7 +118,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     (pairedVersion &&
       (lane !== 'paired' ||
         manifest.version !== version ||
-        manifest.socketCliPrereleaseVersion !== pairedVersion))
+        readSeaRcVersion(manifest) !== pairedVersion))
   ) {
     throw new Error(
       '[open-release-pr] the paired version output must match the prepared manifest.',

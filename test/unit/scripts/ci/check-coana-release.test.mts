@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { checkCoanaRelease } from '../../../../scripts/ci/check-coana-release.mts'
 import { SNAPSHOT_DEPENDENCIES } from '../../../../scripts/refresh/snapshots/dependencies.mts'
 
-const METADATA = 'src/vendor/coana-release.generated.json'
+const METADATA = 'package.json'
 const CACHE = 'src/vendor/coana-cache.generated.mjs'
 const SNAPSHOTS = SNAPSHOT_DEPENDENCIES.coana.snapshots
 const OLD_VERSION = '15.9.9'
@@ -38,8 +38,22 @@ function fixture() {
     mkdirSync(path.dirname(file), { recursive: true })
     writeFileSync(file, contents)
   }
-  function writeMetadata(overrides: Record<string, unknown> = {}) {
-    write(METADATA, JSON.stringify({ ...BASE_METADATA, ...overrides }))
+  function writeMetadata(
+    overrides: Record<string, unknown> = {},
+    seaRcVersion = '2.1.1-rc.2',
+  ) {
+    write(
+      METADATA,
+      JSON.stringify({
+        version: '1.23.0',
+        socket: {
+          build: {
+            dependencies: { coana: { ...BASE_METADATA, ...overrides } },
+          },
+          publish: { seaRcVersion },
+        },
+      }),
+    )
   }
   function git(...args: string[]) {
     execFileSync('git', args, { cwd: root, stdio: 'pipe' })
@@ -163,6 +177,15 @@ describe('Coana release input guard', () => {
       ).rejects.toThrow(`must upgrade Coana from ${OLD_VERSION}`)
     },
   )
+
+  it('rejects a Coana release that also updates the SEA RC', async () => {
+    const { prepareRelease, writeMetadata } = fixture()
+    const release = prepareRelease()
+    writeMetadata({ version: NEW_VERSION }, '2.1.1-rc.3')
+    await expect(checkCoanaRelease(release)).rejects.toThrow(
+      'Only socket.build.dependencies.coana may change',
+    )
+  })
 
   it('rejects an extra path even next to the generated inputs', async () => {
     const { prepareRelease, write } = fixture()

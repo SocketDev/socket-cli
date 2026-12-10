@@ -18,8 +18,8 @@ export interface SnapshotDependency {
 export const SNAPSHOT_DEPENDENCIES = {
   coana: {
     packageName: '@coana-tech/cli',
-    source: 'src/vendor/coana-release.generated.json',
-    versionPath: ['version'],
+    source: 'package.json',
+    versionPath: ['socket', 'build', 'dependencies', 'coana', 'version'],
     snapshots: [
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-fix.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-scan-create.svg`,

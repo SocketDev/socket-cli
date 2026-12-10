@@ -35,6 +35,7 @@ import {
   parseConventionalCommits,
   releaseVersionsForLine,
 } from './version.mts'
+import { readSeaRcVersion } from '../../src/sea/manifest.mts'
 import {
   nativeReleaseVersionChanged,
   readReleasePolicy,
@@ -43,6 +44,7 @@ import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 
 import type { ConventionalCommit } from './version.mts'
+import type { SeaReleaseManifest } from '../../src/sea/manifest.mts'
 import type { ScriptMeta } from '../lib/run-main.mts'
 
 const rootPath = path.join(
@@ -53,13 +55,9 @@ const rootPath = path.join(
 
 const STABLE_RELEASE_MAJOR = 1
 
-const VERSION_FIELD_PATTERN = /("version":\s*")[^"]+(")/
-
-interface PackageJsonShape {
+interface PackageJsonShape extends SeaReleaseManifest {
   name?: string | undefined
   repository?: { url?: string | undefined } | string | undefined
-  version?: string | undefined
-  socketCliPrereleaseVersion?: string | undefined
 }
 
 function log(message: string): void {
@@ -74,43 +72,32 @@ function readPackageJson(root: string): {
   return { parsed: JSON.parse(raw) as PackageJsonShape, raw }
 }
 
-/**
- * Rewrite only the manifest's own top-level `version` field, leaving every other
- * byte — key order, indentation, trailing newline — untouched, so the bump diff
- * is the one line a reviewer expects.
- */
+function formatManifest(raw: string, manifest: PackageJsonShape): string {
+  const indent = /\n([ \t]+)"/u.exec(raw)?.[1]
+  const newline = raw.endsWith('\n') ? '\n' : ''
+  return JSON.stringify(manifest, null, indent) + newline
+}
+
 export function writeManifestVersion(raw: string, version: string): string {
-  // Test for the field before replacing: a manifest already sitting on
-  // `version` rewrites to itself, and comparing output to input cannot tell
-  // that no-op apart from a missing field.
-  if (!VERSION_FIELD_PATTERN.test(raw)) {
+  const manifest = JSON.parse(raw) as PackageJsonShape
+  if (typeof manifest.version !== 'string' || !manifest.version) {
     throw new Error(
       '[prepare] could not rewrite the package.json version field.\n' +
-        '  Where: the root package.json, during release preparation.\n' +
-        '  Saw: no top-level `"version": "…"` line; wanted exactly one to replace.\n' +
-        '  Fix: restore the version field, then re-dispatch.',
+        '  Fix: restore the top-level version field, then re-dispatch.',
     )
   }
-  return raw.replace(
-    VERSION_FIELD_PATTERN,
-    (_m, pre: string, post: string) => `${pre}${version}${post}`,
-  )
+  return manifest.version === version
+    ? raw
+    : formatManifest(raw, { ...manifest, version })
 }
 
 export function writePairedPrerelease(raw: string, version: string): string {
-  const field = `"socketCliPrereleaseVersion": "${version}"`
-  const existing = /"socketCliPrereleaseVersion":\s*"[^"]*"/u
-  if (existing.test(raw)) {
-    return raw.replace(existing, field)
-  }
-  return raw.replace(
-    VERSION_FIELD_PATTERN,
-    (match, _pre, _post, offset: number) => {
-      const prefix = raw.slice(raw.lastIndexOf('\n', offset) + 1, offset)
-      const separator = /^\s+$/u.test(prefix) ? `\n${prefix}` : ''
-      return `${match},${separator}${field}`
-    },
-  )
+  const manifest = JSON.parse(raw) as PackageJsonShape
+  const socket = (manifest.socket ??= {})
+  const publish = (socket.publish ??= {})
+  publish.seaRcVersion = version
+  delete manifest.socketCliPrereleaseVersion
+  return formatManifest(raw, manifest)
 }
 
 function emitOutputs(outputs: Record<string, string>): void {
@@ -299,10 +286,7 @@ async function main(
         ...taggedPrereleases,
       ])
     : undefined
-  if (
-    pairedVersion &&
-    pairedVersion === manifest.parsed.socketCliPrereleaseVersion
-  ) {
+  if (pairedVersion && pairedVersion === readSeaRcVersion(manifest.parsed)) {
     throw new Error(
       `[prepare] Native RC ${pairedVersion} is already prepared. A paired release needs two new versions. ` +
         'Use v1.x to prepare the stable release or v2-rc to publish the prepared RC.',
@@ -346,7 +330,7 @@ async function main(
   if (
     prereleaseTrack &&
     (manifestVersion === derived.version ||
-      manifest.parsed.socketCliPrereleaseVersion === derived.version)
+      readSeaRcVersion(manifest.parsed) === derived.version)
   ) {
     log(`${derived.version} is already prepared. Select it in publish mode.`)
     emitOutputs({ version: derived.version, 'already-prepared': 'true' })

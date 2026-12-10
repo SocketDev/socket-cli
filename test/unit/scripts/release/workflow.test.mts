@@ -168,7 +168,7 @@ describe('v1 release workflow contract', () => {
           path.join(directory, 'package.json'),
           JSON.stringify({
             version: '1.0.0',
-            socketCliPrereleaseVersion: version,
+            socket: { publish: { seaRcVersion: version } },
           }),
         )
         const output = path.join(directory, 'output')

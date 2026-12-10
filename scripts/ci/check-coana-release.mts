@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { isDeepStrictEqual } from 'node:util'
 
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
@@ -12,7 +13,16 @@ import {
   swapVersionInSnapshot,
 } from '../refresh/snapshots/dependencies.mts'
 
-const METADATA = 'src/vendor/coana-release.generated.json'
+const MANIFEST = 'package.json'
+const METADATA = 'package.json socket.build.dependencies.coana'
+
+interface CoanaManifest {
+  socket?: {
+    build?: {
+      dependencies?: { coana?: unknown }
+    }
+  }
+}
 const CACHE = 'src/vendor/coana-cache.generated.mjs'
 const CACHE_HEADER =
   "// Generated from coana-package-manager's packages/coana-cache. Don't edit it here.\n"
@@ -29,14 +39,16 @@ function readRegularFile(root: string, filename: string): Buffer {
   return readFileSync(file)
 }
 
-function parseMetadata(contents: string, filename: string) {
-  let parsed: unknown
+function parseManifest(contents: string, filename: string): CoanaManifest {
   try {
-    parsed = JSON.parse(contents)
+    return JSON.parse(contents) as CoanaManifest
   } catch (cause) {
     throw new Error(`${filename} must contain valid JSON.`, { cause })
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+}
+
+function parseMetadata(parsed: unknown, filename: string) {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error(`${filename} must contain a metadata object.`)
   }
   const { cacheSha256, sha256, size, version } = parsed as Record<
@@ -98,10 +110,12 @@ export async function checkCoanaRelease({
   releaseBranch?: string | undefined
   root: string
 }): Promise<void> {
-  const metadata = parseMetadata(
-    readRegularFile(root, METADATA).toString(),
-    METADATA,
+  const manifest = parseManifest(
+    readRegularFile(root, MANIFEST).toString(),
+    MANIFEST,
   )
+  const dependencies = manifest?.socket?.build?.dependencies
+  const metadata = parseMetadata(dependencies?.coana, METADATA)
   const { cacheSha256, version } = metadata
   const cache = readRegularFile(root, CACHE)
   const cacheHash = createHash('sha256').update(cache).digest('hex')
@@ -132,7 +146,7 @@ export async function checkCoanaRelease({
     `${baseRef}^{commit}`,
   ]).trim()
   const snapshots = SNAPSHOT_DEPENDENCIES.coana.snapshots
-  const allowed = new Set([METADATA, CACHE, CHANGELOG, ...snapshots])
+  const allowed = new Set([MANIFEST, CACHE, CHANGELOG, ...snapshots])
   const tracked = git(root, [
     'diff',
     '--name-only',
@@ -157,12 +171,22 @@ export async function checkCoanaRelease({
     )
   }
 
-  const previous = parseMetadata(
-    readBaseFile(root, base, METADATA),
-    `${base}:${METADATA}`,
+  const baseManifest = parseManifest(
+    readBaseFile(root, base, MANIFEST),
+    `${base}:${MANIFEST}`,
   )
-  if (!changed.has(METADATA) || !isUpgrade(version, previous.version)) {
+  const baseDependencies = baseManifest?.socket?.build?.dependencies
+  const previous = parseMetadata(baseDependencies?.coana, `${base}:${METADATA}`)
+  if (!changed.has(MANIFEST) || !isUpgrade(version, previous.version)) {
     throw new Error(`${METADATA} must upgrade Coana from ${previous.version}.`)
+  }
+
+  delete dependencies?.coana
+  delete baseDependencies?.coana
+  if (!isDeepStrictEqual(manifest, baseManifest)) {
+    throw new Error(
+      `Only socket.build.dependencies.coana may change in ${MANIFEST}.`,
+    )
   }
 
   const { parseArgs } = await import('../release/add-unreleased.mts')

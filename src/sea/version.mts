@@ -2,6 +2,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { readSeaRcVersion } from './manifest.mts'
+
+import type { SeaReleaseManifest } from './manifest.mts'
+
 export type ReleasePolicy =
   | { mode: 'stable-from-hint'; distTag: string }
   | {
@@ -113,11 +117,8 @@ export function seaVersionForManifestVersion(
 
 /** Release preparation and the App writer must agree on which binary changed. */
 export function nativeReleaseVersionChanged(
-  before: {
-    version?: string | undefined
-    socketCliPrereleaseVersion?: unknown
-  },
-  after: { version?: string | undefined; socketCliPrereleaseVersion?: unknown },
+  before: SeaReleaseManifest,
+  after: SeaReleaseManifest,
   policy: ReleasePolicy,
 ): boolean {
   if (policy.mode !== 'prerelease-only') {
@@ -130,13 +131,9 @@ export function nativeReleaseVersionChanged(
     seaVersionForManifestVersion(
       before.version,
       policy,
-      before.socketCliPrereleaseVersion,
+      readSeaRcVersion(before),
     ) !==
-    seaVersionForManifestVersion(
-      after.version,
-      policy,
-      after.socketCliPrereleaseVersion,
-    )
+    seaVersionForManifestVersion(after.version, policy, readSeaRcVersion(after))
   )
 }
 
@@ -182,7 +179,7 @@ export const SEA_RELEASE_POLICY = readSeaReleaseConfig()
 
 const manifest = JSON.parse(
   readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
-) as { version?: unknown; socketCliPrereleaseVersion?: unknown }
+) as SeaReleaseManifest
 
 if (typeof manifest.version !== 'string') {
   throw new Error('Root package.json must define a version for SEA builds.')
@@ -192,5 +189,5 @@ if (typeof manifest.version !== 'string') {
 export const SEA_VERSION = seaVersionForManifestVersion(
   manifest.version,
   SEA_RELEASE_POLICY,
-  manifest.socketCliPrereleaseVersion,
+  readSeaRcVersion(manifest),
 )
