@@ -2,10 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { isDeepStrictEqual, parseArgs } from 'node:util'
+import { isDeepStrictEqual } from 'node:util'
 
 import {
-  CACHE,
   MANIFEST,
   METADATA,
   deriveReleaseFiles,
@@ -22,15 +21,11 @@ import { runMain } from '../lib/run-main.mts'
 import type { Buffer } from 'node:buffer'
 
 export async function bumpCoanaRelease({
-  cache,
   release,
   root,
-  version,
 }: {
-  cache: Buffer
   release: string
   root: string
-  version: string
 }): Promise<{ previousVersion: string; updated: boolean }> {
   const status = execFileSync(
     'git',
@@ -53,15 +48,13 @@ export async function bumpCoanaRelease({
   )
   const dependencies = manifest?.socket?.build?.dependencies
   const previous = parseMetadata(dependencies?.coana, METADATA)
-  const pin = parseReleasePin(release, version, cache)
+  const pin = parseReleasePin(release)
+  const { version } = pin
   const previousVersion = previous.version
   if (previousVersion === version) {
-    if (
-      !isDeepStrictEqual(pin, previous) ||
-      !readRegularFile(root, CACHE).equals(cache)
-    ) {
+    if (!isDeepStrictEqual(pin, previous)) {
       throw new Error(
-        `Coana ${version} is already pinned, but its pin or cache differs from the release artifacts.`,
+        `Coana ${version} is already pinned, but its pin differs from the release manifest.`,
       )
     }
     return { previousVersion, updated: false }
@@ -70,16 +63,13 @@ export async function bumpCoanaRelease({
     throw new Error(`Coana ${version} must be newer than ${previousVersion}.`)
   }
 
-  const files = new Map<string, string | Buffer>(
-    await deriveReleaseFiles(
-      filename => readRegularFile(root, filename).toString(),
-      previousVersion,
-      version,
-    ),
+  const files = await deriveReleaseFiles(
+    filename => readRegularFile(root, filename).toString(),
+    previousVersion,
+    version,
   )
   dependencies!.coana = pin
   files.set(MANIFEST, JSON.stringify(manifest, null, 2) + '\n')
-  files.set(CACHE, cache)
 
   const originals = new Map<string, Buffer>()
   for (const filename of files.keys()) {
@@ -107,27 +97,13 @@ export async function bumpCoanaRelease({
 }
 
 async function main() {
-  const { values } = parseArgs({
-    options: {
-      'cache-script': { type: 'string' },
-      'release-manifest': { type: 'string' },
-      version: { type: 'string' },
-    },
-  })
-  if (
-    !values['cache-script'] ||
-    !values['release-manifest'] ||
-    !values.version
-  ) {
-    throw new Error(
-      'Pass --version, --release-manifest and --cache-script from the same Coana release.',
-    )
+  const [manifest, ...extra] = process.argv.slice(2)
+  if (!manifest || extra.length) {
+    throw new Error('Pass the path to the Coana release manifest.json.')
   }
   const result = await bumpCoanaRelease({
-    cache: readFileSync(values['cache-script']),
-    release: readFileSync(values['release-manifest'], 'utf8'),
+    release: readFileSync(manifest, 'utf8'),
     root: process.cwd(),
-    version: values.version,
   })
   process.stdout.write(JSON.stringify(result) + '\n')
 }
@@ -135,7 +111,7 @@ async function main() {
 if (isMainModule(import.meta.url)) {
   runMain(main, {
     describe:
-      'Prepares and checks a Socket CLI bump from Coana release artifacts.',
-    help: 'Usage: pnpm run bump:coana --version X.Y.Z --release-manifest <manifest.json> --cache-script <coana-cache.mjs>',
+      'Prepares and checks a Socket CLI bump from a Coana release manifest.',
+    help: 'Usage: pnpm run bump:coana <manifest.json>',
   })
 }

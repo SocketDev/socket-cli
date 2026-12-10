@@ -1,6 +1,4 @@
-import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,18 +16,15 @@ import { bumpCoanaRelease } from '../../../../scripts/release/bump-coana.mts'
 import { SNAPSHOTS } from '../../../../scripts/release/coana-inputs.mts'
 
 const METADATA = 'package.json'
-const CACHE = 'src/vendor/coana-cache.generated.mjs'
+const CACHE = 'src/utils/coana/cache-cli.mjs'
 const OLD_VERSION = '15.9.9'
 const NEW_VERSION = '15.10.0'
 const CHANGELOG = '# Changelog\n\n## [Unreleased]\n\n### Changed\n\n'
-const CACHE_BYTES =
-  "// Generated from coana-package-manager's packages/coana-cache. Don't edit it here.\n" +
-  'export {}\n'
+const CACHE_BYTES = 'export {}\n'
 const BASE_METADATA = {
   version: OLD_VERSION,
   sha256: 'a'.repeat(64),
   size: 10_000,
-  cacheSha256: createHash('sha256').update(CACHE_BYTES).digest('hex'),
 }
 const directories: string[] = []
 
@@ -127,34 +122,12 @@ describe('Coana release input guard', () => {
     [{ size: 0 }, 'size'],
     [{ size: 12.5 }, 'size'],
     [{ size: Number.MAX_SAFE_INTEGER + 1 }, 'size'],
-    [{ cacheSha256: undefined }, 'cacheSha256'],
     [{ legacy: true }, 'unexpected metadata fields'],
   ])('rejects malformed metadata %j', async (overrides, field) => {
     const { root, write, writeMetadata } = fixture()
     write(CACHE, CACHE_BYTES)
     writeMetadata(overrides)
     await expect(checkCoanaRelease({ root })).rejects.toThrow(field)
-  })
-
-  it('checks the cache digest on an ordinary checkout', async () => {
-    const { root, write, writeMetadata } = fixture()
-    writeMetadata()
-    write(CACHE, `${CACHE_BYTES}\n`)
-    await expect(checkCoanaRelease({ root })).rejects.toThrow(
-      'does not match cacheSha256',
-    )
-  })
-
-  it('requires the generated cache header even when the digest matches', async () => {
-    const { root, write, writeMetadata } = fixture()
-    const cache = 'export {}\n'
-    write(CACHE, cache)
-    writeMetadata({
-      cacheSha256: createHash('sha256').update(cache).digest('hex'),
-    })
-    await expect(checkCoanaRelease({ root })).rejects.toThrow(
-      'missing the generated cache header',
-    )
   })
 
   it('allows unrelated working tree changes on an ordinary branch', async () => {
@@ -201,12 +174,11 @@ describe('Coana release input guard', () => {
     )
   })
 
-  it('rejects an extra path even next to the generated inputs', async () => {
+  it('rejects changes to the Socket CLI cache helper', async () => {
     const { prepareRelease, write } = fixture()
     const release = prepareRelease()
-    const extraPath = 'src/vendor/coana-old.generated.mjs'
-    write(extraPath, CACHE_BYTES)
-    await expect(checkCoanaRelease(release)).rejects.toThrow(extraPath)
+    write(CACHE, '// Modified cache helper\n')
+    await expect(checkCoanaRelease(release)).rejects.toThrow(CACHE)
   })
 
   it('rejects extra changelog edits', async () => {
@@ -244,8 +216,8 @@ describe('Coana release input guard', () => {
   })
 })
 
-function releaseManifest(version: string) {
-  const { sha256, size } = BASE_METADATA
+function releaseManifest(version: string, sha256 = BASE_METADATA.sha256) {
+  const { size } = BASE_METADATA
   return JSON.stringify({
     schemaVersion: 1,
     version,
@@ -254,16 +226,13 @@ function releaseManifest(version: string) {
 }
 
 describe('preparing a Coana bump', () => {
-  it('updates and verifies the pin, cache, changelog and help snapshots', async () => {
+  it('updates the pin and leaves the cache helper unchanged', async () => {
     const { commitBase, root } = fixture()
     commitBase()
-    const cache = Buffer.from(CACHE_BYTES + '// New build\n')
     await expect(
       bumpCoanaRelease({
-        cache,
         release: releaseManifest(NEW_VERSION),
         root,
-        version: NEW_VERSION,
       }),
     ).resolves.toEqual({ previousVersion: OLD_VERSION, updated: true })
     const manifest = JSON.parse(readFileSync(path.join(root, METADATA), 'utf8'))
@@ -273,34 +242,30 @@ describe('preparing a Coana bump', () => {
     })
     expect(manifest.socket.build.dependencies.coana).toMatchObject({
       version: NEW_VERSION,
-      cacheSha256: createHash('sha256').update(cache).digest('hex'),
     })
-    expect(readFileSync(path.join(root, CACHE))).toEqual(cache)
+    expect(readFileSync(path.join(root, CACHE), 'utf8')).toBe(CACHE_BYTES)
     expect(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')).toContain(
       note(NEW_VERSION),
     )
   })
 
-  it('returns a no-op for the matching release and rejects a different cache', async () => {
+  it('returns a no-op for the matching release and rejects a different launcher digest', async () => {
     const { commitBase, root } = fixture()
     commitBase()
     const pinned = {
       release: releaseManifest(OLD_VERSION),
       root,
-      version: OLD_VERSION,
     }
-    await expect(
-      bumpCoanaRelease({ ...pinned, cache: Buffer.from(CACHE_BYTES) }),
-    ).resolves.toEqual({
+    await expect(bumpCoanaRelease(pinned)).resolves.toEqual({
       previousVersion: OLD_VERSION,
       updated: false,
     })
     await expect(
       bumpCoanaRelease({
         ...pinned,
-        cache: Buffer.from(CACHE_BYTES + '// Different build\n'),
+        release: releaseManifest(OLD_VERSION, 'b'.repeat(64)),
       }),
-    ).rejects.toThrow('differs from the release artifacts')
+    ).rejects.toThrow('differs from the release manifest')
   })
 
   it('leaves the checkout clean if the base snapshot has an incompatible row', async () => {
@@ -308,10 +273,8 @@ describe('preparing a Coana bump', () => {
     commitBase(`<text>${OLD_VERSION}</text>\n`)
     await expect(
       bumpCoanaRelease({
-        cache: Buffer.from(CACHE_BYTES),
         release: releaseManifest(NEW_VERSION),
         root,
-        version: NEW_VERSION,
       }),
     ).rejects.toThrow('Fix the base help snapshot')
     const status = execFileSync('git', ['status', '--porcelain'], {
@@ -327,10 +290,8 @@ describe('preparing a Coana bump', () => {
     write('CHANGELOG.md', 'User changes\n')
     await expect(
       bumpCoanaRelease({
-        cache: Buffer.from(CACHE_BYTES),
         release: releaseManifest(NEW_VERSION),
         root,
-        version: NEW_VERSION,
       }),
     ).rejects.toThrow('clean checkout')
     expect(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')).toBe(

@@ -1,15 +1,21 @@
-# Coana pin and snapshot paths
+# Manual Coana release bump
 
-- `package.json` stores the Coana version, launcher checksum and size, and
-  cache checksum under `socket.build.dependencies.coana`.
-- Socket CLI vendors the executable cache helper at
-  `src/vendor/coana-cache.generated.mjs` and ships it as `dist/coana-cache.mjs`.
-- `pnpm run check:coana-release` verifies the pin and cache hash. On a
-  `coana-<version>` PR, it also checks the branch version, changed files,
-  changelog entry, and native help snapshots against the base revision.
-- The native CLI snapshots that print this version are listed under `coana` in
-  `scripts/refresh/snapshots/dependencies.mts`. The checked-in files are the fix,
-  scan-create, and scan-reach help snapshots.
-- The [bump command](../SKILL.md) swaps the version in place to preserve the
-  terminal row width.
-- Coana runs from its Socket API download. SEA does not bundle it.
+1. Get `manifest.json` from the matching Coana release. Save it outside the
+   Socket CLI checkout.
+2. Start a clean `coana-<version>` branch from the latest `origin/v1.x`.
+   Run `pnpm install --frozen-lockfile`, then pass the manifest to the command:
+
+   ```sh
+   pnpm run bump:coana "$ARTIFACTS/manifest.json"
+   ```
+
+3. Review the diff. Create one signed commit and open a PR against `v1.x`.
+   If the command reports `updated: false`, the pin already matches the release.
+
+The command checks the version, archive checksum, and size. It writes them to
+`package.json` under `socket.build.dependencies.coana`. It also refreshes the
+unreleased changelog and the fix, scan-create, and scan-reach help snapshots.
+
+If a help snapshot cannot fit the new version, fix the layout or refresh the
+snapshots on `v1.x` with the current pin in a separate PR. Rebase the bump and
+rerun the command after the fix lands.

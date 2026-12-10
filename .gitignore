@@ -1009,7 +1009,6 @@
 !/src/utils/words.mts
 !/src/utils/yarn-paths.mts
 !/src/utils/yarn-version.mts
-!/src/vendor/coana-cache.generated.mjs
 !/src/yarn-cli.mts
 !/taze.config.mts
 !/translations.json

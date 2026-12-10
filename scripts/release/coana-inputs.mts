@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -19,9 +18,6 @@ interface CoanaManifest {
     }
   }
 }
-export const CACHE = 'src/vendor/coana-cache.generated.mjs'
-const CACHE_HEADER =
-  "// Generated from coana-package-manager's packages/coana-cache. Don't edit it here.\n"
 export const CHANGELOG = 'CHANGELOG.md'
 const CHANGELOG_PREFIX = 'Updated the Coana CLI to v '
 export const RELEASE_VERSION =
@@ -51,10 +47,7 @@ export function parseMetadata(parsed: unknown, filename: string) {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error(`${filename} must contain a metadata object.`)
   }
-  const { cacheSha256, sha256, size, version } = parsed as Record<
-    string,
-    unknown
-  >
+  const { sha256, size, version } = parsed as Record<string, unknown>
   if (typeof version !== 'string' || !RELEASE_VERSION.test(version)) {
     throw new Error(`${filename} version must be a plain X.Y.Z release.`)
   }
@@ -64,15 +57,10 @@ export function parseMetadata(parsed: unknown, filename: string) {
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
     throw new Error(`${filename} size must be a positive safe integer.`)
   }
-  if (typeof cacheSha256 !== 'string' || !SHA256.test(cacheSha256)) {
-    throw new Error(
-      `${filename} cacheSha256 must be a lowercase SHA-256 digest.`,
-    )
-  }
-  if (Object.keys(parsed).length !== 4) {
+  if (Object.keys(parsed).length !== 3) {
     throw new Error(`${filename} has unexpected metadata fields.`)
   }
-  return { version, sha256, size, cacheSha256 }
+  return { version, sha256, size }
 }
 
 export function isUpgrade(version: string, previous: string): boolean {
@@ -85,34 +73,20 @@ export function isUpgrade(version: string, previous: string): boolean {
   )
 }
 
-export function cacheSha256(cache: Buffer): string {
-  if (cache.subarray(0, CACHE_HEADER.length).toString() !== CACHE_HEADER) {
-    throw new Error(`${CACHE} is missing the generated cache header.`)
-  }
-  return createHash('sha256').update(cache).digest('hex')
-}
-
-export function parseReleasePin(
-  contents: string,
-  version: string,
-  cache: Buffer,
-) {
+export function parseReleasePin(contents: string) {
   const release = JSON.parse(contents) as {
     schemaVersion?: unknown
     version?: unknown
     components?: { cli?: { sha256?: unknown; size?: unknown } }
   }
-  if (release?.schemaVersion !== 1 || release.version !== version) {
-    throw new Error(
-      `Expected a Coana release manifest for ${version} (schema 1).`,
-    )
+  if (release?.schemaVersion !== 1) {
+    throw new Error('Expected a Coana release manifest with schemaVersion 1.')
   }
   return parseMetadata(
     {
-      version,
+      version: release.version,
       sha256: release.components?.cli?.sha256,
       size: release.components?.cli?.size,
-      cacheSha256: cacheSha256(cache),
     },
     'Coana release manifest',
   )

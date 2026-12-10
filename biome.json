@@ -16,7 +16,6 @@
       "!**/.vscode",
       "!.claude/worktrees",
       "!**/coverage",
-      "!src/vendor/coana-cache.generated.mjs",
       "!**/package.json",
       "!**/package-lock.json"
     ],

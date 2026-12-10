@@ -6,13 +6,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import {
-  CACHE,
   CHANGELOG,
   MANIFEST,
   METADATA,
   RELEASE_VERSION,
   SNAPSHOTS,
-  cacheSha256,
   deriveReleaseFiles,
   isUpgrade,
   parseManifest,
@@ -52,9 +50,6 @@ export async function checkCoanaRelease({
   const dependencies = manifest?.socket?.build?.dependencies
   const metadata = parseMetadata(dependencies?.coana, METADATA)
   const { version } = metadata
-  if (cacheSha256(readRegularFile(root, CACHE)) !== metadata.cacheSha256) {
-    throw new Error(`${CACHE} does not match cacheSha256 in ${METADATA}.`)
-  }
 
   const branchVersion = /^coana-(.+)$/u.exec(releaseBranch ?? '')?.[1]
   if (branchVersion === undefined || !RELEASE_VERSION.test(branchVersion)) {
@@ -75,7 +70,7 @@ export async function checkCoanaRelease({
     '--end-of-options',
     `${baseRef}^{commit}`,
   ]).trim()
-  const allowed = new Set([MANIFEST, CACHE, CHANGELOG, ...SNAPSHOTS])
+  const allowed = new Set([MANIFEST, CHANGELOG, ...SNAPSHOTS])
   const tracked = git(root, [
     'diff',
     '--name-only',

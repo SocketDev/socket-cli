@@ -8,8 +8,7 @@
         "coana": {
           "version": "15.16.0",
           "sha256": "c00d0cc830e6bcf832c22e7ca8662078e12c27b674ac4489dda7ab97a6bf78d9",
-          "size": 1506628,
-          "cacheSha256": "536f05cf337ce9a28f2cd9956a3b17d93b13fb685ab61ebdf5cd8a74f2604f04"
+          "size": 1506628
         }
       }
     },

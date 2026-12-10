@@ -9,7 +9,7 @@
  * - spawnCoana: Run the Coana CLI for a version spec
  *
  * Cache:
- * - Only the vendored coana-cache.mjs reads or writes it
+ * - Only the packaged coana-cache.mjs reads or writes it
  */
 
 import { createHash } from 'node:crypto'
