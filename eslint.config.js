@@ -268,7 +268,6 @@ module.exports = [
             'scripts/test/*/*.mts',
             'scripts/refresh/*.mts',
             'scripts/refresh/header/*.mts',
-            'scripts/refresh/snapshots/swap-version.mts',
             'test/utils/*.mts',
           ],
           defaultProject: 'tsconfig.json',

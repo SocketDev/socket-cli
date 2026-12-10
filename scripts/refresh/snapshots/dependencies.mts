@@ -109,7 +109,9 @@ export async function readPinnedVersion(
 ): Promise<string> {
   const source = await fs.readFile(path.join(ROOT, dependency.source), 'utf8')
   let version: unknown = JSON.parse(source)
-  for (const segment of dependency.versionPath) {
+  const { versionPath } = dependency
+  for (let i = 0; i < versionPath.length; i += 1) {
+    const segment = versionPath[i]!
     if (
       !version ||
       typeof version !== 'object' ||
@@ -168,7 +170,8 @@ export async function findStaleSnapshotDependencies(): Promise<
     }),
   )
   const stale: StaleSnapshotDependency[] = []
-  for (const finding of findings) {
+  for (let i = 0; i < findings.length; i += 1) {
+    const finding = findings[i]
     if (finding) {
       stale.push(finding)
     }
