@@ -58,8 +58,8 @@ const releaseArtifact = (url: string) => ({
   },
 })
 
-const silentExitMessage = (detail: string) =>
-  `The local Coana at /local/coana.mjs stopped (${detail}) without reporting a reason. This is a bug in Socket's tooling, not a problem with your project or setup. Please report it at https://github.com/SocketDev/socket-cli/issues`
+const exitMessage = (detail: string) =>
+  `The local Coana at /local/coana.mjs stopped (${detail}). Check Coana's output for details. If the cause is still unclear, please report it at https://github.com/SocketDev/socket-cli/issues`
 
 function withIsolatedTmpDir(fn: (tmpDir: string) => Promise<void>) {
   return withTmpDir('coana-silent-', async tmpDir => {
@@ -143,7 +143,7 @@ describe('spawnCoana local executable', () => {
     )
   })
 
-  it('says a silent non-zero exit is our bug and names the log Coana wrote', async () => {
+  it('points to terminal output and the log after a non-zero exit with inherited output', async () => {
     await withIsolatedTmpDir(async tmpDir => {
       const staleLog = path.join(tmpDir, 'coana-cli-stale', 'coana-log.txt')
       await fs.mkdir(path.dirname(staleLog))
@@ -167,7 +167,7 @@ describe('spawnCoana local executable', () => {
       expect(result).toMatchObject({
         ok: false,
         data: expect.objectContaining({ code: 1 }),
-        message: `${silentExitMessage('exit code 1')} and include Coana's log, ${freshLog}.`,
+        message: `${exitMessage('exit code 1')} and include Coana's log, ${freshLog}.`,
       })
     })
   })
@@ -185,9 +185,22 @@ describe('spawnCoana local executable', () => {
 
       await expect(spawnCoana(['run'], 'socket-org')).resolves.toMatchObject({
         ok: false,
-        message: `${silentExitMessage('signal SIGKILL')}.`,
+        message: `${exitMessage('signal SIGKILL')}.`,
       })
     })
+  })
+
+  it('preserves the bundled Node error when Coana could not start', async () => {
+    const error = new Error('Embedded node payload failed SHA-256 verification')
+    isSea.mockReturnValueOnce(true)
+    getBundledTool.mockRejectedValueOnce(error)
+
+    await expect(spawnCoana([], 'socket-org')).resolves.toEqual({
+      ok: false,
+      data: error,
+      message: `Failed to launch Coana: ${error.message}`,
+    })
+    expect(spawn).not.toHaveBeenCalled()
   })
 
   it('reports a missing local executable and returns authentication failures before spawning', async () => {

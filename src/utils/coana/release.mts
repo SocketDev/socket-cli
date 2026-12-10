@@ -176,7 +176,7 @@ async function coanaSpawnErrorResult(
   if (typeof exitCode === 'number') {
     details.push(`exit code ${exitCode}`)
   }
-  if (signal) {
+  if (typeof signal === 'string') {
     details.push(`signal ${signal}`)
   }
   const detailSuffix = details.length ? ` (${details.join(', ')})` : ''
@@ -187,15 +187,18 @@ async function coanaSpawnErrorResult(
     message = `Failed to launch Coana${detailSuffix}: ${output || errorMessage(e)}`
   } else if (output) {
     message = `Coana command failed${detailSuffix}: ${output}`
-  } else {
-    // Coana's output went to the terminal, or it printed nothing. Either way
-    // we cannot tell the user why it failed, which makes it our bug.
+  } else if (
+    (typeof exitCode === 'number' && exitCode !== 0) ||
+    typeof signal === 'string'
+  ) {
     const logPath = await findCoanaLog(spawnedAtMs)
     message = [
-      `${coanaLabel} stopped${detailSuffix} without reporting a reason.`,
-      "This is a bug in Socket's tooling, not a problem with your project or setup.",
-      `Please report it at ${constants.SOCKET_CLI_ISSUES_URL}${logPath ? ` and include Coana's log, ${logPath}` : ''}.`,
+      `${coanaLabel} stopped${detailSuffix}.`,
+      "Check Coana's output for details.",
+      `If the cause is still unclear, please report it at ${constants.SOCKET_CLI_ISSUES_URL}${logPath ? ` and include Coana's log, ${logPath}` : ''}.`,
     ].join(' ')
+  } else {
+    message = `Failed to launch Coana: ${errorMessage(e)}`
   }
   return { ok: false, data: e, message }
 }
