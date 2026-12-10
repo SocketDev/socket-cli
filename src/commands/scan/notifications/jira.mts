@@ -38,7 +38,7 @@ function parseConfig(): JiraConfig | undefined {
   }
 
   const config = value as Record<string, unknown>
-  const { url, email, api_token: apiToken, project } = config
+  const { api_token: apiToken, email, project, url } = config
   if (
     typeof url !== 'string' ||
     !url.trim() ||

@@ -53,7 +53,7 @@
     "check:assets": "node scripts/assets/run.mts",
     "check:ci": "run-s check:actions check:assets test:assets check:installer check:lint",
     "check:installer": "node scripts/release/installer-version.mts",
-    "check:lint": "eslint --report-unused-disable-directives .",
+    "check:lint": "node scripts/ci/check-gitignore.mts && eslint --report-unused-disable-directives .",
     "check:tsc": "run-s check:tsc:src check:tsc:scripts",
     "check:tsc:scripts": "tsgo --project .config/tsconfig.scripts.json",
     "check:tsc:src": "tsgo",
