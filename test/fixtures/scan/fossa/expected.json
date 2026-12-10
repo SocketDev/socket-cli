@@ -1,0 +1,230 @@
+{
+  "analyze": {
+    "project": {
+      "branch": "main",
+      "id": "demo$scan-1",
+      "project": "demo",
+      "projectId": "demo",
+      "revision": "scan-1",
+      "url": "https://socket.dev/report/test"
+    },
+    "vulnerability": [
+      {
+        "id": "socket-vulnerability-1",
+        "type": "vulnerability",
+        "createdAt": null,
+        "source": {
+          "id": "pip+requests$1.0",
+          "name": "requests",
+          "url": "https://socket.dev/pypi/package/requests",
+          "version": "1.0",
+          "packageManager": "pip"
+        },
+        "depths": {
+          "direct": 1,
+          "deep": 0
+        },
+        "containerLayers": {
+          "base": 0,
+          "other": 0
+        },
+        "statuses": {
+          "active": 1,
+          "ignored": 0
+        },
+        "projects": [
+          {
+            "id": "demo",
+            "status": "active",
+            "depth": 1,
+            "title": "demo",
+            "scannedAt": null,
+            "analyzedAt": null,
+            "url": "https://socket.dev/report/test",
+            "firstFoundAt": null,
+            "defaultBranch": "main",
+            "latest": true,
+            "revisionId": "demo$scan-1",
+            "revisionScanId": "scan-1"
+          }
+        ],
+        "url": "https://socket.dev/alerts/example",
+        "vulnId": "GHSA-example",
+        "title": "Example advisory",
+        "cve": "CVE-2026-0001",
+        "cvss": 8.2,
+        "severity": "high",
+        "details": "An example finding",
+        "remediation": {
+          "partialFix": "1.1",
+          "partialFixDistance": null,
+          "completeFix": "1.1",
+          "completeFixDistance": null
+        },
+        "metrics": [
+          {
+            "name": "Attack Vector",
+            "value": "NETWORK"
+          }
+        ],
+        "cveStatus": null,
+        "cwes": ["CWE-20"],
+        "published": null,
+        "affectedVersionRanges": [],
+        "patchedVersionRanges": ["1.1"],
+        "references": [
+          "https://example.com/advisory",
+          "https://socket.dev/alerts/example"
+        ],
+        "cvssVector": null,
+        "exploitability": null,
+        "epss": {
+          "score": 0.0,
+          "percentile": null
+        },
+        "cpes": [],
+        "customRiskScore": null
+      }
+    ],
+    "licensing": [
+      {
+        "id": "socket-licensing-2",
+        "type": "policy_conflict",
+        "createdAt": null,
+        "source": {
+          "id": "pip+requests$1.0",
+          "name": "requests",
+          "url": "https://socket.dev/pypi/package/requests",
+          "version": "1.0",
+          "packageManager": "pip"
+        },
+        "depths": {
+          "direct": 1,
+          "deep": 0
+        },
+        "statuses": {
+          "active": 1,
+          "ignored": 0
+        },
+        "projects": [
+          {
+            "id": "demo",
+            "status": "active",
+            "depth": 1,
+            "title": "demo",
+            "scannedAt": null,
+            "analyzedAt": null,
+            "url": "https://socket.dev/report/test",
+            "firstFoundAt": null,
+            "defaultBranch": "main",
+            "latest": true,
+            "revisionId": "demo$scan-1",
+            "revisionScanId": "scan-1"
+          }
+        ],
+        "url": "https://socket.dev/alerts/example",
+        "title": "License conflict",
+        "details": "MIT",
+        "license": "MIT",
+        "identifiedLicense": "MIT",
+        "references": ["https://socket.dev/alerts/example"]
+      }
+    ],
+    "quality": [
+      {
+        "id": "socket-quality-3",
+        "type": "outdatedDependency",
+        "createdAt": null,
+        "source": {
+          "id": "pip+requests$1.0",
+          "name": "requests",
+          "url": "https://socket.dev/pypi/package/requests",
+          "version": "1.0",
+          "packageManager": "pip"
+        },
+        "depths": {
+          "direct": 1,
+          "deep": 0
+        },
+        "statuses": {
+          "active": 0,
+          "ignored": 1
+        },
+        "projects": [
+          {
+            "id": "demo",
+            "status": "active",
+            "depth": 1,
+            "title": "demo",
+            "scannedAt": null,
+            "analyzedAt": null,
+            "url": "https://socket.dev/report/test",
+            "firstFoundAt": null,
+            "defaultBranch": "main",
+            "latest": true,
+            "revisionId": "demo$scan-1",
+            "revisionScanId": "scan-1"
+          }
+        ],
+        "url": "https://socket.dev/alerts/example",
+        "title": "Outdated version",
+        "details": null,
+        "references": ["https://socket.dev/alerts/example"]
+      }
+    ]
+  },
+  "attribution": {
+    "copyrightsByLicense": {},
+    "deepDependencies": [
+      {
+        "authors": [],
+        "dependencyPaths": ["requests > urllib3"],
+        "description": "",
+        "downloadUrl": "",
+        "hash": null,
+        "isGolang": null,
+        "licenses": [
+          {
+            "attribution": "",
+            "name": "BSD-3-Clause"
+          }
+        ],
+        "notes": [],
+        "otherLicenses": [],
+        "package": "urllib3",
+        "projectUrl": "",
+        "source": "pip",
+        "title": "urllib3",
+        "version": "2.0"
+      }
+    ],
+    "directDependencies": [
+      {
+        "authors": ["A"],
+        "dependencyPaths": ["requests"],
+        "description": "",
+        "downloadUrl": "",
+        "hash": null,
+        "isGolang": null,
+        "licenses": [
+          {
+            "attribution": "Example copyright",
+            "name": "MIT"
+          }
+        ],
+        "notes": [],
+        "otherLicenses": [],
+        "package": "requests",
+        "projectUrl": "",
+        "source": "pip",
+        "title": "requests",
+        "version": "1.0"
+      }
+    ],
+    "licenses": {},
+    "project": {
+      "name": "demo",
+      "revision": "scan-1"
+    }
+  }
+}

@@ -21,6 +21,7 @@ export async function handleDiffScan({
   companionPaths,
   depth,
   file,
+  fossa = false,
   id1,
   id2,
   licensesFile,
@@ -31,6 +32,7 @@ export async function handleDiffScan({
   sarif = false,
   strictBlocking,
 }: {
+  fossa?: boolean | undefined
   companionPaths?: CompanionPaths | undefined
   depth: number
   file: string
@@ -69,10 +71,15 @@ export async function handleDiffScan({
     })
     try {
       if (licensesFile) {
-        await writeSocketLegalArtifacts(report, orgSlug, {
-          ...companionPaths,
-          licensesFile,
-        })
+        await writeSocketLegalArtifacts(
+          report,
+          orgSlug,
+          {
+            ...companionPaths,
+            licensesFile,
+          },
+          fossa ? 'fossa' : 'socket',
+        )
       } else if (companionPaths) {
         await writeCompanionArtifacts(report, orgSlug, companionPaths)
       }

@@ -1,5 +1,6 @@
 import { writeCompanionArtifacts } from './companion-artifacts.mts'
 import { fetchScanData } from './fetch-report-data.mts'
+import { mapFullScanAlerts } from './python-diff-json.mts'
 import { sendApiRequest } from '../../utils/api.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { isRecord } from '../../utils/objects.mts'
@@ -161,9 +162,15 @@ export async function writeSocketLegalArtifacts(
   report: PythonDiffJson,
   orgSlug: string,
   paths: LegalArtifactPaths,
+  format: 'socket' | 'fossa' = 'socket',
 ): Promise<void> {
   if (!report.head_scan_id) {
     throw new Error('Cannot export a license inventory without a head scan ID.')
+  }
+  if (format === 'fossa' && report.comparison_status !== 'complete') {
+    throw new Error(
+      'A complete scan comparison is required for FOSSA findings.',
+    )
   }
   const scanResult = await fetchScanData(orgSlug, report.head_scan_id, {
     includeLicensePolicy: true,
@@ -186,6 +193,53 @@ export async function writeSocketLegalArtifacts(
     scanResult.data.scan,
     metadataResult.data,
   )
+  if (format === 'fossa') {
+    const { buildFossaArtifacts, collectFossaFindings } = await import(
+      './fossa-compat.mts'
+    )
+    const packages = scanResult.data.scan.flatMap(artifact => {
+      const pkg = artifact.id ? licenseMap[artifact.id] : undefined
+      return pkg
+        ? [
+            {
+              ...pkg,
+              author: artifact.author,
+              topLevelAncestors: artifact.topLevelAncestors,
+            },
+          ]
+        : []
+    })
+    // The diff API can omit existing findings. Use the head scan to include them.
+    const findings = collectFossaFindings({
+      ...report,
+      unchanged_alerts: [
+        ...report.unchanged_alerts,
+        ...mapFullScanAlerts(scanResult.data.scan),
+      ],
+    })
+    const { analyze, attribution } = buildFossaArtifacts(
+      report,
+      packages,
+      findings,
+    )
+    const { jsonFile = 'fossa-analyze.json', ...companions } = paths
+    await writeCompanionArtifacts(
+      {
+        ...report,
+        new_alerts: findings.filter(alert => alert.warn || alert.error),
+      },
+      orgSlug,
+      companions,
+      [
+        { path: jsonFile, content: `${JSON.stringify(analyze, null, 2)}\n` },
+        {
+          path: paths.licensesFile ?? 'fossa-sbom.json',
+          content: `${JSON.stringify(attribution, null, 2)}\n`,
+        },
+      ],
+    )
+    return
+  }
   const extraFiles = [
     {
       path: paths.licensesFile ?? 'socket-license.json',
