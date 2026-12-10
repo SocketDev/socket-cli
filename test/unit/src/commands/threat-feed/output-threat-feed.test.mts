@@ -5,6 +5,41 @@ import { logger } from '../../../../../src/utils/logger.mts'
 
 import type { showNativeTable } from '../../../../../src/sea/opentui.mts'
 
+const blessed = vi.hoisted(() => {
+  const updateDetails = vi.fn()
+  const screen = {
+    append: vi.fn(),
+    destroy: vi.fn(),
+    key: vi.fn<(keys: string[], handle: () => void) => void>(),
+    render: vi.fn(),
+  }
+  const table = {
+    focus: vi.fn(),
+    rows: {
+      on: vi.fn<(event: string, handle: () => void) => void>(),
+      selected: 0,
+    },
+    setData: vi.fn(),
+  }
+  const widgets = {
+    'blessed/lib/widgets/screen.js': function Screen() {
+      return screen
+    },
+    'blessed-contrib/lib/widget/table.js': function Table() {
+      return table
+    },
+    'blessed/lib/widgets/box.js': function Box() {
+      return { setContent: updateDetails }
+    },
+  }
+  const require = (name: keyof typeof widgets) => widgets[name]
+  return { require, screen, table, updateDetails }
+})
+vi.mock('node:module', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:module')>()
+  return { ...actual, createRequire: () => blessed.require }
+})
+
 const table = vi.hoisted(() => vi.fn<typeof showNativeTable>())
 vi.mock('../../../../../src/sea/native-ui.mts', () => ({
   withNativeUi: (use: (ui: { showNativeTable: typeof table }) => unknown) =>
@@ -46,4 +81,84 @@ it('prints the selected threat details and stays quiet on cancel', async () => {
   log.mockClear()
   await outputThreatFeed(result, 'text')
   expect(log).not.toHaveBeenCalled()
+})
+
+it('prints every threat when SEA stdout is redirected', async () => {
+  vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+  vi.spyOn(process, 'stdout', 'get').mockReturnValue(
+    Object.create(process.stdout, { isTTY: { value: false } }),
+  )
+  const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+  await outputThreatFeed({ ok: true, data: { nextPage: '', results } }, 'text')
+  expect(log).toHaveBeenCalledOnce()
+  expect(log.mock.calls[0]?.[0]).toMatch(
+    /Threat in first\n\n[\s\S]+Threat in second$/u,
+  )
+})
+
+it('reports an empty threat feed without opening a table', async () => {
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+  await outputThreatFeed(
+    { ok: true, data: { nextPage: '', results: [] } },
+    'text',
+  )
+  expect(warn).toHaveBeenCalledWith('Did not receive any data to display.')
+})
+
+it('keeps structured API errors in JSON and sets the command exit code', async () => {
+  const previousExitCode = process.exitCode
+  const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+  try {
+    await outputThreatFeed(
+      { ok: false, code: 7, message: 'Unavailable' },
+      'json',
+    )
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+      ok: false,
+      message: 'Unavailable',
+    })
+    expect(process.exitCode).toBe(7)
+  } finally {
+    process.exitCode = previousExitCode
+  }
+})
+
+it('reports a text API failure without rendering the threat feed', async () => {
+  const previousExitCode = process.exitCode
+  const fail = vi.spyOn(logger, 'fail').mockImplementation(() => {})
+  try {
+    await outputThreatFeed(
+      { ok: false, message: 'Threat feed unavailable' },
+      'text',
+    )
+    expect(fail).toHaveBeenCalledWith(
+      expect.stringContaining('Threat feed unavailable'),
+    )
+    expect(process.exitCode).toBe(1)
+  } finally {
+    process.exitCode = previousExitCode
+  }
+})
+
+it('updates the Blessed details pane and prints the selected threat on Enter', async () => {
+  vi.stubEnv('SOCKET_SEA_BUILD', undefined)
+  const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+  await outputThreatFeed({ ok: true, data: { nextPage: '', results } }, 'text')
+  expect(blessed.updateDetails).toHaveBeenLastCalledWith(
+    expect.stringContaining('Description:  Threat in first'),
+  )
+  blessed.table.rows.selected = 1
+  const onSelect = blessed.table.rows.on.mock.calls[0]![1]
+  onSelect()
+  expect(blessed.updateDetails).toHaveBeenLastCalledWith(
+    expect.stringContaining('Description:  Threat in second'),
+  )
+  const [, onEnter] = blessed.screen.key.mock.calls.find(([keys]) =>
+    keys.includes('return'),
+  )!
+  onEnter()
+  expect(blessed.screen.destroy).toHaveBeenCalledOnce()
+  expect(log).toHaveBeenCalledWith(
+    expect.stringMatching(/^Last selection:[\s\S]+Threat in second$/u),
+  )
 })

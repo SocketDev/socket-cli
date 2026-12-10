@@ -2,7 +2,18 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+
+const nativeDashboard = vi.hoisted(() =>
+  vi.fn<
+    typeof import('../../../../../src/sea/opentui.mts')['showAnalyticsDashboard']
+  >(),
+)
+vi.mock('../../../../../src/sea/native-ui.mts', () => ({
+  withNativeUi: (
+    use: (ui: { showAnalyticsDashboard: typeof nativeDashboard }) => unknown,
+  ) => use({ showAnalyticsDashboard: nativeDashboard }),
+}))
 
 const {
   chart: chartMock,
@@ -62,6 +73,7 @@ describe('output-analytics', () => {
   afterEach(() => {
     process.exitCode = originalExitCode
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
   })
 
   it('serializes API failures as JSON and sets their exit code', async () => {
@@ -81,6 +93,36 @@ describe('output-analytics', () => {
     expect(process.exitCode).toBe(4)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('"ok": false'))
     expect(fail).not.toHaveBeenCalled()
+  })
+
+  it('prints analytics JSON to stdout when no output file is supplied', async () => {
+    const log = vi.spyOn(logger, 'log').mockImplementation(() => undefined)
+    const result = { ok: true as const, data: structuredClone(FIXTURE) }
+    await outputAnalytics(result, {
+      filepath: '',
+      outputKind: 'json',
+      repo: 'owner/repo',
+      scope: 'repo',
+      time: 7,
+    })
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual(result)
+  })
+
+  it('reports an API failure as text and preserves the error status', async () => {
+    const fail = vi.spyOn(logger, 'fail').mockImplementation(() => undefined)
+    await outputAnalytics(
+      {
+        ok: false,
+        code: 7,
+        message: 'Analytics unavailable',
+        cause: 'Try again',
+      },
+      { filepath: '', outputKind: 'text', repo: '', scope: 'org', time: 7 },
+    )
+    expect(process.exitCode).toBe(7)
+    expect(fail).toHaveBeenCalledWith(
+      expect.stringContaining('Analytics unavailable'),
+    )
   })
 
   it('renders successful JSON to a file and reports a write failure', async () => {
@@ -181,6 +223,15 @@ describe('output-analytics', () => {
       }))
       expect(formatDataRepo(data)).toEqual(formatDataRepo(FIXTURE))
       expect(formatDataOrg(data)).toEqual(formatDataOrg(FIXTURE))
+    })
+
+    it('adds alert counts from multiple repositories on the same day', () => {
+      const entry = { ...FIXTURE[0]!, created_at: '2026-04-19T12:00:00' }
+      const result = formatDataOrg([
+        { ...entry, total_high_alerts: 4 },
+        { ...entry, total_high_alerts: 6 },
+      ])
+      expect(result.total_high_alerts).toEqual({ 'Apr 19': 10 })
     })
 
     it('ranks the five highest alert counts and preserves tie order', () => {
@@ -487,5 +538,102 @@ describe('output-analytics', () => {
         "
       `)
     })
+  })
+
+  it('writes the Markdown report to the requested file instead of stdout', async () => {
+    const directory = await fs.mkdtemp(
+      path.join(tmpdir(), 'analytics-markdown-'),
+    )
+    onTestFinished(() => fs.rm(directory, { force: true, recursive: true }))
+    const filepath = path.join(directory, 'report.md')
+    const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+    const success = vi.spyOn(logger, 'success').mockImplementation(() => {})
+    await outputAnalytics(
+      { ok: true, data: structuredClone(FIXTURE) } as never,
+      {
+        filepath,
+        outputKind: 'markdown',
+        repo: 'owner/repo',
+        scope: 'repo',
+        time: 7,
+      },
+    )
+    expect(await fs.readFile(filepath, 'utf8')).toContain(
+      '# Socket Alert Analytics',
+    )
+    expect(success).toHaveBeenCalledWith(expect.stringContaining('report.md'))
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('reports the filesystem error when the Markdown destination is missing', async () => {
+    const directory = await fs.mkdtemp(
+      path.join(tmpdir(), 'analytics-markdown-'),
+    )
+    onTestFinished(() => fs.rm(directory, { force: true, recursive: true }))
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {})
+    await outputAnalytics(
+      { ok: true, data: structuredClone(FIXTURE) } as never,
+      {
+        filepath: path.join(directory, 'missing', 'report.md'),
+        outputKind: 'markdown',
+        repo: 'owner/repo',
+        scope: 'repo',
+        time: 7,
+      },
+    )
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'ENOENT' }),
+    )
+  })
+
+  it('sends chart series and ranked alert counts to the native dashboard', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    for (const stream of ['stdin', 'stdout'] as const) {
+      vi.spyOn(process, stream, 'get').mockReturnValue(
+        Object.create(process[stream], { isTTY: { value: true } }),
+      )
+    }
+    await outputAnalytics(
+      { ok: true, data: structuredClone(FIXTURE) } as never,
+      {
+        filepath: '',
+        outputKind: 'text',
+        repo: 'owner/repo',
+        scope: 'repo',
+        time: 7,
+      },
+    )
+    expect(nativeDashboard).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: 'High alerts',
+          values: expect.objectContaining({ 'Apr 22': 10 }),
+        }),
+        expect.objectContaining({
+          title: 'Critical added',
+          heading: 'Main branch alerts',
+        }),
+      ]),
+      expect.objectContaining({ envVars: 636 }),
+    )
+  })
+
+  it('prints a Markdown report when native analytics is piped', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    vi.spyOn(process, 'stdout', 'get').mockReturnValue(
+      Object.create(process.stdout, { isTTY: { value: false } }),
+    )
+    const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+    await outputAnalytics(
+      { ok: true, data: structuredClone(FIXTURE) } as never,
+      {
+        filepath: '',
+        outputKind: 'text',
+        repo: 'owner/repo',
+        scope: 'repo',
+        time: 7,
+      },
+    )
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('owner/repo repo'))
   })
 })

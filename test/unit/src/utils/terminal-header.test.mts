@@ -202,3 +202,33 @@ it('sweeps the Braille header from the shield to the final t', () => {
     expect(Math.max(...changed)).toBeLessThanOrEqual(right)
   }
 })
+
+it('does not attach a repaintable header when motion is disabled', () => {
+  stubTerminal('iTerm.app')
+  vi.stubEnv('NO_MOTION', '1')
+  expect(trackWorkingHeader(renderTerminalHeader(details))).toBeUndefined()
+})
+
+it('returns to the spinner and frees animation frames when the terminal resizes', () => {
+  const { stderr, writes } = stubTerminal('iTerm.app')
+  vi.useFakeTimers()
+  const spinner = new Spinner({
+    stream: stderr as unknown as NodeJS.WriteStream,
+  })
+  spinner.workingHeader = trackWorkingHeader(renderTerminalHeader(details))
+  spinner.start('Loading')
+  try {
+    vi.advanceTimersByTime(660)
+    expect(writes.at(-1)).toContain('a=p,')
+    stderr.columns -= 1
+    const firstAfterResize = writes.length
+    vi.advanceTimersByTime(33)
+    const afterResize = writes.slice(firstAfterResize).join('')
+    expect(afterResize).toContain(`a=d,d=I,i=${process.pid * 128},`)
+    expect(afterResize).toContain('Loading')
+    expect(afterResize).not.toContain('a=p,')
+    expect(spinner.workingHeader).toBeUndefined()
+  } finally {
+    spinner.stop()
+  }
+})
