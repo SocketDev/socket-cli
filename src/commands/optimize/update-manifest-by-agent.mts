@@ -1,7 +1,3 @@
-import { isDeepStrictEqual } from 'node:util'
-
-import { isMap } from 'yaml'
-
 import {
   BUN,
   NPM,
@@ -12,10 +8,9 @@ import {
   YARN_BERRY,
   YARN_CLASSIC,
 } from '../../constants.mts'
-import { getOwn, hasKeys, isObject } from '../../utils/objects.mts'
+import { hasKeys, isObject } from '../../utils/objects.mts'
 
-import type { PnpmWorkspaceOverrides } from './get-overrides-by-agent.mts'
-import type { Overrides, PnpmOrYarnOverrides } from './types.mts'
+import type { Overrides } from './types.mts'
 import type { Agent } from '../../utils/package-environment.mts'
 import type { EditablePackageJson } from '../../utils/packages.mts'
 
@@ -163,43 +158,6 @@ export function updatePnpmField(
   overrides: Overrides,
 ) {
   updatePkgJsonField(editablePkgJson, PNPM, overrides)
-}
-
-export function assertPnpmOverrideChanges(
-  before: Record<string, unknown> | null,
-  after: unknown,
-  expected: PnpmOrYarnOverrides,
-): void {
-  // A YAML anchor may expose this mapping through another workspace setting.
-  if (!isDeepStrictEqual({ ...before, [OVERRIDES]: { ...expected } }, after)) {
-    throw new Error(
-      'Changing these overrides would change another workspace setting.',
-    )
-  }
-}
-
-export function renderPnpmWorkspaceOverrides(
-  { document, originalOverrides, source }: PnpmWorkspaceOverrides,
-  overrides: PnpmOrYarnOverrides,
-): string | undefined {
-  const changes = Object.entries(overrides).filter(
-    ([name, spec]) => getOwn(originalOverrides, name) !== spec,
-  )
-  if (changes.length === 0) {
-    return
-  }
-  const before = document.toJS()
-  const existing = document.get(OVERRIDES, true)
-  if (isMap(existing)) {
-    for (const [name, spec] of changes) {
-      existing.set(name, spec)
-    }
-  } else {
-    document.set(OVERRIDES, overrides)
-  }
-  assertPnpmOverrideChanges(before, document.toJS(), overrides)
-  const updated = String(document)
-  return source?.includes('\r\n') ? updated.replaceAll('\n', '\r\n') : updated
 }
 
 export function updateManifest(

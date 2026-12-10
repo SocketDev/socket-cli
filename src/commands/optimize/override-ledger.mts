@@ -1,9 +1,10 @@
+import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import { readPnpmWorkspaceOverrides } from './get-overrides-by-agent.mts'
-import { listPnpmLockfileNames } from './ls-by-agent.mts'
-import { PNPM, PNPM_WORKSPACE_YAML } from '../../constants.mts'
+import { readPnpmWorkspaceOverrides } from './package-managers/pnpm/overrides.mts'
+import { listPnpmLockfileNames } from './package-managers/pnpm/dependency-graph.mts'
+import { PNPM_WORKSPACE_YAML } from '../../constants.mts'
 import { safeNpa } from '../../utils/npm-package-arg.mts'
 import { hasOwn, isRecord } from '../../utils/objects.mts'
 
@@ -176,7 +177,7 @@ export function overrideInventory(
 }
 
 export async function listOverrideInventory(env: EnvDetails) {
-  if (env.agent !== PNPM || env.agentVersion.major < 12) {
+  if (!tracksPnpmOverrides(env)) {
     throw new Error('Override inventory requires pnpm 12 or later.')
   }
   const [ledger, workspace] = await Promise.all([

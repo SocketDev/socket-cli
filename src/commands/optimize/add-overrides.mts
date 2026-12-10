@@ -1,3 +1,8 @@
+import {
+  readPnpmWorkspaceOverrides,
+  renderPnpmWorkspaceOverrides,
+} from './package-managers/pnpm/overrides.mts'
+import { usesPnpmWorkspaceOverrides } from './package-managers/pnpm/versions.mts'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
@@ -9,15 +14,11 @@ import {
   getOverridesData,
   getOverridesDataNpm,
   getOverridesDataYarnClassic,
-  readPnpmWorkspaceOverrides,
 } from './get-overrides-by-agent.mts'
 import { lockSrcIncludes } from './lockfile-includes-by-agent.mts'
 import { listPackages } from './ls-by-agent.mts'
 import { CMD_NAME } from './shared.mts'
-import {
-  renderPnpmWorkspaceOverrides,
-  updateManifest,
-} from './update-manifest-by-agent.mts'
+import { updateManifest } from './update-manifest-by-agent.mts'
 import {
   NPM,
   PACKAGE_JSON,
@@ -159,7 +160,6 @@ export async function addOverrides(
   const changes: OptimizationChange[] = []
   const {
     agent,
-    agentVersion,
     lockName,
     lockSrc,
     npmExecPath,
@@ -174,7 +174,7 @@ export async function addOverrides(
   }
   const memberDirs = await getWorkspaceMemberDirs(agent, rootPath)
   const isPnpm = agent === PNPM
-  const pnpmHasLockfileList = isPnpm && agentVersion.major >= 11
+  const pnpmHasLockfileList = usesPnpmWorkspaceOverrides(pkgEnvDetails)
   const isWorkspace = memberDirs.length > 0
   if (isWorkspace && isPnpm && !pnpmHasLockfileList && npmExecPath === NPM) {
     spinner?.stop()
@@ -189,12 +189,11 @@ export async function addOverrides(
 
   const overridesDataObjects = [] as GetOverridesResult[]
   // pnpm 11 moved its settings out of the package.json pnpm field.
-  const pnpmWorkspaceOverrides =
-    isPnpm && agentVersion.major >= 11
-      ? await readPnpmWorkspaceOverrides(rootPath, {
-          rootOnly: true,
-        })
-      : undefined
+  const pnpmWorkspaceOverrides = pnpmHasLockfileList
+    ? await readPnpmWorkspaceOverrides(rootPath, {
+        rootOnly: true,
+      })
+    : undefined
   const owned = new Map(
     options?.ownership
       ?.filter(entry => entry.path === PNPM_WORKSPACE_YAML)
