@@ -5,6 +5,7 @@ import path from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 
 import { addOverrides } from '../../../../../src/commands/optimize/add-overrides.mts'
+import { applyOptimizationFiles } from '../../../../../src/commands/optimize/optimization-transaction.mts'
 import { NPM, PACKAGE_JSON } from '../../../../../src/constants.mts'
 import { readPackageJson } from '../../../../../src/utils/packages.mts'
 
@@ -32,7 +33,9 @@ async function optimize(cwd: string, prod = false, pin = false) {
     lockName: 'package-lock.json',
     pkgPath: cwd,
   } as EnvDetails
-  return await addOverrides(env, cwd, { pin, prod })
+  const { files, state } = await addOverrides(env, cwd, { pin, prod })
+  expect((await applyOptimizationFiles(files)).ok).toBe(true)
+  return state
 }
 
 it('updates each workspace manifest once and keeps manual root overrides', async () => {

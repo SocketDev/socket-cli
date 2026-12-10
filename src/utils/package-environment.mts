@@ -154,6 +154,25 @@ export type ReadLockFile =
       cwd: string,
     ) => Promise<string | undefined>)
 
+export async function decodeBunLockfile(
+  buffer: Buffer | undefined,
+  lockPath: string,
+  agentExecPath: string,
+  cwd: string,
+) {
+  if (buffer) {
+    try {
+      return parseBunLockb(buffer)
+    } catch {}
+  }
+  // Bun can print older binary lockfiles that the JS parser cannot decode.
+  const { stdout } = await spawn(agentExecPath, [lockPath], {
+    cwd,
+    shell: constants.WIN32,
+  })
+  return stdout
+}
+
 const readLockFileByAgent: Map<Agent, ReadLockFile> = (() => {
   function wrapReader<T extends (...args: any[]) => Promise<any>>(
     reader: T,
@@ -199,23 +218,12 @@ const readLockFileByAgent: Map<Agent, ReadLockFile> = (() => {
           }
           if (ext === EXT_LOCKB) {
             const lockBuffer = await binaryReader(lockPath)
-            if (lockBuffer) {
-              try {
-                return parseBunLockb(lockBuffer)
-              } catch {}
-            }
-            // To print a Yarn lockfile to your console without writing it to disk
-            // use `bun bun.lockb`.
-            // https://bun.sh/guides/install/yarnlock
-            return (
-              await spawn(agentExecPath, [lockPath], {
-                cwd,
-                // On Windows, bun is often a .cmd file that requires shell execution.
-                // The local spawn helper handles this properly
-                // when shell is true.
-                shell: constants.WIN32,
-              })
-            ).stdout
+            return await decodeBunLockfile(
+              lockBuffer,
+              lockPath,
+              agentExecPath,
+              cwd,
+            )
           }
           return undefined
         },

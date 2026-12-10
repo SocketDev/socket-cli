@@ -55,7 +55,7 @@ export async function readPnpmWorkspaceOverrides(pkgPath: string) {
   const filename =
     (await findUp(PNPM_WORKSPACE_YAML, { cwd: pkgPath })) ??
     path.join(pkgPath, PNPM_WORKSPACE_YAML)
-  let source: string
+  let source: string | undefined
   try {
     source = await readFile(filename, 'utf8')
   } catch (error) {
@@ -63,9 +63,10 @@ export async function readPnpmWorkspaceOverrides(pkgPath: string) {
       throw error
     }
     // Keep a standalone project's workspace limited to the root package.
-    source = 'packages: []\n'
   }
-  const document: Document = parseDocument(source, { merge: true })
+  const document: Document = parseDocument(source ?? 'packages: []\n', {
+    merge: true,
+  })
   if (document.errors.length > 0) {
     throw new Error(`Cannot read ${filename}: ${document.errors[0]!.message}`)
   }

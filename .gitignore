@@ -577,6 +577,7 @@
 !/src/commands/optimize/handle-optimize.mts
 !/src/commands/optimize/lockfile-includes-by-agent.mts
 !/src/commands/optimize/ls-by-agent.mts
+!/src/commands/optimize/optimization-transaction.mts
 !/src/commands/optimize/output-optimize-result.mts
 !/src/commands/optimize/shared.mts
 !/src/commands/optimize/types.mts

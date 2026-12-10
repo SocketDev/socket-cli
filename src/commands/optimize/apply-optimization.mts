@@ -1,10 +1,14 @@
+import { promises as fs } from 'node:fs'
+
 import { addOverrides } from './add-overrides.mts'
+import { applyOptimizationFiles } from './optimization-transaction.mts'
 import { CMD_NAME } from './shared.mts'
 import { updateLockfile } from './update-lockfile.mts'
 import constants from '../../constants.mts'
 import { logger } from '../../utils/logger.mts'
+import { decodeBunLockfile } from '../../utils/package-environment.mts'
+import { readPackageJson } from '../../utils/packages.mts'
 
-import type { CResult } from '../../types.mts'
 import type { EnvDetails } from '../../utils/package-environment.mts'
 
 export type OptimizeConfig = {
@@ -12,55 +16,105 @@ export type OptimizeConfig = {
   prod: boolean
 }
 
-export async function applyOptimization(
+export async function planOptimization(
   pkgEnvDetails: EnvDetails,
   { pin, prod }: OptimizeConfig,
-): Promise<
-  CResult<{
-    addedCount: number
-    updatedCount: number
-    pkgJsonChanged: boolean
-    updatedInWorkspaces: number
-    addedInWorkspaces: number
-  }>
-> {
-  const { spinner } = constants
-
-  spinner.start()
-
-  const state = await addOverrides(pkgEnvDetails, pkgEnvDetails.pkgPath, {
-    logger,
-    pin,
-    prod,
-    spinner,
+) {
+  const lock = {
+    filename: pkgEnvDetails.lockPath,
+    before: await fs.readFile(pkgEnvDetails.lockPath),
+  }
+  let lockSrc: string
+  if (pkgEnvDetails.lockName === constants.BUN_LOCKB) {
+    lockSrc = await decodeBunLockfile(
+      lock.before,
+      lock.filename,
+      pkgEnvDetails.agentExecPath,
+      pkgEnvDetails.pkgPath,
+    )
+    // The fallback decoder reads the file by path. Refuse a changed input.
+    if (!(await fs.readFile(lock.filename)).equals(lock.before)) {
+      throw new Error(`Changed since planning: ${lock.filename}`)
+    }
+  } else {
+    lockSrc = lock.before.toString('utf8')
+  }
+  // Plan against a fresh editor so preview leaves the caller's environment intact.
+  const editablePkgJson = await readPackageJson(pkgEnvDetails.pkgPath, {
+    editable: true,
   })
-
-  const addedCount = state.added.size
-  const updatedCount = state.updated.size
-  const pkgJsonChanged = addedCount > 0 || updatedCount > 0
-
-  if (pkgJsonChanged || pkgEnvDetails.features.npmBuggyOverrides) {
-    const result = await updateLockfile(pkgEnvDetails, {
-      cmdName: CMD_NAME,
+  if (!editablePkgJson) {
+    throw new Error(`Cannot read package.json in ${pkgEnvDetails.pkgPath}`)
+  }
+  const { changes, files, state } = await addOverrides(
+    { ...pkgEnvDetails, editablePkgJson, lockSrc },
+    pkgEnvDetails.pkgPath,
+    {
       logger,
-      spinner,
-    })
+      pin,
+      prod,
+      spinner: constants.spinner,
+    },
+  )
+  files.sort((a, b) => a.filename.localeCompare(b.filename))
+  changes.sort(
+    (a, b) =>
+      a.path.localeCompare(b.path) ||
+      a.field.localeCompare(b.field) ||
+      a.selector.localeCompare(b.selector),
+  )
+  return { files, changes, lock, state }
+}
 
+export type OptimizationPlan = Awaited<ReturnType<typeof planOptimization>>
+
+export function getOptimizationSummary({ files, state }: OptimizationPlan) {
+  return {
+    addedCount: state.added.size,
+    addedInWorkspaces: state.addedInWorkspaces.size,
+    pkgJsonChanged: files.length > 0,
+    updatedCount: state.updated.size,
+    updatedInWorkspaces: state.updatedInWorkspaces.size,
+  }
+}
+
+export async function applyOptimizationPlan(
+  pkgEnvDetails: EnvDetails,
+  plan: OptimizationPlan,
+) {
+  const { files, lock } = plan
+  if (files.length || pkgEnvDetails.features.npmBuggyOverrides) {
+    const result = await applyOptimizationFiles(files, {
+      lock,
+      install: () =>
+        updateLockfile(pkgEnvDetails, {
+          cmdName: CMD_NAME,
+          logger,
+          spinner: constants.spinner,
+        }),
+    })
     if (!result.ok) {
-      spinner.stop()
       return result
     }
   }
-
-  spinner.stop()
   return {
-    ok: true,
-    data: {
-      addedCount,
-      addedInWorkspaces: state.addedInWorkspaces.size,
-      pkgJsonChanged,
-      updatedCount,
-      updatedInWorkspaces: state.updatedInWorkspaces.size,
-    },
+    ok: true as const,
+    data: getOptimizationSummary(plan),
+  }
+}
+
+export async function applyOptimization(
+  pkgEnvDetails: EnvDetails,
+  config: OptimizeConfig,
+) {
+  const { spinner } = constants
+  spinner.start()
+  try {
+    return await applyOptimizationPlan(
+      pkgEnvDetails,
+      await planOptimization(pkgEnvDetails, config),
+    )
+  } finally {
+    spinner.stop()
   }
 }

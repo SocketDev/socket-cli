@@ -1,5 +1,3 @@
-import { writeFile } from 'node:fs/promises'
-
 import { isMap } from 'yaml'
 
 import {
@@ -165,10 +163,10 @@ export function updatePnpmField(
   updatePkgJsonField(editablePkgJson, PNPM, overrides)
 }
 
-export async function updatePnpmWorkspaceOverrides(
-  { document, filename, originalOverrides, source }: PnpmWorkspaceOverrides,
+export function renderPnpmWorkspaceOverrides(
+  { document, originalOverrides, source }: PnpmWorkspaceOverrides,
   overrides: PnpmOrYarnOverrides,
-): Promise<void> {
+): string | undefined {
   const changes = Object.entries(overrides).filter(
     ([name, spec]) => getOwn(originalOverrides, name) !== spec,
   )
@@ -184,10 +182,7 @@ export async function updatePnpmWorkspaceOverrides(
     document.set(OVERRIDES, overrides)
   }
   const updated = String(document)
-  await writeFile(
-    filename,
-    source.includes('\r\n') ? updated.replaceAll('\n', '\r\n') : updated,
-  )
+  return source?.includes('\r\n') ? updated.replaceAll('\n', '\r\n') : updated
 }
 
 export function updateManifest(

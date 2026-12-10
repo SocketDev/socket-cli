@@ -136,7 +136,8 @@ describe('pnpm workspace override files', () => {
       const result = await readPnpmWorkspaceOverrides(root)
 
       expect(result.filename).toBe(path.join(root, 'pnpm-workspace.yaml'))
-      expect(result.source).toBe('packages: []\n')
+      expect(result.source).toBeUndefined()
+      expect(result.document.toJS()).toEqual({ packages: [] })
       expect(result.originalOverrides).toEqual({})
       expect(result.overrides).toEqual({})
     } finally {

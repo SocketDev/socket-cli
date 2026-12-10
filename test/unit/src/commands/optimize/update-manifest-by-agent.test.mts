@@ -8,8 +8,8 @@ import { parseAllDocuments } from 'yaml'
 
 import { readPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/get-overrides-by-agent.mts'
 import {
+  renderPnpmWorkspaceOverrides,
   updateManifest,
-  updatePnpmWorkspaceOverrides,
 } from '../../../../../src/commands/optimize/update-manifest-by-agent.mts'
 import {
   BUN,
@@ -159,7 +159,10 @@ describe('optimizer manifest persistence', () => {
 
       const workspace = await readPnpmWorkspaceOverrides(directory)
       expect(workspace.overrides).toEqual({})
-      await updatePnpmWorkspaceOverrides(workspace, overrides)
+      await writeFile(
+        settingsPath,
+        renderPnpmWorkspaceOverrides(workspace, overrides)!,
+      )
 
       const updated = await readFile(settingsPath, 'utf8')
       expect(
@@ -215,10 +218,13 @@ describe('optimizer manifest persistence', () => {
     await writeFile(settingsPath, settings)
     const workspace = await readPnpmWorkspaceOverrides(directory)
     expect(workspace.overrides).toEqual({ 'unused-package': '1.0.0' })
-    await updatePnpmWorkspaceOverrides(workspace, {
-      ...workspace.overrides,
-      'fixture-package': 'file:./replacement',
-    })
+    await writeFile(
+      settingsPath,
+      renderPnpmWorkspaceOverrides(workspace, {
+        ...workspace.overrides,
+        'fixture-package': 'file:./replacement',
+      })!,
+    )
     const updatedSource = await readFile(settingsPath, 'utf8')
     expect(updatedSource).toContain(settings)
 
