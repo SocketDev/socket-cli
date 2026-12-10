@@ -5,7 +5,7 @@ import { npmQuery } from '../npm-query.mts'
 import { usesPnpmWorkspaceOverrides } from './versions.mts'
 
 import type { EnvDetails } from '../../../../utils/package-environment.mts'
-import type { AgentListDepsOptions } from '../../ls-by-agent.mts'
+import type { ListOptions } from '../types.mts'
 
 export function collectPnpmDependencyNames(
   projects: unknown,
@@ -44,7 +44,7 @@ export function collectPnpmDependencyNames(
 
 export async function listPnpmLockfileNames(
   pkgEnvDetails: EnvDetails,
-  { cwd = process.cwd(), prod = true }: AgentListDepsOptions = {},
+  { cwd = process.cwd(), prod = true }: ListOptions = {},
 ): Promise<Set<string>> {
   const { stdout } = await spawn(
     pkgEnvDetails.agentExecPath,
@@ -65,7 +65,7 @@ export async function listPnpmLockfileNames(
 
 export async function lsPnpm(
   pkgEnvDetails: EnvDetails,
-  options?: AgentListDepsOptions | undefined,
+  options?: ListOptions | undefined,
 ): Promise<string | Set<string>> {
   if (usesPnpmWorkspaceOverrides(pkgEnvDetails)) {
     return await listPnpmLockfileNames(pkgEnvDetails, options)
@@ -73,7 +73,7 @@ export async function lsPnpm(
   const { cwd = process.cwd(), npmExecPath } = {
     __proto__: null,
     ...options,
-  } as AgentListDepsOptions
+  } as ListOptions
   if (!constants.WIN32 && npmExecPath && npmExecPath !== NPM) {
     const result = await npmQuery(npmExecPath, cwd)
     if (result) {

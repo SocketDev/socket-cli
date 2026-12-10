@@ -11,9 +11,15 @@ import { readPackageJson } from '../../../../../src/utils/packages.mts'
 
 import type { EnvDetails } from '../../../../../src/utils/package-environment.mts'
 
-vi.mock('../../../../../src/commands/optimize/ls-by-agent.mts', () => ({
-  listPackages: () => Promise.resolve('["gopd"]'),
-}))
+vi.mock(
+  '../../../../../src/commands/optimize/package-managers/npm-query.mts',
+  async importOriginal => ({
+    ...(await importOriginal<
+      typeof import('../../../../../src/commands/optimize/package-managers/npm-query.mts')
+    >()),
+    npmQuery: () => Promise.resolve('["gopd"]'),
+  }),
+)
 
 async function fixture(manifest: object) {
   const cwd = await fs.mkdtemp(

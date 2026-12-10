@@ -573,12 +573,9 @@
 !/src/commands/optimize/cmd-optimize-pnpm-versions.test.mts
 !/src/commands/optimize/cmd-optimize.mts
 !/src/commands/optimize/cmd-optimize.test.mts
-!/src/commands/optimize/deps-includes-by-agent.mts
 !/src/commands/optimize/get-dependency-entries.mts
 !/src/commands/optimize/get-overrides-by-agent.mts
 !/src/commands/optimize/handle-optimize.mts
-!/src/commands/optimize/lockfile-includes-by-agent.mts
-!/src/commands/optimize/ls-by-agent.mts
 !/src/commands/optimize/optimization-transaction.mts
 !/src/commands/optimize/output-optimize-result.mts
 !/src/commands/optimize/override-ledger.mts
