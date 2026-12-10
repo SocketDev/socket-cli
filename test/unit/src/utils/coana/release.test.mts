@@ -48,6 +48,7 @@ vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
 
 import { getDefaultOrgSlug } from '../../../../../src/commands/ci/fetch-default-org-slug.mts'
 import { spawnCoana } from '../../../../../src/utils/coana/release.mts'
+import { withTmpDir } from '../../../../../src/utils/fs.mts'
 
 const releaseArtifact = (url: string) => ({
   ok: true,
@@ -56,6 +57,20 @@ const releaseArtifact = (url: string) => ({
     components: { cli: { url, size: 1, sha256: 'a'.repeat(64) } },
   },
 })
+
+const silentExitMessage = (detail: string) =>
+  `The local Coana at /local/coana.mjs stopped (${detail}) without reporting a reason. This is a bug in Socket's tooling, not a problem with your project or setup. Please report it at https://github.com/SocketDev/socket-cli/issues`
+
+function withIsolatedTmpDir(fn: (tmpDir: string) => Promise<void>) {
+  return withTmpDir('coana-silent-', async tmpDir => {
+    const tmpdirSpy = vi.spyOn(os, 'tmpdir').mockReturnValue(tmpDir)
+    try {
+      await fn(tmpDir)
+    } finally {
+      tmpdirSpy.mockRestore()
+    }
+  })
+}
 
 describe('spawnCoana local executable', () => {
   beforeEach(() => {
@@ -129,57 +144,49 @@ describe('spawnCoana local executable', () => {
   })
 
   it('says a silent non-zero exit is our bug and names the log Coana wrote', async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'coana-silent-'))
-    vi.stubEnv('TEMP', tmpDir)
-    vi.stubEnv('TMP', tmpDir)
-    vi.stubEnv('TMPDIR', tmpDir)
-    const staleLog = path.join(tmpDir, 'coana-cli-stale', 'coana-log.txt')
-    await fs.mkdir(path.dirname(staleLog))
-    await fs.writeFile(staleLog, 'an earlier run')
-    await fs.utimes(staleLog, new Date(0), new Date(0))
-    await fs.mkdir(path.join(tmpDir, 'unrelated'))
-    const freshLog = path.join(tmpDir, 'coana-cli-fresh', 'coana-log.txt')
-    spawn.mockImplementation(async () => {
-      await fs.mkdir(path.dirname(freshLog))
-      await fs.writeFile(freshLog, 'this run')
-      throw Object.assign(new Error('command failed'), {
-        code: 1,
-        signal: null,
-        stderr: null,
-        stdout: null,
+    await withIsolatedTmpDir(async tmpDir => {
+      const staleLog = path.join(tmpDir, 'coana-cli-stale', 'coana-log.txt')
+      await fs.mkdir(path.dirname(staleLog))
+      await fs.writeFile(staleLog, 'an earlier run')
+      await fs.utimes(staleLog, new Date(0), new Date(0))
+      await fs.mkdir(path.join(tmpDir, 'unrelated'))
+      const freshLog = path.join(tmpDir, 'coana-cli-fresh', 'coana-log.txt')
+      spawn.mockImplementation(async () => {
+        await fs.mkdir(path.dirname(freshLog))
+        await fs.writeFile(freshLog, 'this run')
+        throw Object.assign(new Error('command failed'), {
+          code: 1,
+          signal: null,
+          stderr: null,
+          stdout: null,
+        })
       })
-    })
 
-    const result = await spawnCoana(['run'], 'socket-org')
+      const result = await spawnCoana(['run'], 'socket-org')
 
-    expect(result).toMatchObject({
-      ok: false,
-      data: expect.objectContaining({ code: 1 }),
-      message:
-        "The local Coana at /local/coana.mjs stopped (exit code 1) without reporting a reason. This is a bug in Socket's tooling, not a problem with your project or setup. " +
-        `Please report it at https://github.com/SocketDev/socket-cli/issues and include Coana's log, ${freshLog}.`,
+      expect(result).toMatchObject({
+        ok: false,
+        data: expect.objectContaining({ code: 1 }),
+        message: `${silentExitMessage('exit code 1')} and include Coana's log, ${freshLog}.`,
+      })
     })
   })
 
-  it('points at the terminal output when a silent exit left no log', async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'coana-silent-'))
-    vi.stubEnv('TEMP', tmpDir)
-    vi.stubEnv('TMP', tmpDir)
-    vi.stubEnv('TMPDIR', tmpDir)
-    spawn.mockRejectedValue(
-      Object.assign(new Error('command failed'), {
-        code: null,
-        signal: 'SIGKILL',
-        stderr: '',
-        stdout: '',
-      }),
-    )
+  it('asks for a report when a silent exit left no log', async () => {
+    await withIsolatedTmpDir(async () => {
+      spawn.mockRejectedValue(
+        Object.assign(new Error('command failed'), {
+          code: null,
+          signal: 'SIGKILL',
+          stderr: '',
+          stdout: '',
+        }),
+      )
 
-    await expect(spawnCoana(['run'], 'socket-org')).resolves.toMatchObject({
-      ok: false,
-      message:
-        "The local Coana at /local/coana.mjs stopped (signal SIGKILL) without reporting a reason. This is a bug in Socket's tooling, not a problem with your project or setup. " +
-        'Please report it at https://github.com/SocketDev/socket-cli/issues and include the output above.',
+      await expect(spawnCoana(['run'], 'socket-org')).resolves.toMatchObject({
+        ok: false,
+        message: `${silentExitMessage('signal SIGKILL')}.`,
+      })
     })
   })
 

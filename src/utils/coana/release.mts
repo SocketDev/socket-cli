@@ -98,6 +98,8 @@ type CoanaSpawnOptions = {
 }
 
 const CACHE_NOT_WRITABLE_EXIT_CODE = 3
+// SOCKET_COANA_MIRROR_URL replaces this prefix of the signed URLs.
+const COANA_BUCKET_URL = 'https://storage.googleapis.com/socket-coana-cli/'
 // Where Coana's subcommands write their full logs, in folders they create
 // under the temp directory.
 const COANA_LOG_LOCATIONS = [
@@ -107,8 +109,6 @@ const COANA_LOG_LOCATIONS = [
     file: 'compute-fixes-and-upgrade-purls.log',
   },
 ] as const
-// SOCKET_COANA_MIRROR_URL replaces this prefix of the signed URLs.
-const COANA_BUCKET_URL = 'https://storage.googleapis.com/socket-coana-cli/'
 const COMPONENT = 'cli'
 // Bounds a stalled download without capping a slow one that still progresses.
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
@@ -180,36 +180,24 @@ async function coanaSpawnErrorResult(
     details.push(`signal ${signal}`)
   }
   const detailSuffix = details.length ? ` (${details.join(', ')})` : ''
-  if (typeof exitCode === 'string') {
-    return {
-      ok: false,
-      data: e,
-      message: `Failed to launch Coana${detailSuffix}: ${stderr || stdout || errorMessage(e)}`,
-    }
-  }
   // Coana logs some failures, e.g. unresolved Gradle dependencies, to stdout.
-  const detail = stderr || stdout
-  if (detail) {
-    return {
-      ok: false,
-      data: e,
-      message: `Coana command failed${detailSuffix}: ${detail}`,
-    }
-  }
-  // Coana's output went to the terminal, or it printed nothing. Either way
-  // we cannot tell the user why it failed, which makes it our bug.
-  const logPath = await findCoanaLog(spawnedAtMs)
-  return {
-    ok: false,
-    data: e,
-    message: [
+  const output = stderr || stdout
+  let message: string
+  if (typeof exitCode === 'string') {
+    message = `Failed to launch Coana${detailSuffix}: ${output || errorMessage(e)}`
+  } else if (output) {
+    message = `Coana command failed${detailSuffix}: ${output}`
+  } else {
+    // Coana's output went to the terminal, or it printed nothing. Either way
+    // we cannot tell the user why it failed, which makes it our bug.
+    const logPath = await findCoanaLog(spawnedAtMs)
+    message = [
       `${coanaLabel} stopped${detailSuffix} without reporting a reason.`,
       "This is a bug in Socket's tooling, not a problem with your project or setup.",
-      logPath
-        ? `Please report it at ${constants.SOCKET_CLI_ISSUES_URL} and include Coana's log, ${logPath}.`
-        : `Please report it at ${constants.SOCKET_CLI_ISSUES_URL} and include the output above.`,
-    ].join(' '),
+      `Please report it at ${constants.SOCKET_CLI_ISSUES_URL}${logPath ? ` and include Coana's log, ${logPath}` : ''}.`,
+    ].join(' ')
   }
+  return { ok: false, data: e, message }
 }
 
 /**
@@ -285,30 +273,25 @@ async function findCoanaLog(sinceMs: number): Promise<string | undefined> {
   } catch {
     return undefined
   }
-  const logs = await Promise.all(
-    names.map(async name => {
-      const location = COANA_LOG_LOCATIONS.find(({ dirPrefix }) =>
-        name.startsWith(dirPrefix),
-      )
-      if (!location) {
-        return undefined
-      }
-      const logPath = path.join(tmpDir, name, location.file)
-      try {
-        const { mtimeMs } = await fs.stat(logPath)
-        return mtimeMs >= sinceMs ? { logPath, mtimeMs } : undefined
-      } catch {
-        return undefined
-      }
-    }),
+  const logPaths = names.flatMap(name => {
+    const location = COANA_LOG_LOCATIONS.find(({ dirPrefix }) =>
+      name.startsWith(dirPrefix),
+    )
+    return location ? [path.join(tmpDir, name, location.file)] : []
+  })
+  const stats = await Promise.all(
+    logPaths.map(logPath => fs.stat(logPath).catch(() => undefined)),
   )
-  let newest: { logPath: string; mtimeMs: number } | undefined
-  for (const log of logs) {
-    if (log && (!newest || log.mtimeMs > newest.mtimeMs)) {
-      newest = log
+  let newest: string | undefined
+  let newestMtimeMs = sinceMs
+  for (let i = 0; i < logPaths.length; i += 1) {
+    const mtimeMs = stats[i]?.mtimeMs
+    if (mtimeMs !== undefined && mtimeMs >= newestMtimeMs) {
+      newest = logPaths[i]
+      newestMtimeMs = mtimeMs
     }
   }
-  return newest?.logPath
+  return newest
 }
 
 type CoanaCliDir = { dir: string; version: string }
