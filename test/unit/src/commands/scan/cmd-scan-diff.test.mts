@@ -66,6 +66,8 @@ describe('socket scan diff', async () => {
             --json              Output as JSON
             --json-file         Save the Python-compatible diff JSON to this file
             --json-format       Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.
+            --legal             Save the Socket legal bundle, including the package license inventory
+            --license-file      Save the Socket license inventory to this file
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
             --report-link-file  Save the report URL to this file when available
