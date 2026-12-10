@@ -84,18 +84,25 @@ export async function lsNpm(
   return await npmQuery(pkgEnvDetails.agentExecPath, cwd)
 }
 
-export function collectPnpmDependencyNames(projects: unknown): string {
+export function collectPnpmDependencyNames(
+  projects: unknown,
+  prod = true,
+): Set<string> {
   if (!Array.isArray(projects)) {
     throw new Error('Expected a project list from pnpm list --json')
   }
   const names = new Set<string>()
+  const fields = ['dependencies', 'optionalDependencies']
+  if (!prod) {
+    fields.push('devDependencies')
+  }
   const pending: unknown[] = [...projects]
   while (pending.length) {
     const node = pending.pop()
     if (!isRecord(node)) {
       continue
     }
-    for (const field of ['dependencies', 'optionalDependencies']) {
+    for (const field of fields) {
       const dependencies = node[field]
       if (isRecord(dependencies)) {
         for (const [name, dependency] of Object.entries(dependencies)) {
@@ -109,34 +116,41 @@ export function collectPnpmDependencyNames(projects: unknown): string {
       }
     }
   }
-  return JSON.stringify([...names])
+  return names
+}
+
+export async function listPnpmLockfileNames(
+  pkgEnvDetails: EnvDetails,
+  { cwd = process.cwd(), prod = true }: AgentListDepsOptions = {},
+): Promise<Set<string>> {
+  const { stdout } = await spawn(
+    pkgEnvDetails.agentExecPath,
+    [
+      'list',
+      '--lockfile-only',
+      '--recursive',
+      '--include-workspace-root',
+      '--json',
+      ...(prod ? [FLAG_PROD] : []),
+      '--depth',
+      'Infinity',
+    ],
+    { cwd, shell: constants.WIN32 },
+  )
+  return collectPnpmDependencyNames(JSON.parse(stdout), prod)
 }
 
 export async function lsPnpm(
   pkgEnvDetails: EnvDetails,
   options?: AgentListDepsOptions | undefined,
-): Promise<string> {
+): Promise<string | Set<string>> {
+  if (pkgEnvDetails.agentVersion.major >= 11) {
+    return await listPnpmLockfileNames(pkgEnvDetails, options)
+  }
   const { cwd = process.cwd(), npmExecPath } = {
     __proto__: null,
     ...options,
   } as AgentListDepsOptions
-  if (pkgEnvDetails.agentVersion.major >= 11) {
-    const { stdout } = await spawn(
-      pkgEnvDetails.agentExecPath,
-      [
-        'list',
-        '--lockfile-only',
-        '--recursive',
-        '--include-workspace-root',
-        '--json',
-        FLAG_PROD,
-        '--depth',
-        'Infinity',
-      ],
-      { cwd, shell: constants.WIN32 },
-    )
-    return collectPnpmDependencyNames(JSON.parse(stdout))
-  }
   if (!constants.WIN32 && npmExecPath && npmExecPath !== NPM) {
     const result = await npmQuery(npmExecPath, cwd)
     if (result) {
@@ -240,6 +254,7 @@ export async function lsYarnClassic(
 }
 
 export type AgentListDepsOptions = {
+  prod?: boolean | undefined
   cwd?: string | undefined
   npmExecPath?: string | undefined
 }
@@ -247,7 +262,7 @@ export type AgentListDepsOptions = {
 export async function listPackages(
   pkgEnvDetails: EnvDetails,
   options?: AgentListDepsOptions | undefined,
-): Promise<string> {
+): Promise<string | Set<string>> {
   switch (pkgEnvDetails.agent) {
     case BUN:
       return await lsBun(pkgEnvDetails, options)

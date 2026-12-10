@@ -22,7 +22,6 @@ import constants, {
   PNPM_LOCK_YAML,
   PNPM_WORKSPACE_YAML,
 } from '../../../../../src/constants.mts'
-import { logger } from '../../../../../src/utils/logger.mts'
 import { readPackageJson } from '../../../../../src/utils/packages.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
 
@@ -113,164 +112,68 @@ describe('socket optimize', async () => {
   )
 
   cmdit(
-    ['optimize', FLAG_DRY_RUN, FLAG_CONFIG, '{"apiToken":"fakeToken"}'],
-    'should require args with just dry-run',
+    ['optimize', FLAG_DRY_RUN, FLAG_JSON, FLAG_CONFIG, '{}'],
+    'previews lockfile dependencies without changing the project',
     async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
-        "
-           _____         _       _        /---------------
-          |   __|___ ___| |_ ___| |_      | CLI: <redacted>
-          |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket optimize\`, cwd: <redacted>"
-      `)
-
-      expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
+      const cwd = await createTempFixture(pnpmFixtureDir)
+      const readInputs = () =>
+        Promise.all(
+          [PACKAGE_JSON, PNPM_LOCK_YAML].map(name =>
+            promises.readFile(path.join(cwd, name), 'utf8'),
+          ),
+        )
+      const original = await readInputs()
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+        cwd,
+      })
+      expect(code, stderr).toBe(0)
+      expect(JSON.parse(stdout).data.changes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: PNPM_WORKSPACE_YAML,
+            selector: 'gopd',
+          }),
+        ]),
+      )
+      expect(await readInputs()).toEqual(original)
+      expect(existsSync(path.join(cwd, PNPM_WORKSPACE_YAML))).toBe(false)
+      expect(existsSync(path.join(cwd, 'node_modules'))).toBe(false)
+      const apply = await spawnSocketCli(
+        binCliPath,
+        cmd.filter(arg => arg !== FLAG_DRY_RUN),
+        { cwd },
+      )
+      expect(apply.code, apply.stderr).toBe(0)
+      const { changes, ...counts } = JSON.parse(stdout).data
+      expect(JSON.parse(apply.stdout).data).toEqual(counts)
+      const settings = parseAllDocuments(
+        await promises.readFile(path.join(cwd, PNPM_WORKSPACE_YAML), 'utf8'),
+      )
+        .at(-1)
+        ?.toJS()
+      for (const change of changes) {
+        if (change.path === PNPM_WORKSPACE_YAML) {
+          expect(settings[change.field][change.selector]).toEqual(change.after)
+        }
+      }
     },
   )
 
   cmdit(
-    [
-      'optimize',
-      FLAG_DRY_RUN,
-      FLAG_PIN,
-      FLAG_CONFIG,
-      '{"apiToken":"fakeToken"}',
-    ],
-    'should accept --pin flag',
+    ['optimize', FLAG_DRY_RUN, FLAG_JSON, FLAG_CONFIG, '{}'],
+    'returns a JSON error for invalid workspace overrides',
     async cmd => {
-      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(stderr).toMatchInlineSnapshot(`
-        "_____         _       _        /---------------
-          |   __|___ ___| |_ ___| |_      | CLI: <redacted>
-          |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket optimize\`, cwd: <redacted>"
-      `)
-      expect(code, 'should exit with code 0').toBe(0)
-    },
-  )
-
-  cmdit(
-    [
-      'optimize',
-      FLAG_DRY_RUN,
-      FLAG_PROD,
-      FLAG_CONFIG,
-      '{"apiToken":"fakeToken"}',
-    ],
-    'should accept --prod flag',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(stderr).toMatchInlineSnapshot(`
-        "_____         _       _        /---------------
-          |   __|___ ___| |_ ___| |_      | CLI: <redacted>
-          |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket optimize\`, cwd: <redacted>"
-      `)
-      expect(code, 'should exit with code 0').toBe(0)
-    },
-  )
-
-  cmdit(
-    [
-      'optimize',
-      FLAG_DRY_RUN,
-      FLAG_PIN,
-      FLAG_PROD,
-      FLAG_CONFIG,
-      '{"apiToken":"fakeToken"}',
-    ],
-    'should accept both --pin and --prod flags together',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(stderr).toMatchInlineSnapshot(`
-        "_____         _       _        /---------------
-          |   __|___ ___| |_ ___| |_      | CLI: <redacted>
-          |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket optimize\`, cwd: <redacted>"
-      `)
-      expect(code, 'should exit with code 0').toBe(0)
-    },
-  )
-
-  cmdit(
-    [
-      'optimize',
-      FLAG_DRY_RUN,
-      FLAG_JSON,
-      FLAG_CONFIG,
-      '{"apiToken":"fakeToken"}',
-    ],
-    'should accept --json output format',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(stderr).toMatchInlineSnapshot(`""`)
-      expect(code, 'should exit with code 0').toBe(0)
-    },
-  )
-
-  cmdit(
-    [
-      'optimize',
-      FLAG_DRY_RUN,
-      FLAG_MARKDOWN,
-      FLAG_CONFIG,
-      '{"apiToken":"fakeToken"}',
-    ],
-    'should accept --markdown output format',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(stderr).toMatchInlineSnapshot(`""`)
-      expect(code, 'should exit with code 0').toBe(0)
-    },
-  )
-
-  cmdit(
-    [
-      'optimize',
-      FLAG_DRY_RUN,
-      './custom-path',
-      FLAG_CONFIG,
-      '{"apiToken":"fakeToken"}',
-    ],
-    'should accept custom directory path',
-    async cmd => {
-      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
-      // For dry-run, should not modify files.
-      const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
-      const packageJson = await readPackageJson(packageJsonPath)
-      expect(packageJson.overrides).toBeUndefined()
-      expect(stderr).toMatchInlineSnapshot(`
-        "_____         _       _        /---------------
-          |   __|___ ___| |_ ___| |_      | CLI: <redacted>
-          |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket optimize\`, cwd: <redacted>"
-      `)
-      expect(code, 'should exit with code 0').toBe(0)
+      const cwd = await createTempFixture(pnpmFixtureDir)
+      await promises.writeFile(
+        path.join(cwd, PNPM_WORKSPACE_YAML),
+        'packages: []\noverrides: []\n',
+      )
+      const { code, stdout } = await spawnSocketCli(binCliPath, cmd, { cwd })
+      expect(code).toBe(1)
+      expect(JSON.parse(stdout)).toMatchObject({
+        ok: false,
+        cause: expect.stringContaining('overrides mapping'),
+      })
     },
   )
 
@@ -303,7 +206,9 @@ describe('socket optimize', async () => {
     ],
     'should accept comprehensive flag combination',
     async cmd => {
-      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd, {
+        cwd: pnpmFixtureDir,
+      })
       // For dry-run, should not modify files.
       const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
       const packageJson = await readPackageJson(packageJsonPath)
@@ -342,7 +247,9 @@ describe('socket optimize', async () => {
     ],
     'should accept pin, prod, and markdown flags together',
     async cmd => {
-      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd, {
+        cwd: pnpmFixtureDir,
+      })
       // For dry-run, should not modify files.
       const packageJsonPath = path.join(pnpmFixtureDir, PACKAGE_JSON)
       const packageJson = await readPackageJson(packageJsonPath)
@@ -640,7 +547,9 @@ describe('socket optimize', async () => {
       ['optimize', FLAG_DRY_RUN, FLAG_CONFIG, '{}'],
       'should show clear error when API token is missing',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+          cwd: pnpmFixtureDir,
+        })
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
         expect(code, 'should exit with code 0 when no token').toBe(0)
@@ -651,7 +560,9 @@ describe('socket optimize', async () => {
       ['optimize', FLAG_DRY_RUN, FLAG_CONFIG, '{"apiToken":""}'],
       'should show clear error when API token is empty',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+          cwd: pnpmFixtureDir,
+        })
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
         expect(code, 'should exit with code 0 with empty token').toBe(0)
@@ -692,7 +603,9 @@ describe('socket optimize', async () => {
       ],
       'should show helpful error for unknown flags',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+          cwd: pnpmFixtureDir,
+        })
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
         expect(code).toBe(0)

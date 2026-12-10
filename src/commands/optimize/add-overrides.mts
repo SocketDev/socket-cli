@@ -169,7 +169,6 @@ export async function addOverrides(
   const isPnpm = agent === PNPM
   const pnpmHasLockfileList = isPnpm && agentVersion.major >= 11
   const isWorkspace = memberDirs.length > 0
-  const isLockScanned = !prod
   if (isWorkspace && isPnpm && !pnpmHasLockfileList && npmExecPath === NPM) {
     spinner?.stop()
     logger?.warn(
@@ -203,9 +202,14 @@ export async function addOverrides(
   }
 
   // The package graph is shared by all override candidates.
-  const thingToScan = isLockScanned
-    ? lockSrc
-    : await listPackages(pkgEnvDetails, { cwd: pkgPath, npmExecPath })
+  const listing =
+    prod || pnpmHasLockfileList
+      ? await listPackages(pkgEnvDetails, {
+          cwd: pkgPath,
+          npmExecPath,
+          prod: !!prod,
+        })
+      : undefined
 
   const root = project(rootPath, pkgEnvDetails.editablePkgJson)
   const projects = [root]
@@ -273,9 +277,12 @@ export async function addOverrides(
         return
       }
 
-      const inGraph = isLockScanned
-        ? lockSrcIncludes(pkgEnvDetails, thingToScan, origPkgName, lockName)
-        : lsStdoutIncludes(pkgEnvDetails, thingToScan, origPkgName)
+      const inGraph =
+        listing === undefined
+          ? lockSrcIncludes(pkgEnvDetails, lockSrc, origPkgName, lockName)
+          : typeof listing === 'string'
+            ? lsStdoutIncludes(pkgEnvDetails, listing, origPkgName)
+            : listing.has(origPkgName)
       const skipDevSpec = prod && !inGraph
       let origDepAlias: string | undefined
       // npm requires every direct declaration affected by the root override
@@ -326,7 +333,7 @@ export async function addOverrides(
         projects.some(({ editor }) =>
           hasOwn(editor.content.devDependencies ?? {}, origPkgName),
         )
-      const requireGraph = (prod && pnpmHasLockfileList) || devOnly
+      const requireGraph = pnpmHasLockfileList || devOnly
       // Chunk package names to process them in parallel 3 at a time.
       await pEach(
         overridesDataObjects,

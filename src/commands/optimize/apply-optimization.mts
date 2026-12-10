@@ -10,8 +10,10 @@ import { decodeBunLockfile } from '../../utils/package-environment.mts'
 import { readPackageJson } from '../../utils/packages.mts'
 
 import type { EnvDetails } from '../../utils/package-environment.mts'
+import type { Spinner } from '../../utils/spinner.mts'
 
 export type OptimizeConfig = {
+  quiet?: boolean | undefined
   pin: boolean
   prod: boolean
 }
@@ -19,6 +21,7 @@ export type OptimizeConfig = {
 export async function planOptimization(
   pkgEnvDetails: EnvDetails,
   { pin, prod }: OptimizeConfig,
+  spinner?: Spinner,
 ) {
   const lock = {
     filename: pkgEnvDetails.lockPath,
@@ -53,7 +56,7 @@ export async function planOptimization(
       logger,
       pin,
       prod,
-      spinner: constants.spinner,
+      spinner,
     },
   )
   files.sort((a, b) => a.filename.localeCompare(b.filename))
@@ -81,6 +84,7 @@ export function getOptimizationSummary({ files, state }: OptimizationPlan) {
 export async function applyOptimizationPlan(
   pkgEnvDetails: EnvDetails,
   plan: OptimizationPlan,
+  quiet = false,
 ) {
   const { files, lock } = plan
   if (files.length || pkgEnvDetails.features.npmBuggyOverrides) {
@@ -89,7 +93,8 @@ export async function applyOptimizationPlan(
       install: () =>
         updateLockfile(pkgEnvDetails, {
           cmdName: CMD_NAME,
-          logger,
+          logger: quiet ? undefined : logger,
+          quiet,
           spinner: constants.spinner,
         }),
     })
@@ -112,7 +117,8 @@ export async function applyOptimization(
   try {
     return await applyOptimizationPlan(
       pkgEnvDetails,
-      await planOptimization(pkgEnvDetails, config),
+      await planOptimization(pkgEnvDetails, config, spinner),
+      config.quiet,
     )
   } finally {
     spinner.stop()
