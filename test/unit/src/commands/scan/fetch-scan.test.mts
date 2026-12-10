@@ -2,7 +2,7 @@ process.env['SOCKET_CLI_API_TOKEN'] = 'test-token'
 process.env['SOCKET_CLI_API_BASE_URL'] = 'https://api.socket.dev/v0/'
 
 import nock from 'nock'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   fetchScan,
@@ -58,6 +58,25 @@ describe('fetchScan', () => {
 
     expect(result.ok).toBe(true)
     expect((result as { data: unknown[] }).data).toHaveLength(2)
+  })
+
+  it('returns a retry hint when cached scan results miss the deadline', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      nock(BASE_HOST)
+        .get('/v0/orgs/test-org/full-scans/scan-1')
+        .query({ cached: 'true' })
+        .reply(() => {
+          vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
+          return [202, { status: 'processing' }]
+        })
+      expect(await fetchScan('test-org', 'scan-1')).toMatchObject({
+        ok: false,
+        cause: expect.stringContaining('Retry in a few minutes'),
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('maps a 404 to a failed CResult', async () => {

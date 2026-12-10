@@ -122,7 +122,8 @@ function normalizeScanInputPath(pathToNormalize: string, cwd: string): string {
     relativePath === '' ||
     (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
   if (!isInsideCwd) {
-    return pathToNormalize
+    // Globs use forward slashes, including for absolute paths outside cwd.
+    return pathToNormalize.replaceAll(path.sep, '/')
   }
   return stripTrailingSlash(relativePath.replaceAll('\\', '/')) || '.'
 }

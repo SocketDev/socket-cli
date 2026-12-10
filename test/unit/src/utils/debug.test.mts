@@ -60,6 +60,13 @@ afterEach(() => {
 })
 
 describe('namespace-based CLI debug output', () => {
+  it('matches a request only when all its excluded namespaces are disabled', () => {
+    process.env['DEBUG'] = 'socket:api'
+    expect(isDebug('*')).toBe(true)
+    expect(isDebug('socket:api,-socket:network')).toBe(true)
+    expect(isDebug('-socket:api')).toBe(false)
+  })
+
   it('matches wildcard namespaces while honoring exclusions', () => {
     process.env['DEBUG'] = 'socket:*,-socket:secret'
 

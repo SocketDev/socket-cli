@@ -56,6 +56,7 @@ vi.mock('../../../../../src/utils/socket-json.mts', async importOriginal => ({
 import { extractBazelToMaven } from '../../../../../src/commands/manifest/bazel/extract_bazel_to_maven.mts'
 import { convertDotnetToFacts } from '../../../../../src/commands/manifest/convert-dotnet-to-facts.mts'
 import { convertGradleToMaven } from '../../../../../src/commands/manifest/convert_gradle_to_maven.mts'
+import { convertSbtToMaven } from '../../../../../src/commands/manifest/convert_sbt_to_maven.mts'
 import { generateAutoManifest } from '../../../../../src/commands/manifest/generate_auto_manifest.mts'
 import { handleManifestConda } from '../../../../../src/commands/manifest/handle-manifest-conda.mts'
 import { runManifestFacts } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
@@ -89,6 +90,33 @@ describe('generateAutoManifest — bazel branch', () => {
       status: 'complete',
       workspaceOutcomes: [],
     })
+  })
+
+  it('uses the configured sbt POM generator when facts are disabled', async () => {
+    const settings = {
+      version: 1,
+      defaults: {
+        manifest: {
+          sbt: { facts: false, bin: 'sbt-custom', outfile: 'release.pom' },
+        },
+      },
+    } as SocketJson
+    vi.mocked(readOrDefaultSocketJson).mockReturnValue(settings)
+    await generateAutoManifest({
+      cwd: '/repo',
+      detected: { ...baseDetected, sbt: true, count: 1 },
+      outputKind: 'text',
+      verbose: true,
+      hints: { flags: new Set() },
+    })
+    expect(convertSbtToMaven).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bin: 'sbt-custom',
+        cwd: '/repo',
+        out: 'release.pom',
+      }),
+    )
+    expect(runManifestFacts).not.toHaveBeenCalled()
   })
 
   it('calls extractBazelToMaven with outLayout: "flat" and out===cwd when bazel detected and not disabled', async () => {
@@ -182,7 +210,7 @@ describe('generateAutoManifest — bazel branch', () => {
     ])
   })
 
-  it('does not run PyPI by default when Maven has no discovery', async () => {
+  it('returns no manifests when Bazel finds no Maven dependencies', async () => {
     vi.mocked(extractBazelToMaven).mockResolvedValueOnce({
       artifactCount: 0,
       complete: false,
@@ -218,24 +246,6 @@ describe('generateAutoManifest — bazel branch', () => {
     ).rejects.toThrow(
       'Bazel auto-manifest generation failed for ecosystem(s): maven',
     )
-  })
-
-  it('does NOT throw when Maven has no discovery', async () => {
-    vi.mocked(extractBazelToMaven).mockResolvedValueOnce({
-      artifactCount: 0,
-      complete: false,
-      manifestPaths: [],
-      status: 'noEcosystem',
-      workspaceOutcomes: [],
-    })
-    const result = await generateAutoManifest({
-      cwd: '/tmp/repo',
-      detected: { ...baseDetected, bazel: true, count: 1 },
-      outputKind: 'text',
-      verbose: false,
-    })
-
-    expect(result.generatedFiles).toEqual([])
   })
 
   it('pushes the partial manifests and warns loudly with the incompleteness detail', async () => {

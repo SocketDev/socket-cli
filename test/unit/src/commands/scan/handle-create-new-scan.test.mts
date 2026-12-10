@@ -195,6 +195,152 @@ describe('handleCreateNewScan excludePaths', () => {
     mockReadOrDefaultSocketJson.mockReturnValue({})
   })
 
+  it('reports the missing input in Python JSON before creating a scan', async () => {
+    mockGetPackageFilesForScan.mockResolvedValueOnce([])
+    const previousCode = process.exitCode
+    try {
+      await handleCreateNewScan(
+        createConfig({ pythonJsonFormat: true, outputKind: 'json' }),
+      )
+      expect(outputCreateNewScan).toHaveBeenCalledWith(
+        expect.objectContaining({ ok: false, message: 'Input error' }),
+        expect.objectContaining({ pythonJsonFormat: true }),
+      )
+      expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+    } finally {
+      process.exitCode = previousCode
+    }
+  })
+
+  it('reports output file failures after a successful upload and preserves existing files', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-scan-output-'))
+    const manifest = path.join(cwd, 'package.json')
+    const archive = path.join(cwd, 'submitted.tar.gz')
+    const list = path.join(cwd, 'files.json')
+    const previousCode = process.exitCode
+    const failure = vi.spyOn(logger, 'fail')
+    try {
+      writeFileSync(manifest, '{}')
+      writeFileSync(list, 'old list')
+      writeFileSync(archive, 'old archive')
+      mockGetPackageFilesForScan.mockResolvedValueOnce([manifest])
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          saveManifestTar: archive,
+          saveSubmittedFilesList: list,
+        }),
+      )
+      expect(mockFetchCreateOrgFullScan).toHaveBeenCalledOnce()
+      expect(failure).toHaveBeenCalledWith(
+        expect.stringContaining('Could not write submitted file list'),
+      )
+      expect(failure).toHaveBeenCalledWith(
+        expect.stringContaining('Could not write submitted manifest archive'),
+      )
+      expect(readFileSync(list, 'utf8')).toBe('old list')
+      expect(readFileSync(archive, 'utf8')).toBe('old archive')
+    } finally {
+      process.exitCode = previousCode
+      failure.mockRestore()
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('aborts the scan when Bazel facts generation fails', async () => {
+    const { runBazelFacts } = await import(
+      '../../../../../src/commands/manifest/run-manifest-facts.mts'
+    )
+    vi.mocked(runBazelFacts).mockResolvedValueOnce(null)
+    await expect(
+      handleCreateNewScan(
+        createConfig({ bazel: { root: '/repo', targets: ['//app:all'] } }),
+      ),
+    ).rejects.toThrow(
+      'Socket facts generation failed for the Bazel targets //app:all',
+    )
+    expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+  })
+
+  it('reports a missing submitted file while staging an archive', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-stage-'))
+    const previousCode = process.exitCode
+    const fail = vi.spyOn(logger, 'fail')
+    try {
+      mockGetPackageFilesForScan.mockResolvedValueOnce([
+        path.join(cwd, 'removed.json'),
+      ])
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          saveManifestTar: path.join(cwd, 'snapshot.tar.gz'),
+        }),
+      )
+      expect(fail).toHaveBeenCalledWith(
+        expect.stringContaining('Could not stage submitted manifest archive'),
+      )
+      expect(existsSync(path.join(cwd, 'snapshot.tar.gz'))).toBe(false)
+      expect(process.exitCode).toBe(1)
+    } finally {
+      process.exitCode = previousCode
+      fail.mockRestore()
+      rmSync(cwd, { force: true, recursive: true })
+    }
+  })
+
+  it.each([true, false])(
+    'reads reachability facts before cleanup for Slack reports (valid=%s)',
+    async valid => {
+      const { handleScanReport } = await import(
+        '../../../../../src/commands/scan/handle-scan-report.mts'
+      )
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-slack-facts-'))
+      const factsFile = path.join(cwd, '.socket.facts.json')
+      const facts = { components: [] }
+      const warn = vi.spyOn(logger, 'warn')
+      vi.stubEnv('SOCKET_SLACK_CONFIG_JSON', '{}')
+      try {
+        writeFileSync(factsFile, valid ? JSON.stringify(facts) : 'broken')
+        mockPerformReachabilityAnalysis.mockResolvedValueOnce({
+          ok: true,
+          data: {
+            reachabilityReport: factsFile,
+            tier1ReachabilityScanId: 'tier1-id',
+          },
+        })
+        await handleCreateNewScan(
+          createConfig({
+            cwd,
+            report: true,
+            reach: {
+              ...makeReachabilityOptions(),
+              runReachabilityAnalysis: true,
+              reachRetainFactsFile: false,
+            },
+          }),
+        )
+        expect(handleScanReport).toHaveBeenCalledWith(
+          expect.objectContaining({
+            notificationContext: expect.objectContaining({
+              reachabilityEnabled: true,
+              reachabilityFacts: valid ? facts : undefined,
+            }),
+          }),
+        )
+        expect(existsSync(factsFile)).toBe(false)
+        if (!valid) {
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('could not be read'),
+          )
+        }
+      } finally {
+        vi.unstubAllEnvs()
+        warn.mockRestore()
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    },
+  )
+
   it('limits Bazel reachability analysis to supported target ecosystems', async () => {
     const { runBazelFacts } = await import(
       '../../../../../src/commands/manifest/run-manifest-facts.mts'

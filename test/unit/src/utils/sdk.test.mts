@@ -264,6 +264,29 @@ describe('SDK setup with telemetry hooks', () => {
       )
     })
 
+    it('uses the explicit token for command preflight and helper processes', () => {
+      constants.ENV.SOCKET_CLI_API_TOKEN = 'explicit-env-token'
+      expect(hasDefaultApiToken()).toBe(true)
+      expect(getPublicApiToken()).toBe('explicit-env-token')
+      expect(mockReadOAuthCredentials).not.toHaveBeenCalled()
+    })
+
+    it('requires a user data directory for saved browser sign-in', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'authType' ? 'oauth' : undefined,
+      )
+      const previous = constants.socketAppDataPath
+      try {
+        Object.assign(constants, { socketAppDataPath: undefined })
+        await expect(resolvePublicApiToken()).rejects.toThrow(
+          'Run `socket login` in a supported user session',
+        )
+        expect(mockReadOAuthCredentials).not.toHaveBeenCalled()
+      } finally {
+        Object.assign(constants, { socketAppDataPath: previous })
+      }
+    })
+
     it('keeps an explicit environment API token ahead of active OAuth', async () => {
       mockGetConfigValueOrUndef.mockImplementation((key: string) =>
         key === 'authType' ? 'oauth' : undefined,
@@ -351,6 +374,9 @@ describe('SDK setup with telemetry hooks', () => {
         key === 'authType' ? 'oauth' : undefined,
       )
 
+      await expect(resolvePublicApiToken()).rejects.toThrow(
+        'Browser sign-in has no usable access token',
+      )
       expect(hasDefaultApiToken()).toBe(false)
       await expect(resolveDefaultApiToken()).resolves.toBeUndefined()
       expect(mockReadOAuthCredentials).not.toHaveBeenCalled()

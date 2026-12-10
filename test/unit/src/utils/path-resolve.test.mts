@@ -160,6 +160,39 @@ describe('Path Resolve', () => {
       ])
     })
 
+    it('scans an absolute manifest outside the working directory', async () => {
+      const cwd = path.join(mockFixturePath, 'workspace')
+      const external = path.join(mockFixturePath, 'other', 'package.json')
+      mockTestFs({
+        [path.join(cwd, '.gitignore')]: '*.json\n!keep.json',
+        [external]: '{}',
+      })
+      const files = await getPackageFilesForScan([external], globPatterns, {
+        cwd,
+      })
+      expect(files.map(normalizePath)).toEqual([normalizePath(external)])
+    })
+
+    it.each([path.sep, path.sep.repeat(2)])(
+      'scans an absolute directory outside cwd with trailing separators (%j)',
+      async suffix => {
+        const cwd = path.join(mockFixturePath, 'workspace')
+        const external = path.join(mockFixturePath, 'other')
+        const manifest = path.join(external, 'nested', 'package.json')
+        mockTestFs({
+          [path.join(cwd, 'package.json')]: '{}',
+          [manifest]: '{}',
+        })
+
+        const files = await getPackageFilesForScan(
+          [external + suffix],
+          globPatterns,
+          { cwd },
+        )
+        expect(files.map(normalizePath)).toEqual([normalizePath(manifest)])
+      },
+    )
+
     it('should keep scan-root ignores effective when the input path is absolute', async () => {
       const appDirPath = normalizePath(path.join(mockFixturePath, 'apps/api'))
       mockTestFs({

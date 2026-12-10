@@ -97,6 +97,26 @@ describe('glob utilities', () => {
       ])
     })
 
+    it('allows a root gitignore to re-include a file ignored by project settings', async () => {
+      mockTestFs({
+        [`${mockFixturePath}/.gitignore`]: '!keep.json',
+        [`${mockFixturePath}/keep.json`]: '{}',
+        [`${mockFixturePath}/skip.json`]: '{}',
+      })
+      const results = await globWithGitIgnore(['*.json'], {
+        cwd: mockFixturePath,
+        socketConfig: {
+          version: 2,
+          projectIgnorePaths: ['*.json'],
+          issueRules: {},
+          githubApp: {},
+        },
+      })
+      expect(results.map(normalizePath)).toEqual([
+        `${mockFixturePath}/keep.json`,
+      ])
+    })
+
     it('treats gitignore braces and parentheses literally', async () => {
       mockTestFs({
         [`${mockFixturePath}/.gitignore`]: 'literal{a,b}.txt\nliteral(a).txt',
@@ -112,6 +132,16 @@ describe('glob utilities', () => {
       expect(results.map(normalizePath).sort()).toEqual([
         `${mockFixturePath}/literal-a.txt`,
       ])
+    })
+
+    it('ignores all files under a repository with a double-star ignore pattern', async () => {
+      mockTestFs({
+        [`${mockFixturePath}/.gitignore`]: '**',
+        [`${mockFixturePath}/package.json`]: '{}',
+      })
+      await expect(
+        globWithGitIgnore(['*.json'], { cwd: mockFixturePath }),
+      ).resolves.toEqual([])
     })
 
     it('should handle negated patterns in .gitignore', async () => {
@@ -451,8 +481,11 @@ describe('glob utilities', () => {
       })
 
       // The function checks if path is a directory using isDirSync.
-      const result = pathsToGlobPatterns(['subdir'], mockFixturePath)
-      expect(result).toEqual(['subdir/**/*'])
+      const result = pathsToGlobPatterns(
+        ['subdir', 'subdir/', 'subdir//'],
+        mockFixturePath,
+      )
+      expect(result).toEqual(['subdir/**/*', 'subdir/**/*', 'subdir/**/*'])
     })
 
     it('should keep file paths unchanged', () => {

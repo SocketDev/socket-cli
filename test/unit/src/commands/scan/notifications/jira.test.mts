@@ -6,6 +6,7 @@ import {
   sendJiraTaskNotification,
 } from '../../../../../../src/commands/scan/notifications/jira.mts'
 import { apiFetch } from '../../../../../../src/utils/api.mts'
+import { logger } from '../../../../../../src/utils/logger.mts'
 
 import type { NotificationReport } from '../../../../../../src/commands/scan/notifications/report.mts'
 
@@ -102,6 +103,79 @@ describe('Jira scan notifications', () => {
       )
     },
   )
+
+  it.each(['jira.example', 'http://jira.example', 'https://user@jira.example'])(
+    'rejects unsafe or invalid Jira URLs (%s)',
+    async url => {
+      configureJira()
+      vi.stubEnv(
+        'SOCKET_JIRA_CONFIG_JSON',
+        JSON.stringify({
+          url,
+          email: 'bot@example.com',
+          api_token: 'secret',
+          project: 'SEC',
+        }),
+      )
+      await sendJiraTaskNotification(report)
+      expect(apiFetch).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps manifest evidence when the finding has an invalid link', async () => {
+    configureJira()
+    queueJiraResponses(
+      jiraResponse(200, { issues: [] }),
+      jiraResponse(201, { key: 'SEC-42' }),
+    )
+    await sendJiraTaskNotification({
+      ...report,
+      findings: [
+        {
+          ...report.findings[0]!,
+          url: 'broken url',
+          manifests: '',
+          introducedBy: [['direct', 'other/package.json']],
+        },
+      ],
+    })
+    const fields = JSON.parse(
+      String(vi.mocked(apiFetch).mock.calls[1]![1].body),
+    ).fields
+    const table = JSON.stringify(fields.description.content.at(-1))
+    expect(table).toContain('other/package.json')
+    expect(table).not.toContain('broken url')
+  })
+
+  it('reports a created task even when Jira sends no issue key', async () => {
+    configureJira()
+    const info = vi.spyOn(logger, 'info')
+    try {
+      queueJiraResponses(
+        jiraResponse(200, { issues: [] }),
+        new Response(null, { status: 201 }),
+      )
+      await sendJiraTaskNotification(report)
+      expect(info).toHaveBeenCalledWith('Jira task created.')
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it('warns when the connection fails during task creation', async () => {
+    configureJira()
+    const warn = vi.spyOn(logger, 'warn')
+    try {
+      queueJiraResponses(jiraResponse(200, { issues: [] }))
+      vi.mocked(apiFetch).mockRejectedValueOnce(new Error('connection closed'))
+      await sendJiraTaskNotification(report)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Jira task delivery failed'),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
 
   it('leaves a failed creation nonblocking', async () => {
     configureJira()

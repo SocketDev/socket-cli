@@ -49,6 +49,7 @@ vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
 import { getDefaultOrgSlug } from '../../../../../src/commands/ci/fetch-default-org-slug.mts'
 import { spawnCoana } from '../../../../../src/utils/coana/release.mts'
 import { withTmpDir } from '../../../../../src/utils/fs.mts'
+import { Spinner } from '../../../../../src/utils/spinner.mts'
 
 const releaseArtifact = (url: string) => ({
   ok: true,
@@ -70,6 +71,18 @@ function withIsolatedTmpDir(fn: (tmpDir: string) => Promise<void>) {
       tmpdirSpy.mockRestore()
     }
   })
+}
+
+async function createArchive(): Promise<Buffer> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'coana-archive-test-'))
+  try {
+    await fs.writeFile(path.join(root, 'cli.js'), 'coana package entrypoint')
+    const file = path.join(root, 'cli.tgz')
+    await createTar({ cwd: root, gzip: true, file }, ['cli.js'])
+    return await fs.readFile(file)
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
 }
 
 describe('spawnCoana local executable', () => {
@@ -230,12 +243,8 @@ describe('spawnCoana local executable', () => {
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'coana-release-test-'))
     try {
-      const source = path.join(root, 'cli.js')
-      const archivePath = path.join(root, 'cli.tgz')
       const cacheDirectory = path.join(root, 'cache')
-      await fs.writeFile(source, 'coana package entrypoint')
-      await createTar({ cwd: root, gzip: true, file: archivePath }, ['cli.js'])
-      const archive = await fs.readFile(archivePath)
+      const archive = await createArchive()
       const sha256 = createHash('sha256').update(archive).digest('hex')
       const componentUrl = 'https://downloads.socket.dev/coana/cli.tgz'
 
@@ -303,6 +312,66 @@ describe('spawnCoana local executable', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('restores the download status when a complete tarball fails its checksum', async () => {
+    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+    const spinner = new Spinner({ text: 'Scanning' })
+    vi.spyOn(spinner, 'isSpinning', 'get').mockReturnValue(true)
+    const setText = vi.spyOn(spinner, 'setText')
+    const archive = await createArchive()
+    const artifact = releaseArtifact(
+      'https://downloads.socket.dev/coana/cli.tgz',
+    )
+    artifact.data.components.cli.size = archive.length
+    sendApiRequest.mockResolvedValueOnce(artifact)
+    apiFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      body: Readable.from([archive]),
+    })
+    spawn.mockRejectedValueOnce({ code: 4 })
+
+    await expect(
+      spawnCoana([], 'socket-org', { coanaVersion: '^20.0.0', spinner }),
+    ).resolves.toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('does not match its checksum'),
+    })
+    expect(setText).toHaveBeenCalledWith('Downloading the Coana CLI 20.1.0...')
+    expect(spinner.text).toBe('Scanning')
+    expect(spawn).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { code: 3, message: 'Cannot write to the Coana cache' },
+    { code: 1, message: 'The Coana cache failed' },
+  ])(
+    'reports a cache lookup failure with exit code $code',
+    async ({ code, message }) => {
+      vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+      spawn.mockRejectedValueOnce({ code, stderr: 'cache diagnostic' })
+      await expect(
+        spawnCoana([], 'socket-org', { coanaVersion: '20.1.0' }),
+      ).resolves.toMatchObject({
+        ok: false,
+        message,
+        cause: 'cache diagnostic',
+      })
+      expect(sendApiRequest).not.toHaveBeenCalled()
+    },
+  )
+
+  it('reports a helper startup failure before requesting release artifacts', async () => {
+    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+    spawn.mockRejectedValueOnce(new Error('cache helper could not start'))
+    await expect(
+      spawnCoana([], 'socket-org', { coanaVersion: '20.1.0' }),
+    ).resolves.toMatchObject({
+      ok: false,
+      cause: 'cache helper could not start',
+    })
+    expect(sendApiRequest).not.toHaveBeenCalled()
   })
 
   it('explains why a download needs an organization before contacting the artifact host', async () => {

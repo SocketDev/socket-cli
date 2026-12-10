@@ -74,6 +74,13 @@ describe('Slack webhook notifications', () => {
     },
   )
 
+  it('shows a finding as text when the package URL is malformed', () => {
+    const finding = { ...report.findings[0]!, url: 'broken url' }
+    const payload = JSON.stringify(formatSlackMessage(report, [finding]))
+    expect(payload).toContain('left-pad')
+    expect(payload).not.toContain('broken url')
+  })
+
   it('delivers only to destinations with valid filters and HTTPS URLs', async () => {
     const post = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
     vi.mocked(apiFetch).mockImplementation(post)
@@ -90,6 +97,7 @@ describe('Slack webhook notifications', () => {
       ],
       url_configs: {
         'invalid-filter': { reachability_alerts_only: 'true' },
+        missing: [],
         http: {},
         'other-repo': { repos: ['other'] },
         good: {},

@@ -2,7 +2,7 @@ process.env['SOCKET_CLI_API_TOKEN'] = 'test-token'
 process.env['SOCKET_CLI_API_BASE_URL'] = 'https://api.socket.dev/v0/'
 
 import nock from 'nock'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 
@@ -33,6 +33,80 @@ describe('fetchDiffScan', () => {
   afterEach(() => {
     nock.cleanAll()
     nock.enableNetConnect()
+  })
+
+  it.each(['create', 'poll'])(
+    'returns HTTP errors from the %s request',
+    async stage => {
+      const scope = nock(BASE_HOST)
+      const create = scope
+        .post('/v0/orgs/test-org/diff-scans/from-ids')
+        .query(true)
+      if (stage === 'create') {
+        create.reply(404)
+      } else {
+        create.reply(201, { diff_scan: { id: 'diff-1' } })
+        scope
+          .get('/v0/orgs/test-org/diff-scans/diff-1')
+          .query({ cached: 'true' })
+          .reply(404)
+      }
+
+      expect(
+        await fetchDiffScan({
+          id1: 'before',
+          id2: 'after',
+          orgSlug: 'test-org',
+        }),
+      ).toMatchObject({ ok: false, data: { code: 404 } })
+      expect(scope.isDone()).toBe(true)
+    },
+  )
+
+  it('reports an invalid cached response', async () => {
+    nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids')
+      .query(true)
+      .reply(201, { diff_scan: { id: 'diff-1' } })
+      .get('/v0/orgs/test-org/diff-scans/diff-1')
+      .query({ cached: 'true' })
+      .reply(200, '<html>')
+    expect(
+      await fetchDiffScan({ id1: 'before', id2: 'after', orgSlug: 'test-org' }),
+    ).toMatchObject({
+      ok: false,
+      message: 'Server returned invalid JSON',
+      cause: expect.stringContaining('diff-1'),
+    })
+  })
+
+  it('stops polling when the server is still computing at the deadline', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      nock(BASE_HOST)
+        .post('/v0/orgs/test-org/diff-scans/from-ids')
+        .query(true)
+        .reply(201, { diff_scan: { id: 'diff-1' } })
+        .get('/v0/orgs/test-org/diff-scans/diff-1')
+        .query({ cached: 'true' })
+        .reply(() => {
+          vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000)
+          return [202, { status: 'processing' }]
+        })
+      expect(
+        await fetchDiffScan({
+          id1: 'before',
+          id2: 'after',
+          orgSlug: 'test-org',
+        }),
+      ).toMatchObject({
+        ok: false,
+        message: 'Diff scan results not ready',
+        cause: expect.stringContaining('Retry'),
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('creates a diff scan and polls its cached result after 202', async () => {

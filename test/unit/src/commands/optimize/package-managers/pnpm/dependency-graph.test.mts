@@ -81,3 +81,42 @@ it('includes development edges only in the full pnpm graph', () => {
   ])
   expect([...collectPnpmDependencyNames(projects, true)]).toEqual([])
 })
+
+it('rejects invalid pnpm listings and skips malformed edges', () => {
+  expect(() =>
+    collectPnpmDependencyNames({ error: 'unknown command' }),
+  ).toThrow('Expected a project list')
+  expect(
+    collectPnpmDependencyNames([null, { dependencies: { widget: null } }]),
+  ).toEqual(new Set(['widget']))
+})
+
+it('leaves the dependency set unknown if legacy pnpm cannot list packages', async () => {
+  vi.mocked(spawn).mockRejectedValueOnce(new Error('unavailable'))
+  await expect(
+    lsPnpm({
+      agent: 'pnpm',
+      agentExecPath: 'pnpm',
+      agentVersion: { major: 10 },
+    } as never),
+  ).resolves.toBe('')
+})
+
+it.skipIf(process.platform === 'win32')(
+  'uses the configured npm query for a legacy pnpm workspace',
+  async () => {
+    vi.mocked(spawn).mockResolvedValueOnce({
+      stdout: '[{"name":"runtime"}]',
+    } as never)
+    const listed = await lsPnpm(
+      { agent: 'pnpm', agentVersion: { major: 10 } } as never,
+      { cwd: 'workspace', npmExecPath: '/tools/npm' },
+    )
+    expect(JSON.parse(String(listed))).toEqual(['runtime'])
+    expect(spawn).toHaveBeenLastCalledWith(
+      '/tools/npm',
+      ['query', ':not(.dev)'],
+      expect.objectContaining({ cwd: 'workspace' }),
+    )
+  },
+)

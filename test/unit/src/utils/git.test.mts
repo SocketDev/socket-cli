@@ -400,6 +400,10 @@ describe('repository branch management', () => {
       await spawn('git', ['remote', 'add', 'origin', remotePath], {
         cwd: repoPath,
       })
+      expect(await gitCreateBranch('to-delete', repoPath)).toBe(true)
+      expect(await gitPushBranch('to-delete', repoPath)).toBe(true)
+      expect(await gitDeleteRemoteBranch('to-delete', repoPath)).toBe(true)
+      expect(await gitRemoteBranchExists('to-delete', repoPath)).toBe(false)
       expect(await gitPushBranch('feature-branch', repoPath)).toBe(true)
       expect(await gitRemoteBranchExists('feature-branch', repoPath)).toBe(true)
     } finally {
@@ -494,6 +498,7 @@ describe('repository branch management', () => {
   it('returns false for branch operations and commits that Git cannot complete', async () => {
     expect(await gitCheckoutBranch('missing-branch', repoPath)).toBe(false)
     expect(await gitDeleteBranch('missing-branch', repoPath)).toBe(false)
+    expect(await gitPushBranch('feature-branch', repoPath)).toBe(false)
     expect(await gitPushBranch('missing-branch', repoPath)).toBe(false)
     expect(await gitResetHard('missing-revision', repoPath)).toBe(false)
     expect(

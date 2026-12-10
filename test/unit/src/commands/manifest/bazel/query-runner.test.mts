@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buildMetadataCqueryArgv } from '../../../../../../src/commands/manifest/bazel/cquery.mts'
 import {
@@ -14,6 +14,7 @@ import {
   runBazelModShowVisibleRepos,
   runBazelQuery,
 } from '../../../../../../src/commands/manifest/bazel/query-runner.mts'
+import { logger } from '../../../../../../src/utils/logger.mts'
 
 import type { BazelQueryOptions } from '../../../../../../src/commands/manifest/bazel/query-runner.mts'
 
@@ -95,6 +96,7 @@ describe('Bazel query processes', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     rmSync(cwd, { recursive: true, force: true, maxRetries: 5 })
   })
 
@@ -113,6 +115,42 @@ describe('Bazel query processes', () => {
       marker: 'supplied environment',
       cwd,
     })
+  })
+
+  it('reports UTF-8 byte counts and short output for a successful verbose query', async () => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    writeFileSync(bin, 'process.stdout.write("café")')
+    await expect(
+      runBazelQuery('deps(//:app)', { ...opts, verbose: true }),
+    ).resolves.toMatchObject({ code: 0, stdout: 'café' })
+    expect(log).toHaveBeenCalledWith(
+      '[VERBOSE] bazel subprocess trace:',
+      'category=ok',
+      expect.objectContaining({
+        cwd,
+        stdoutBytes: 5,
+        stderrBytes: 0,
+        code: 0,
+      }),
+    )
+    expect(log).toHaveBeenCalledWith('[VERBOSE] bazel stdout excerpt:', 'café')
+  })
+
+  it('reports the error tail and exit code when verbose module discovery fails', async () => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    writeFileSync(
+      bin,
+      'process.stderr.write("x".repeat(5000) + "missing repo"); process.exitCode = 2',
+    )
+    const result = await runBazelModShowMavenExtension({
+      ...opts,
+      verbose: true,
+    })
+    expect(result.code).toBe(2)
+    expect(log).toHaveBeenCalledWith(
+      '[VERBOSE] bazel stderr tail:',
+      result.stderr.slice(-4096),
+    )
   })
 
   it('runs the Maven extension command without updating lockfiles', async () => {

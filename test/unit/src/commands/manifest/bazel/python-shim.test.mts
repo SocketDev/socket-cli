@@ -163,6 +163,19 @@ describe('Bazel Python interpreter setup', () => {
     }
   })
 
+  it('explains when the configured interpreter fails to start within the timeout', async () => {
+    mockIsSea.mockReturnValue(true)
+    mockExecFileSync.mockImplementationOnce(() => {
+      throw Object.assign(new Error('probe timed out'), { code: 'ETIMEDOUT' })
+    })
+    await expect(
+      provisionPythonShim(
+        { SOCKET_CLI_PYTHON_PATH: nativeProcess.execPath },
+        cwd,
+      ),
+    ).rejects.toThrow('Retry once the interpreter can start normally')
+  })
+
   it('rejects a missing explicit standalone interpreter path', async () => {
     mockIsSea.mockReturnValue(true)
 

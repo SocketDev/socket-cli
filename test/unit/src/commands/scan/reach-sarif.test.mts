@@ -37,6 +37,46 @@ const facts = {
 
 describe('full-scan SARIF', () => {
   it.each([
+    [{ name: undefined }, 'package type and name or ID'],
+    [{ type: 'not a type' }, 'Invalid package coordinates'],
+    [{ manifestFiles: [{}] }, 'Missing manifest path'],
+    [{ reachability: [{ reachability: [] }] }, 'Missing advisory ID'],
+    [{ vulnerabilities: [{}] }, 'Missing vulnerability ID'],
+  ] as const)(
+    'rejects incomplete coordinates or evidence with an actionable error',
+    (fields, message) => {
+      const input = {
+        components: [{ ...component('1', 'reachable'), ...fields }],
+      }
+      expect(() => createReachabilitySarif(input, 'instance', 'all')).toThrow(
+        String(message),
+      )
+    },
+  )
+
+  it.each([
+    [9, 'error'],
+    [7, 'error'],
+    [4, 'warning'],
+    [3.9, 'note'],
+  ])(
+    'uses advisory score %s when reachability is pending',
+    (severity, level) => {
+      const input = {
+        components: [
+          {},
+          {
+            ...component('1', 'pending'),
+            vulnerabilities: [{ ghsaId: 'GHSA-a', severity }],
+          },
+        ],
+      }
+      const report = createReachabilitySarif(input, 'instance', 'all')
+      expect(report.runs[0]?.results[0]?.level).toBe(level)
+    },
+  )
+
+  it.each([
     ['all', 6],
     ['reachable', 2],
     ['potentially', 2],

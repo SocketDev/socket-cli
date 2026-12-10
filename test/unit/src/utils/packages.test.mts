@@ -54,6 +54,22 @@ describe('package.json reading', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('reports a missing editable manifest unless errors are suppressed', async () => {
+    const directory = await makeProject()
+    await expect(
+      readPackageJson(directory, { editable: true }),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('propagates a read error when initializing editable content', async () => {
+    const directory = await makeProject()
+    const filename = path.join(directory, 'package.json')
+    await fs.mkdir(filename)
+    await expect(
+      toEditablePackageJson({}, { path: directory }),
+    ).rejects.toMatchObject({ code: 'EISDIR' })
+  })
+
   it('returns undefined for missing or malformed editable data when throws is false', async () => {
     const directory = await makeProject()
 

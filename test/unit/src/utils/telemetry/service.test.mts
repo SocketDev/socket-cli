@@ -346,6 +346,33 @@ describe('TelemetryService', () => {
   })
 
   describe('flushing', () => {
+    it.each(['flush', 'destroy'] as const)(
+      'discards pending events when SDK setup throws during %s',
+      async method => {
+        const client = await TelemetryService.getTelemetryClient('test-org')
+        mockPostOrgTelemetry.mockClear()
+        client.track({
+          context: {
+            arch: 'x64',
+            argv: ['scan'],
+            node_version: 'v22',
+            platform: 'linux',
+            version: '1',
+          },
+          event_sender_created_at: new Date().toISOString(),
+          event_type: 'cli_start',
+        })
+        mockSetupSdk.mockRejectedValueOnce(new Error('offline'))
+        await expect(client[method]()).resolves.toBeUndefined()
+        await client.flush()
+        expect(mockPostOrgTelemetry).not.toHaveBeenCalled()
+        expect(mockDebugFn).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.stringContaining('offline'),
+        )
+      },
+    )
+
     it('sends all queued events', async () => {
       // Clear any previous calls before this test.
       mockPostOrgTelemetry.mockClear()
@@ -480,33 +507,6 @@ describe('TelemetryService', () => {
       await expect(flushPromise).resolves.not.toThrow()
 
       vi.useRealTimers()
-    })
-
-    it('clears queue when telemetry disabled', async () => {
-      mockGetOrgTelemetryConfig.mockResolvedValueOnce({
-        data: { telemetry: { enabled: false } },
-        success: true,
-      })
-
-      const client = await TelemetryService.getTelemetryClient('test-org')
-
-      const event: Omit<TelemetryEvent, 'session_id'> = {
-        context: {
-          arch: 'x64',
-          argv: ['scan'],
-          node_version: 'v20.0.0',
-          platform: 'darwin',
-          version: '2.2.15',
-        },
-        event_sender_created_at: new Date().toISOString(),
-        event_type: 'cli_start',
-      }
-
-      client.track(event)
-
-      await client.flush()
-
-      expect(mockPostOrgTelemetry).not.toHaveBeenCalled()
     })
   })
 

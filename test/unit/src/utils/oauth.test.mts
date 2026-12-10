@@ -46,19 +46,24 @@ const credentials = (expiresAt = Date.now() + 60_000): OAuthCredentials => ({
   tokenEndpoint: `${OAUTH_ISSUER}/v1/oauth2/token`,
   revocationEndpoint: `${OAUTH_ISSUER}/v1/oauth2/revoke`,
 })
+function mockResourceMetadata(extra: Record<string, unknown> = {}) {
+  return nock('https://mcp.socket.dev')
+    .get('/.well-known/oauth-protected-resource')
+    .reply(200, {
+      resource: OAUTH_RESOURCE,
+      authorization_servers: [OAUTH_ISSUER],
+      scopes_supported: requiredScopes,
+      ...extra,
+    })
+}
+
 function mockDiscoveryAndRegistration(
   registrationBody: Record<string, unknown> = {
     client_id: 'test-client',
     token_endpoint_auth_method: 'none',
   },
 ) {
-  nock('https://mcp.socket.dev')
-    .get('/.well-known/oauth-protected-resource')
-    .reply(200, {
-      resource: OAUTH_RESOURCE,
-      authorization_servers: [OAUTH_ISSUER],
-      scopes_supported: requiredScopes,
-    })
+  mockResourceMetadata()
   nock(OAUTH_ISSUER)
     .get('/.well-known/oauth-authorization-server')
     .reply(200, {
@@ -77,13 +82,7 @@ function mockDiscoveryWithIssuerMetadata(
   overrides: Record<string, unknown>,
   status = 200,
 ) {
-  nock('https://mcp.socket.dev')
-    .get('/.well-known/oauth-protected-resource')
-    .reply(200, {
-      resource: OAUTH_RESOURCE,
-      authorization_servers: [OAUTH_ISSUER],
-      scopes_supported: requiredScopes,
-    })
+  mockResourceMetadata()
   nock(OAUTH_ISSUER)
     .get('/.well-known/oauth-authorization-server')
     .reply(status, {
@@ -312,6 +311,39 @@ describe('OAuth credential storage and rotation', () => {
       ).rejects.toThrow('resource metadata could not be verified')
     },
   )
+
+  it('rejects oversized discovery metadata before starting browser login', async () => {
+    const resource = mockResourceMetadata({ padding: 'x'.repeat(256 * 1024) })
+    const issuer = nock(OAUTH_ISSUER)
+      .get('/.well-known/oauth-authorization-server')
+      .reply(200, {})
+    const onAuthorizationUrl = vi.fn()
+    await expect(
+      beginOAuthLogin({ openBrowser: false, onAuthorizationUrl }),
+    ).rejects.toThrow()
+    expect(resource.isDone()).toBe(true)
+    expect(issuer.isDone()).toBe(false)
+    expect(onAuthorizationUrl).not.toHaveBeenCalled()
+  })
+
+  it('cancels an in-flight discovery request before returning a browser URL', async () => {
+    const controller = new AbortController()
+    nock('https://mcp.socket.dev')
+      .get('/.well-known/oauth-protected-resource')
+      .reply(() => {
+        controller.abort()
+        return [200, {}]
+      })
+    const onAuthorizationUrl = vi.fn()
+    await expect(
+      beginOAuthLogin({
+        openBrowser: false,
+        onAuthorizationUrl,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/cancelled/)
+    expect(onAuthorizationUrl).not.toHaveBeenCalled()
+  })
 
   it('uses the supplied Error cancellation reason and prefixes other reasons', () => {
     const reason = new Error('stopped by caller')
@@ -697,6 +729,21 @@ describe('OAuth credential storage and rotation', () => {
     expect(readOAuthCredentials(dir)?.refreshToken).toBe('refresh-one')
     expect((await stat(path.join(dir, 'oauth.json.lock'))).isDirectory()).toBe(
       true,
+    )
+  })
+
+  it('retains the refresh token if cancelled while acquiring an available lock', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
+    await saveOAuthCredentials(dir, credentials(Date.now() - 1))
+    const controller = new AbortController()
+    const pending = resolveOAuthAccessToken(dir, { signal: controller.signal })
+    const cancellation = new Error('cancelled while acquiring lock')
+    controller.abort(cancellation)
+
+    await expect(pending).rejects.toBe(cancellation)
+    expect(readOAuthCredentials(dir)?.refreshToken).toBe('refresh-one')
+    await expect(stat(path.join(dir, 'oauth.json.lock'))).rejects.toMatchObject(
+      { code: 'ENOENT' },
     )
   })
 

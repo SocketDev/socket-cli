@@ -14,6 +14,19 @@ afterEach(() => {
 })
 
 describe('convert-conda-to-requirements', () => {
+  it.each(['name: example', 'dependencies: [python, pip]'])(
+    'returns empty requirements for %s',
+    source => {
+      expect(convertCondaToRequirementsFromInput(source)).toBe('')
+    },
+  )
+
+  it('requires a list of pip entries when a pip subsection is supplied', () => {
+    expect(() =>
+      convertCondaToRequirementsFromInput('dependencies: [{pip: pandas}]'),
+    ).toThrow('Expected a list of requirements')
+  })
+
   it('should convert a simple example', () => {
     const output = convertCondaToRequirementsFromInput(`
 name: myenv
@@ -107,6 +120,7 @@ dependencies:
       'demo @ https://example.org/demo.whl',
       'git+https://example.org/demo.git#egg=demo',
       '-e ./demo',
+      '-e demo[extra]',
       '--editable=git+https://example.org/demo.git#egg=demo',
     ]
     expect(

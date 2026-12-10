@@ -32,3 +32,27 @@ it.each([
     })
   },
 )
+
+it('reminds affected npm users to rerun optimize when the lockfile changes', async () => {
+  const log = vi.fn()
+  const spinner = { start: vi.fn(), stop: vi.fn(), isSpinning: true }
+  const result = await updateLockfile(
+    {
+      agent: 'npm',
+      lockName: 'package-lock.json',
+      features: { npmBuggyOverrides: true },
+    } as never,
+    {
+      cmdName: 'socket optimize',
+      logger: { log } as never,
+      spinner: spinner as never,
+    },
+  )
+  expect(result.ok).toBe(true)
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining(
+      'Re-run socket optimize whenever package-lock.json changes',
+    ),
+  )
+  expect(spinner.start).toHaveBeenLastCalledWith()
+})

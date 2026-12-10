@@ -112,6 +112,21 @@ describe('FOSSA output', () => {
       ),
     ).toEqual(expected)
   })
+  it('preserves the ecosystem and usable license records for npm packages', () => {
+    const result = buildFossaArtifacts(createSkippedPythonDiffJson(), [
+      {
+        ...pkg,
+        ecosystem: 'npm',
+        licenseAttrib: [
+          null,
+          { attribText: 'Copyright', attribData: [{ spdxExpr: 'MIT' }] },
+        ],
+      },
+    ])
+    expect(result.attribution.directDependencies).toMatchObject([
+      { source: 'npm', licenses: [{ name: 'MIT', attribution: 'Copyright' }] },
+    ])
+  })
   it('joins a diff finding to enriched head details by its alert key', () => {
     const report = {
       ...createSkippedPythonDiffJson(),

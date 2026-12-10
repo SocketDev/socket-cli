@@ -19,6 +19,14 @@ describe('PURL compatibility', () => {
     expect(legacy.toString()).toBe('pkg:npm/request')
   })
 
+  it('accepts named options after the ecosystem and rejects a missing package name', () => {
+    expect(
+      createPurlObject('npm', { name: 'example', version: '1.0.0' }).toString(),
+    ).toBe('pkg:npm/example@1.0.0')
+    expect(() => createPurlObject('npm')).toThrow(/name/i)
+    expect(createPurlObject('npm', { throws: false })).toBeUndefined()
+  })
+
   it('parses Maven and PyPI coordinates', () => {
     expect(
       PackageURL.fromString('pkg:maven/org.example/library@2.4').toString(),

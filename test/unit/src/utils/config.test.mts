@@ -45,8 +45,10 @@ import {
   findSocketYmlSync,
   getConfigValue,
   getConfigValueOrUndef,
+  getSupportedConfigEntries,
   getSupportedConfigKeys,
   isConfigFromFlag,
+  isSensitiveConfigKey,
   overrideCachedConfig,
   overrideConfigApiToken,
   resetConfigForTesting,
@@ -99,6 +101,16 @@ describe('utils/config', () => {
           "ok": true,
         }
       `)
+    })
+
+    it('marks the API token as sensitive when listing supported options', () => {
+      expect(
+        getSupportedConfigEntries()
+          .filter(([key]) => isSensitiveConfigKey(key))
+          .map(([key]) => key),
+      ).toEqual(['apiToken'])
+      // @ts-expect-error An unrecognized key may arrive from the command line.
+      expect(getConfigValueOrUndef('unknown-option')).toBeUndefined()
     })
 
     it('should warn for invalid key', () => {

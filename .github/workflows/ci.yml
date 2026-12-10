@@ -157,8 +157,11 @@ jobs:
 
   test:
     needs: [lint, typecheck]
-    name: ${{ matrix.suite == 'e2e' && format('e2e-tests ({0}, {1})', matrix.node-version == 26 && '26.13.0' || matrix.node-version, matrix.os) || format('🧪 Tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) }}
+    name: ${{ matrix.suite == 'e2e' && format('e2e-tests ({0}, {1})', matrix.node-version == 26 && '26.13.0' || matrix.node-version, matrix.os) || matrix.suite == 'mid' && format('Integration tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) || format('🧪 Tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) }}
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     timeout-minutes: ${{ matrix.timeout }}
     permissions:
       actions: write
@@ -166,7 +169,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["regular", "e2e"]' || '["regular"]') }}
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["fast", "mid", "e2e"]' || '["fast", "mid"]') }}
         lane: [linux-22, linux-24, linux-26, windows-bash, windows-pwsh]
         exclude:
           - suite: e2e
@@ -295,29 +298,30 @@ jobs:
         shell: pwsh
         run: pnpm install --frozen-lockfile --reporter=append-only --config.enable-global-virtual-store=false
 
-      - name: Run full unit and integration suite • Bash
-        if: matrix.suite == 'regular' && matrix.shell == 'bash'
-        shell: bash
-        env:
-          # Local API fixtures listen on an ephemeral loopback port.
-          SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
-        run: pnpm run test:ci
+      # Fast runs unit tests, mid runs isolated CLI processes, and slow exercises
+      # live E2E services or builds a platform artifact (Bazel and native jobs).
+      - name: Build the CLI for unit and integration tests
+        if: matrix.suite != 'e2e'
+        run: pnpm run test:prepare:build
 
-      - name: Run full unit and integration suite • PowerShell
-        if: matrix.suite == 'regular' && matrix.shell == 'pwsh'
-        shell: pwsh
-        env:
-          # Local API fixtures listen on an ephemeral loopback port.
+      - name: Fast • Unit tests
+        if: matrix.suite == 'fast'
+        env: &loopback_test_env
           SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
-        run: pnpm run test:ci
+        run: pnpm run test:unit:ci
+
+      - name: Mid • CLI integration tests
+        if: matrix.suite == 'mid'
+        env: *loopback_test_env
+        run: pnpm run test:integration:ci
 
       - name: Install the minimum supported Node.js for the built CLI
-        if: matrix.suite == 'regular' && matrix.lane == 'linux-22'
+        if: matrix.suite == 'fast' && matrix.lane == 'linux-22'
         shell: bash
         run: node scripts/setup/node.mts --version 18.20.8
 
       - name: Check CLI startup on Node.js 18
-        if: matrix.suite == 'regular' && matrix.lane == 'linux-22'
+        if: matrix.suite == 'fast' && matrix.lane == 'linux-22'
         shell: bash
         run: |
           test "$(node --version)" = v18.20.8
@@ -328,7 +332,7 @@ jobs:
         if: matrix.suite == 'e2e'
         run: pnpm run build:dist:src
 
-      - name: Run E2E tests
+      - name: Slow • E2E tests
         if: matrix.suite == 'e2e'
         env:
           SOCKET_CLI_API_TOKEN: ${{ secrets.SOCKET_API_TOKEN_FOR_CLI_AND_SFW }} # zizmor: ignore[secrets-outside-env]
@@ -338,7 +342,7 @@ jobs:
 
   bazel-windows:
     name: Windows Bazel Maven manifests
-    needs: test
+    needs: [lint, typecheck]
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
@@ -419,7 +423,7 @@ jobs:
       - *cancel_workflow_on_failure
 
   native-cli-pr:
-    needs: test
+    needs: [lint, typecheck]
     name: Native CLI tests • Cache read-only • No Apple signing
     if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}

@@ -32,7 +32,7 @@ describe('reachMemoryLimitToMb', () => {
     expect(reachMemoryLimitToMb(value)).toBe(expected)
   })
 
-  it.each(['', '0', '0mb', '0gb', 'invalid'])(
+  it.each(['', '0', '0mb', '0gb', 'invalid', '8TB'])(
     'returns null for omitted/unparseable %j',
     value => {
       expect(reachMemoryLimitToMb(value)).toBeNull()

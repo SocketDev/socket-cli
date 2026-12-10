@@ -549,6 +549,54 @@ Fetched repositories:
     ).toEqual(['com.example:after'])
   })
 
+  it.each([
+    {
+      result: mkResult({ status: 'error' }),
+      reason: 'cquery-error',
+      status: 'hardFailure',
+    },
+    {
+      result: mkResult({
+        artifacts: [],
+        unresolvedLabels: ['@maven//:missing'],
+      }),
+      reason: 'incomplete-graph',
+      status: 'hardFailure',
+    },
+    {
+      result: mkResult({
+        artifacts: [
+          mkArt('malformed', 'bad'),
+          mkArt('g:a:1', 'a', { deps: ['g:missing'] }),
+        ],
+      }),
+      reason: 'incomplete-graph',
+      status: 'partial',
+    },
+  ])(
+    'records $reason and reports $status for incomplete query output',
+    async ({ reason, result: query, status }) => {
+      vi.mocked(runMetadataCqueryForRepo).mockResolvedValueOnce(query)
+      const result = await extractBazelToMaven({
+        bazelFlags: undefined,
+        bazelOutputBase: undefined,
+        bazelRc: undefined,
+        bin: undefined,
+        cwd: tmp,
+        out: tmp,
+        outLayout: 'flat',
+        verbose: true,
+      })
+      expect(result).toMatchObject({
+        complete: false,
+        status,
+        workspaceOutcomes: [
+          { hubs: [{ hub: 'maven', reason, state: 'failed' }] },
+        ],
+      })
+    },
+  )
+
   it('returns status:partial when a hub reports unresolved dependency edges', async () => {
     vi.mocked(runMetadataCqueryForRepo).mockResolvedValueOnce(
       mkResult({
@@ -592,6 +640,60 @@ Fetched repositories:
     })
     expect(result.status).toBe('partial')
     expect(result.manifestPaths).toHaveLength(1)
+  })
+
+  it('keeps a generated manifest when the completeness summary cannot be written', async () => {
+    const summary = path.join(
+      tmp,
+      '.socket-auto-manifest',
+      'socket-bazel-manifest-summary.json',
+    )
+    mkdirSync(summary, { recursive: true })
+    vi.mocked(runMetadataCqueryForRepo).mockResolvedValueOnce(
+      mkResult({ artifacts: [mkArt('g:a:1', 'a')] }),
+    )
+    const result = await extractBazelToMaven({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      outLayout: 'flat',
+      verbose: true,
+    })
+    expect(result).toMatchObject({ artifactCount: 1, complete: true })
+    expect(readManifest(tmp)).toMatchObject({
+      artifacts: { 'g:a': { version: '1' } },
+    })
+  })
+
+  it('cleans up the Python shim when a workspace query throws', async () => {
+    const shim = path.join(tmp, 'python-shim')
+    mkdirSync(shim)
+    vi.mocked(provisionPythonShim).mockResolvedValueOnce({
+      env: process.env,
+      shimDir: shim,
+    })
+    vi.mocked(runMetadataCqueryForRepo).mockRejectedValueOnce(
+      new Error('workspace query failed'),
+    )
+    const result = await extractBazelToMaven({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      outLayout: 'flat',
+      verbose: true,
+    })
+    expect(result).toMatchObject({
+      complete: false,
+      status: 'hardFailure',
+      manifestPaths: [],
+    })
+    expect(existsSync(shim)).toBe(false)
   })
 
   it('does not abort the walk when a hub manifest write fails', async () => {

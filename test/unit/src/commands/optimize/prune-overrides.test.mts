@@ -22,6 +22,8 @@ import { detectAndValidatePackageEnvironment } from '../../../../../src/utils/pa
 import { spawn } from '../../../../../src/utils/spawn.mts'
 import { spawnSocketCli } from '../../../../utils.mts'
 
+import type { EnvDetails } from '../../../../../src/utils/package-environment.mts'
+
 it('retains overrides when removing them changes a workspace resolution or its integrity', () => {
   const source =
     'importers: {".": {}, lib: {dependencies: {example: "1.0.0"}}}\npackages: {example: {resolution: {integrity: original}}}\n'
@@ -220,4 +222,145 @@ it('retains failed and conflicting pins and verifies later removals with the acc
   expect(accepted).toEqual(['first', 'last'])
   expect(retained.map(row => row.selector)).toEqual(['failed', 'conflict'])
   expect(resolution?.workspace).toBe('first,last')
+})
+
+async function writePruneInputs(workspace: string, npmrc?: string) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-prune-input-'))
+  onTestFinished(() => fs.rm(root, { force: true, recursive: true }))
+  const workspacePath = path.join(root, PNPM_WORKSPACE_YAML)
+  await Promise.all([
+    fs.writeFile(workspacePath, workspace),
+    fs.writeFile(path.join(root, PACKAGE_JSON), '{}'),
+    fs.writeFile(path.join(root, PNPM_LOCK_YAML), 'importers: {".": {}}'),
+    ...(npmrc ? [fs.writeFile(path.join(root, '.npmrc'), npmrc)] : []),
+  ])
+  const env = {
+    agent: 'pnpm',
+    agentVersion: { major: 12 },
+    pkgPath: root,
+  } as EnvDetails
+  return { env, workspacePath }
+}
+
+it.each([
+  [
+    'packages: []\nstoreDir: ../shared\n',
+    undefined,
+    'custom pnpm resolver paths',
+  ],
+  ['packages: []\n', 'node-linker=hoisted', 'custom .npmrc settings'],
+  [
+    'packages: []\ncatalog: { local: "file:../external" }\n',
+    undefined,
+    'file or link dependency',
+  ],
+] as const)(
+  'retains overrides when the resolver inputs cannot be reproduced',
+  async (settings, npmrc, reason) => {
+    const workspace = settings + 'overrides: {widget: "1"}\n'
+    const { env, workspacePath } = await writePruneInputs(workspace, npmrc)
+    const rows = await pruneOverrides(env, false)
+    expect(rows).toEqual([
+      {
+        selector: 'widget',
+        status: 'retained',
+        reason: expect.stringContaining(reason),
+      },
+    ])
+    expect(await fs.readFile(workspacePath, 'utf8')).toBe(workspace)
+  },
+)
+
+it.each([
+  ['[broken', /flow|sequence/i],
+  ['importers: {member: {}}', /Expected a pnpm workspace lockfile/],
+])(
+  'requires a valid root importer before comparing locks',
+  (source, expected) => {
+    expect(() => readPruneLock(source)).toThrow(expected)
+  },
+)
+
+it.each([
+  ['overrides: [widget]', 'Expected pnpm workspace overrides'],
+  ['overrides: {widget: 1}', 'Expected a package spec for widget'],
+  [
+    'patchedDependencies: {widget: 42}',
+    'Expected a project-relative patch path',
+  ],
+  ['patchedDependencies: {widget: ../outside.patch}', 'inside the workspace'],
+] as const)(
+  'preserves unsupported workspace data (%s)',
+  async (settings, message) => {
+    const workspace = 'packages: []\n' + settings + '\n'
+    const { env, workspacePath } = await writePruneInputs(workspace)
+    await expect(pruneOverrides(env, false)).rejects.toThrow(message)
+    expect(await fs.readFile(workspacePath, 'utf8')).toBe(workspace)
+  },
+)
+
+it('requires a pnpm version that tracks Socket overrides', async () => {
+  await expect(
+    pruneOverrides(
+      { agent: 'pnpm', agentVersion: { major: 11 } } as EnvDetails,
+      false,
+    ),
+  ).rejects.toThrow('pnpm 12 or later')
+})
+
+it('accepts workspace-relative patches and keeps the patch bytes unchanged', async () => {
+  const workspace =
+    'packages: []\npatchedDependencies: {widget: widget.patch}\noverrides: {widget: "1"}\n'
+  const { env } = await writePruneInputs(workspace)
+  const file = path.join(env.pkgPath, 'widget.patch')
+  await fs.writeFile(file, 'preserved patch')
+  // An external dependency makes the workspace ineligible for pruning.
+  await fs.writeFile(
+    path.join(env.pkgPath, PACKAGE_JSON),
+    '{"dependencies":{"local":"file:../local"}}',
+  )
+  expect(await pruneOverrides(env, false)).toMatchObject([
+    { selector: 'widget', status: 'retained' },
+  ])
+  expect(await fs.readFile(file, 'utf8')).toBe('preserved patch')
+})
+
+it('rejects a patch path that points to a directory', async () => {
+  const { env } = await writePruneInputs(
+    'patchedDependencies: {widget: patches}',
+  )
+  await fs.mkdir(path.join(env.pkgPath, 'patches'))
+  await expect(pruneOverrides(env, false)).rejects.toThrow(
+    'Cannot verify non-regular input patches',
+  )
+})
+
+it('keeps the override ledger and workspace intact when offline resolution fails', async () => {
+  const { env, root, workspace, workspacePath } = await prepareWorkspace()
+  const ledger = await readOverrideLedger(root)
+  const graph = await import(
+    '../../../../../src/commands/optimize/package-managers/pnpm/dependency-graph.mts'
+  )
+  const list = vi
+    .spyOn(graph, 'listPnpmLockfileNames')
+    .mockResolvedValue(new Set())
+  onTestFinished(() => list.mockRestore())
+  const rows = await pruneOverrides(
+    { ...env, agentExecPath: path.join(root, 'missing-pnpm') },
+    false,
+  )
+  expect(rows.filter(row => row.selector !== 'user-pin')).toEqual([
+    {
+      selector: 'abab',
+      status: 'retained',
+      reason: 'pnpm could not resolve the workspace offline.',
+    },
+    {
+      selector: 'gopd',
+      status: 'retained',
+      reason: 'pnpm could not resolve the workspace offline.',
+    },
+  ])
+  expect(await readOverrideLedger(root)).toEqual(ledger)
+  expect(await fs.readFile(workspacePath, 'utf8')).toBe(workspace)
 })

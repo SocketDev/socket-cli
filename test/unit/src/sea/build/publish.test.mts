@@ -185,6 +185,37 @@ describe('SEA artifact pair publication', () => {
     await expect(fs.stat(fixture.transactionDirectory)).resolves.toBeDefined()
   })
 
+  it('preserves the installation failure and cleanup error when rolling back a first publication', async () => {
+    const fixture = await createPublicationFixture()
+    const installError = new Error('cannot install manifest')
+    const cleanupError = new Error('cannot remove binary')
+    await expect(
+      publishArtifactPair({
+        ...fixture,
+        operations: {
+          rename: async (from, to) => {
+            if (to === fixture.outputManifest) {
+              throw installError
+            }
+            await fs.rename(from, to)
+          },
+          rm: async (target, options) => {
+            if (target === fixture.outputBinary) {
+              throw cleanupError
+            }
+            await fs.rm(target, options)
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ errors: [installError, cleanupError] })
+    await expect(fs.stat(fixture.outputManifest)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    expect(await fs.readFile(fixture.outputBinary, 'utf8')).toBe(
+      'new executable',
+    )
+  })
+
   it('retains previous files when backup cleanup fails after commit', async () => {
     const fixture = await createPublicationFixture()
     await fs.writeFile(fixture.outputBinary, 'old executable')

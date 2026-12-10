@@ -18,6 +18,13 @@ import {
 } from '../../../../../../src/commands/manifest/bazel/pypi-parser.mts'
 
 describe('requirements lockfile discovery', () => {
+  it.each(['//subdir', '//subdir:', ':'])(
+    'ignores the incomplete lockfile label %s',
+    label => {
+      expect(resolveRequirementsLockPath(label, process.cwd())).toBeUndefined()
+    },
+  )
+
   it('ignores oversized and unreadable candidates while accepting a pinned file', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bazel-pypi-'))
     const lock = path.join(root, 'requirements.txt')

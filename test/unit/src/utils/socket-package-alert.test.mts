@@ -395,3 +395,25 @@ describe('Socket package alerts', () => {
     expect(text).toContain('moderate')
   })
 })
+
+it('promotes the first hidden alert and counts the remaining risk severities', async () => {
+  const alerts = ['critical', 'critical', 'high'].map(severity =>
+    makePackageAlert({
+      raw: makeAlert({ severity: severity as 'critical' | 'high' }),
+    }),
+  )
+  const text = await captureAlerts([['pkg:npm/widget@1.2.3', alerts]], {
+    hideAt: 'critical',
+  })
+  expect(text).toContain('+2 Hidden alerts')
+  expect(text).toContain('1 critical; 1 high')
+})
+
+it('names the severity when one alert is hidden', async () => {
+  const visible = makePackageAlert({ blocked: true })
+  const hidden = makePackageAlert({ raw: makeAlert({ severity: 'low' }) })
+  const text = await captureAlerts([
+    ['pkg:npm/widget@1.2.3', [visible, hidden]],
+  ])
+  expect(text).toContain('+1 Hidden low risk alert')
+})

@@ -45,6 +45,26 @@ describe('package score output', async () => {
     process.exitCode = undefined
   })
 
+  it.each([
+    ['markdown', '# Shallow Package Report'],
+    ['text', 'Shallow Package Score'],
+  ] as const)(
+    'prints the %s score and missing package names',
+    (kind, heading) => {
+      const log = vi.spyOn(logger, 'log').mockImplementation(() => logger)
+      try {
+        outputPurlsShallowScore(['pkg:npm/missing'], npmShallow, kind)
+        expect(log).toHaveBeenCalledOnce()
+        const output = log.mock.calls[0]?.[0]
+        expect(output).toContain(heading)
+        expect(output).toContain('pkg:npm/bowserify@10.2.1')
+        expect(output).toContain('pkg:npm/missing')
+      } finally {
+        log.mockRestore()
+      }
+    },
+  )
+
   it('matches latest requests and reports unmatched package URLs', () => {
     const { missing, rows } = preProcess(npmShallow.data, [
       'pkg:npm/bowserify@latest',

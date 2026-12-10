@@ -555,7 +555,11 @@ export function pathsToGlobPatterns(
       : path.resolve(cwd ?? process.cwd(), p)
     // If the path is a directory, scan it recursively for all files.
     if (isDirSync(absolutePath)) {
-      return `${p}/**/*`
+      let end = p.length
+      while (p.charCodeAt(end - 1) === 47 /* '/' */) {
+        end -= 1
+      }
+      return `${p.slice(0, end)}/**/*`
     }
     return p
   })

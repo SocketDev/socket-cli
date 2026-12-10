@@ -345,6 +345,40 @@ describe('diff scan report formats', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it('sends available findings when a Python JSON comparison is incomplete', async () => {
+    vi.stubEnv(
+      'SOCKET_SLACK_CONFIG_JSON',
+      JSON.stringify({ url: 'https://hooks.example.invalid/diff' }),
+    )
+    postSlack.mockReset().mockResolvedValue({ ok: true, status: 200 })
+    await outputDiffScan(
+      {
+        ok: true,
+        data: {
+          diff_scan: {
+            ...diff.diff_scan,
+            incomplete: true,
+            artifacts: {
+              ...diff.diff_scan.artifacts,
+              added: diff.diff_scan.artifacts.unchanged,
+            },
+          },
+        },
+      } as never,
+      {
+        ...pythonOptions,
+        notificationContext: { repository: 'example' },
+      },
+    )
+    expect(process.exitCode).toBe(1)
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('"comparison_status": "incomplete"'),
+    )
+    expect(JSON.stringify(postSlack.mock.calls[0]?.[1]?.body)).toContain(
+      'left-pad',
+    )
+  })
+
   it('emits an incomplete Python comparison when the API fails', async () => {
     await outputDiffScan(
       { ok: false, code: 7, message: 'service unavailable' },

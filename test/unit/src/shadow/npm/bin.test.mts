@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import shadowNpmBin from '../../../../../src/shadow/npm/bin.mts'
@@ -74,6 +76,15 @@ describe('shadowNpmBin', () => {
           stderr: '',
         }),
       ),
+    })
+  })
+
+  it('checks for project dependencies in the directory named by a file URL', async () => {
+    const cwd = new URL('.', import.meta.url)
+    await shadowNpmBin(['--version'], { cwd })
+    expect(mockFindUp).toHaveBeenCalledWith('node_modules', {
+      cwd: fileURLToPath(cwd),
+      onlyDirectories: true,
     })
   })
 

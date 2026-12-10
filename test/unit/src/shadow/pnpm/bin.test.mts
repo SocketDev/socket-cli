@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FLAG_DRY_RUN } from '../../../../../src/constants.mts'
 import shadowPnpm from '../../../../../src/shadow/pnpm/bin.mts'
+import { Spinner } from '../../../../../src/utils/spinner.mts'
 
 // Mock fs module
 vi.mock('node:fs', async importOriginal => {
@@ -191,7 +192,13 @@ describe('shadowPnpm', () => {
   it('scans an existing pnpm lockfile before continuing install', async () => {
     vi.mocked(existsSync).mockReturnValue(true)
 
-    await shadowPnpm(['install'])
+    const spinner = new Spinner().start()
+    try {
+      await shadowPnpm(['install'], { spinner })
+      expect(spinner.isSpinning).toBe(true)
+    } finally {
+      spinner.stop()
+    }
 
     expect(mockReadPnpmLockfile).toHaveBeenCalledWith(
       expect.stringContaining('pnpm-lock.yaml'),
@@ -205,6 +212,27 @@ describe('shadowPnpm', () => {
       }),
     )
     expect(mockSpawn).toHaveBeenCalled()
+  })
+
+  it('reports lockfile risks and requests a failing exit before installing', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    const alerts = new Map([['pkg:npm/example', [{ action: 'error' }]]])
+    vi.mocked(existsSync).mockReturnValue(true)
+    mockGetAlertsMapFromPnpmLockfile.mockResolvedValueOnce(alerts)
+    try {
+      await shadowPnpm(['install'], { cwd: new URL('.', import.meta.url) })
+      expect(exit).toHaveBeenCalledWith(1)
+      expect(mockLogAlertsMap).toHaveBeenCalledWith(alerts, {
+        hideAt: 'middle',
+        output: process.stderr,
+      })
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
   })
 
   it('continues install when pnpm lockfile reading fails', async () => {

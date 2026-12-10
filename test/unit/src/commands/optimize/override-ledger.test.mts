@@ -63,6 +63,7 @@ it('records new pins and updates a pin only when its old value matches', async (
 })
 
 it.each([
+  ['{"version":1,"entries":[null]}', /Invalid override records/],
   ['{broken', /Invalid JSON/],
   ['{"version":2,"entries":[]}', /Unsupported override ledger version/],
   [serializeOverrideLedger([owned, owned]), /Duplicate/],
@@ -100,4 +101,12 @@ it('reports absent, edited, moved, and complex selectors separately', () => {
     ['foo>bar', 'socket', null, false],
     ['active', 'socket', true, false],
   ])
+})
+
+it('rejects a directory in place of the ownership ledger', async () => {
+  const { ledger, root } = await fixture()
+  await fs.mkdir(ledger.filename)
+  await expect(readOverrideLedger(root)).rejects.toThrow(
+    'Expected a regular file',
+  )
 })

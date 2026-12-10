@@ -26,6 +26,23 @@ function touch(dir: string, name: string): void {
 }
 
 describe('detectManifestActions — bazel detector', () => {
+  it('counts only enabled generators in a mixed Maven and sbt workspace', async () => {
+    touch(cwd, 'MODULE.bazel')
+    touch(cwd, 'pom.xml')
+    touch(cwd, 'build.sbt')
+    const settings = {
+      defaults: {
+        manifest: { maven: { disabled: true }, sbt: { disabled: true } },
+      },
+    } as SocketJson
+    await expect(detectManifestActions(settings, cwd)).resolves.toMatchObject({
+      bazel: true,
+      count: 1,
+      maven: false,
+      sbt: false,
+    })
+  })
+
   it('skips bazel when defaults.manifest.bazel.disabled is true', async () => {
     touch(cwd, 'MODULE.bazel')
     const result = await detectManifestActions(

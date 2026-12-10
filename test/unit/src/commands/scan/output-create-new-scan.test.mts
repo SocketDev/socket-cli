@@ -91,6 +91,30 @@ describe('outputCreateNewScan reachability fallback', () => {
     },
   )
 
+  it.each([
+    ['json', true, true],
+    ['json', false, true],
+    ['text', false, false],
+    ['markdown', false, true],
+    ['text', false, true],
+  ] as const)(
+    'resumes active progress after %s output (Python=%s, success=%s)',
+    async (outputKind, pythonJsonFormat, ok) => {
+      const spinner = { isSpinning: true, stop: vi.fn(), start: vi.fn() }
+      await outputCreateNewScan(
+        ok
+          ? { ok, data: { ...SCAN_DATA, id: '' } }
+          : { ok, message: 'upload failed' },
+        { outputKind, pythonJsonFormat, spinner: spinner as never },
+      )
+      expect(spinner.stop).toHaveBeenCalledOnce()
+      expect(spinner.start).toHaveBeenCalledOnce()
+      if (outputKind === 'markdown') {
+        expect(logged.join(' ')).toContain('server did not return a Scan ID')
+      }
+    },
+  )
+
   it('marks the JSON payload when the scan fell back to a regular scan', async () => {
     await outputCreateNewScan(
       { data: SCAN_DATA, ok: true },

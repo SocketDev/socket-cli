@@ -206,6 +206,7 @@ describe('createBuildRootSettingsResolver', () => {
   })
 
   it.for([
+    [[], 'must be an object keyed by build file name'],
     [{ 'pom.xml': true }, 'must be an object'],
     [{ 'pom.xml': { disabled: 'yes' } }, 'must be true or false'],
   ] as const)('rejects the entries %j', async ({ 0: builds, 1: reason }) => {

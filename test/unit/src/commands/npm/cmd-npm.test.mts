@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -134,6 +135,55 @@ describe('awaitNpmSpawn', () => {
       }),
     ).rejects.toBe(telemetryError)
   })
+})
+
+describe('npm command forwarding', () => {
+  it.each([
+    { exitCode: 7, signalCode: null },
+    { exitCode: null, signalCode: 'SIGTERM' },
+  ] as const)(
+    'forwards npm flags and preserves child outcome %o',
+    async outcome => {
+      // The wrapper loads its bundled executor through CommonJS.
+      const require = createRequire(import.meta.url)
+      const filename = require.resolve(constants.shadowNpmBinPath)
+      require(filename)
+      const executor = vi
+        .spyOn(require.cache[filename]!, 'exports')
+        .mockResolvedValue({
+          spawnPromise: Object.assign(Promise.resolve(), { process: outcome }),
+        })
+      const previousExitCode = process.exitCode
+      const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+        throw new Error('process.exit')
+      })
+      const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+      try {
+        const run = cmdNpm.run(
+          ['list', '--json', '--config', '{}'],
+          import.meta,
+          {
+            parentName: 'socket',
+          },
+        )
+        if (outcome.signalCode) {
+          await run
+          expect(kill).toHaveBeenCalledWith(process.pid, outcome.signalCode)
+        } else {
+          await expect(run).rejects.toThrow('process.exit')
+          expect(exit).toHaveBeenCalledWith(outcome.exitCode)
+        }
+        expect(executor).toHaveBeenCalledWith(['list', '--json'], {
+          stdio: 'inherit',
+        })
+      } finally {
+        executor.mockRestore()
+        exit.mockRestore()
+        kill.mockRestore()
+        process.exitCode = previousExitCode
+      }
+    },
+  )
 })
 
 describe('npm command dry run', () => {

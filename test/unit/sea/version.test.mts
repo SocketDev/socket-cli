@@ -5,6 +5,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  matchesReleasePolicy,
+  nativeReleaseVersionChanged,
   parseReleasePolicy,
   readReleasePolicy,
   readSeaReleaseConfig,
@@ -41,6 +43,38 @@ describe('release policy', () => {
     identifier: 'rc',
     distTag: 'rc-2.1.0',
   }
+
+  it.each([null, []])('rejects a release policy without an object', value => {
+    expect(() => parseReleasePolicy(value)).toThrow('must be an object')
+  })
+
+  it('requires a valid dist-tag even on a stable release', () => {
+    expect(() =>
+      parseReleasePolicy({ mode: 'stable-from-hint', distTag: 'invalid tag' }),
+    ).toThrow('valid distTag')
+  })
+
+  it('accepts only stable versions on a stable track and skips native releases', () => {
+    const stable = parseReleasePolicy({
+      mode: 'stable-from-hint',
+      distTag: 'latest',
+    })
+    expect(matchesReleasePolicy('1.2.3', stable)).toBe(true)
+    expect(matchesReleasePolicy('1.2.3-rc.0', stable)).toBe(false)
+    expect(
+      nativeReleaseVersionChanged(
+        { version: '1.2.3' },
+        { version: '1.2.4' },
+        stable,
+      ),
+    ).toBe(false)
+  })
+
+  it('requires a version in both manifests when comparing native releases', () => {
+    expect(() =>
+      nativeReleaseVersionChanged({}, { version: '1.2.3' }, policy),
+    ).toThrow('Expected a version in both release manifests')
+  })
 
   it('uses the release-prepared prerelease version for SEA builds', () => {
     expect(seaVersionForManifestVersion('1.14.1', policy)).toBe('2.1.0-rc.0')

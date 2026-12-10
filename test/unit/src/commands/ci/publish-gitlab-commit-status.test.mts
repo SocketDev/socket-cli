@@ -52,6 +52,33 @@ describe('GitLab commit status publication', () => {
     ).rejects.toThrow(/HTTP 403.*Maintainer/)
   })
 
+  it('preserves transport errors when enabling a merge check', async () => {
+    const error = new Error('Connection closed')
+    vi.mocked(gitLabApiRequest).mockRejectedValue(error)
+    await expect(
+      enableGitLabMergePipelineCheck({ projectId: 'target' }),
+    ).rejects.toBe(error)
+  })
+
+  it('reports missing pipeline metadata without attempting a status update', async () => {
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+    vi.stubEnv('CI_PROJECT_ID', '')
+    vi.stubEnv('CI_COMMIT_SHA', '')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await reportGitLabCommitStatusFailure(
+        { provider: 'gitlab', number: 17 },
+        'No baseline',
+      )
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('missing CI_PROJECT_ID or CI_COMMIT_SHA'),
+      )
+      expect(gitLabApiRequest).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it('publishes a passing status with the report link', async () => {
     await publishGitLabCommitStatus({
       commitSha: 'commit-sha',

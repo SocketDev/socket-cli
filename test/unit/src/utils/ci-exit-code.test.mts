@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  hasCiExitCodePolicy,
   setCiExitCode,
   setCiExitCodePolicy,
 } from '../../../../src/utils/ci-exit-code.mts'
@@ -11,6 +12,15 @@ describe('ci-exit-code', () => {
   afterEach(() => {
     setCiExitCodePolicy(undefined)
     process.exitCode = originalExitCode
+  })
+
+  it('reports interruption when CI policy is active', () => {
+    setCiExitCodePolicy({ disableBlocking: false })
+    expect(hasCiExitCodePolicy()).toBe(true)
+    setCiExitCode('interrupted')
+    expect(process.exitCode).toBe(130)
+    setCiExitCodePolicy()
+    expect(hasCiExitCodePolicy()).toBe(false)
   })
 
   it('uses distinct codes for findings and infrastructure failures', () => {

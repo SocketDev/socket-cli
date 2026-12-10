@@ -8,6 +8,7 @@ import { addOverrides } from '../../../../../src/commands/optimize/add-overrides
 import { applyOptimizationFiles } from '../../../../../src/commands/optimize/optimization-transaction.mts'
 import { NPM, PACKAGE_JSON } from '../../../../../src/constants.mts'
 import { readPackageJson } from '../../../../../src/utils/packages.mts'
+import { spawn } from '../../../../../src/utils/spawn.mts'
 
 import type { EnvDetails } from '../../../../../src/utils/package-environment.mts'
 
@@ -34,6 +35,7 @@ async function optimize(cwd: string, prod = false, pin = false) {
   const env = {
     agent: NPM,
     agentVersion: { major: 11 },
+    npmExecPath: 'npm',
     editablePkgJson: await readPackageJson(cwd, { editable: true }),
     lockSrc: '{"gopd":"1","abab":"2","is-regex":"1"}',
     lockName: 'package-lock.json',
@@ -203,5 +205,39 @@ it.each(['pattern', 'directory link'])(
     const original = await fs.readFile(filename)
     await expect(optimize(cwd)).rejects.toThrow('outside the project')
     expect(await fs.readFile(filename)).toEqual(original)
+  },
+)
+
+vi.mock('../../../../../src/utils/spawn.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/spawn.mts')
+  >()),
+  spawn: vi.fn(),
+}))
+
+it.each([
+  ['"2.3.1"', '2.3.1'],
+  ['["1.0.0", "2.3.1", 10, "2.0.0"]', '2.3.1'],
+  ['{}', undefined],
+] as const)(
+  'pins the existing override major using the npm registry response %s',
+  async (stdout, wanted) => {
+    const cwd = await fixture({
+      private: true,
+      overrides: { gopd: 'npm:@socketregistry/gopd@^2' },
+    })
+    vi.mocked(spawn).mockResolvedValueOnce({ stdout } as never)
+    await optimize(cwd, false, true)
+    const override = (await readPackageJson(cwd))?.overrides?.['gopd']
+    expect(override).toEqual(
+      wanted
+        ? 'npm:@socketregistry/gopd@' + wanted
+        : expect.stringMatching(/^npm:@socketregistry\/gopd@1\./u),
+    )
+    expect(spawn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      ['view', '@socketregistry/gopd@^2', 'version', '--json'],
+      expect.objectContaining({ cwd }),
+    )
   },
 )

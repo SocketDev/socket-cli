@@ -133,6 +133,12 @@ describe('EditableJson file editing scenarios', () => {
     expect(editable.willSave()).toBe(true)
   })
 
+  it('reports invalid JSON when recovery is disabled', async () => {
+    const filepath = await createFile('{broken json')
+    await expect(new EditableJson().load(filepath)).rejects.toThrow()
+    expect(await fs.readFile(filepath, 'utf8')).toBe('{broken json')
+  })
+
   it('initializes an empty editable file when malformed JSON is explicitly recoverable', async () => {
     const filepath = await createFile('{broken json')
 

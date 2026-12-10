@@ -156,6 +156,10 @@ describe('telemetry integration', () => {
         expect(
           [...added.values()].every(listeners => listeners.length === 1),
         ).toBe(true)
+        for (const listeners of added.values()) {
+          Reflect.apply(listeners[0]!, process, [])
+        }
+        expect(mockFlush).toHaveBeenCalledTimes(events.length)
       } finally {
         for (const [event, listeners] of added) {
           for (const listener of listeners) {
