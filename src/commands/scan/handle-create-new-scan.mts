@@ -9,6 +9,7 @@ import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.m
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { handlePrDiffScan } from './handle-diff-scan.mts'
 import { handleScanReport } from './handle-scan-report.mts'
+import { writeSubmittedFilesList } from './submitted-files-artifacts.mts'
 import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
@@ -29,6 +30,7 @@ import {
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
+import { errorMessage } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
@@ -153,6 +155,7 @@ export type HandleCreateNewScanConfig = {
   repoName: string
   report: boolean
   reportLevel: REPORT_LEVEL
+  saveSubmittedFilesList?: string | undefined
   targets: string[]
   tmp: boolean
   workspace?: string | undefined
@@ -219,6 +222,7 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    saveSubmittedFilesList: submittedFilesListPath,
     strictBlocking = false,
     targets,
     tmp,
@@ -586,6 +590,17 @@ async function createNewScan(
     }
 
     const scanId = fullScanCResult.ok ? fullScanCResult.data?.id : undefined
+
+    if (scanId && submittedFilesListPath) {
+      try {
+        await writeSubmittedFilesList(scanPaths, cwd, submittedFilesListPath)
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not write submitted file list to ${submittedFilesListPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
 
     if (reach && scanId && tier1ReachabilityScanId) {
       await finalizeTier1Scan(tier1ReachabilityScanId, scanId)

@@ -122,6 +122,7 @@ describe('socket scan create', async () => {
             --repo              Repository name
             --report            Wait for the scan creation to complete, then basically run \`socket scan report\` on it
             --report-level      Which policy level alerts should be reported (default 'error')
+            --save-submitted-files-list  Write a JSON file listing submitted manifest paths relative to the scan root.
             --set-as-alerts-page  When true and if this is the "default branch" then this Scan will be the one reflected on your alerts page. See help for details. Defaults to true.
             --tmp               Set the visibility (true/false) of the scan in your dashboard.
             --uv-members        Scan each TARGET directory as a uv project, using the versions pinned in its uv.lock or its workspace root uv.lock. Uploads a CycloneDX dependency graph per TARGET in place of manifest discovery, including all extras and dependency groups. Requires uv on PATH; standalone builds use SOCKET_CLI_UV_PATH.
