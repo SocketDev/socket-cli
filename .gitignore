@@ -344,6 +344,8 @@
 !/scripts/lib/throw-rejected-results.mts
 !/scripts/lint.mts
 !/scripts/release/add-unreleased.mts
+!/scripts/release/bump-coana.mts
+!/scripts/release/coana-inputs.mts
 !/scripts/release/availability.mts
 !/scripts/release/native-packages.mts
 !/scripts/release/native-launcher.cjs

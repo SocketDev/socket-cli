@@ -68,6 +68,7 @@
     "build:package-matrix": "node scripts/build-package-matrix.mts",
     "build:sea": "node src/sea/build-sea.mts",
     "build:sea:internal:bootstrap": "rollup -c .config/rollup.sea.config.mjs",
+    "bump:coana": "node scripts/release/bump-coana.mts",
     "check": "node scripts/check.mts",
     "check:actions": "node scripts/ci/check-actions.mts",
     "check:assets": "node scripts/assets/run.mts",

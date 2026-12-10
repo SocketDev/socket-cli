@@ -10,7 +10,6 @@
 - The native CLI snapshots that print this version are listed under `coana` in
   `scripts/refresh/snapshots/dependencies.mts`. The checked-in files are the fix,
   scan-create, and scan-reach help snapshots.
-- Use `node scripts/refresh/snapshots/swap-version.mts --dep coana --from <old>` to
-  preserve the terminal row width without a native build. Follow the
-  [bump steps](../SKILL.md) if the swap fails.
+- The [bump command](../SKILL.md) swaps the version in place to preserve the
+  terminal row width.
 - Coana runs from its Socket API download. SEA does not bundle it.
