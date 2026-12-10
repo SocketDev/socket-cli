@@ -4,6 +4,7 @@ import {
   planOptimization,
 } from './apply-optimization.mts'
 import { outputOptimizeResult } from './output-optimize-result.mts'
+import { listOverrideInventory } from './override-ledger.mts'
 import { CMD_NAME } from './shared.mts'
 import constants from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
@@ -11,6 +12,7 @@ import { debugDir, debugFn } from '../../utils/debug.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { detectAndValidatePackageEnvironment } from '../../utils/package-environment.mts'
+import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 
 import type { OutputKind } from '../../types.mts'
 
@@ -19,12 +21,14 @@ const { VLT } = constants
 export async function handleOptimize({
   cwd,
   dryRun,
+  listOverrides,
   outputKind,
   pin,
   prod,
 }: {
   cwd: string
   dryRun: boolean
+  listOverrides?: boolean
   outputKind: OutputKind
   pin: boolean
   prod: boolean
@@ -65,6 +69,36 @@ export async function handleOptimize({
     `Detected package manager: ${pkgEnvDetails.agent} v${pkgEnvDetails.agentVersion}`,
   )
   debugDir('inspect', { pkgEnvDetails })
+
+  if (listOverrides) {
+    try {
+      const overrides = await listOverrideInventory(pkgEnvDetails)
+      if (outputKind === 'json') {
+        logger.log(serializeResultJson({ ok: true, data: { overrides } }))
+      } else if (overrides.length === 0) {
+        logger.log('No pnpm workspace overrides.')
+      } else {
+        for (const row of overrides) {
+          logger.log(
+            `${row.selector} = ${row.value} (${row.owner}): ${row.reason}`,
+          )
+        }
+      }
+    } catch (error) {
+      await outputOptimizeResult(
+        {
+          ok: false,
+          message: 'Cannot list pnpm overrides',
+          cause: getErrorMessageOr(
+            error,
+            'Could not read the workspace graph.',
+          ),
+        },
+        outputKind,
+      )
+    }
+    return
+  }
 
   const { agent, agentVersion } = pkgEnvDetails
   if (agent === VLT) {

@@ -18,7 +18,12 @@ import {
   renderPnpmWorkspaceOverrides,
   updateManifest,
 } from './update-manifest-by-agent.mts'
-import { NPM, PACKAGE_JSON, PNPM } from '../../constants.mts'
+import {
+  NPM,
+  PACKAGE_JSON,
+  PNPM,
+  PNPM_WORKSPACE_YAML,
+} from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { globWorkspace } from '../../utils/glob.mts'
 import { safeNpa } from '../../utils/npm-package-arg.mts'
@@ -35,12 +40,14 @@ import type {
   OptimizationChange,
   OptimizationFile,
 } from './optimization-transaction.mts'
+import type { OverrideRecord } from './override-ledger.mts'
 import type { Logger } from '../../utils/logger.mts'
 import type { AliasResult } from '../../utils/npm-package-arg.mts'
 import type { EnvDetails } from '../../utils/package-environment.mts'
 import type { EditablePackageJson, PackageJson } from '../../utils/packages.mts'
 
 type AddOverridesOptions = {
+  ownership?: OverrideRecord[] | undefined
   logger?: Logger | undefined
   pin?: boolean | undefined
   prod?: boolean | undefined
@@ -184,8 +191,15 @@ export async function addOverrides(
   // pnpm 11 moved its settings out of the package.json pnpm field.
   const pnpmWorkspaceOverrides =
     isPnpm && agentVersion.major >= 11
-      ? await readPnpmWorkspaceOverrides(rootPath)
+      ? await readPnpmWorkspaceOverrides(rootPath, {
+          rootOnly: true,
+        })
       : undefined
+  const owned = new Map(
+    options?.ownership
+      ?.filter(entry => entry.path === PNPM_WORKSPACE_YAML)
+      .map(entry => [entry.selector, entry.value]),
+  )
   if (!isWorkspace && !pkgEnvDetails.editablePkgJson.content['private']) {
     overridesDataObjects.push(
       getOverridesDataNpm(pkgEnvDetails),
@@ -249,6 +263,11 @@ export async function addOverrides(
       // alone if a project chose its own override, local source or alias.
       if (
         qualifiedOverrideNames.has(origPkgName) ||
+        (options?.ownership &&
+          pnpmWorkspaceOverrides &&
+          hasOwn(pnpmWorkspaceOverrides.originalOverrides, origPkgName) &&
+          owned.get(origPkgName) !==
+            pnpmWorkspaceOverrides.originalOverrides[origPkgName]) ||
         overridesDataObjects.some(({ overrides }) => {
           if (!hasOwn(overrides, origPkgName)) {
             return false
@@ -452,5 +471,10 @@ export async function addOverrides(
     }
   }
 
-  return { files, changes, state }
+  return {
+    files,
+    changes,
+    originalOverrides: pnpmWorkspaceOverrides?.originalOverrides,
+    state,
+  }
 }

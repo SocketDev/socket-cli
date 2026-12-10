@@ -37,6 +37,11 @@ async function run(
     hidden,
     flags: {
       ...commonFlags,
+      listOverrides: {
+        type: 'boolean',
+        default: false,
+        description: 'List pnpm override ownership and use',
+      },
       pin: {
         type: 'boolean',
         default: false,
@@ -85,6 +90,7 @@ async function run(
   await handleOptimize({
     cwd,
     dryRun,
+    listOverrides: Boolean(cli.flags['listOverrides']),
     pin: Boolean(pin),
     outputKind,
     prod: Boolean(prod),

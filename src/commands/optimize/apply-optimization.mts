@@ -2,9 +2,10 @@ import { promises as fs } from 'node:fs'
 
 import { addOverrides } from './add-overrides.mts'
 import { applyOptimizationFiles } from './optimization-transaction.mts'
+import { planLedgerUpdate, readOverrideLedger } from './override-ledger.mts'
 import { CMD_NAME } from './shared.mts'
 import { updateLockfile } from './update-lockfile.mts'
-import constants from '../../constants.mts'
+import constants, { PNPM } from '../../constants.mts'
 import { logger } from '../../utils/logger.mts'
 import { decodeBunLockfile } from '../../utils/package-environment.mts'
 import { readPackageJson } from '../../utils/packages.mts'
@@ -49,11 +50,16 @@ export async function planOptimization(
   if (!editablePkgJson) {
     throw new Error(`Cannot read package.json in ${pkgEnvDetails.pkgPath}`)
   }
-  const { changes, files, state } = await addOverrides(
+  const ledger =
+    pkgEnvDetails.agent === PNPM && pkgEnvDetails.agentVersion.major >= 12
+      ? await readOverrideLedger(pkgEnvDetails.pkgPath)
+      : undefined
+  const { changes, files, originalOverrides, state } = await addOverrides(
     { ...pkgEnvDetails, editablePkgJson, lockSrc },
     pkgEnvDetails.pkgPath,
     {
       logger,
+      ownership: ledger?.entries,
       pin,
       prod,
       spinner,
@@ -66,7 +72,11 @@ export async function planOptimization(
       a.field.localeCompare(b.field) ||
       a.selector.localeCompare(b.selector),
   )
-  return { files, changes, lock, state }
+  const ledgerFile =
+    ledger &&
+    originalOverrides &&
+    planLedgerUpdate(ledger, changes, originalOverrides)
+  return { files, changes, ledgerFile, lock, state }
 }
 
 export type OptimizationPlan = Awaited<ReturnType<typeof planOptimization>>
@@ -90,6 +100,7 @@ export async function applyOptimizationPlan(
   if (files.length || pkgEnvDetails.features.npmBuggyOverrides) {
     const result = await applyOptimizationFiles(files, {
       lock,
+      afterInstall: plan.ledgerFile,
       install: () =>
         updateLockfile(pkgEnvDetails, {
           cmdName: CMD_NAME,
@@ -98,6 +109,12 @@ export async function applyOptimizationPlan(
           spinner: constants.spinner,
         }),
     })
+    if (!result.ok) {
+      return result
+    }
+  } else if (plan.ledgerFile) {
+    // A removed or edited pin only needs its ownership record retired.
+    const result = await applyOptimizationFiles([plan.ledgerFile])
     if (!result.ok) {
       return result
     }

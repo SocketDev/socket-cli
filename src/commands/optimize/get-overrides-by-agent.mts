@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import { isMap, isScalar, parseDocument } from 'yaml'
@@ -51,13 +51,37 @@ export function getOverridesDataPnpm(
   return { type: PNPM, overrides }
 }
 
-export async function readPnpmWorkspaceOverrides(pkgPath: string) {
+export async function readPnpmWorkspaceOverrides(
+  pkgPath: string,
+  { rootOnly = false } = {},
+) {
   const filename =
     (await findUp(PNPM_WORKSPACE_YAML, { cwd: pkgPath })) ??
     path.join(pkgPath, PNPM_WORKSPACE_YAML)
+  if (rootOnly && path.dirname(filename) !== path.resolve(pkgPath)) {
+    throw new Error(
+      `Run socket optimize at the pnpm workspace root: ${path.dirname(filename)}`,
+    )
+  }
   let source: string | undefined
   try {
-    source = await readFile(filename, 'utf8')
+    if (rootOnly) {
+      const [root, target] = await Promise.all([
+        fs.realpath(pkgPath),
+        fs.realpath(filename),
+      ])
+      const relative = path.relative(root, target)
+      if (
+        relative === '..' ||
+        relative.startsWith('..' + path.sep) ||
+        path.isAbsolute(relative)
+      ) {
+        throw new Error(
+          `Workspace settings point outside the project: ${filename}`,
+        )
+      }
+    }
+    source = await fs.readFile(filename, 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       throw error
