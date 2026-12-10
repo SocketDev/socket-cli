@@ -1139,9 +1139,11 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       if (filename === 'package.json') {
         const packageJson = JSON.parse(await fs.readFile(source, 'utf8')) as {
           devDependencies?: unknown
+          private?: boolean
           version?: string
         }
         delete packageJson.devDependencies
+        delete packageJson.private
         packageJson.version = SEA_VERSION
         await fs.writeFile(
           path.join(stage, filename),

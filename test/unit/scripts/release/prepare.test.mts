@@ -81,6 +81,14 @@ describe('writeManifestVersion', () => {
     )
   })
 
+  it('ignores a build dependency version when the top-level version is missing', () => {
+    const raw =
+      '{"socket":{"build":{"dependencies":{"coana":{"version":"15.16.0"}}}}}'
+    expect(() => writeManifestVersion(raw, '1.1.160')).toThrow(
+      /could not rewrite the package\.json version field/,
+    )
+  })
+
   it('throws when the version field is already empty', () => {
     const raw = '{\n  "name": "socket",\n  "version": ""\n}\n'
     expect(() => writeManifestVersion(raw, '1.1.160')).toThrow(
@@ -99,13 +107,26 @@ describe('writePairedPrerelease', () => {
       const initial = writePairedPrerelease(raw, '2.1.0-rc.0')
       expect(JSON.parse(initial)).toEqual({
         ...JSON.parse(raw),
-        socketCliPrereleaseVersion: '2.1.0-rc.0',
+        socket: { publish: { sea: { version: '2.1.0-rc.0' } } },
       })
       expect(writePairedPrerelease(initial, '2.1.0-rc.1')).toBe(
         initial.replace('2.1.0-rc.0', '2.1.0-rc.1'),
       )
     },
   )
+
+  it('moves a legacy RC field without changing the Coana pin', () => {
+    const build = { dependencies: { coana: { version: '15.16.0' } } }
+    const raw = JSON.stringify({
+      version: '1.19.0',
+      socketCliPrereleaseVersion: '2.1.1-rc.2',
+      socket: { build },
+    })
+    expect(JSON.parse(writePairedPrerelease(raw, '2.1.1-rc.3'))).toEqual({
+      version: '1.19.0',
+      socket: { build, publish: { sea: { version: '2.1.1-rc.3' } } },
+    })
+  })
 })
 
 const stable = '1.18.0'
@@ -192,7 +213,12 @@ describe('prepareRelease', () => {
     )
     writeFileSync(
       manifestPath,
-      JSON.stringify({ name: 'socket', version: stable }),
+      JSON.stringify({
+        name: 'socket',
+        version: '0.0.0',
+        private: true,
+        socket: { publish: { npm: { version: stable } } },
+      }),
     )
     writeFileSync(changelogPath, originalChangelog)
 
@@ -222,8 +248,14 @@ describe('prepareRelease', () => {
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stableNext,
-      socketCliPrereleaseVersion: '2.1.0-rc.1',
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: {
+          npm: { version: stableNext },
+          sea: { version: '2.1.0-rc.1' },
+        },
+      },
     })
     const sections = readFileSync(changelogPath, 'utf8').split(/^## /mu)
     expect(
@@ -260,7 +292,7 @@ describe('prepareRelease', () => {
         JSON.stringify({
           name: 'socket',
           version: stable,
-          socketCliPrereleaseVersion: prepared,
+          socket: { publish: { sea: { version: prepared } } },
         }),
       )
 
@@ -270,8 +302,11 @@ describe('prepareRelease', () => {
       )
 
       expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toMatchObject({
-        version: stableNext,
-        socketCliPrereleaseVersion: expected,
+        version: '0.0.0',
+        private: true,
+        socket: {
+          publish: { npm: { version: stableNext }, sea: { version: expected } },
+        },
       })
     },
   )
@@ -280,7 +315,7 @@ describe('prepareRelease', () => {
     const manifest = JSON.stringify({
       name: 'socket',
       version: stable,
-      socketCliPrereleaseVersion: '2.1.0-rc.1',
+      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
     })
     writeFileSync(manifestPath, manifest)
 
@@ -317,7 +352,7 @@ describe('prepareRelease', () => {
       JSON.stringify({
         name: 'socket',
         version: stable,
-        socketCliPrereleaseVersion: '2.1.0-rc.4',
+        socket: { publish: { sea: { version: '2.1.0-rc.4' } } },
       }),
     )
 
@@ -325,8 +360,14 @@ describe('prepareRelease', () => {
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stableNext,
-      socketCliPrereleaseVersion: '2.1.0-rc.4',
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: {
+          npm: { version: stableNext },
+          sea: { version: '2.1.0-rc.4' },
+        },
+      },
     })
     expect(readTaggedPrereleaseVersions).not.toHaveBeenCalled()
     const changelog = readFileSync(changelogPath, 'utf8')
@@ -341,7 +382,7 @@ describe('prepareRelease', () => {
     const raw = JSON.stringify({
       name: 'socket',
       version: stable,
-      socketCliPrereleaseVersion: '2.1.0-rc.1',
+      socket: { publish: { sea: { version: '2.1.0-rc.1' } } },
     })
     writeFileSync(manifestPath, raw)
 
@@ -351,15 +392,18 @@ describe('prepareRelease', () => {
     expect(readFileSync(manifestPath, 'utf8')).toBe(raw)
   })
 
-  it('prepares v2-rc by itself while preserving the v1.x manifest version', async () => {
+  it('prepares v2-rc by itself while preserving the npm release version', async () => {
     vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'v2-rc')
 
     await prepareRelease([], root)
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stable,
-      socketCliPrereleaseVersion: '2.1.0-rc.1',
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: { npm: { version: stable }, sea: { version: '2.1.0-rc.1' } },
+      },
     })
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })
@@ -369,7 +413,7 @@ describe('prepareRelease', () => {
     registryVersions([stable, '2.1.0-rc.9'])
     await prepareRelease([], root)
     expect(
-      JSON.parse(readFileSync(manifestPath, 'utf8')).socketCliPrereleaseVersion,
+      JSON.parse(readFileSync(manifestPath, 'utf8')).socket.publish.sea.version,
     ).toBe('2.1.0-rc.10')
     expect(readFileSync(path.join(root, 'scripts/install.sh'), 'utf8')).toBe(
       '  default_version=2.1.0-rc.10\n',
@@ -401,8 +445,11 @@ describe('prepareRelease', () => {
     )
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
-      version: stable,
-      socketCliPrereleaseVersion: '3.4.0-rc.2',
+      version: '0.0.0',
+      private: true,
+      socket: {
+        publish: { npm: { version: stable }, sea: { version: '3.4.0-rc.2' } },
+      },
     })
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })

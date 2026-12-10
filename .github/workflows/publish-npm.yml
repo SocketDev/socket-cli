@@ -4,9 +4,9 @@ name: Publish to npm registry
 # prepares both versions and stages three stable packages, the native launcher,
 # and five platform packages.
 #
-#   1. Between releases nobody touches the version. package.json keeps the
-#      last released number and user-facing notes accrue under the
-#      CHANGELOG's `## [Unreleased]` section as they land.
+#   1. The source package stays private at 0.0.0. Prepared versions live in
+#      socket.publish. User-facing notes accrue under CHANGELOG's Unreleased
+#      section as they land.
 #   2. Dispatch with mode=release-pr. The `prepare` job runs
 #      scripts/release/prepare.mts to pick the next versions and rewrite
 #      the manifest, stable changelog, and installer pin. Dry runs only print
@@ -176,7 +176,7 @@ jobs:
               echo "::error::Publish native RCs from v1.x with the native release lane." >&2
               exit 1
             fi
-            native=$(jq -r '.socketCliPrereleaseVersion // empty' package.json)
+            native=$(jq -r '.socket.publish.sea.version // .socketCliPrereleaseVersion // empty' package.json)
             if [[ ! "$native" =~ ^2\.[0-9]+\.[0-9]+-rc\.(0|[1-9][0-9]*)$ ]]; then
               echo "::error::Expected a prepared 2.x RC in package.json." >&2
               exit 1
@@ -191,8 +191,8 @@ jobs:
           for commit in $(git rev-list --first-parent --max-count=500 HEAD -- package.json); do
             manifest=$(git show "$commit:package.json")
             parent=$(git show "$commit^:package.json" 2>/dev/null || echo '{}')
-            version=$(jq -r '.version // empty' <<< "$manifest")
-            previous=$(jq -r '.version // empty' <<< "$parent")
+            version=$(jq -r '.socket.publish.npm.version // .version // empty' <<< "$manifest")
+            previous=$(jq -r '.socket.publish.npm.version // .version // empty' <<< "$parent")
             stable=''
             native=''
             if [[ "$version" != "$previous" && "$version" =~ $stable_pattern ]]; then
@@ -203,8 +203,8 @@ jobs:
                 native=$version
               fi
             else
-              paired=$(jq -r '.socketCliPrereleaseVersion // empty' <<< "$manifest")
-              previous_paired=$(jq -r '.socketCliPrereleaseVersion // empty' <<< "$parent")
+              paired=$(jq -r '.socket.publish.sea.version // .socketCliPrereleaseVersion // empty' <<< "$manifest")
+              previous_paired=$(jq -r '.socket.publish.sea.version // .socketCliPrereleaseVersion // empty' <<< "$parent")
               if [[ "$paired" != "$previous_paired" && "$paired" =~ $native_pattern ]]; then
                 native=$paired
               fi
@@ -288,7 +288,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           version=$SOURCE_VERSION
           if [[ "$DRY_RUN" == true && "$RELEASE_LANE" != v2-rc ]]; then
-            version=$(node -p "require('./package.json').version")
+            version=$(jq -r '.socket.publish.npm.version // .version // empty' package.json)
             if [[ "$version" != 1.* || "$version" == *-* ]]; then
               echo "::error::A stable rehearsal requires a v1.x manifest." >&2
               exit 1
@@ -369,7 +369,14 @@ jobs:
           node scripts/release/pin-readme-assets.mts
 
           mkdir -p "$RUNNER_TEMP/dist"
-          jq 'del(.socketCliPrereleaseVersion)' package.json > "$RUNNER_TEMP/stable-package.json"
+          jq --arg expected "$VERSION" '
+            (.socket.publish.npm.version // .version) as $version
+            | if $version == $expected then
+                .version = $version | del(.private, .socket.publish, .socketCliPrereleaseVersion)
+              else
+                error("Prepared npm version does not match the selected release")
+              end
+          ' package.json > "$RUNNER_TEMP/stable-package.json"
           mv "$RUNNER_TEMP/stable-package.json" package.json
           pack() {
             local package=$1

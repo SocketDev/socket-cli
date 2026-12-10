@@ -102,8 +102,7 @@ function relativeBlessedPath(filepath) {
   )
 }
 
-// The cache script vendored from coana-package-manager, which coana/release.mts
-// runs with `node`.
+// The standalone cache helper runs with Node.
 async function copyCoanaCache() {
   const filepath = path.join(constants.srcPath, COANA_CACHE_SOURCE_PATH)
   const destPath = coanaCacheDistPath(constants.distPath)

@@ -2,6 +2,9 @@ import { execFileSync } from 'node:child_process'
 
 import { readPublishedVersions } from './npm-history.mts'
 import { releasePackagesForVersion } from './packages.mts'
+import { readSeaRcVersion } from '../../src/sea/manifest.mts'
+
+import type { SeaReleaseManifest } from '../../src/sea/manifest.mts'
 
 export function nextPrereleaseVersion(
   policy: { versionHint: string; identifier: string },
@@ -56,10 +59,11 @@ export async function verifyNativeSequence(
       ],
       { encoding: 'utf8' },
     ),
-  )
-  if (manifest.socketCliPrereleaseVersion !== candidate) {
+  ) as SeaReleaseManifest
+  const prepared = readSeaRcVersion(manifest)
+  if (prepared !== candidate) {
     throw new Error(
-      `Current v1.x prepares ${manifest.socketCliPrereleaseVersion}; requested ${candidate}.`,
+      `Current v1.x prepares ${prepared}; requested ${candidate}.`,
     )
   }
   const match = /^(2\.\d+\.\d+)-rc\.(?:0|[1-9]\d*)$/u.exec(candidate)

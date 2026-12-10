@@ -256,6 +256,7 @@ module.exports = [
             'test/unit/sea/build/*.test.mts',
             'test/native/commands/*.native.test.mts',
             'test/unit/scripts/assets/*.test.mts',
+            'test/unit/scripts/ci/*.test.mts',
             'test/unit/scripts/test/*.test.mts',
             'test/unit/scripts/refresh/*.test.mts',
             'test/unit/scripts/refresh/*/*.test.mts',

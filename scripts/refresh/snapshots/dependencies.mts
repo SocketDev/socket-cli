@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 export interface SnapshotDependency {
   readonly packageName: string
   readonly source: string
-  readonly versionPattern: RegExp
+  readonly versionPath: readonly string[]
   readonly snapshots: readonly string[]
   readonly versionSnapshots?: readonly string[]
   readonly testNamePattern: string
@@ -18,8 +18,8 @@ export interface SnapshotDependency {
 export const SNAPSHOT_DEPENDENCIES = {
   coana: {
     packageName: '@coana-tech/cli',
-    source: 'src/constants.mts',
-    versionPattern: /const COANA_CLI_VERSION = ['"]([^'"]+)['"]/,
+    source: 'package.json',
+    versionPath: ['socket', 'build', 'dependencies', 'coana', 'version'],
     snapshots: [
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-fix.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-scan-create.svg`,
@@ -30,7 +30,7 @@ export const SNAPSHOT_DEPENDENCIES = {
   patch: {
     packageName: '@socketsecurity/socket-patch',
     source: 'package.json',
-    versionPattern: /"@socketsecurity\/socket-patch"\s*:\s*"([^"]+)"/,
+    versionPath: ['dependencies', '@socketsecurity/socket-patch'],
     snapshots: [
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-apply-help.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-rollback-help.svg`,
@@ -108,8 +108,21 @@ export async function readPinnedVersion(
   dependency: SnapshotDependency,
 ): Promise<string> {
   const source = await fs.readFile(path.join(ROOT, dependency.source), 'utf8')
-  const version = dependency.versionPattern.exec(source)?.[1]
-  if (!version) {
+  let version: unknown = JSON.parse(source)
+  const { versionPath } = dependency
+  for (let i = 0; i < versionPath.length; i += 1) {
+    const segment = versionPath[i]!
+    if (
+      !version ||
+      typeof version !== 'object' ||
+      !Object.hasOwn(version, segment)
+    ) {
+      version = undefined
+      break
+    }
+    version = (version as Record<string, unknown>)[segment]
+  }
+  if (typeof version !== 'string' || !version) {
     throw new Error(
       `Could not read ${dependency.packageName} version from ${dependency.source}`,
     )

@@ -45,6 +45,8 @@
 !/scripts/assets/*.mts
 !/scripts/babel/
 !/scripts/build-package-matrix.mts
+!/scripts/check/
+!/scripts/check/*.mts
 !/scripts/ci/
 !/scripts/coverage-focused.mts
 !/scripts/estimate-coverage.mts
@@ -337,6 +339,7 @@
 !/scripts/ci/check-actions.mts
 !/scripts/ci/check-gitignore.mts
 !/scripts/ci/check-bin-eol.sh
+!/scripts/ci/check-coana-release.mts
 !/scripts/setup/node.mts
 !/scripts/setup/firewall.sh
 !/scripts/setup/release-tools.sh
@@ -350,6 +353,8 @@
 !/scripts/lib/throw-rejected-results.mts
 !/scripts/lint.mts
 !/scripts/release/add-unreleased.mts
+!/scripts/release/bump-coana.mts
+!/scripts/release/coana-inputs.mts
 !/scripts/release/availability.mts
 !/scripts/release/native-packages.mts
 !/scripts/release/native-launcher.cjs
@@ -817,6 +822,7 @@
 !/src/sea/runtime.mts
 !/src/sea/download-bytes.mts
 !/src/sea/vfs-digest.mts
+!/src/sea/manifest.mts
 !/src/sea/version.mts
 !/src/shadow/common.mts
 !/src/shadow/npm-base.mts
@@ -980,7 +986,6 @@
 !/src/utils/words.mts
 !/src/utils/yarn-paths.mts
 !/src/utils/yarn-version.mts
-!/src/vendor/coana-cache.mjs
 !/src/yarn-cli.mts
 !/taze.config.mts
 !/translations.json
@@ -1016,3 +1021,4 @@
 /test/fixtures/commands/manifest/dynamic-sbom-inference/**/target/
 !/test/unit/scripts/ci/cache-pnpm-store/
 !/test/unit/scripts/ci/cache-pnpm-store/index.test.mts
+!/test/unit/scripts/ci/check-coana-release.test.mts

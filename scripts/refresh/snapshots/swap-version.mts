@@ -97,7 +97,8 @@ const SCRIPT_META: ScriptMeta = {
 
   Run it after bumping the pin. It fails without editing anything when a
   snapshot does not show the old version or a row has no room for the new one.
-  Fall back to pnpm snapshots:refresh:dep <name> in that case.`,
+  For a Coana bump PR, fix the base snapshots or help layout in a separate PR,
+  then retry the swap. For other updates, run pnpm snapshots:refresh:dep <name>.`,
 }
 
 if (isMainModule(import.meta.url)) {
