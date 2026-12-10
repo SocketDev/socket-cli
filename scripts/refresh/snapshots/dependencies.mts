@@ -157,7 +157,8 @@ export async function findStaleSnapshotDependencies(): Promise<
     }),
   )
   const stale: StaleSnapshotDependency[] = []
-  for (const finding of findings) {
+  for (let i = 0; i < findings.length; i += 1) {
+    const finding = findings[i]
     if (finding) {
       stale.push(finding)
     }
