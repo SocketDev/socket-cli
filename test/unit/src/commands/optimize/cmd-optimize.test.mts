@@ -88,6 +88,7 @@ describe('socket optimize', async () => {
             - Permissions: packages:list
 
           Options
+            --list-overrides    List pnpm override ownership and use
             --pin               Pin overrides to latest version
             --prod              Add overrides for production dependencies only
 
@@ -137,6 +138,7 @@ describe('socket optimize', async () => {
       )
       expect(await readInputs()).toEqual(original)
       expect(existsSync(path.join(cwd, PNPM_WORKSPACE_YAML))).toBe(false)
+      expect(existsSync(path.join(cwd, '.socket-optimize.json'))).toBe(false)
       expect(existsSync(path.join(cwd, 'node_modules'))).toBe(false)
       const apply = await spawnSocketCli(
         binCliPath,
@@ -174,6 +176,63 @@ describe('socket optimize', async () => {
         ok: false,
         cause: expect.stringContaining('overrides mapping'),
       })
+    },
+  )
+
+  cmdit(
+    ['optimize', FLAG_PROD, FLAG_JSON, FLAG_CONFIG, '{}'],
+    'retires deleted pnpm overrides when no install is needed',
+    async cmd => {
+      const cwd = await createTempFixture(pnpmFixtureDir)
+      const workspaceFile = path.join(cwd, PNPM_WORKSPACE_YAML)
+      const ledgerFile = path.join(cwd, '.socket-optimize.json')
+      await promises.writeFile(
+        workspaceFile,
+        'packages: []\noverrides:\n  gopd: npm:@socketregistry/gopd@^1\n',
+      )
+      await promises.writeFile(
+        ledgerFile,
+        JSON.stringify({
+          version: 1,
+          entries: [
+            {
+              path: PNPM_WORKSPACE_YAML,
+              field: 'overrides',
+              selector: 'deleted-pin',
+              value: '1',
+              reason: 'Socket replacement',
+            },
+          ],
+        }),
+      )
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+        cwd,
+      })
+      expect(code, stderr).toBe(0)
+      expect(JSON.parse(stdout).data.pkgJsonChanged).toBe(false)
+      expect(
+        JSON.parse(await promises.readFile(ledgerFile, 'utf8')).entries,
+      ).toEqual([])
+      expect(existsSync(path.join(cwd, 'node_modules'))).toBe(false)
+    },
+  )
+
+  cmdit(
+    ['optimize', FLAG_DRY_RUN, FLAG_PIN, FLAG_JSON, FLAG_CONFIG, '{}'],
+    'preserves a user-authored Socket registry override',
+    async cmd => {
+      const cwd = await createTempFixture(pnpmFixtureDir)
+      await promises.writeFile(
+        path.join(cwd, PNPM_WORKSPACE_YAML),
+        'packages: []\noverrides:\n  gopd: npm:@socketregistry/gopd@^1\n',
+      )
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+        cwd,
+      })
+      expect(code, stderr).toBe(0)
+      expect(JSON.parse(stdout).data.changes).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ selector: 'gopd' })]),
+      )
     },
   )
 
@@ -368,6 +427,33 @@ describe('socket optimize', async () => {
               'unused-package': '1.0.0',
             },
           })
+          const inventory = await spawnSocketCli(
+            binCliPath,
+            [
+              'optimize',
+              '.',
+              '--list-overrides',
+              FLAG_JSON,
+              FLAG_CONFIG,
+              '{"apiToken":"fake-token"}',
+            ],
+            { cwd: tempDir },
+          )
+          expect(inventory.code, inventory.stderr).toBe(0)
+          expect(JSON.parse(inventory.stdout).data.overrides).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                selector: 'gopd',
+                owner: 'socket',
+                active: true,
+              }),
+              expect.objectContaining({
+                selector: 'unused-package',
+                owner: 'untracked',
+                candidate: false,
+              }),
+            ]),
+          )
           const lockfilePath = path.join(tempDir, PNPM_LOCK_YAML)
           const lockfile = parseAllDocuments(
             await promises.readFile(lockfilePath, 'utf8'),

@@ -22,3 +22,14 @@ For pnpm 11 and later, Socket writes pnpm overrides in the root
 `pnpm-workspace.yaml`. Socket reads the dependency graph from the lockfile
 and includes development dependencies unless you pass `--prod`. This works
 before `node_modules` has been installed.
+
+Use `socket optimize --list-overrides` with pnpm 12 or later to see which
+overrides Socket added and which packages still appear in the lockfile. Add
+`--json` for the full list. This command only reads the project.
+
+Socket records its pnpm workspace overrides in `.socket-optimize.json`.
+Commit this file with the workspace and lockfile to share the record with
+your team. Run the command from the project that owns the workspace settings
+and lockfile. Existing pins and values you edit are listed for manual review.
+When optimize sees that you changed or removed a pin, it drops its ownership
+record on the next apply.

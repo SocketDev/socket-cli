@@ -86,6 +86,7 @@ export async function applyOptimizationFiles(
   files: readonly OptimizationFile[],
   installStep?: {
     lock: { filename: string; before: Buffer }
+    afterInstall?: OptimizationFile | undefined
     install: () => Promise<CResult<unknown>>
   },
 ): Promise<CResult<unknown>> {
@@ -108,6 +109,22 @@ export async function applyOptimizationFiles(
     const result = await install()
     if (!result.ok) {
       throw new Error(result.cause ?? result.message)
+    }
+    // Publish ownership only once the package manager has accepted the changes.
+    const receipt = installStep.afterInstall
+    if (receipt) {
+      try {
+        await replaceText(receipt.filename, receipt.before, receipt.after)
+      } catch (error) {
+        // The new manifests, installed tree, and lockfile now agree. Reverting
+        // just the manifests would leave them describing a different install.
+        return {
+          ok: false,
+          message:
+            'Dependencies updated, but Socket could not save override ownership.',
+          cause: `Review ${receipt.filename}: ${getErrorMessageOr(error, 'Unable to write the ownership file.')}`,
+        }
+      }
     }
     return result
   } catch (error) {

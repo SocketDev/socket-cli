@@ -133,3 +133,41 @@ it('rolls back a published file even when staging cleanup fails', async () => {
   expect(await fs.readFile(manifest.filename, 'utf8')).toBe(manifest.before)
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('cleanup denied'))
 })
+
+it('publishes the ownership record only after a successful install', async () => {
+  const { lock, manifest, yaml: receipt } = await fixture()
+  const result = await applyOptimizationFiles([manifest], {
+    lock,
+    afterInstall: receipt,
+    install: async () => {
+      await expect(fs.stat(receipt.filename)).rejects.toHaveProperty(
+        'code',
+        'ENOENT',
+      )
+      return { ok: true, data: undefined }
+    },
+  })
+  expect(result.ok).toBe(true)
+  expect(await fs.readFile(receipt.filename, 'utf8')).toBe(receipt.after)
+})
+
+it('keeps the installed manifests and lockfile if a concurrent edit prevents recording ownership', async () => {
+  const { lock, manifest, yaml: receipt } = await fixture()
+  const result = await applyOptimizationFiles([manifest], {
+    lock,
+    afterInstall: receipt,
+    install: async () => {
+      await fs.writeFile(receipt.filename, 'user edit')
+      await fs.writeFile(lock.filename, 'new lock')
+      return { ok: true, data: undefined }
+    },
+  })
+  expect(result).toMatchObject({
+    ok: false,
+    message: expect.stringContaining('Dependencies updated'),
+    cause: expect.stringContaining(receipt.filename),
+  })
+  expect(await fs.readFile(receipt.filename, 'utf8')).toBe('user edit')
+  expect(await fs.readFile(manifest.filename, 'utf8')).toBe(manifest.after)
+  expect(await fs.readFile(lock.filename, 'utf8')).toBe('new lock')
+})

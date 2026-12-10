@@ -126,6 +126,35 @@ describe('pnpm workspace override files', () => {
     }
   })
 
+  it('requires the lockfile and workspace settings to share a root for tracked overrides', async () => {
+    const root = path.join(os.tmpdir(), 'workspace-owner')
+    const child = path.join(root, 'member')
+    mockFindUp.mockResolvedValue(path.join(root, 'pnpm-workspace.yaml'))
+    await expect(
+      readPnpmWorkspaceOverrides(child, { rootOnly: true }),
+    ).rejects.toThrow(`Run socket optimize at the pnpm workspace root: ${root}`)
+  })
+
+  it('rejects a workspace file linked to settings outside the project', async () => {
+    const parent = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'workspace-linked-settings-'),
+    )
+    try {
+      const root = path.join(parent, 'project')
+      const filename = path.join(root, 'pnpm-workspace.yaml')
+      const target = path.join(parent, 'shared.yaml')
+      await fs.mkdir(root)
+      await fs.writeFile(target, 'packages: []\n')
+      await fs.symlink(target, filename, 'file')
+      mockFindUp.mockResolvedValue(filename)
+      await expect(
+        readPnpmWorkspaceOverrides(root, { rootOnly: true }),
+      ).rejects.toThrow('outside the project')
+    } finally {
+      await fs.rm(parent, { recursive: true, force: true })
+    }
+  })
+
   it('defaults a missing workspace file to a root-only package list', async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), 'workspace-overrides-'),

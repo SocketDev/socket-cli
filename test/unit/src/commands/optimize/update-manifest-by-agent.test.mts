@@ -175,6 +175,23 @@ describe('optimizer manifest persistence', () => {
     },
   )
 
+  it('preserves catalogs that share a YAML anchor with overrides', async () => {
+    const { directory } = await manifestFixture(manifest)
+    const filename = path.join(directory, PNPM_WORKSPACE_YAML)
+    const source = 'overrides: &pins\n  existing: 1.0.0\ncatalog: *pins\n'
+    await writeFile(filename, source)
+    const workspace = await readPnpmWorkspaceOverrides(directory)
+    expect(() =>
+      renderPnpmWorkspaceOverrides(workspace, {
+        ...workspace.overrides,
+        extra: '1.0.0',
+      }),
+    ).toThrow(
+      'Changing these overrides would change another workspace setting.',
+    )
+    expect(await readFile(filename, 'utf8')).toBe(source)
+  })
+
   it('rejects a non-null scalar pnpm workspace root', async () => {
     const { directory } = await manifestFixture(manifest)
     await writeFile(path.join(directory, PNPM_WORKSPACE_YAML), '"null"\n')
