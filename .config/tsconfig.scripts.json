@@ -21,7 +21,7 @@
     "../scripts/setup/**/*.mts",
     "../scripts/release/packages.mts",
     "../scripts/refresh/**/*.mts",
-    "../src/utils/header/*.mts",
+    "../src/utils/terminal/header/art.mts",
     "../scripts/test/**/*.mts",
     "../src/constants/redaction.mts",
     "../src/paths/*.mts",

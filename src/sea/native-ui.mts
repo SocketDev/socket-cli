@@ -3,7 +3,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { getLastSeenCommand } from '../utils/meow-with-subcommands.mts'
-import { clearTerminalHeaderImage } from '../utils/terminal-header.mts'
+import { clearTerminalHeaderImage } from '../utils/terminal/header/render.mts'
 import {
   cleanupBundledTool,
   getBundledTool,

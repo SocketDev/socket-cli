@@ -935,9 +935,6 @@
 !/src/utils/glob.mts
 !/src/utils/glob.test.mts
 !/src/utils/globs.mts
-!/src/utils/header/
-!/src/utils/header/*.mts
-!/src/utils/header/sprites.generated.json
 !/src/utils/logger.mts
 !/src/utils/map-to-object.mts
 !/src/utils/map-to-object.test.mts
@@ -993,7 +990,10 @@
 !/src/utils/telemetry/service.mts
 !/src/utils/telemetry/service.test.mts
 !/src/utils/telemetry/types.mts
-!/src/utils/terminal-header.mts
+!/src/utils/terminal/
+!/src/utils/terminal/header/
+!/src/utils/terminal/header/*.mts
+!/src/utils/terminal/header/sprites.generated.json
 !/src/utils/terminal-link.mts
 !/src/utils/tildify.mts
 !/src/utils/translations.mts

@@ -2,15 +2,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
-import constants from '../constants.mts'
+import constants from '../../../constants.mts'
 import {
   gleamDuration,
   gleamInterval,
   gleamPosition,
   headerRow,
   headerRows,
-} from './header/art.mts'
-import sprites from './header/sprites.generated.json' with { type: 'json' }
+} from './art.mts'
+import sprites from './sprites.generated.json' with { type: 'json' }
 
 const headerHeight = headerRows.length
 const restingFrame = -1
@@ -77,7 +77,6 @@ export function renderTerminalHeader(
     !color ||
     env['TMUX'] ||
     env['STY'] ||
-    env['CI'] ||
     details.some(detail => {
       const plain = stripVTControlCharacters(detail)
       return (
