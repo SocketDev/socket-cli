@@ -210,7 +210,7 @@ each checkpoint before building an animation.
 
 The terminal header uses three aligned PNGs in `scripts/refresh/header`.
 Run `pnpm run snapshots:header-gleam` after changing one to regenerate the
-startup wipe and shimmer in `src/utils/header/sprites.generated.json`.
+startup wipe and shimmer in `src/utils/terminal/header/sprites.generated.json`.
 
 Header sprites and PNG snapshots must keep every pixel. Other PNGs can use
 Slimdeer if each color channel and alpha score at least 0.99 on SSIM and

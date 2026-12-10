@@ -4,7 +4,9 @@ import process from 'node:process'
 // Git paths use forward slashes on every platform.
 export const TERMINAL_SNAPSHOTS_DIR = 'test/snapshots/termless'
 
-export const NATIVE_TEST_FILES = [
+export const NATIVE_TEST_GLOB = 'test/integration/**/*.native.test.mts'
+
+export const NATIVE_SNAPSHOT_TEST_FILES = [
   'test/integration/src/commands/cli.native.test.mts',
   'test/integration/src/commands/cli-behavior.native.test.mts',
   'test/integration/src/commands/tui.native.test.mts',

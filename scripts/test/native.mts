@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 
+import fastGlob from 'fast-glob'
+
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
   persistNativeSigningReceipt,
@@ -13,7 +15,8 @@ import {
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import {
-  NATIVE_TEST_FILES,
+  NATIVE_SNAPSHOT_TEST_FILES,
+  NATIVE_TEST_GLOB,
   nativeTestArtifactsRoot,
 } from '../paths/terminal-tests.mts'
 import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
@@ -136,7 +139,11 @@ async function main(): Promise<number> {
     arg => arg !== '--build' && arg !== '--require-apple-signature',
   )
   if (vitestArgs.length === 0) {
-    vitestArgs.push(...NATIVE_TEST_FILES)
+    const nativeTests = await fastGlob(NATIVE_TEST_GLOB, { cwd: ROOT })
+    vitestArgs.push(...nativeTests.sort())
+    if (vitestArgs.length === 0) {
+      throw new Error(`No native integration tests matched ${NATIVE_TEST_GLOB}`)
+    }
   }
   const updatesSnapshots = vitestArgs.some(
     arg => arg === '-u' || arg === '--update',
@@ -145,8 +152,9 @@ async function main(): Promise<number> {
     !updatesSnapshots &&
     vitestArgs.some(
       arg =>
-        NATIVE_TEST_FILES.includes(arg as (typeof NATIVE_TEST_FILES)[number]) ||
-        arg.endsWith('cli.native.test.mts'),
+        NATIVE_SNAPSHOT_TEST_FILES.includes(
+          arg as (typeof NATIVE_SNAPSHOT_TEST_FILES)[number],
+        ) || arg.endsWith('cli.native.test.mts'),
     )
   ) {
     await assertSnapshotDependenciesCurrent()
@@ -367,7 +375,8 @@ const SCRIPT_META: ScriptMeta = {
   and manifest. Build it first with pnpm run build:sea. Native test
   package-manager caches are isolated and test files run serially.
 
-  Pass Vitest options after the script name to filter test files or tests.`,
+  With no arguments, run all native integration test files. Pass Vitest
+  arguments to run a specific file or filter tests.`,
 }
 
 if (isMainModule(import.meta.url)) {

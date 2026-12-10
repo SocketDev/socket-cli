@@ -4,20 +4,20 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-vi.mock('../../../../src/constants.mts', () => ({
+vi.mock('../../../../../../src/constants.mts', () => ({
   default: { socketAppDataPath: '' },
 }))
-import constants from '../../../../src/constants.mts'
-import { headerRow } from '../../../../src/utils/header/art.mts'
-import sprites from '../../../../src/utils/header/sprites.generated.json' with {
+import constants from '../../../../../../src/constants.mts'
+import { headerRow } from '../../../../../../src/utils/terminal/header/art.mts'
+import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
 }
-import { Spinner } from '../../../../src/utils/spinner.mts'
+import { Spinner } from '../../../../../../src/utils/spinner.mts'
 import {
   clearTerminalHeaderImage,
   renderTerminalHeader,
   trackWorkingHeader,
-} from '../../../../src/utils/terminal-header.mts'
+} from '../../../../../../src/utils/terminal/header/render.mts'
 
 const imagePayload = (output: string) =>
   output

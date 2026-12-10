@@ -9,7 +9,7 @@ import {
   gleamPosition,
   gleamWeight,
   headerColumns,
-} from '../../../src/utils/header/art.mts'
+} from '../../../src/utils/terminal/header/art.mts'
 import { optimizeLosslessPng } from '../../assets/oxipng.mts'
 import { writeAssetAtomically } from '../../assets/write.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
@@ -26,7 +26,7 @@ export const headerSources = [
   'scripts/refresh/header/pixelated.png',
   'scripts/refresh/header/dotted.png',
 ] as const
-export const headerSprites = 'src/utils/header/sprites.generated.json'
+export const headerSprites = 'src/utils/terminal/header/sprites.generated.json'
 
 // Read the ink bounds from the resting image. Its right padding is outside the wordmark.
 export function gleamFrames({ data, height, width }: RgbaImage) {

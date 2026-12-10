@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [v1.x]
+  # Stacked PRs target another PR branch until the stack lands.
   pull_request:
-    branches: [v1.x]
   workflow_dispatch:
     inputs:
       refresh-native-cache:
@@ -414,7 +414,7 @@ jobs:
   native-cli-pr:
     needs: test
     name: Native CLI tests • Cache read-only • No Apple signing
-    if: github.event_name == 'pull_request' && github.base_ref == 'v1.x'
+    if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -526,7 +526,7 @@ jobs:
           path: ~/.cache/socket-sea/downloads/v1/blobs
           key: sea-downloads-v1-${{ matrix.target }}-${{ hashFiles('pnpm-lock.yaml', 'src/sea/stage/uv-pins.json', 'src/sea/build-sea.mts') }}${{ inputs.refresh-native-cache && format('-refresh-{0}-{1}', github.run_id, github.run_attempt) || '' }}
 
-      - name: Run native screenshot tests
+      - name: Run native package and screenshot tests
         shell: bash
         env:
           SFW_CUSTOM_REGISTRIES: *fixture_registries
@@ -541,7 +541,7 @@ jobs:
           export SOCKET_CLI_NATIVE_TEST_ARTIFACTS
           rm -rf "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
           mkdir -p "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
-          pnpm run test:sea test/integration/src/commands/cli.native.test.mts test/integration/src/commands/cli-behavior.native.test.mts test/integration/src/commands/tui.native.test.mts
+          pnpm run test:sea
 
       - *cancel_workflow_on_failure
 
