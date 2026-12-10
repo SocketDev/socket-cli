@@ -74,3 +74,21 @@ mark the SARIF run unsuccessful.
 ```sh
 socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --sarif --file results.sarif
 ```
+
+## Save the Socket legal bundle
+
+Use `--legal` to save the standard Socket compliance bundle alongside the
+comparison. It includes the report JSON, summary, report link, CycloneDX SBOM,
+and a package-keyed license inventory enriched with Socket license details and
+attribution:
+
+```sh
+socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" --legal
+```
+
+The defaults are `socket-report.json`, `socket-summary.txt`,
+`socket-report-link.txt`, `socket-sbom.json`, and `socket-license.json`. Use
+`--json-file`, `--summary-file`, `--report-link-file`, `--sbom-file`, and
+`--license-file` to choose explicit paths. The license inventory comes from the
+head scan and Socket's package license metadata; the SBOM comes from Socket's
+CycloneDX export. A failed export prevents the bundle from being written.
