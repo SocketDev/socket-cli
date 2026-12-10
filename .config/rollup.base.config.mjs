@@ -37,6 +37,7 @@ const {
   SOCKET_CLI_LEGACY_PACKAGE_NAME,
   SOCKET_CLI_PACKAGE_NAME,
   SOCKET_CLI_SENTRY_PACKAGE_NAME,
+  SOCKET_SEA_BUILD,
   UTF8,
   VITEST,
 } = constants
@@ -249,6 +250,10 @@ export default function baseConfig(extendConfig = {}) {
             INLINED_SOCKET_CLI_VERSION_HASH,
             () => JSON.stringify(getSocketCliVersionHash()),
           ],
+          [
+            SOCKET_SEA_BUILD,
+            () => JSON.stringify(constants.ENV[SOCKET_SEA_BUILD] ? 'true' : ''),
+          ],
           [VITEST, () => !!constants.ENV[VITEST]],
         ].reduce((obj, { 0: name, 1: value }) => {
           obj[`process.env.${name}`] = value
@@ -303,7 +308,7 @@ export default function baseConfig(extendConfig = {}) {
         },
       }),
       ...extendPlugins,
-      ...(process.env.SOCKET_SEA_BUILD === 'true'
+      ...(constants.ENV[SOCKET_SEA_BUILD]
         ? [
             includedModulesInventoryPlugin({
               root: rootPath,

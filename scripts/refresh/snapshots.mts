@@ -6,6 +6,10 @@ import process from 'node:process'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import {
+  NATIVE_TEST_FILES,
+  nativeTestArtifactsRoot,
+} from '../paths/terminal-tests.mts'
+import {
   assertSnapshotDependenciesCurrent,
   normalizeSnapshotDependencyName,
   SNAPSHOT_DEPENDENCIES as snapshotDependencies,
@@ -16,13 +20,8 @@ import type { SnapshotDependencyName } from './snapshots/dependencies.mts'
 import type { SpawnSyncOptions } from 'node:child_process'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const ARTIFACTS_ROOT = path.join(ROOT, 'build/native-test-artifacts')
+const ARTIFACTS_ROOT = nativeTestArtifactsRoot(ROOT)
 const LOCK_DIR = path.join(ARTIFACTS_ROOT, '.snapshot-run-lock')
-const SNAPSHOT_TESTS = [
-  'test/integration/src/commands/cli.native.test.mts',
-  'test/integration/src/commands/cli-behavior.native.test.mts',
-  'test/integration/src/commands/tui.native.test.mts',
-] as const
 
 export interface SnapshotOptions {
   readonly update: boolean
@@ -71,7 +70,7 @@ export function parseSnapshotArgs(args: readonly string[]): SnapshotOptions {
 }
 
 export function nativeSnapshotArgs(update: boolean): string[] {
-  return ['--build', ...SNAPSHOT_TESTS, ...(update ? ['--update'] : [])]
+  return ['--build', ...NATIVE_TEST_FILES, ...(update ? ['--update'] : [])]
 }
 
 export function dependencySnapshotArgs(
@@ -95,6 +94,7 @@ export function terminalSnapshotArgs(update: boolean): string[] {
     '--config',
     '.config/vitest.terminal.config.mts',
     'test/e2e/termless.test.mts',
+    'test/e2e/tui.npm.test.mts',
     'test/e2e/src/utils/self-update.e2e.test.mts',
     ...(update ? ['--update'] : []),
   ]

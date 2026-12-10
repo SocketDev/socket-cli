@@ -5,7 +5,6 @@ import {
   commitViaGithubApi,
   upsertPullRequest,
 } from '../../../../scripts/release/github-api.mts'
-
 import { PR_CONFIG, jsonResponse, pr } from '../../../utils/release-github.mts'
 
 afterEach(() => {
@@ -14,7 +13,7 @@ afterEach(() => {
 })
 
 describe('release commit', () => {
-  it('includes the rendered SVG and manifest bytes in the same Git tree', async () => {
+  it('writes the manifest and keeps the installer executable in the Git tree', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ sha: 'tree' }, 201))
@@ -24,8 +23,9 @@ describe('release commit', () => {
     const files = [
       { path: 'package.json', content: '{"version":"1.19.0"}' },
       {
-        path: 'test/snapshots/termless/cli.native.socket-version.svg',
-        content: '<svg>2.1.1-rc.10</svg>',
+        path: 'scripts/install.sh',
+        content: '  default_version=2.1.1-rc.10\n',
+        executable: true,
       },
     ]
     await expect(
@@ -41,7 +41,20 @@ describe('release commit', () => {
     ).resolves.toBe('commit')
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
       base_tree: 'base',
-      tree: files.map(file => ({ ...file, mode: '100644', type: 'blob' })),
+      tree: [
+        {
+          path: 'package.json',
+          content: '{"version":"1.19.0"}',
+          mode: '100644',
+          type: 'blob',
+        },
+        {
+          path: 'scripts/install.sh',
+          content: '  default_version=2.1.1-rc.10\n',
+          mode: '100755',
+          type: 'blob',
+        },
+      ],
     })
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })

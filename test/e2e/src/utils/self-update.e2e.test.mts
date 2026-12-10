@@ -1,17 +1,16 @@
-import path from 'node:path'
-
 import { createTerminal } from '@termless/core'
 import { createXtermBackend } from '@termless/xtermjs'
 import updateNotifier from 'tiny-updater'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
-import { isSea } from '../../../../src/sea/runtime.mts'
-import { runSelfUpdateCheck } from '../../../../src/utils/self-update.mts'
+import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
+import { isSea } from '../../../../src/sea/runtime.mts'
+import { runSelfUpdateCheck } from '../../../../src/utils/self-update.mts'
 
 const { loggerLog } = vi.hoisted(() => ({ loggerLog: vi.fn() }))
 
@@ -27,10 +26,7 @@ vi.mock('../../../../src/utils/logger.mts', () => ({
   logger: { log: loggerLog },
 }))
 
-const snapshotsDir = path.join(process.cwd(), 'test/snapshots/termless')
-const artifactsDir =
-  process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-  path.join(process.cwd(), 'build/native-test-artifacts')
+const screenshotPaths = terminalSnapshotPaths()
 
 describe('self-update terminal notice screenshot', () => {
   afterEach(() => {
@@ -80,8 +76,7 @@ describe('self-update terminal notice screenshot', () => {
     const checkpoint = await captureCheckpoint(terminal, 'suppressed')
     await expectTerminalAnimation(createRecording([checkpoint]), {
       flow: 'suppressed',
-      snapshotsDir,
-      artifactsDir,
+      ...screenshotPaths,
       expectedSequence: ['suppressed'],
     })
   }, 30_000)
@@ -109,8 +104,7 @@ async function captureNoticeAtWidth(cols: number, name: string): Promise<void> {
   const checkpoint = await captureCheckpoint(terminal, name)
   await expectTerminalAnimation(createRecording([checkpoint]), {
     flow: `notice-${name}`,
-    snapshotsDir,
-    artifactsDir,
+    ...screenshotPaths,
     expectedSequence: [name],
   })
 }

@@ -1,44 +1,35 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
+import {
+  captureFlow,
+  createNativeTerminalFixture,
+  readNativeTestEnvironment,
+} from '../../../../scripts/test/native/harness.mts'
+import {
+  captureCheckpoint,
+  createRecording,
+  expectTerminalAnimation,
+} from '../../../../scripts/test/termless/animation.mts'
 import {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
   FLAG_HELP,
-  FLAG_VERSION,
 } from '../../../../src/constants.mts'
 import {
   CDXGEN_FIXTURE_OUTPUT,
   assertCdxgenFixtureOutput,
   writeCdxgenFixture,
 } from '../../../../src/sea/build/cdxgen-fixture.mts'
-import {
-  captureFlow,
-  createNativeTerminalFixture,
-} from '../../../lib/native/cli-harness.mts'
 import { discoverNativeCommandPaths } from '../../../lib/native/command-inventory.mts'
-import {
-  captureCheckpoint,
-  createRecording,
-  expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 
-const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
-if (!binary) {
-  throw new Error('Use pnpm test:sea to run native CLI tests')
-}
+const { binary, nodeVersion } = readNativeTestEnvironment()
 
-const snapshotDir = path.join(process.cwd(), 'test/snapshots/termless')
-const artifactDir =
-  process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-  path.join(process.cwd(), 'build/native-test-artifacts')
-const appVersion = process.env['SOCKET_CLI_NATIVE_TEST_VERSION']
-const nodeVersion = process.env['SOCKET_CLI_NATIVE_TEST_NODE_VERSION']
-if (!appVersion || !nodeVersion) {
-  throw new Error('Native test harness must provide manifest versions')
-}
+const screenshotPaths = terminalSnapshotPaths()
 
 const commandPaths = [
   'analytics',
@@ -172,17 +163,6 @@ it('captures bundled socket-patch version', async () => {
 }, 30_000)
 
 describe('native Socket CLI', () => {
-  it('reports the version embedded in the SEA manifest', async () => {
-    await captureFlow({
-      flow: 'socket-version',
-      args: [FLAG_VERSION],
-      expectedText: appVersion,
-      exitCode: 0,
-      rows: 12,
-      checkpointName: 'version',
-    })
-  }, 30_000)
-
   it('prints root help and starts the CLI from the native executable', async () => {
     await captureFlow({
       flow: 'socket-help',
@@ -257,7 +237,7 @@ describe('native Socket CLI', () => {
     const { cwd, normalizer, terminal } = fixture
     await terminal.spawn([binary!, 'scan', 'setup', FLAG_CONFIG, '{}'], {
       cwd,
-      env: { NO_COLOR: '', CI: '1' },
+      env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '1' },
     })
     await terminal.waitFor(
       'Which scan command do you want to configure?',
@@ -278,10 +258,115 @@ describe('native Socket CLI', () => {
     const canceled = await captureCheckpoint(terminal, 'canceled')
     await expectTerminalAnimation(createRecording([menu, github, canceled]), {
       flow: 'socket-scan-setup',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
+      ...screenshotPaths,
       expectedSequence: ['menu', 'github-selected', 'canceled'],
       durations: [850, 850, 1100],
     })
+  }, 60_000)
+
+  it('confirms wrapper setup before changing the shell configuration', async () => {
+    const { cwd, terminal } = await createNativeTerminalFixture(18)
+    await terminal.spawn([binary!, 'wrapper', '--postinstall'], {
+      cwd,
+      env: { ...openTuiTerminalEnv, HOME: cwd, USERPROFILE: cwd, CI: '1' },
+    })
+    await terminal.waitFor('Enter Select')
+    await terminal.waitForStable(150, 10_000)
+    await expectTerminalAnimation(
+      createRecording([await captureCheckpoint(terminal, 'confirm')]),
+      {
+        flow: 'socket-wrapper-confirm',
+        ...screenshotPaths,
+        expectedSequence: ['confirm'],
+      },
+    )
+    terminal.press('ArrowDown')
+    await terminal.waitFor('▶ No', 10_000)
+    terminal.press('Enter')
+    await expect
+      .poll(() => terminal.exitInfo, { timeout: 10_000 })
+      .toBe('exit=0')
+    await expect(fs.stat(path.join(cwd, '.bashrc'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  }, 60_000)
+
+  it('masks an API token while editing and canceling login', async () => {
+    const { cwd, terminal } = await createNativeTerminalFixture(14)
+    // Login checks for the presence of CI, even when the value is empty.
+    vi.stubEnv('CI', undefined)
+    try {
+      await terminal.spawn([binary!, 'login', '--api-token'], {
+        cwd,
+        env: {
+          ...openTuiTerminalEnv,
+          FORCE_HYPERLINK: '1',
+          HOME: cwd,
+          USERPROFILE: cwd,
+        },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    await terminal.waitFor('(input hidden)')
+    const value = 'example-only'
+    terminal.type(value)
+    await terminal.waitFor('•'.repeat(value.length))
+    terminal.press('Backspace')
+    await terminal.waitForStable(150, 10_000)
+    expect(terminal.screen.getText()).toContain('•'.repeat(value.length - 1))
+    expect(terminal.output.getText()).not.toContain(value)
+    await expectTerminalAnimation(
+      createRecording([await captureCheckpoint(terminal, 'password')]),
+      {
+        flow: 'socket-login-password',
+        ...screenshotPaths,
+        expectedSequence: ['password'],
+      },
+    )
+    terminal.press('Escape')
+    await terminal.waitFor('Canceled by user')
+  }, 60_000)
+
+  it('lets scan setup users replace and edit suggested text', async () => {
+    const { cwd, terminal } = await createNativeTerminalFixture(24)
+    await fs.writeFile(
+      path.join(cwd, 'socket.json'),
+      JSON.stringify({
+        defaults: {
+          scan: { create: { repo: 'old-repo', workspace: 'old-workspace' } },
+        },
+      }),
+    )
+    await terminal.spawn([binary!, 'scan', 'setup', FLAG_CONFIG, '{}'], {
+      cwd,
+      env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '1' },
+    })
+    await terminal.waitFor('Which scan command do you want to configure?')
+    terminal.press('Enter')
+    await terminal.waitFor('old-repo')
+    terminal.type('new-repo')
+    await terminal.waitFor('new-repo')
+    expect(terminal.screen.getText()).not.toContain('old-repo')
+    await expectTerminalAnimation(
+      createRecording([await captureCheckpoint(terminal, 'input')]),
+      {
+        flow: 'socket-scan-text-input',
+        ...screenshotPaths,
+        expectedSequence: ['input'],
+      },
+    )
+
+    terminal.press('Enter')
+    await terminal.waitFor('old-workspace')
+    terminal.press('Tab')
+    terminal.type('-edited')
+    await terminal.waitFor('old-workspace-edited')
+
+    terminal.press('Escape')
+    await terminal.waitFor('User canceled')
+    await expect
+      .poll(() => terminal.exitInfo, { timeout: 10_000 })
+      .toBe('exit=0')
   }, 60_000)
 })

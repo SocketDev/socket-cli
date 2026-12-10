@@ -167,13 +167,11 @@ function registryVersions(versions: readonly string[]) {
 }
 
 describe('prepareRelease', () => {
-  const refreshSnapshots = vi.fn()
   let root: string
   let manifestPath: string
   let changelogPath: string
 
   beforeEach(() => {
-    refreshSnapshots.mockClear()
     root = mkdtempSync(path.join(tmpdir(), 'socket-release-prepare-'))
     manifestPath = path.join(root, 'package.json')
     changelogPath = path.join(root, 'CHANGELOG.md')
@@ -220,7 +218,7 @@ describe('prepareRelease', () => {
   })
 
   it('prepares both versions and writes only the stable changelog', async () => {
-    await prepareRelease([], root, refreshSnapshots)
+    await prepareRelease([], root)
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
@@ -266,11 +264,10 @@ describe('prepareRelease', () => {
         }),
       )
 
-      await prepareRelease([], root, refreshSnapshots)
+      await prepareRelease([], root)
       expect(readFileSync(path.join(root, 'scripts/install.sh'), 'utf8')).toBe(
         `  default_version=${expected}\n`,
       )
-      expect(refreshSnapshots).toHaveBeenCalledTimes(1)
 
       expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toMatchObject({
         version: stableNext,
@@ -287,19 +284,18 @@ describe('prepareRelease', () => {
     })
     writeFileSync(manifestPath, manifest)
 
-    await expect(prepareRelease([], root, refreshSnapshots)).rejects.toThrow(
+    await expect(prepareRelease([], root)).rejects.toThrow(
       /2\.1\.0-rc\.1 is already prepared.*v1\.x.*v2-rc/u,
     )
     expect(readFileSync(manifestPath, 'utf8')).toBe(manifest)
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
-    expect(refreshSnapshots).not.toHaveBeenCalled()
   })
 
   it('reports both versions in a dry run without writing either file', async () => {
     registryVersions([stable, '2.1.0-rc.9'])
     const originalManifest = readFileSync(manifestPath, 'utf8')
 
-    await prepareRelease(['--dry-run'], root, refreshSnapshots)
+    await prepareRelease(['--dry-run'], root)
 
     expect(process.stdout.write).toHaveBeenCalledWith(
       expect.stringMatching(/## \[1\.18\.1\]/u),
@@ -310,7 +306,6 @@ describe('prepareRelease', () => {
     expect(process.stdout.write).not.toHaveBeenCalledWith(
       expect.stringContaining('## [2.1.0-rc.0]'),
     )
-    expect(refreshSnapshots).not.toHaveBeenCalled()
     expect(readFileSync(manifestPath, 'utf8')).toBe(originalManifest)
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })
@@ -326,14 +321,13 @@ describe('prepareRelease', () => {
       }),
     )
 
-    await prepareRelease([], root, refreshSnapshots)
+    await prepareRelease([], root)
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
       version: stableNext,
       socketCliPrereleaseVersion: '2.1.0-rc.4',
     })
-    expect(refreshSnapshots).not.toHaveBeenCalled()
     expect(readTaggedPrereleaseVersions).not.toHaveBeenCalled()
     const changelog = readFileSync(changelogPath, 'utf8')
     expect(changelog).toContain(`## [${stableNext}]`)
@@ -351,17 +345,16 @@ describe('prepareRelease', () => {
     })
     writeFileSync(manifestPath, raw)
 
-    await prepareRelease([], root, refreshSnapshots)
+    await prepareRelease([], root)
 
     expect(readFileSync(output, 'utf8')).toContain('already-prepared=true')
     expect(readFileSync(manifestPath, 'utf8')).toBe(raw)
-    expect(refreshSnapshots).not.toHaveBeenCalled()
   })
 
   it('prepares v2-rc by itself while preserving the v1.x manifest version', async () => {
     vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'v2-rc')
 
-    await prepareRelease([], root, refreshSnapshots)
+    await prepareRelease([], root)
 
     expect(JSON.parse(readFileSync(manifestPath, 'utf8'))).toEqual({
       name: 'socket',
@@ -371,14 +364,16 @@ describe('prepareRelease', () => {
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })
 
-  it('refreshes the native screenshots on an RC-only digit rollover', async () => {
+  it('updates the installer pin on an RC-only digit rollover', async () => {
     vi.stubEnv('SOCKET_CLI_RELEASE_LANE', 'v2-rc')
     registryVersions([stable, '2.1.0-rc.9'])
-    await prepareRelease([], root, refreshSnapshots)
-    expect(refreshSnapshots).toHaveBeenCalledWith(root)
+    await prepareRelease([], root)
     expect(
       JSON.parse(readFileSync(manifestPath, 'utf8')).socketCliPrereleaseVersion,
     ).toBe('2.1.0-rc.10')
+    expect(readFileSync(path.join(root, 'scripts/install.sh'), 'utf8')).toBe(
+      '  default_version=2.1.0-rc.10\n',
+    )
     expect(readFileSync(changelogPath, 'utf8')).toBe(originalChangelog)
   })
 
@@ -396,7 +391,7 @@ describe('prepareRelease', () => {
     )
     vi.mocked(readTaggedPrereleaseVersions).mockResolvedValue(['3.4.0-rc.1'])
 
-    await prepareRelease([], root, refreshSnapshots)
+    await prepareRelease([], root)
 
     expect(readReleaseHistory).toHaveBeenCalledWith(root, stable, 3, stable)
     expect(readTaggedPrereleaseVersions).toHaveBeenCalledWith(

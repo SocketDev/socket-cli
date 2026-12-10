@@ -4,6 +4,7 @@ import process from 'node:process'
 
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
+import { nativeTestArtifactsRoot } from '../paths/terminal-tests.mts'
 
 type Artifact = { name: string; file: string; data: string }
 const esc = (s: string) =>
@@ -39,7 +40,7 @@ async function filesAt(dir: string): Promise<string[]> {
 
 export async function main(): Promise<number> {
   const args = process.argv.slice(2)
-  let artifactsDir = path.resolve('build/native-test-artifacts')
+  let artifactsDir = nativeTestArtifactsRoot()
   let output = path.join(artifactsDir, 'index.html')
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--artifacts' && args[i + 1]) {

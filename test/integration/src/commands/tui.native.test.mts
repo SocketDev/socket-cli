@@ -1,131 +1,111 @@
-import path from 'node:path'
+import { expect, it, vi } from 'vitest'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-
-import { createNativeTerminalFixture } from '../../../lib/native/cli-harness.mts'
+import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
+import { headerRows } from '../../../../src/utils/header/art.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
-import {
-  captureCheckpoint,
-  createRecording,
-  expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
+import { describeTuiSnapshots } from '../../../lib/termless/tui-snapshots.mts'
 
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 if (!binary) {
   throw new Error('Use pnpm test:sea to run native CLI tests')
 }
 
-const snapshotDir = path.join(process.cwd(), 'test/snapshots/termless')
-const artifactDir =
-  process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-  path.join(process.cwd(), 'build/native-test-artifacts')
-const tuiEnv: NodeJS.ProcessEnv = {}
-let api: Awaited<ReturnType<typeof createTuiApiFixture>>
+describeTuiSnapshots('sea', [binary], rows =>
+  createNativeTerminalFixture(rows, process.env, 120),
+)
 
-async function waitFor(terminal, text: string): Promise<void> {
-  try {
-    await terminal.waitFor(text, 30_000)
-  } catch (error) {
-    throw new Error(
-      `${String(error)}\nTerminal screen:\n${terminal.screen.getText()}\n` +
-        `Terminal scrollback:\n${terminal.scrollback.getText()}\n` +
-        `Terminal output:\n${terminal.output.getText()}\n` +
-        `Terminal exit: ${terminal.exitInfo ?? 'still running'}\n` +
-        `API requests: ${JSON.stringify(api?.requests)}`,
-    )
-  }
-}
-
-beforeAll(async () => {
-  api = await createTuiApiFixture()
-  Object.assign(tuiEnv, {
-    SOCKET_CLI_CONFIG: '{}',
-    SOCKET_CLI_API_TOKEN: 'sktsec_local-fixture-token',
-    SOCKET_CLI_API_BASE_URL: api.baseUrl,
-    NODE_EXTRA_CA_CERTS: api.caFile,
-    // node-pty sets TERM=xterm-256color; point Blessed at its bundled entry so
-    // host terminfo differences cannot change the UI or break capability parsing.
-    TERMINFO: api.terminfoDir,
-    TERM: 'xterm-256color',
-    TZ: 'UTC',
-    LC_ALL: 'C',
+it('shimmers while the audit request is pending and stops when the table opens', async () => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => {
+    release = resolve
   })
-}, 60_000) // Windows may need longer to generate the fixture certificate.
-afterAll(async () => {
-  await api?.close()
-})
-
-describe('native blessed terminal interfaces', () => {
-  it('renders the analytics charts from a local API fixture', async () => {
-    const fixture = await createNativeTerminalFixture(34, process.env, 120)
-    const { cwd, normalizer, terminal } = fixture
-    await terminal.spawn([binary!, 'analytics', 'org', '7'], {
-      cwd,
-      env: { NO_COLOR: '', CI: '1', ...tuiEnv },
-    })
-    await waitFor(terminal, 'Top 5 alert types')
-    await waitFor(terminal, 'Total critical alerts')
-    await terminal.waitForStable(250, 10_000)
-    expect(terminal.screen.getText()).toContain('Top 5 alert types')
-    const checkpoint = await captureCheckpoint(terminal, 'charts')
-    terminal.press('q')
-    await expect
-      .poll(() => terminal.exitInfo, { timeout: 10_000 })
-      .toBe('exit=0')
-    normalizer.flush()
-    await expectTerminalAnimation(createRecording([checkpoint]), {
-      flow: 'analytics',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
-      expectedSequence: ['charts'],
-    })
-  }, 60_000)
-
-  it('renders the audit log table from a local API fixture', async () => {
-    const fixture = await createNativeTerminalFixture(34, process.env, 120)
-    const { cwd, normalizer, terminal } = fixture
-    await terminal.spawn([binary!, 'audit-log', '--org', 'fixture-org'], {
-      cwd,
-      env: { NO_COLOR: '', CI: '1', ...tuiEnv },
-    })
-    await waitFor(terminal, 'Audit Logs for fixture-org')
-    await waitFor(terminal, 'fixture@example.invalid')
-    await terminal.waitForStable(250, 10_000)
-    const checkpoint = await captureCheckpoint(terminal, 'table')
-    terminal.press('q')
-    await expect
-      .poll(() => terminal.exitInfo, { timeout: 10_000 })
-      .toBe('exit=0')
-    normalizer.flush()
-    await expectTerminalAnimation(createRecording([checkpoint]), {
-      flow: 'audit-log',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
-      expectedSequence: ['table'],
-    })
-  }, 60_000)
-
-  it('renders the threat feed table from a local API fixture', async () => {
-    const fixture = await createNativeTerminalFixture(34, process.env, 120)
-    const { cwd, normalizer, terminal } = fixture
-    await terminal.spawn(
-      [binary!, 'threat-feed', '--org', 'fixture-org', '--filter', 'mal'],
-      { cwd, env: { NO_COLOR: '', CI: '1', ...tuiEnv } },
+  const api = await createTuiApiFixture(pending)
+  try {
+    const { cwd, terminal } = await createNativeTerminalFixture(
+      34,
+      process.env,
+      240,
     )
-    await waitFor(terminal, 'Threat feed')
-    await waitFor(terminal, 'tui-fixture-package')
-    await terminal.waitForStable(250, 10_000)
-    const checkpoint = await captureCheckpoint(terminal, 'table')
+    try {
+      for (const key of ['CI', 'NO_COLOR', 'NO_MOTION']) {
+        vi.stubEnv(key, undefined)
+      }
+      await terminal.spawn([binary, 'audit-log', '--org', 'fixture-org'], {
+        cwd,
+        env: {
+          ...openTuiTerminalEnv,
+          TERM_PROGRAM: 'xterm',
+          FORCE_COLOR: '3',
+          HTTP_PROXY: '',
+          HTTPS_PROXY: '',
+          http_proxy: '',
+          https_proxy: '',
+          SOCKET_CLI_API_PROXY: '',
+          SOCKET_SECURITY_API_PROXY: '',
+          NODE_EXTRA_CA_CERTS: api.caFile,
+          SOCKET_CLI_API_BASE_URL: api.baseUrl,
+          SOCKET_CLI_API_TOKEN: 'sktsec_local-fixture-token',
+          SOCKET_CLI_CONFIG: '{}',
+          NO_UPDATE_NOTIFIER: '1',
+          VITEST: '',
+        },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    await expect
+      .poll(() => terminal.screen.getText(), { timeout: 6000 })
+      .toContain('Requesting audit log')
+    const topRow = headerRows[0]
+    const header = terminal.findText(topRow)
+    expect(header).toBeTruthy()
+    const { col, row } = header!
+    const readColor = (column: number) => {
+      const color = terminal.cell(row, column).fg
+      return color ? `${color.r},${color.g},${color.b}` : undefined
+    }
+    const groups = Array.from(topRow.matchAll(/\S+/gu), match =>
+      Array.from(match[0], (_, offset) => {
+        const column = col + match.index + offset
+        return { color: readColor(column), column }
+      }),
+    )
+    expect(groups.every(group => group.every(cell => cell.color))).toBe(true)
+    // Observe the shield and all letter groups together. The sweep can cross
+    // multiple groups between polls, especially under load.
+    const changedGroups = new Set<number>()
+    await expect
+      .poll(
+        () => {
+          if (!terminal.screen.getText().includes(topRow)) {
+            return changedGroups.size
+          }
+          for (let i = 0; i < groups.length; i += 1) {
+            if (
+              groups[i]!.some(({ color, column }) => {
+                const current = readColor(column)
+                return current !== undefined && current !== color
+              })
+            ) {
+              changedGroups.add(i)
+            }
+          }
+          return changedGroups.size
+        },
+        { interval: 20, timeout: 6000 },
+      )
+      .toBe(groups.length)
+    expect(terminal.screen.getText()).toContain('Requesting audit log')
+    release()
+    await terminal.waitFor('fixture@example.invalid', 10_000)
+    await terminal.waitForStable(300)
     terminal.press('q')
     await expect
       .poll(() => terminal.exitInfo, { timeout: 10_000 })
       .toBe('exit=0')
-    normalizer.flush()
-    await expectTerminalAnimation(createRecording([checkpoint]), {
-      flow: 'threat-feed',
-      snapshotsDir: snapshotDir,
-      artifactsDir: artifactDir,
-      expectedSequence: ['table'],
-    })
-  }, 60_000)
-})
+  } finally {
+    release()
+    await api.close()
+  }
+}, 30_000)

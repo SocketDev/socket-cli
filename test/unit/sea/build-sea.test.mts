@@ -197,6 +197,7 @@ describe('SEA archive paths', () => {
   it('archives staged native tools through their shared tools parent', () => {
     const paths = seaArchivePaths(['package.json'])
     expect(paths.filter(item => item === 'tools')).toHaveLength(1)
+    expect(paths).not.toContain('external')
     expect(paths).not.toContain('tools/cdxgen')
     expect(paths).not.toContain('tools/synp')
     expect(paths).not.toContain('tools/uv')

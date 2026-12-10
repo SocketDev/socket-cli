@@ -1,4 +1,5 @@
 import assert from 'node:assert'
+import { createHash } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -34,9 +35,16 @@ import {
   coanaCacheDistPath,
 } from '../src/paths/coana.mts'
 import {
+  detectLinuxLibc,
+  seaNativeToolPaths,
+} from '../src/sea/paths/native-tools.mts'
+import {
   includedModulesInventoryPlugin,
   writeCopiedPackageInventory,
 } from '../src/sea/rollup-provenance.mjs'
+import { selectOpenTuiLibrary } from '../src/sea/stage/opentui.mts'
+import { validateNativeBinary } from '../src/sea/stage/native-binary.mts'
+import { seaWorkerTypeScript } from '../src/sea/rollup-workers.mts'
 
 const {
   CONSTANTS,
@@ -65,6 +73,7 @@ const {
   SOCKET_CLI_SENTRY_PNPM_BIN_NAME,
   SOCKET_CLI_SENTRY_YARN_BIN_NAME,
   SOCKET_CLI_YARN_BIN_NAME,
+  SOCKET_SEA_BUILD,
 } = constants
 
 const BLESSED = 'blessed'
@@ -72,7 +81,6 @@ const BLESSED_CONTRIB = 'blessed-contrib'
 const FLAGS = 'flags'
 const LICENSE_MD = `LICENSE.md`
 const SENTRY_NODE = '@sentry/node'
-const SEA_BUILD_ENV = 'SOCKET_SEA_BUILD'
 const SOCKET_DESCRIPTION = 'CLI for Socket.dev'
 const SOCKET_DESCRIPTION_WITH_SENTRY = `${SOCKET_DESCRIPTION}, includes Sentry error handling, otherwise identical to the regular \`${SOCKET_CLI_BIN_NAME}\` package`
 const UTILS = 'utils'
@@ -185,24 +193,6 @@ async function copyExternalPackages() {
       )
     }),
   )
-}
-
-function blessedContribInventoryPlugin(filepath) {
-  if (process.env[SEA_BUILD_ENV] !== 'true') {
-    return undefined
-  }
-  const relativeEntry = path
-    .relative(constants.srcPath, filepath)
-    .split(path.sep)
-    .join('/')
-    .replace(/\.mjs$/, '')
-  return includedModulesInventoryPlugin({
-    root: constants.rootPath,
-    inventoryFile: `THIRD-PARTY-NOTICES-${relativeEntry.replaceAll('/', '-')}.json`,
-    bundleId: `external-${relativeEntry}`,
-    outputRoot: constants.distPath,
-    mode: 'stage',
-  })
 }
 
 async function copyPackage(pkgName) {
@@ -374,11 +364,76 @@ function resetDependencies(deps) {
   return newDeps
 }
 
+function seaOpenTuiConfig(root, dist, source) {
+  const outputRoot = path.join(dist, 'opentui')
+  return {
+    input: path.join(source, 'sea/opentui.mts'),
+    output: {
+      dir: outputRoot,
+      entryFileNames: 'prompt.mjs',
+      inlineDynamicImports: true,
+      format: 'es',
+    },
+    external: isBuiltin,
+    plugins: [
+      nodeResolve({
+        exportConditions: ['node', 'browser'],
+        preferBuiltins: true,
+      }),
+      jsonPlugin(),
+      commonjsPlugin(),
+      seaWorkerTypeScript(),
+      includedModulesInventoryPlugin({
+        root,
+        bundleId: 'opentui',
+        inventoryFile: 'THIRD-PARTY-NOTICES-opentui.json',
+      }),
+      {
+        name: 'socket-sea-opentui-library',
+        async writeBundle() {
+          const { getNodeAssets } = await import('@opentui/core/node-assets')
+          const { binary, digest } = seaNativeToolPaths(
+            'opentui',
+            process.platform,
+          )
+          const filename = path.basename(binary)
+          const target = { platform: process.platform, arch: process.arch }
+          if (target.platform === 'linux' && detectLinuxLibc() !== 'glibc') {
+            throw new Error('Linux SEA releases require a glibc build host')
+          }
+          const asset = selectOpenTuiLibrary(
+            getNodeAssets(target),
+            target,
+            filename,
+          )
+          const bytes = await fs.readFile(asset.source)
+          validateNativeBinary(bytes, target.platform, target.arch, 'OpenTUI')
+          await fs.writeFile(path.join(outputRoot, filename), bytes)
+          await fs.writeFile(
+            path.join(outputRoot, path.basename(digest)),
+            `${createHash('sha256').update(bytes).digest('hex')}\n`,
+          )
+          const packageRoot = path.dirname(asset.source)
+          await writeCopiedPackageInventory({
+            root,
+            outputRoot,
+            packageRoot,
+            outputPackageRoot: outputRoot,
+            bundleId: 'opentui-platform',
+            inventoryFile: 'THIRD-PARTY-NOTICES-opentui-platform.json',
+          })
+        },
+      },
+    ],
+  }
+}
+
 export default async () => {
   const { configPath, distPath, rootPath, srcPath } = constants
   // npm packaging and native SEA builds both set the published-build flag.
   // Keep source maps for debugging ordinary dist builds.
   const sourcemap = !constants.ENV[INLINED_SOCKET_CLI_PUBLISHED_BUILD]
+  const seaBuild = constants.ENV[SOCKET_SEA_BUILD]
   const nmPath = normalizePath(path.join(rootPath, NODE_MODULES))
   const constantsSrcPath = normalizePath(path.join(srcPath, 'constants.mts'))
   const externalSrcPath = normalizePath(path.join(srcPath, 'external'))
@@ -404,6 +459,7 @@ export default async () => {
   const utilsSrcPath = normalizePath(path.join(srcPath, UTILS))
 
   return [
+    ...(seaBuild ? [seaOpenTuiConfig(rootPath, distPath, srcPath)] : []),
     // Bundle <root>/src/ entry point files and output to <root>/dist/.
     baseConfig({
       input: {
@@ -475,7 +531,7 @@ export default async () => {
         // Replace require() and require.resolve() calls like
         // require('blessed/lib/widgets/screen') with
         // require('../external/blessed/lib/widgets/screen')
-        ...EXTERNAL_PACKAGES.map(n =>
+        ...(seaBuild ? [] : EXTERNAL_PACKAGES).map(n =>
           socketModifyPlugin({
             find: new RegExp(
               `(?<=require[$\\w]*(?:\\.resolve)?\\(["'])${escapeRegExp(n)}(?=(?:\\/[^"']+)?["']\\))`,
@@ -498,30 +554,17 @@ export default async () => {
         }),
         {
           async writeBundle() {
-            const updatePackageMetadata = process.env[SEA_BUILD_ENV] !== 'true'
             await Promise.all([
               copyCoanaCache(),
               copyInitGradle(),
               copyBashCompletion(),
-              ...(updatePackageMetadata ? [updatePackageJson()] : []),
+              ...(seaBuild ? [] : [updatePackageJson()]),
               // Remove dist/vendor.js.map file.
               trash([path.join(distPath, `${VENDOR}.js.map`)]),
             ])
-            // Copy external packages AFTER other operations to avoid conflicts.
-            await copyExternalPackages()
-            if (process.env[SEA_BUILD_ENV] === 'true') {
-              await writeCopiedPackageInventory({
-                root: rootPath,
-                packageName: BLESSED,
-                packageRoot: path.join(rootPath, NODE_MODULES, BLESSED),
-                outputPackageRoot: path.join(constants.externalPath, BLESSED),
-                outputRoot: distPath,
-                inventoryFile: 'THIRD-PARTY-NOTICES-external-blessed.json',
-                bundleId: 'external-blessed',
-              })
-            }
-            // Update package-lock.json AFTER package.json.
-            if (updatePackageMetadata) {
+            if (!seaBuild) {
+              // Copy external packages after the other writes, then refresh the lockfile.
+              await copyExternalPackages()
               await updatePackageLockFile()
             }
           },
@@ -530,11 +573,12 @@ export default async () => {
     }),
     // Bundle <root>/src/external/blessed-contrib/ files and output to
     // <root>/external/blessed-contrib/.
-    ...(
-      await fastGlob.glob(['**/*.mjs'], {
-        absolute: true,
-        cwd: blessedContribSrcPath,
-      })
+    ...(seaBuild
+      ? []
+      : await fastGlob.glob(['**/*.mjs'], {
+          absolute: true,
+          cwd: blessedContribSrcPath,
+        })
     ).map(filepath => {
       const relPath = `${path.relative(srcPath, filepath).slice(0, -4 /*.mjs*/)}.js`
       const relParts = relPath.split(path.sep)
@@ -544,7 +588,6 @@ export default async () => {
         )
       }
       const outputFile = path.join(constants.externalPath, ...relParts.slice(1))
-      const provenancePlugin = blessedContribInventoryPlugin(filepath)
       return {
         input: filepath,
         output: [
@@ -570,7 +613,6 @@ export default async () => {
           )
         },
         plugins: [
-          ...(provenancePlugin ? [provenancePlugin] : []),
           // Runs after copyExternalPackages() and overwrites what it rewired.
           socketModifyPlugin({
             find: newBareBlessedRequireRegExp(),

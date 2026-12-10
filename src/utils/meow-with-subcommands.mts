@@ -18,6 +18,11 @@ import { getVisibleTokenPrefix } from './sdk.mts'
 import { naturalCompare } from './sorts.mts'
 import { getCliSpinners } from './spinner.mts'
 import { indentString, trimNewlines } from './strings.mts'
+import {
+  renderTerminalHeader,
+  supportsHeaderColor,
+  trackWorkingHeader,
+} from './terminal-header.mts'
 import { socketPackageLink } from './terminal-link.mts'
 import constants, {
   API_V0_URL,
@@ -174,13 +179,23 @@ function getAsciiHeader(
   const tokenPrefix = getVisibleTokenPrefix()
   const tokenOrigin = redacting ? '' : getTokenOrigin()
   const noApiToken = constants.ENV.SOCKET_CLI_NO_API_TOKEN
+  // Use the graphical header palette on truecolor terminals and the user's
+  // ANSI palette on terminals with fewer colors.
+  const trueColor = process.stderr.isTTY && supportsHeaderColor()
+  const orgColor = trueColor
+    ? (value: string) => `\x1b[38;2;115;215;250m${value}\x1b[39m`
+    : colors.cyan
+  const unsetColor = trueColor
+    ? (value: string) => `\x1b[38;2;229;192;123m${value}\x1b[39m`
+    : colors.yellow
+  const tokenSuffix = `***${tokenOrigin ? ` ${tokenOrigin}` : ''}`
   const shownToken = redacting
     ? REDACTED
     : noApiToken
       ? colors.red('(disabled)')
       : tokenPrefix
-        ? `${colors.green(tokenPrefix)}***${tokenOrigin ? ` ${tokenOrigin}` : ''}`
-        : colors.yellow('(not set)')
+        ? `${colors.green(tokenPrefix)}${tokenSuffix}`
+        : unsetColor('(not set)')
 
   const relCwd = redacting ? REDACTED : normalizePath(tildify(process.cwd()))
 
@@ -188,22 +203,34 @@ function getAsciiHeader(
   const orgPart = redacting
     ? `org: ${REDACTED}`
     : orgFlag
-      ? `org: ${colors.cyan(orgFlag)} (${FLAG_ORG} flag)`
+      ? `org: ${orgColor(orgFlag)} (${FLAG_ORG} flag)`
       : defaultOrg && defaultOrg !== 'null'
-        ? `org: ${colors.cyan(defaultOrg)} (config)`
-        : colors.yellow('org: (not set)')
+        ? `org: ${orgColor(defaultOrg)} (config)`
+        : unsetColor('org: (not set)')
 
   // Compact mode for CI/automation.
   if (compactMode) {
     const compactToken = noApiToken
       ? '(disabled)'
       : tokenPrefix
-        ? `${tokenPrefix}***${tokenOrigin ? ` ${tokenOrigin}` : ''}`
+        ? `${tokenPrefix}${tokenSuffix}`
         : '(not set)'
     const compactOrg =
       orgFlag ||
       (defaultOrg && defaultOrg !== 'null' ? defaultOrg : '(not set)')
     return `CLI: ${cliVersion} | cmd: ${command} | org: ${compactOrg} | token: ${compactToken}`
+  }
+
+  if (
+    process.stderr.isTTY &&
+    process.env['TERM'] !== 'dumb' &&
+    process.env['TERM'] !== 'linux'
+  ) {
+    return renderTerminalHeader([
+      `CLI: ${colors.bold(cliVersion)}`,
+      `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}${isConfigFromFlag() ? ' [--config]' : ''}`,
+      `Command: ${colors.bold(command)}, cwd: ${relCwd}`,
+    ])
   }
 
   // Note: We could draw these with ascii box art instead but I worry about
@@ -275,7 +302,9 @@ export function emitBanner(
   //       and pipe the result to other tools. By emitting the banner over stderr
   //       you can do something like `socket scan view xyz | jq | process`.
   //       The spinner also emits over stderr for example.
-  logger.error(getAsciiHeader(name, orgFlag, compactMode))
+  const header = getAsciiHeader(name, orgFlag, compactMode)
+  logger.error(header)
+  return header
 }
 
 // For debugging. Whenever you call meowOrExit it will store the command here
@@ -852,10 +881,18 @@ export function meowOrExit(
   }
 
   if (!shouldSuppressBanner(cli.flags)) {
-    emitBanner(command, orgFlag, compactMode)
+    const header = emitBanner(command, orgFlag, compactMode)
     // Add newline in stderr.
     // Meow help adds a newline too so we do it here.
     logger.error('')
+    if (
+      process.env['SOCKET_SEA_BUILD'] === 'true' &&
+      !noSpinner &&
+      !compactMode &&
+      !process.env['CI']
+    ) {
+      constants.spinner.workingHeader = trackWorkingHeader(header)
+    }
   }
 
   // As per https://github.com/sindresorhus/meow/issues/178

@@ -1,17 +1,18 @@
 import { writeFile } from 'node:fs/promises'
-import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
 import {
   captureFlow,
   createNativeTerminalFixture,
-} from '../../../lib/native/cli-harness.mts'
+} from '../../../../scripts/test/native/harness.mts'
 import {
   captureCheckpoint,
   createRecording,
   expectTerminalAnimation,
-} from '../../../lib/termless/animation.mts'
+} from '../../../../scripts/test/termless/animation.mts'
+import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 
@@ -89,7 +90,12 @@ describe('native CLI behavior', () => {
     const fixture = await createNativeTerminalFixture(24)
     await fixture.terminal.spawn([binary!, 'manifest', 'setup'], {
       cwd: fixture.cwd,
-      env: { NO_COLOR: '', CI: '1', SOCKET_CLI_CONFIG: '{}' },
+      env: {
+        ...openTuiTerminalEnv,
+        NO_COLOR: '',
+        CI: '1',
+        SOCKET_CLI_CONFIG: '{}',
+      },
     })
     await fixture.terminal.waitFor(
       'Select ecosystem manifest generator to configure',
@@ -109,10 +115,7 @@ describe('native CLI behavior', () => {
     const canceled = await captureCheckpoint(fixture.terminal, 'canceled')
     await expectTerminalAnimation(createRecording([menu, selected, canceled]), {
       flow: 'manifest-setup',
-      snapshotsDir: path.join(process.cwd(), 'test/snapshots/termless'),
-      artifactsDir:
-        process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] ??
-        path.join(process.cwd(), 'build/native-test-artifacts'),
+      ...terminalSnapshotPaths(),
       expectedSequence: ['menu', 'exit-selected', 'canceled'],
       durations: [850, 850, 1100],
     })

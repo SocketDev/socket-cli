@@ -34,6 +34,7 @@ interface ReleaseJob {
 }
 
 interface ReleaseWorkflow {
+  env: Record<string, string>
   concurrency: { group: string; 'cancel-in-progress': boolean }
   jobs: {
     rehearse: ReleaseJob
@@ -135,29 +136,12 @@ describe('v1 release workflow contract', () => {
     expect(workflow.jobs.prepare.permissions).toEqual({ contents: 'read' })
   })
 
-  it('stops patch export when snapshot refresh creates a new baseline', () => {
-    const directory = mkdtempSync(path.join(tmpdir(), 'release-snapshot-'))
-    try {
-      git(directory, ['init', '--quiet'])
-      const snapshots = path.join(directory, 'test/snapshots/termless')
-      mkdirSync(snapshots, { recursive: true })
-      writeFileSync(path.join(snapshots, 'cli.native.new.svg'), '<svg/>')
-      const step = workflow.jobs.prepare.steps.find(
-        candidate => candidate.name === 'Export the bump as a patch',
-      )!
-      const result = spawnSync('bash', ['-c', step.run!], {
-        cwd: directory,
-        encoding: 'utf8',
-        env: { ...process.env, RUNNER_TEMP: directory },
-      })
-      expect(result.status).toBe(1)
-      expect(result.stdout).toContain('cli.native.new.svg')
-      expect(
-        existsSync(path.join(directory, 'release-bump/release.patch')),
-      ).toBe(false)
-    } finally {
-      rmSync(directory, { recursive: true, force: true })
-    }
+  it('limits the release bump patch to version metadata and the installer pin', () => {
+    expect(workflow.env['RELEASE_PATCH_PATHS']?.trim().split(/\s+/u)).toEqual([
+      'CHANGELOG.md',
+      'package.json',
+      'scripts/install.sh',
+    ])
   })
 
   it('publishes the merged release commit, not whatever HEAD is', () => {

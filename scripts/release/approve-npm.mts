@@ -15,9 +15,12 @@ import { runMain } from '../lib/run-main.mts'
 
 const STAGE_ID =
   /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/iu
-const { packageManager } = JSON.parse(
-  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
-) as { packageManager: string }
+const { pnpm } = JSON.parse(
+  readFileSync(
+    new URL('../../.config/release-tools.json', import.meta.url),
+    'utf8',
+  ),
+) as { pnpm: { version: string } }
 
 interface GitHubRepositoryContext {
   readonly nameWithOwner: string
@@ -45,11 +48,11 @@ export function pnpmStageInvocation(
   version: string,
   args: string[],
 ): { command: string; args: string[] } {
-  return `pnpm@${version}` === packageManager
+  return version === pnpm.version
     ? { command: 'pnpm', args }
     : {
         command: 'corepack',
-        args: [packageManager, '--pm-on-fail=ignore', ...args],
+        args: [`pnpm@${pnpm.version}`, '--pm-on-fail=ignore', ...args],
       }
 }
 

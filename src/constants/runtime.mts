@@ -437,6 +437,9 @@ const baseGetters = {
     if (!spinner) {
       throw new Error('The built Socket CLI spinner export is missing')
     }
+    abortController.signal.addEventListener('abort', () => spinner.stop(), {
+      once: true,
+    })
     return spinner
   },
   SUPPORTS_NODE_PERMISSION_FLAG: () => supportsPermissionFlag,

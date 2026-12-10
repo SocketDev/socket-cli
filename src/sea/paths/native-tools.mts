@@ -5,6 +5,7 @@ export const SEA_SOCKET_PATCH_LICENSE_PATH = `${SEA_RESOURCES_DIRECTORY}/socket-
 
 const TOOL_DIRECTORIES = {
   node: 'tools/node',
+  opentui: 'dist/opentui',
   'socket-patch': SEA_RESOURCES_DIRECTORY,
   uv: 'tools/uv',
 } as const
@@ -13,8 +14,23 @@ export type SeaNativeTool = keyof typeof TOOL_DIRECTORIES
 
 export function seaNativeToolPaths(id: SeaNativeTool, platform: string) {
   const directory = TOOL_DIRECTORIES[id]
+  const filename =
+    id === 'opentui'
+      ? platform === 'win32'
+        ? 'opentui.dll'
+        : platform === 'darwin'
+          ? 'libopentui.dylib'
+          : 'libopentui.so'
+      : `${id}${platform === 'win32' ? '.exe' : ''}`
   return {
-    binary: `${directory}/${id}${platform === 'win32' ? '.exe' : ''}`,
+    binary: `${directory}/${filename}`,
     digest: `${directory}/${id}.sha256`,
   }
+}
+
+export function detectLinuxLibc(): 'glibc' | 'musl' {
+  const { header } = process.report.getReport() as {
+    header?: { glibcVersionRuntime?: string }
+  }
+  return header?.glibcVersionRuntime ? 'glibc' : 'musl'
 }
