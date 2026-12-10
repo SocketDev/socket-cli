@@ -223,6 +223,7 @@ function alertFromArtifact(
   artifact: DiffArtifact,
   alert: SocketAlert,
   group: DiffArtifactGroup,
+  findingUrl?: string | null,
 ): PythonCompatibleAlert {
   const manifestFiles = getManifestFiles(artifact, group)
   const direct = getDirect(artifact, group)
@@ -251,7 +252,7 @@ function alertFromArtifact(
     manifest_files: manifestFiles,
     direct,
     purl: packagePurl(artifact),
-    url: packageUrl(artifact),
+    url: findingUrl || packageUrl(artifact),
     file: alert.file ?? null,
     start: alert.start ?? null,
     end: alert.end ?? null,
@@ -384,6 +385,7 @@ function fromFailure(
 export function availableDiffAlerts(
   diff: DiffScan,
   strictBlocking: boolean,
+  linkTo: 'package' | 'alert' = 'package',
 ): PythonCompatibleAlert[] {
   const alerts = (group: DiffArtifactGroup) => {
     const artifacts = diff.artifacts?.[group]
@@ -393,7 +395,18 @@ export function availableDiffAlerts(
     return artifacts.flatMap(artifact =>
       (artifact.alerts ?? [])
         .filter(alert => alert.action === 'error' || alert.action === 'warn')
-        .map(alert => alertFromArtifact(artifact, alert, group)),
+        .map(alert =>
+          alertFromArtifact(
+            artifact,
+            alert,
+            group,
+            linkTo === 'alert' &&
+              'url' in alert &&
+              typeof alert['url'] === 'string'
+              ? alert['url']
+              : undefined,
+          ),
+        ),
     )
   }
   return selectOutputAlerts(
@@ -401,6 +414,37 @@ export function availableDiffAlerts(
     strictBlocking ? alerts('unchanged') : [],
     strictBlocking,
   )
+}
+
+export function getMissingDiffFields(diff: DiffScan | undefined): string[] {
+  const artifacts = diff?.artifacts as Partial<DiffArtifacts> | undefined
+  const groups = [
+    'added',
+    'updated',
+    'removed',
+    'replaced',
+    'unchanged',
+  ] as const
+  const incompleteFields = [
+    ...(typeof diff?.id === 'string' && diff.id ? [] : ['diff_scan.id']),
+    ...(typeof diff?.before_full_scan?.id === 'string' &&
+    diff.before_full_scan.id
+      ? []
+      : ['diff_scan.before_full_scan.id']),
+    ...(typeof diff?.after_full_scan?.id === 'string' && diff.after_full_scan.id
+      ? []
+      : ['diff_scan.after_full_scan.id']),
+    ...groups.flatMap(group =>
+      isArtifactArray(artifacts?.[group])
+        ? []
+        : [`diff_scan.artifacts.${group}`],
+    ),
+    ...(diff?.incomplete === true ? ['diff_scan.incomplete'] : []),
+  ]
+  if (!diff || !artifacts) {
+    incompleteFields.push('diff_scan')
+  }
+  return incompleteFields
 }
 
 export function mapDiffScanToPythonJson(
@@ -413,7 +457,6 @@ export function mapDiffScanToPythonJson(
 
   const diff = result.data?.diff_scan as DiffScan | undefined
   const artifacts = diff?.artifacts as Partial<DiffArtifacts> | undefined
-  const groups = ['added', 'updated', 'removed', 'replaced'] as const
   const afterScan = diff?.after_full_scan
   const actualContext = {
     ...context,
@@ -431,25 +474,7 @@ export function mapDiffScanToPythonJson(
         ? afterScan.commit_hash
         : context.commitSha,
   }
-  const incompleteFields = [
-    ...(typeof diff?.id === 'string' && diff.id ? [] : ['diff_scan.id']),
-    ...(typeof diff?.before_full_scan?.id === 'string' &&
-    diff.before_full_scan.id
-      ? []
-      : ['diff_scan.before_full_scan.id']),
-    ...(typeof diff?.after_full_scan?.id === 'string' && diff.after_full_scan.id
-      ? []
-      : ['diff_scan.after_full_scan.id']),
-    ...[...groups, 'unchanged' as const].flatMap(group =>
-      isArtifactArray(artifacts?.[group])
-        ? []
-        : [`diff_scan.artifacts.${group}`],
-    ),
-    ...(diff?.incomplete === true ? ['diff_scan.incomplete'] : []),
-  ]
-  if (!diff || !artifacts) {
-    incompleteFields.push('diff_scan')
-  }
+  const incompleteFields = getMissingDiffFields(diff)
   if (incompleteFields.length) {
     return {
       ...emptyPythonDiffJson('incomplete', 'unknown', actualContext),

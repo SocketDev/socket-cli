@@ -61,3 +61,16 @@ Use a path flag on its own to save just that file. The SBOM export requires
 `report:read`. A comparison without a report URL produces no link file. If the
 comparison fails or is incomplete and has no head scan ID, `--save-report`
 still saves the JSON and summary. An SBOM-only request needs a head scan ID. Existing files are preserved.
+
+## Export SARIF
+
+Use `--sarif` to emit a SARIF 2.1.0 report for changed-package findings. The
+report goes to stdout by default. Use `--file <path>` to save it or `--file -`
+to force stdout. `--strict-blocking` also includes unchanged blocking findings.
+Each manifest location gets its own result so code scanning can show the
+finding in each file. Incomplete comparisons keep the available findings and
+mark the SARIF run unsuccessful.
+
+```sh
+socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --sarif --file results.sarif
+```
