@@ -2,6 +2,8 @@ import constants from '../../constants.mts'
 import { runAgentInstall } from '../../utils/agent.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
+import { getErrorMessage } from '../../utils/errors.mts'
+import { isSpawnError } from '../../utils/spawn.mts'
 import { Spinner } from '../../utils/spinner.mts'
 
 import type { CResult } from '../../types.mts'
@@ -11,6 +13,7 @@ import type { EnvDetails } from '../../utils/package-environment.mts'
 const { NPM_BUGGY_OVERRIDES_PATCHED_VERSION } = constants
 
 export type UpdateLockfileOptions = {
+  quiet?: boolean | undefined
   cmdName?: string | undefined
   logger?: Logger | undefined
   spinner?: Spinner | undefined
@@ -34,7 +37,10 @@ export async function updateLockfile(
   spinner?.start(`Updating ${pkgEnvDetails.lockName}...`)
 
   try {
-    await runAgentInstall(pkgEnvDetails, { spinner })
+    await runAgentInstall(pkgEnvDetails, {
+      spinner,
+      stdio: options.quiet ? 'pipe' : 'inherit',
+    })
 
     if (pkgEnvDetails.features.npmBuggyOverrides) {
       spinner?.stop()
@@ -43,29 +49,28 @@ export async function updateLockfile(
       )
     }
   } catch (e) {
-    spinner?.stop()
-
     debugFn('error', 'Lockfile update failed')
     debugDir('error', e)
 
-    if (wasSpinning) {
-      spinner.start()
-    }
-
+    const detail =
+      options.quiet &&
+      ((isSpawnError(e) &&
+        (String(e.stderr).trim() || String(e.stdout).trim())) ||
+        getErrorMessage(e))
+    const message = `${pkgEnvDetails.agent} install failed to update ${pkgEnvDetails.lockName}`
     return {
       ok: false,
       message: 'Update failed',
       cause: cmdPrefixMessage(
         cmdName,
-        `${pkgEnvDetails.agent} install failed to update ${pkgEnvDetails.lockName}`,
+        detail ? `${message}\n${detail}` : message,
       ),
     }
-  }
-
-  spinner?.stop()
-
-  if (wasSpinning) {
-    spinner.start()
+  } finally {
+    spinner?.stop()
+    if (wasSpinning) {
+      spinner.start()
+    }
   }
 
   return { ok: true, data: undefined }

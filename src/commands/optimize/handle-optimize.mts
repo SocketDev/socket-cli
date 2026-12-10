@@ -1,9 +1,14 @@
-import { applyOptimization } from './apply-optimization.mts'
+import {
+  applyOptimization,
+  getOptimizationSummary,
+  planOptimization,
+} from './apply-optimization.mts'
 import { outputOptimizeResult } from './output-optimize-result.mts'
 import { CMD_NAME } from './shared.mts'
 import constants from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
+import { getErrorMessageOr } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { detectAndValidatePackageEnvironment } from '../../utils/package-environment.mts'
 
@@ -13,11 +18,13 @@ const { VLT } = constants
 
 export async function handleOptimize({
   cwd,
+  dryRun,
   outputKind,
   pin,
   prod,
 }: {
   cwd: string
+  dryRun: boolean
   outputKind: OutputKind
   pin: boolean
   prod: boolean
@@ -77,21 +84,29 @@ export async function handleOptimize({
     return
   }
 
-  logger.info(`Optimizing packages for ${agent} v${agentVersion}.\n`)
-
-  debugFn('notice', 'Applying optimization')
-  const optimizationResult = await applyOptimization(pkgEnvDetails, {
-    pin,
-    prod,
-  })
-
-  if (!optimizationResult.ok) {
-    process.exitCode = optimizationResult.code ?? 1
+  if (!dryRun && outputKind !== 'json') {
+    logger.info(`Optimizing packages for ${agent} v${agentVersion}.\n`)
   }
-  debugFn(
-    'notice',
-    `Optimization ${optimizationResult.ok ? 'succeeded' : 'failed'}`,
-  )
-  debugDir('inspect', { optimizationResult })
-  await outputOptimizeResult(optimizationResult, outputKind)
+
+  const config = { pin, prod, quiet: outputKind === 'json' }
+  let result
+  try {
+    if (dryRun) {
+      const plan = await planOptimization(pkgEnvDetails, config)
+      result = {
+        ok: true as const,
+        data: { ...getOptimizationSummary(plan), changes: plan.changes },
+      }
+    } else {
+      result = await applyOptimization(pkgEnvDetails, config)
+    }
+  } catch (error) {
+    result = {
+      ok: false as const,
+      message: 'Could not plan dependency changes',
+      cause: getErrorMessageOr(error, 'Could not read the project.'),
+    }
+  }
+  debugDir('inspect', { result })
+  await outputOptimizeResult(result, outputKind)
 }

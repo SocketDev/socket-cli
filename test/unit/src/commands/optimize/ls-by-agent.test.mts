@@ -16,7 +16,7 @@ it('includes the real name and install name of a nested pnpm alias', () => {
       },
     },
   ]
-  expect(JSON.parse(collectPnpmDependencyNames(projects)).sort()).toEqual([
+  expect([...collectPnpmDependencyNames(projects)].sort()).toEqual([
     '@scope/target',
     'alias',
     'parent',
@@ -58,5 +58,22 @@ it('uses package names instead of store directories on older pnpm', async () => 
     ['list', '--json', '--prod', '--depth', 'Infinity'],
     expect.anything(),
   )
-  expect(JSON.parse(result)).toEqual(['alias', '@scope/widget'])
+  expect(result).toEqual(new Set(['alias', '@scope/widget']))
+})
+
+it('includes development edges only in the full pnpm graph', () => {
+  const projects = [
+    {
+      devDependencies: {
+        tool: { dependencies: { alias: { from: '@scope/target' } } },
+      },
+      overrides: { unused: '1.0.0' },
+    },
+  ]
+  expect([...collectPnpmDependencyNames(projects, false)].sort()).toEqual([
+    '@scope/target',
+    'alias',
+    'tool',
+  ])
+  expect([...collectPnpmDependencyNames(projects, true)]).toEqual([])
 })
