@@ -1,0 +1,62 @@
+import { expect, it, vi } from 'vitest'
+
+import {
+  collectPnpmDependencyNames,
+  lsPnpm,
+} from '../../../../../src/commands/optimize/ls-by-agent.mts'
+import { spawn } from '../../../../../src/utils/spawn.mts'
+
+vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn: vi.fn() }))
+
+it('includes the real name and install name of a nested pnpm alias', () => {
+  const projects = [
+    {
+      dependencies: {
+        parent: { optionalDependencies: { alias: { from: '@scope/target' } } },
+      },
+    },
+  ]
+  expect(JSON.parse(collectPnpmDependencyNames(projects)).sort()).toEqual([
+    '@scope/target',
+    'alias',
+    'parent',
+  ])
+})
+
+it.each([11, 12])('reads the production lockfile with pnpm %i', async major => {
+  vi.mocked(spawn).mockResolvedValueOnce({ stdout: '[]' } as never)
+  await lsPnpm({ agentExecPath: 'pnpm', agentVersion: { major } } as never)
+  expect(spawn).toHaveBeenLastCalledWith(
+    'pnpm',
+    [
+      'list',
+      '--lockfile-only',
+      '--recursive',
+      '--include-workspace-root',
+      '--json',
+      '--prod',
+      '--depth',
+      'Infinity',
+    ],
+    expect.anything(),
+  )
+})
+
+it('uses package names instead of store directories on older pnpm', async () => {
+  const graph = [
+    { name: 'fixture', dependencies: { alias: { from: '@scope/widget' } } },
+  ]
+  vi.mocked(spawn).mockResolvedValueOnce({
+    stdout: JSON.stringify(graph),
+  } as never)
+  const result = await lsPnpm({
+    agentExecPath: 'pnpm',
+    agentVersion: { major: 10 },
+  } as never)
+  expect(spawn).toHaveBeenCalledWith(
+    'pnpm',
+    ['list', '--json', '--prod', '--depth', 'Infinity'],
+    expect.anything(),
+  )
+  expect(JSON.parse(result)).toEqual(['alias', '@scope/widget'])
+})

@@ -124,6 +124,7 @@ export async function addOverrides(
   } = { __proto__: null, ...options } as AddOverridesOptions
   const workspacePkgJsonPaths = await globWorkspace(agent, pkgPath)
   const isPnpm = agent === PNPM
+  const pnpmHasLockfileList = isPnpm && agentVersion.major >= 11
   const isWorkspace = workspacePkgJsonPaths.length > 0
   const isWorkspaceRoot = pkgPath === rootPath
   const isLockScanned = isWorkspaceRoot && !prod
@@ -131,6 +132,7 @@ export async function addOverrides(
   if (
     isWorkspace &&
     isPnpm &&
+    !pnpmHasLockfileList &&
     // npmExecPath will === the agent name IF it CANNOT be resolved.
     npmExecPath === NPM &&
     !state.warnedPnpmWorkspaceRequiresNpm
@@ -167,6 +169,13 @@ export async function addOverrides(
     })
   }
 
+  // The package graph is shared by all override candidates.
+  const thingToScan = isLockScanned
+    ? lockSrc
+    : isWorkspaceRoot
+      ? await listPackages(pkgEnvDetails, { cwd: pkgPath, npmExecPath })
+      : ''
+
   const depAliasMap = new Map<string, string>()
   const depEntries = getDependencyEntries(pkgEnvDetails)
 
@@ -181,7 +190,14 @@ export async function addOverrides(
       const major = getMajor(version)!
       const sockOverridePrefix = `npm:${sockRegPkgName}@`
       const sockOverrideSpec = `${sockOverridePrefix}${pin ? version : `^${major}`}`
-      for (const { 1: depObj } of depEntries) {
+      const inGraph = isLockScanned
+        ? lockSrcIncludes(pkgEnvDetails, thingToScan, origPkgName, lockName)
+        : lsStdoutIncludes(pkgEnvDetails, thingToScan, origPkgName)
+      const skipDevSpec = prod && !inGraph
+      for (const [field, depObj] of depEntries) {
+        if (skipDevSpec && field === 'devDependencies') {
+          continue
+        }
         const sockSpec = hasOwn(depObj, sockRegPkgName)
           ? depObj[sockRegPkgName]
           : undefined
@@ -221,25 +237,19 @@ export async function addOverrides(
         }
       }
       if (isWorkspaceRoot) {
-        // The lockSrcIncludes and lsStdoutIncludes functions overlap in their
-        // first two parameters. lockSrcIncludes accepts an optional third parameter
-        // which lsStdoutIncludes will ignore.
-        const thingScanner = (
-          isLockScanned ? lockSrcIncludes : lsStdoutIncludes
-        ) as typeof lockSrcIncludes
-
-        const thingToScan = isLockScanned
-          ? lockSrc
-          : await listPackages(pkgEnvDetails, { cwd: pkgPath, npmExecPath })
+        const devOnly =
+          skipDevSpec &&
+          hasOwn(
+            pkgEnvDetails.editablePkgJson.content.devDependencies ?? {},
+            origPkgName,
+          )
+        const requireGraph = (prod && pnpmHasLockfileList) || devOnly
         // Chunk package names to process them in parallel 3 at a time.
         await pEach(
           overridesDataObjects,
           async ({ overrides, type }) => {
             const overrideExists = hasOwn(overrides, origPkgName)
-            if (
-              overrideExists ||
-              thingScanner(pkgEnvDetails, thingToScan, origPkgName, lockName)
-            ) {
+            if (inGraph || (overrideExists && !requireGraph)) {
               const oldSpec = overrideExists
                 ? overrides[origPkgName]!
                 : undefined

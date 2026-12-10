@@ -1,4 +1,5 @@
 import constants, { FLAG_PROD } from '../../constants.mts'
+import { isRecord } from '../../utils/objects.mts'
 import { spawn } from '../../utils/spawn.mts'
 
 import type { EnvDetails } from '../../utils/package-environment.mts'
@@ -29,17 +30,6 @@ function cleanupQueryStdout(stdout: string): string {
       names.add(resolvedName)
     }
   }
-  return JSON.stringify(Array.from(names), null, 2)
-}
-
-function parsableToQueryStdout(stdout: string) {
-  if (stdout === '') {
-    return ''
-  }
-  // Convert the parsable stdout into a json array of unique names.
-  // The matchAll regexp looks for a forward (posix) or backward (win32) slash
-  // and matches one or more non-slashes until the newline.
-  const names = new Set(stdout.matchAll(/(?<=[/\\])[^/\\]+(?=\n)/g))
   return JSON.stringify(Array.from(names), null, 2)
 }
 
@@ -94,6 +84,34 @@ export async function lsNpm(
   return await npmQuery(pkgEnvDetails.agentExecPath, cwd)
 }
 
+export function collectPnpmDependencyNames(projects: unknown): string {
+  if (!Array.isArray(projects)) {
+    throw new Error('Expected a project list from pnpm list --json')
+  }
+  const names = new Set<string>()
+  const pending: unknown[] = [...projects]
+  while (pending.length) {
+    const node = pending.pop()
+    if (!isRecord(node)) {
+      continue
+    }
+    for (const field of ['dependencies', 'optionalDependencies']) {
+      const dependencies = node[field]
+      if (isRecord(dependencies)) {
+        for (const [name, dependency] of Object.entries(dependencies)) {
+          names.add(name)
+          // pnpm keys the edge by its alias and reports the package name in from.
+          if (isRecord(dependency) && typeof dependency['from'] === 'string') {
+            names.add(dependency['from'])
+          }
+          pending.push(dependency)
+        }
+      }
+    }
+  }
+  return JSON.stringify([...names])
+}
+
 export async function lsPnpm(
   pkgEnvDetails: EnvDetails,
   options?: AgentListDepsOptions | undefined,
@@ -102,31 +120,41 @@ export async function lsPnpm(
     __proto__: null,
     ...options,
   } as AgentListDepsOptions
+  if (pkgEnvDetails.agentVersion.major >= 11) {
+    const { stdout } = await spawn(
+      pkgEnvDetails.agentExecPath,
+      [
+        'list',
+        '--lockfile-only',
+        '--recursive',
+        '--include-workspace-root',
+        '--json',
+        FLAG_PROD,
+        '--depth',
+        'Infinity',
+      ],
+      { cwd, shell: constants.WIN32 },
+    )
+    return collectPnpmDependencyNames(JSON.parse(stdout))
+  }
   if (!constants.WIN32 && npmExecPath && npmExecPath !== NPM) {
     const result = await npmQuery(npmExecPath, cwd)
     if (result) {
       return result
     }
   }
-  let stdout = ''
+  // Read install names from the installed graph. Store paths lose aliases and
+  // splitting them at the last slash drops the scope of scoped packages.
   try {
-    stdout = (
-      await spawn(
-        pkgEnvDetails.agentExecPath,
-        // Pnpm uses the alternative spelling of parsable.
-        // https://en.wiktionary.org/wiki/parsable
-        ['ls', '--parseable', FLAG_PROD, '--depth', 'Infinity'],
-        {
-          cwd,
-          // On Windows, pnpm is often a .cmd file that requires shell execution.
-          // The local spawn helper handles this properly
-          // when shell is true.
-          shell: constants.WIN32,
-        },
-      )
-    ).stdout
-  } catch {}
-  return parsableToQueryStdout(stdout)
+    const { stdout } = await spawn(
+      pkgEnvDetails.agentExecPath,
+      ['list', '--json', FLAG_PROD, '--depth', 'Infinity'],
+      { cwd, shell: constants.WIN32 },
+    )
+    return collectPnpmDependencyNames(JSON.parse(stdout))
+  } catch {
+    return ''
+  }
 }
 
 export async function lsVlt(

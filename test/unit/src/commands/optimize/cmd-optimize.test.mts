@@ -433,10 +433,16 @@ describe('socket optimize', async () => {
 
     cmdit(
       ['optimize', '.', FLAG_PROD, FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-      'should optimize with --prod flag and modify files',
+      'writes pnpm 12 production overrides from the lockfile without node_modules',
       async cmd => {
         const tempDir = await createTempFixture(pnpmFixtureDir)
         try {
+          const workspacePath = path.join(tempDir, PNPM_WORKSPACE_YAML)
+          await promises.writeFile(
+            workspacePath,
+            '# Project settings\npackages: []\noverrides:\n  unused-package: 1.0.0 # keep this\n',
+          )
+          expect(existsSync(path.join(tempDir, 'node_modules'))).toBe(false)
           const { code, stderr, stdout } = await spawnSocketCli(
             binCliPath,
             cmd,
@@ -445,17 +451,26 @@ describe('socket optimize', async () => {
             },
           )
 
-          expect(code).toBe(0)
+          expect(code, stderr).toBe(0)
 
-          // Check that command completed successfully (may or may not add overrides depending on available optimizations).
-          const packageJsonPath = path.join(tempDir, PACKAGE_JSON)
-          const packageJson = await readPackageJson(packageJsonPath)
-          // Note: overrides may be undefined if no production dependencies have available optimizations.
-          expect(packageJson).toBeDefined()
-
-          // Should have optimization output.
-          const output = stdout + stderr
-          expect(output).toMatch(/Optimizing|Adding overrides|Finished/i)
+          const settings = await promises.readFile(workspacePath, 'utf8')
+          expect(settings).toContain('unused-package: 1.0.0 # keep this')
+          expect(parseAllDocuments(settings).at(-1)?.toJS()).toMatchObject({
+            overrides: {
+              gopd: 'npm:@socketregistry/gopd@^1',
+              'unused-package': '1.0.0',
+            },
+          })
+          const lockfilePath = path.join(tempDir, PNPM_LOCK_YAML)
+          const lockfile = parseAllDocuments(
+            await promises.readFile(lockfilePath, 'utf8'),
+          )
+            .at(-1)
+            ?.toJS()
+          expect(lockfile).toMatchObject({
+            overrides: { gopd: 'npm:@socketregistry/gopd@^1' },
+          })
+          expect(stdout + stderr).toMatch(/Optimizing|Adding overrides/i)
         } finally {
           // Clean up the temp directory safely.
           await trash(tempDir)
