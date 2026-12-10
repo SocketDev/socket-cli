@@ -33,3 +33,9 @@ your team. Run the command from the project that owns the workspace settings
 and lockfile. Existing pins and values you edit are listed for manual review.
 When optimize sees that you changed or removed a pin, it drops its ownership
 record on the next apply.
+
+Use `socket optimize --prune --dry-run` to preview unused overrides that
+Socket can remove. Run `socket optimize --prune` to apply the changes.
+Socket checks each removal offline with pnpm 12 or later. It keeps a pin
+if any workspace dependency, version, or integrity hash would change, or
+if pnpm cannot verify the result.

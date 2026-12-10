@@ -91,6 +91,7 @@ describe('socket optimize', async () => {
             --list-overrides    List pnpm override ownership and use
             --pin               Pin overrides to latest version
             --prod              Add overrides for production dependencies only
+            --prune             Remove unused pnpm overrides added by Socket
 
           Examples
             $ socket optimize
@@ -564,50 +565,18 @@ describe('socket optimize', async () => {
     cmdit(
       ['optimize', '.', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
       'should handle npm projects with cwd correctly',
-      async cmd => {
-        // Create a temporary directory to test npm specifically.
-        const tempDir = path.join(tmpdir(), 'socket-npm-test')
-        await promises.mkdir(tempDir, { recursive: true })
-
-        // Copy the npm fixture to the temp directory.
-        const sourcePackageJson = path.join(npmFixtureDir, PACKAGE_JSON)
-        const destPackageJson = path.join(tempDir, PACKAGE_JSON)
-        await promises.copyFile(sourcePackageJson, destPackageJson)
-
-        // Copy the npm lockfile.
-        const sourceLock = path.join(npmFixtureDir, 'package-lock.json')
-        const destLock = path.join(tempDir, 'package-lock.json')
-        await promises.copyFile(sourceLock, destLock)
-
-        try {
-          // Run optimize from a different directory to ensure cwd is properly passed to npm install.
-          const { code, stderr, stdout } = await spawnSocketCli(
-            binCliPath,
-            ['optimize', tempDir, FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-            {
-              // Run from a different directory to test that npm install gets the correct cwd.
-              cwd: tmpdir(),
-            },
-          )
-
-          expect(code).toBe(0)
-
-          // Check that package.json was modified with overrides.
-          const packageJsonPath = path.join(tempDir, PACKAGE_JSON)
-          const packageJson = await readPackageJson(packageJsonPath)
-          expect(packageJson.overrides).toBeDefined()
-
-          // Check that package-lock.json exists and was updated.
-          const packageLockPath = path.join(tempDir, 'package-lock.json')
-          expect(existsSync(packageLockPath)).toBe(true)
-
-          // Should have optimization output.
-          const output = stdout + stderr
-          expect(output).toMatch(/Optimizing|Adding overrides/i)
-        } finally {
-          // Clean up the temp directory safely.
-          await trash(tempDir)
-        }
+      async () => {
+        const tempDir = await createTempFixture(npmFixtureDir)
+        const { code, stderr, stdout } = await spawnSocketCli(
+          binCliPath,
+          ['optimize', tempDir, FLAG_CONFIG, '{"apiToken":"fake-token"}'],
+          { cwd: tmpdir() },
+        )
+        expect(code, stderr).toBe(0)
+        const pkg = await readPackageJson(path.join(tempDir, PACKAGE_JSON))
+        expect(pkg.overrides).toBeDefined()
+        expect(existsSync(path.join(tempDir, PACKAGE_LOCK_JSON))).toBe(true)
+        expect(stdout + stderr).toMatch(/Optimizing|Adding overrides/i)
       },
     )
   })
