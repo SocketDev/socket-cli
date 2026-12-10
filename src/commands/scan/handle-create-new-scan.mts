@@ -17,7 +17,11 @@ import {
   warnOfLeftOutManifests,
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
-import { writeSubmittedFilesList } from './submitted-files-artifacts.mts'
+import {
+  stageSubmittedFiles,
+  writeManifestArchive,
+  writeSubmittedFilesList,
+} from './submitted-files-artifacts.mts'
 import constants from '../../constants.mts'
 import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -156,6 +160,7 @@ export type HandleCreateNewScanConfig = {
   report: boolean
   reportLevel: REPORT_LEVEL
   saveSubmittedFilesList?: string | undefined
+  saveManifestTar?: string | undefined
   targets: string[]
   tmp: boolean
   workspace?: string | undefined
@@ -222,6 +227,7 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    saveManifestTar: manifestTarPath,
     saveSubmittedFilesList: submittedFilesListPath,
     strictBlocking = false,
     targets,
@@ -568,7 +574,26 @@ async function createNewScan(
     // on disk, so the local read paths (extractTier1ReachabilityScanId,
     // extractReachabilityErrors) stay correct. The cleanup() in the finally
     // block removes the temp dirs whether the upload succeeded or threw.
-    const compressed = await compressSocketFactsForUpload(scanPaths)
+    let snapshot: Awaited<ReturnType<typeof stageSubmittedFiles>> | undefined
+    if (manifestTarPath) {
+      try {
+        snapshot = await stageSubmittedFiles(
+          scanPaths,
+          cwd,
+          generatedFiles,
+          path.join(manifestTmpDir, 'submitted-files'),
+        )
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not stage submitted manifest archive for ${manifestTarPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
+    const uploadCwd = snapshot?.cwd ?? cwd
+    const compressed = await compressSocketFactsForUpload(
+      snapshot?.paths ?? scanPaths,
+    )
     let submittedPaths = scanPaths
     let fullScanCResult: Awaited<ReturnType<typeof fetchCreateOrgFullScan>>
     try {
@@ -591,11 +616,11 @@ async function createNewScan(
           workspace,
         },
         {
-          cwd,
+          cwd: uploadCwd,
           defaultBranch,
           pendingHead,
           tmp,
-          ...(submittedFilesListPath
+          ...(submittedFilesListPath || snapshot
             ? {
                 sdkOpts: {
                   onFileValidation(validPaths, invalidPaths) {
@@ -603,7 +628,7 @@ async function createNewScan(
                     submittedPaths = scanPaths.filter((_file, index) =>
                       accepted.has(
                         path
-                          .resolve(cwd, compressed.paths[index]!)
+                          .resolve(uploadCwd, compressed.paths[index]!)
                           .replaceAll('\\', '/'),
                       ),
                     )
@@ -635,6 +660,20 @@ async function createNewScan(
         setCiExitCode('infrastructure')
         logger.fail(
           `Could not write submitted file list to ${submittedFilesListPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
+    if (scanId && manifestTarPath && snapshot) {
+      try {
+        await writeManifestArchive(
+          snapshot,
+          new Set(submittedPaths.map(file => path.resolve(cwd, file))),
+          manifestTarPath,
+        )
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not write submitted manifest archive to ${manifestTarPath}: ${errorMessage(error)}`,
         )
       }
     }

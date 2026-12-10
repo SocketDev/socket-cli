@@ -1,11 +1,16 @@
 import { promises as fs } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { extract } from 'tar'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { writeSubmittedFilesList } from '../../../../../src/commands/scan/submitted-files-artifacts.mts'
+import {
+  stageSubmittedFiles,
+  writeManifestArchive,
+  writeSubmittedFilesList,
+} from '../../../../../src/commands/scan/submitted-files-artifacts.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 const temporaryDirectories: string[] = []
@@ -124,5 +129,93 @@ describe('writeSubmittedFilesList', () => {
     await expect(
       writeSubmittedFilesList(files, cwd, output, new Set(files)),
     ).rejects.toThrow('Multiple submitted files map to path facts.json')
+  })
+})
+
+async function saveArchive(files: string[], cwd: string, output: string) {
+  const snapshot = await stageSubmittedFiles(
+    files,
+    cwd,
+    new Set(),
+    await makeDirectory(),
+  )
+  await writeManifestArchive(
+    snapshot,
+    new Set(files.map(file => path.resolve(cwd, file))),
+    output,
+  )
+}
+
+describe('writeManifestArchive', () => {
+  it('archives submitted files with their original paths and contents even when the archive is named files', async () => {
+    const cwd = await makeDirectory()
+    const nested = path.join(cwd, '@scope', 'api', 'package-lock.json')
+    const generated = path.join(cwd, 'generated.cdx.json')
+    await mkdir(path.dirname(nested), { recursive: true })
+    await writeFile(nested, 'lock data')
+    await writeFile(generated, 'sbom data')
+    const archive = path.join(cwd, 'files')
+    const secondArchive = path.join(cwd, 'submitted-copy.tar.gz')
+    const extracted = path.join(cwd, 'extracted')
+
+    await saveArchive([generated, nested], cwd, archive)
+    await saveArchive([nested, generated], cwd, secondArchive)
+    expect(await readFile(archive)).toEqual(await readFile(secondArchive))
+    await mkdir(extracted)
+    await extract({ cwd: extracted, file: archive })
+
+    expect(
+      await readFile(path.join(extracted, 'generated.cdx.json'), 'utf8'),
+    ).toBe('sbom data')
+    expect(
+      await readFile(
+        path.join(extracted, '@scope/api/package-lock.json'),
+        'utf8',
+      ),
+    ).toBe('lock data')
+  })
+
+  it('removes temporary output and preserves an existing archive on failure', async () => {
+    const cwd = await makeDirectory()
+    const archive = path.join(cwd, 'submitted.tar.gz')
+    await writeFile(archive, 'keep')
+
+    await expect(saveArchive(['missing'], cwd, archive)).rejects.toThrow()
+    expect(await readFile(archive, 'utf8')).toBe('keep')
+  })
+
+  it('keeps generated upload names and archives only accepted inputs', async () => {
+    const cwd = await makeDirectory()
+    const outside = path.join(await makeDirectory(), 'generated.json')
+    const omitted = path.join(cwd, 'ignored.json')
+    const archive = path.join(cwd, 'archive')
+    await writeFile(outside, 'generated')
+    await writeFile(omitted, 'skipped')
+    const snapshot = await stageSubmittedFiles(
+      [outside, omitted],
+      cwd,
+      new Set([outside]),
+      await makeDirectory(),
+    )
+    expect(path.relative(snapshot.cwd, snapshot.paths[0]!)).toBe(
+      path.relative(cwd, outside),
+    )
+    await writeManifestArchive(snapshot, new Set([outside]), archive)
+    const extracted = await makeDirectory()
+    await extract({ cwd: extracted, file: archive })
+    expect(await fs.readdir(extracted)).toEqual(['generated.json'])
+    expect(await readFile(path.join(extracted, 'generated.json'), 'utf8')).toBe(
+      'generated',
+    )
+  })
+
+  it('rejects a directory link pointing outside the scan root', async () => {
+    const cwd = await makeDirectory()
+    const outside = await makeDirectory()
+    await writeFile(path.join(outside, 'package.json'), 'outside')
+    await fs.symlink(outside, path.join(cwd, 'link'), 'junction')
+    await expect(
+      saveArchive(['link/package.json'], cwd, path.join(cwd, 'archive')),
+    ).rejects.toThrow('outside the scan root')
   })
 })

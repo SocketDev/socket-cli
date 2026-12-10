@@ -8,6 +8,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { extract } from 'tar'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { finalizeTier1Scan } from '../../../../../src/commands/scan/finalize-tier1-scan.mts'
@@ -293,7 +294,23 @@ describe('handleCreateNewScan excludePaths', () => {
   it('writes the submitted path list only after a successful upload', async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'socket-submitted-list-'))
     const output = path.join(cwd, 'submitted.json')
+    const archive = path.join(cwd, 'submitted.tar.gz')
     try {
+      writeFileSync(path.join(cwd, 'generated.cdx.json'), 'sbom data')
+      let uploadBytes: Buffer | undefined
+      mockFetchCreateOrgFullScan.mockImplementationOnce(
+        async (files: string[], _org, _metadata, options) => {
+          expect(files.map(file => path.relative(options.cwd, file))).toEqual([
+            'generated.cdx.json',
+          ])
+          writeFileSync(
+            path.join(cwd, 'generated.cdx.json'),
+            'changed before upload',
+          )
+          uploadBytes = readFileSync(files[0]!)
+          return { data: { id: 'scan-id' }, ok: true }
+        },
+      )
       await handleCreateNewScan(
         createConfig({
           cwd,
@@ -302,13 +319,20 @@ describe('handleCreateNewScan excludePaths', () => {
             files: [path.join(cwd, 'generated.cdx.json')],
           }),
           saveSubmittedFilesList: output,
+          saveManifestTar: archive,
         }),
       )
       expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual({
         files: ['generated.cdx.json'],
       })
+      await extract({ cwd, file: archive })
+      expect(uploadBytes?.toString()).toBe('sbom data')
+      expect(readFileSync(path.join(cwd, 'generated.cdx.json'))).toEqual(
+        uploadBytes,
+      )
 
       rmSync(output)
+      rmSync(archive)
       mockFetchCreateOrgFullScan.mockRejectedValueOnce(
         new Error('upload failed'),
       )
@@ -321,10 +345,12 @@ describe('handleCreateNewScan excludePaths', () => {
               files: [path.join(cwd, 'generated.cdx.json')],
             }),
             saveSubmittedFilesList: output,
+            saveManifestTar: archive,
           }),
         ),
       ).rejects.toThrow('upload failed')
       expect(existsSync(output)).toBe(false)
+      expect(existsSync(archive)).toBe(false)
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
