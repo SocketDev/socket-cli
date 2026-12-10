@@ -39,6 +39,8 @@ overrides:
   "browserslist": "4.29.6"
   # Security: GHSA-w3gc-668g-rf8f (high) — command injection on Windows; direct runtime dependency.
   "cross-spawn@^7": "7.1.2"
+  # GHSA-4x64-245j-54h4 affects the selector parser used by SVGO and Cheerio.
+  "css-what@>=3.0.0 <8.1.0": "8.1.0"
   "drawille-blessed-contrib": "1.0.0"
   "drawille-canvas-blessed-contrib": "0.1.3"
   "es-define-property": "npm:@socketregistry/es-define-property@^1.0.7"
