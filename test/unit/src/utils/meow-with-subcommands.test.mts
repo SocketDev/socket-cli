@@ -564,6 +564,55 @@ describe('subcommand dispatch', () => {
     expect(getLastSeenCommand()).toBe('socket items list')
   })
 
+  it('uses the colored dotted banner and tracks it during native terminal work', () => {
+    constants.ENV.VITEST = false
+    mockGetVisibleTokenPrefix.mockReturnValueOnce('')
+    setParsedFlags({ org: 'fixture-org' })
+    const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+      Object.create(process.stderr, {
+        isTTY: { value: true },
+        hasColors: { value: () => true },
+        columns: { value: 180 },
+        rows: { value: 30 },
+      }),
+    )
+    const stdout = vi
+      .spyOn(process, 'stdout', 'get')
+      .mockReturnValue(
+        Object.create(process.stdout, { isTTY: { value: true } }),
+      )
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('TERM_PROGRAM', 'xterm')
+    vi.stubEnv('NO_COLOR', undefined)
+    vi.stubEnv('NO_MOTION', undefined)
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    try {
+      meowOrExit({
+        argv: [],
+        config: {
+          commandName: 'list',
+          description: 'list items',
+          hidden: false,
+          flags: {},
+          help: () => 'List help',
+        },
+        parentName: 'socket items',
+        importMeta,
+      })
+      const header = String(mockLogger.error.mock.calls[0]?.[0])
+      expect(header).toContain('\x1b[38;2;115;215;250mfixture-org\x1b[39m')
+      expect(header).toContain('\x1b[38;2;229;192;123m(not set)\x1b[39m')
+      expect(header).toMatch(/[\u2801-\u28ff]/u)
+      expect(constants.spinner.workingHeader?.visible()).toBe(true)
+    } finally {
+      constants.spinner.workingHeader = undefined
+      stderr.mockRestore()
+      stdout.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('reports unregistered root commands instead of hiding them from help output', async () => {
     await meowWithSubcommands({
       name: 'socket',

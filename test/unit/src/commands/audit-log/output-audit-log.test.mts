@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const nativeTable = vi.hoisted(() =>
+  vi.fn<
+    typeof import('../../../../../src/sea/opentui.mts')['showNativeTable']
+  >(),
+)
+vi.mock('../../../../../src/sea/native-ui.mts', () => ({
+  withNativeUi: (
+    use: (ui: { showNativeTable: typeof nativeTable }) => unknown,
+  ) => use({ showNativeTable: nativeTable }),
+}))
+
 const {
   boxes: boxesMock,
   require: requireMock,
@@ -75,6 +86,7 @@ describe('output-audit-log', () => {
   afterEach(() => {
     process.exitCode = originalExitCode
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
   })
 
   it('reports API failures in JSON and preserves their process exit code', async () => {
@@ -313,5 +325,56 @@ describe('output-audit-log', () => {
         `"Failed to generate the markdown report"`,
       )
     })
+  })
+
+  it('prints JSON to stdout in the native CLI without opening the audit table', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+    await outputAuditLog(
+      { ok: true, data: structuredClone(FIXTURE) },
+      {
+        logType: '',
+        orgSlug: 'socket',
+        outputKind: 'json',
+        page: 1,
+        perPage: 10,
+      },
+    )
+    expect(log).toHaveBeenCalledOnce()
+    expect(JSON.parse(String(log.mock.calls[0]?.[0])).data).toMatchObject({
+      org: 'socket',
+      logs: expect.arrayContaining([
+        expect.objectContaining({ event_id: '123112' }),
+      ]),
+    })
+    expect(nativeTable).not.toHaveBeenCalled()
+  })
+
+  it('shows the selected audit event in the native table and logs its payload', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    for (const stream of ['stdin', 'stdout'] as const) {
+      vi.spyOn(process, stream, 'get').mockReturnValue(
+        Object.create(process[stream], { isTTY: { value: true } }),
+      )
+    }
+    const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+    nativeTable.mockResolvedValueOnce(1)
+    await outputAuditLog(
+      { ok: true, data: structuredClone(FIXTURE) },
+      {
+        logType: '',
+        orgSlug: 'socket',
+        outputKind: 'text',
+        page: 1,
+        perPage: 10,
+      },
+    )
+    const [title, , rows, detailsAt] = nativeTable.mock.calls[0]!
+    expect(title).toBe('Audit Logs for socket')
+    expect(rows[1]).toContain('122421')
+    expect(detailsAt(1)).toContain('event_id: "122421"')
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('"event_id": "122421"'),
+    )
   })
 })

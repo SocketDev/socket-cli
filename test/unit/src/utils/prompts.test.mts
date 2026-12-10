@@ -2,8 +2,9 @@ import confirmPrompt from '@inquirer/confirm'
 import inputPrompt from '@inquirer/input'
 import passwordPrompt from '@inquirer/password'
 import selectPrompt from '@inquirer/select'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { isSea } from '../../../../src/sea/runtime.mts'
 import {
   Separator,
   confirm,
@@ -12,6 +13,16 @@ import {
   select,
 } from '../../../../src/utils/prompts.mts'
 import spinner from '../../../../src/utils/spinner.mts'
+
+const nativePrompt = vi.hoisted(() => vi.fn())
+vi.mock('../../../../src/sea/runtime.mts', () => ({
+  isSea: vi.fn(() => false),
+}))
+vi.mock('../../../../src/sea/native-ui.mts', () => ({
+  withNativeUi: (
+    use: (ui: { showNativePrompt: typeof nativePrompt }) => unknown,
+  ) => use({ showNativePrompt: nativePrompt }),
+}))
 
 vi.mock('@inquirer/confirm', () => ({ default: vi.fn() }))
 vi.mock('@inquirer/input', () => ({ default: vi.fn() }))
@@ -84,6 +95,122 @@ describe('interactive prompt wrappers', () => {
 
     await expect(input({ message: 'Name' })).rejects.toThrow(
       'bad prompt config',
+    )
+  })
+})
+
+function validate(value: string) {
+  return value.length > 0
+}
+
+describe('SEA prompt routing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(isSea).mockReturnValue(true)
+    for (const stream of ['stdin', 'stdout'] as const) {
+      vi.spyOn(process, stream, 'get').mockReturnValue(
+        Object.create(process[stream], { isTTY: { value: true } }),
+      )
+    }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.mocked(isSea).mockReturnValue(false)
+  })
+
+  it('selects the configured default and returns the selected choice value', async () => {
+    const choices = [
+      'first',
+      { name: 'Second', value: 'second', description: 'Second choice' },
+    ]
+    nativePrompt.mockResolvedValueOnce(1)
+    await expect(select({ choices, default: 'second' })).resolves.toBe('second')
+    expect(nativePrompt).toHaveBeenCalledWith(
+      {
+        kind: 'select',
+        message: '',
+        options: [
+          { name: 'first', description: '', value: 'first' },
+          choices[1],
+        ],
+        selectedIndex: 1,
+      },
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('returns false when the user selects No in a native confirmation', async () => {
+    nativePrompt.mockResolvedValueOnce(1)
+    await expect(
+      confirm({ message: 'Continue?', default: false }),
+    ).resolves.toBe(false)
+    expect(nativePrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Continue?', selectedIndex: 1 }),
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('forwards input validation and returns the completed answer', async () => {
+    nativePrompt.mockResolvedValueOnce('  example  ')
+    await expect(
+      input({ required: true, default: 'old', validate }),
+    ).resolves.toBe('example')
+    expect(nativePrompt).toHaveBeenCalledWith(
+      {
+        kind: 'input',
+        message: '',
+        required: true,
+        defaultValue: 'old',
+        validate,
+      },
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('preserves cancellation and surfaces a native initialization failure', async () => {
+    nativePrompt
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('renderer unavailable'))
+    await expect(
+      password({ message: 'Token', required: true }),
+    ).resolves.toBeUndefined()
+    expect(nativePrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'password',
+        message: 'Token',
+        required: true,
+      }),
+      expect.any(AbortSignal),
+    )
+    await expect(password({ message: 'Token' })).rejects.toThrow(
+      'renderer unavailable',
+    )
+  })
+
+  it('routes choices with disabled entries or separators to Inquirer', async () => {
+    vi.mocked(selectPrompt).mockResolvedValueOnce('enabled')
+    const choices = [
+      new Separator(),
+      { value: 'disabled', disabled: true },
+      'enabled',
+    ]
+    await expect(select({ choices })).resolves.toBe('enabled')
+    expect(selectPrompt).toHaveBeenCalledWith(
+      { choices },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    expect(nativePrompt).not.toHaveBeenCalled()
+  })
+
+  it('keeps Inquirer prefilled input behavior in a native prompt', async () => {
+    vi.mocked(inputPrompt).mockResolvedValueOnce('edited')
+    await expect(input({ default: 'old', prefill: 'editable' })).resolves.toBe(
+      'edited',
+    )
+    expect(inputPrompt).toHaveBeenCalledWith(
+      { default: 'old', prefill: 'editable' },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
   })
 })
