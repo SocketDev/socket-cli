@@ -59,7 +59,7 @@ const releaseArtifact = (url: string) => ({
 })
 
 const exitMessage = (detail: string) =>
-  `The local Coana at /local/coana.mjs stopped (${detail}). Check Coana's output for details. If the cause is still unclear, please report it at https://github.com/SocketDev/socket-cli/issues`
+  `The local Coana at /local/coana.mjs stopped (${detail}). Check Coana's output for details. If the cause is still unclear, please report it to Socket`
 
 function withIsolatedTmpDir(fn: (tmpDir: string) => Promise<void>) {
   return withTmpDir('coana-silent-', async tmpDir => {

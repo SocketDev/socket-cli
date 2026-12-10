@@ -195,7 +195,7 @@ async function coanaSpawnErrorResult(
     message = [
       `${coanaLabel} stopped${detailSuffix}.`,
       "Check Coana's output for details.",
-      `If the cause is still unclear, please report it at ${constants.SOCKET_CLI_ISSUES_URL}${logPath ? ` and include Coana's log, ${logPath}` : ''}.`,
+      `If the cause is still unclear, please report it to Socket${logPath ? ` and include Coana's log, ${logPath}` : ''}.`,
     ].join(' ')
   } else {
     message = `Failed to launch Coana: ${errorMessage(e)}`

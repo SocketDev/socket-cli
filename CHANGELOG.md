@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
-- When Coana stops and Socket CLI has no output to quote, the CLI shows the exit code or signal, points you to Coana's output and any log it finds, and asks you to report unexplained failures.
+- When Coana stops and Socket CLI has no output to quote, the CLI shows the exit code or signal, points you to Coana's output and any log it finds, and asks you to report unexplained failures to Socket.
 
 ## [1.23.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.23.0) - 2026-12-09
 
