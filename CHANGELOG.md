@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `socket fix --package-managers bun` now selects Bun in projects that also have another package manager's lockfile.
+
 ## [1.23.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.23.0) - 2026-12-09
 
 ### Changed
