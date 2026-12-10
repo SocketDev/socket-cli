@@ -14,7 +14,7 @@
  *
  * Related Files:
  * - utils/coana/release.mts (implementation)
- * - src/vendor/coana-cache.mjs (the cache script)
+ * - src/vendor/coana-cache.generated.mjs (the cache script)
  */
 
 import { createHash } from 'node:crypto'

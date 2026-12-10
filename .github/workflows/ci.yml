@@ -35,6 +35,7 @@ jobs:
         shell: bash
         env:
           CHECKOUT_REF: ${{ github.sha }}
+          COANA_BASE_REF: ${{ startsWith(github.head_ref, 'coana-') && github.event.pull_request.base.sha || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           SERVER_URL: ${{ github.server_url }}
           REPOSITORY: ${{ github.repository }}
@@ -49,6 +50,9 @@ jobs:
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_B64}"
           git fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
           git checkout -q --detach FETCH_HEAD
+          if [[ -n "$COANA_BASE_REF" ]]; then
+            git fetch --no-tags --depth=1 origin "$COANA_BASE_REF"
+          fi
 
       - name: Check CLI executable line endings
         run: bash scripts/ci/check-bin-eol.sh
@@ -86,6 +90,9 @@ jobs:
         run: pnpm install --frozen-lockfile --reporter=append-only
 
       - name: Lint
+        env:
+          COANA_BASE_REF: ${{ startsWith(github.head_ref, 'coana-') && github.event.pull_request.base.sha || '' }}
+          COANA_RELEASE_BRANCH: ${{ github.head_ref }}
         run: pnpm run check:ci
 
       - name: Check rendered README badges

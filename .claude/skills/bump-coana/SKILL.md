@@ -7,14 +7,17 @@ user-invocable: true
 
 # Bump the Coana CLI
 
-For a new release, check for the Socket CLI PR created by Coana's `Publish CLI` workflow (`publish-cli.yml`). It normally opens the PR and refreshes `src/vendor/coana-cache.mjs`. Continue on that PR instead of opening a duplicate. Use these steps for a manual bump.
+For a new release, check for the Socket CLI PR created by Coana's `Publish CLI` workflow (`publish-cli.yml`). It normally opens the PR and refreshes both Coana files in `src/vendor/`. Continue on that PR instead of opening a duplicate. Use these steps for a manual bump.
 
 Take the exact Coana version as `$ARGUMENTS` in `X.Y.Z` form; ask if it is
 missing. Read [the pin and snapshot notes](references/pin-and-snapshots.md).
 
-1. Read the current `COANA_CLI_VERSION` as `$CURRENT_VERSION`, then update it
-   in `src/constants.mts`. Leave `src/vendor/coana-cache.mjs` and the root
-   `package.json` version unchanged.
+1. Read the current version from `src/vendor/coana-release.generated.json`
+   as `$CURRENT_VERSION`. Copy the release's cache script to
+   `src/vendor/coana-cache.generated.mjs`. Update the generated JSON using the
+   release manifest's version, launcher SHA-256, and launcher size. Record the
+   SHA-256 of the copied cache script in `cacheSha256`. Use a
+   `coana-<version>` branch.
 2. Refresh the native help snapshots:
 
    ```sh
@@ -34,5 +37,12 @@ missing. Read [the pin and snapshot notes](references/pin-and-snapshots.md).
 
    Leave release headings and the top-level package version to the release
    workflow.
-4. Run `pnpm run test:unit:snapshot-dependencies`. Create one signed
-   conventional commit and open a PR against `v1.x`.
+4. Run the same checks as the bump PR before committing:
+
+   ```sh
+   COANA_BASE_REF=origin/v1.x COANA_RELEASE_BRANCH="coana-$ARGUMENTS" \
+     pnpm run check:coana-release
+   pnpm run test:unit:snapshot-dependencies
+   ```
+
+   Create one signed conventional commit and open a PR against `v1.x`.

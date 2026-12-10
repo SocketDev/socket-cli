@@ -328,6 +328,7 @@
 !/scripts/ci/cache-pnpm-store/package.json
 !/scripts/ci/check-actions.mts
 !/scripts/ci/check-bin-eol.sh
+!/scripts/ci/check-coana-release.mts
 !/scripts/setup/node.mts
 !/scripts/setup/firewall.sh
 !/scripts/setup/release-tools.sh
@@ -1003,7 +1004,8 @@
 !/src/utils/words.mts
 !/src/utils/yarn-paths.mts
 !/src/utils/yarn-version.mts
-!/src/vendor/coana-cache.mjs
+!/src/vendor/coana-cache.generated.mjs
+!/src/vendor/coana-release.generated.json
 !/src/yarn-cli.mts
 !/taze.config.mts
 !/translations.json
@@ -1039,3 +1041,4 @@
 /test/fixtures/commands/manifest/dynamic-sbom-inference/**/target/
 !/test/unit/scripts/ci/cache-pnpm-store/
 !/test/unit/scripts/ci/cache-pnpm-store/index.test.mts
+!/test/unit/scripts/ci/check-coana-release.test.mts

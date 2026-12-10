@@ -12,6 +12,9 @@ import runtimeConstants, {
 } from './constants/runtime.mts'
 import { envAsBoolean, envAsNumber, envAsString } from './utils/env.mts'
 import { spawnSync } from './utils/spawn-sync.mts'
+import coanaRelease from './vendor/coana-release.generated.json' with {
+  type: 'json',
+}
 
 import type {
   RuntimeConstants,
@@ -200,7 +203,7 @@ const ALERT_TYPE_MILD_CVE = 'mildCVE'
 const API_V0_URL = 'https://api.socket.dev/v0/'
 // The Coana CLI version Socket CLI runs by default. Coana's release workflow
 // rewrites this line in its bump PRs.
-const COANA_CLI_VERSION = '15.16.0'
+const COANA_CLI_VERSION = coanaRelease.version
 const CONFIG_KEY_API_BASE_URL = 'apiBaseUrl'
 const CONFIG_KEY_API_PROXY = 'apiProxy'
 const CONFIG_KEY_API_TOKEN = 'apiToken'

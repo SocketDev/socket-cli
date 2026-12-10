@@ -1,4 +1,4 @@
 package-lock.json
 .claude/worktrees/
 .pnpm-store/
-src/vendor/coana-cache.mjs
+src/vendor/coana-cache.generated.mjs
