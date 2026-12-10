@@ -15,8 +15,8 @@ import { lockSrcIncludes } from './lockfile-includes-by-agent.mts'
 import { listPackages } from './ls-by-agent.mts'
 import { CMD_NAME } from './shared.mts'
 import {
+  renderPnpmWorkspaceOverrides,
   updateManifest,
-  updatePnpmWorkspaceOverrides,
 } from './update-manifest-by-agent.mts'
 import { NPM, PACKAGE_JSON, PNPM } from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
@@ -24,12 +24,17 @@ import { globWorkspace } from '../../utils/glob.mts'
 import { safeNpa } from '../../utils/npm-package-arg.mts'
 import { hasOwn, toSortedObject } from '../../utils/objects.mts'
 import { getManifestData, readPackageJson } from '../../utils/packages.mts'
+import { normalizePath } from '../../utils/path.mts'
 import { pEach } from '../../utils/promises.mts'
 import { getMajor } from '../../utils/semver.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { Spinner } from '../../utils/spinner.mts'
 
 import type { GetOverridesResult } from './get-overrides-by-agent.mts'
+import type {
+  OptimizationChange,
+  OptimizationFile,
+} from './optimization-transaction.mts'
 import type { Logger } from '../../utils/logger.mts'
 import type { AliasResult } from '../../utils/npm-package-arg.mts'
 import type { EnvDetails } from '../../utils/package-environment.mts'
@@ -98,6 +103,7 @@ async function fetchPackageVersion(
 function project(dir: string, editor: EditablePackageJson) {
   return {
     dir,
+    filename: path.join(dir, PACKAGE_JSON),
     editor,
     entries: getDependencyEntries(editor),
     changed: false,
@@ -141,7 +147,9 @@ export async function addOverrides(
   pkgEnvDetails: EnvDetails,
   pkgPath: string,
   options?: AddOverridesOptions | undefined,
-): Promise<AddOverridesState> {
+) {
+  const files: OptimizationFile[] = []
+  const changes: OptimizationChange[] = []
   const {
     agent,
     agentVersion,
@@ -293,6 +301,14 @@ export async function addOverrides(
               ? origSpec !== directSpec
               : !origSpec.startsWith(sockOverridePrefix)
           ) {
+            changes.push({
+              path: normalizePath(path.relative(rootPath, current.filename)),
+              field,
+              selector: origPkgName,
+              before: origSpec,
+              after: directSpec,
+              reason: 'Use the Socket registry package for this dependency',
+            })
             depObj[origPkgName] = directSpec
             current.changed = true
             state.added.add(sockRegPkgName)
@@ -360,6 +376,23 @@ export async function addOverrides(
               }
             }
             if (newSpec !== oldSpec) {
+              const yaml = type === PNPM && pnpmWorkspaceOverrides
+              changes.push({
+                path: normalizePath(
+                  path.relative(rootPath, yaml ? yaml.filename : root.filename),
+                ),
+                field:
+                  type === NPM || yaml
+                    ? 'overrides'
+                    : type === PNPM
+                      ? 'pnpm.overrides'
+                      : 'resolutions',
+                selector: origPkgName,
+                before: oldSpec,
+                after: newSpec,
+                reason:
+                  'Use the Socket registry package during dependency resolution',
+              })
               overrides[origPkgName] = newSpec
               const addedOrUpdated = overrideExists ? 'updated' : 'added'
               state[addedOrUpdated].add(sockRegPkgName)
@@ -375,7 +408,6 @@ export async function addOverrides(
     { concurrency: 3 },
   )
 
-  const editedManifests: EditablePackageJson[] = []
   for (const current of projects) {
     if (!current.changed) {
       continue
@@ -391,15 +423,27 @@ export async function addOverrides(
         }
       }
     }
-    editedManifests.push(current.editor)
+    if (current.editor.willSave()) {
+      files.push({
+        filename: current.filename,
+        before: current.editor.source,
+        after: current.editor.serialize(),
+      })
+    }
   }
-  await pEach(editedManifests, editor => editor.save(), { concurrency: 3 })
   if (pnpmWorkspaceOverrides) {
-    await updatePnpmWorkspaceOverrides(
+    const after = renderPnpmWorkspaceOverrides(
       pnpmWorkspaceOverrides,
       toSortedObject(pnpmWorkspaceOverrides.overrides),
     )
+    if (after !== undefined) {
+      files.push({
+        filename: pnpmWorkspaceOverrides.filename,
+        before: pnpmWorkspaceOverrides.source,
+        after,
+      })
+    }
   }
 
-  return state
+  return { files, changes, state }
 }

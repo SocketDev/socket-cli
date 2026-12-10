@@ -20,6 +20,8 @@ export type PackageJson = {
 /** Structural surface consumed from @npmcli/package-json's editable instance. */
 export type EditablePackageJson = {
   content: PackageJson
+  readonly source: string
+  serialize(): string
   update(data: Partial<PackageJson>): EditablePackageJson
   fromJSON(data: string | PackageJson): EditablePackageJson
   willSave(options?: { ignoreWhitespace?: boolean; sort?: boolean }): boolean
@@ -113,6 +115,10 @@ function createEditablePackageJson(
     )
   }
   const editable: EditablePackageJson = {
+    get source() {
+      return source
+    },
+    serialize,
     get content() {
       return content
     },
