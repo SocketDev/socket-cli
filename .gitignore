@@ -742,6 +742,7 @@
 !/src/commands/scan/run-dynamic-sbom-inference.test.mts
 !/src/commands/scan/setup-scan-config.mts
 !/src/commands/scan/stream-scan.mts
+!/src/commands/scan/submitted-files-artifacts.mts
 !/src/commands/scan/suggest-org-slug.mts
 !/src/commands/scan/suggest_branch_slug.mts
 !/src/commands/scan/suggest-to-persist-orgslug.mts

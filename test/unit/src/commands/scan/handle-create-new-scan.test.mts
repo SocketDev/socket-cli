@@ -290,6 +290,80 @@ describe('handleCreateNewScan excludePaths', () => {
     expect(cleanup).toHaveBeenCalledOnce()
   })
 
+  it('writes the submitted path list only after a successful upload', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-submitted-list-'))
+    const output = path.join(cwd, 'submitted.json')
+    try {
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          generateScanFiles: async () => ({
+            cleanup: vi.fn(),
+            files: [path.join(cwd, 'generated.cdx.json')],
+          }),
+          saveSubmittedFilesList: output,
+        }),
+      )
+      expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual({
+        files: ['generated.cdx.json'],
+      })
+
+      rmSync(output)
+      mockFetchCreateOrgFullScan.mockRejectedValueOnce(
+        new Error('upload failed'),
+      )
+      await expect(
+        handleCreateNewScan(
+          createConfig({
+            cwd,
+            generateScanFiles: async () => ({
+              cleanup: vi.fn(),
+              files: [path.join(cwd, 'generated.cdx.json')],
+            }),
+            saveSubmittedFilesList: output,
+          }),
+        ),
+      ).rejects.toThrow('upload failed')
+      expect(existsSync(output)).toBe(false)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('omits inputs the SDK skipped from the submitted path list', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-submitted-skipped-'))
+    try {
+      const output = path.join(cwd, 'submitted.json')
+      const files = ['Pipfile.lock', 'package-lock.json'].map(name =>
+        path.join(cwd, name),
+      )
+      mockFetchCreateOrgFullScan.mockImplementationOnce(
+        async (_paths, _org, _config, options) => {
+          expect(
+            options.sdkOpts.onFileValidation(
+              [files[0]!.replaceAll('\\', '/')],
+              [files[1]],
+              { operation: 'createFullScan' },
+            ),
+          ).toEqual({ shouldContinue: true })
+          return { ok: true, data: { id: 'scan-id' } }
+        },
+      )
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          generateScanFiles: async () => ({ cleanup: vi.fn(), files }),
+          saveSubmittedFilesList: output,
+        }),
+      )
+      expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual({
+        files: ['Pipfile.lock'],
+      })
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('stops before discovery and upload when generating scan files fails', async () => {
     await expect(
       handleCreateNewScan(

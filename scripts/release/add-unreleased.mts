@@ -107,10 +107,9 @@ function log(message: string): void {
   process.stdout.write(`[add-unreleased] ${message}\n`)
 }
 
-function main(): void {
-  const { entry, file, replacePrefix, section } = parseArgs(
-    process.argv.slice(2),
-    message => process.stderr.write(`[add-unreleased] ${message}\n`),
+export function main(argv: readonly string[] = process.argv.slice(2)): void {
+  const { entry, file, replacePrefix, section } = parseArgs(argv, message =>
+    process.stderr.write(`[add-unreleased] ${message}\n`),
   )
   const changelog = readFileSync(file, 'utf8')
   const updated = addUnreleasedEntry({
