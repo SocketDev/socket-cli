@@ -3,12 +3,14 @@ import util from 'node:util'
 
 import colors from 'yoctocolors-cjs'
 
+import { createDiffScanSarif } from './diff-sarif.mts'
 import { getDiffScanBlocking } from './diff-scan-verdict.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createDiffNotificationReport } from './notifications/report.mts'
 import {
   type PythonDiffJsonContext,
   availableDiffAlerts,
+  getMissingDiffFields,
   mapDiffScanToPythonJson,
 } from './python-diff-json.mts'
 import constants from '../../constants.mts'
@@ -30,6 +32,7 @@ export async function outputDiffScan(
     outputKind,
     pythonJsonContext = {},
     pythonJsonFormat = false,
+    sarif = false,
     strictBlocking,
   }: {
     depth: number
@@ -40,6 +43,7 @@ export async function outputDiffScan(
       | { repository?: string | undefined; branch?: string | undefined }
       | undefined
     pythonJsonFormat?: boolean | undefined
+    sarif?: boolean | undefined
     pythonJsonContext?: PythonDiffJsonContext | undefined
   },
 ): Promise<void> {
@@ -90,9 +94,31 @@ export async function outputDiffScan(
 
   const diffScan = result.data.diff_scan
 
-  if (getDiffScanBlocking(diffScan, strictBlocking)) {
+  const incomplete = sarif ? getMissingDiffFields(diffScan) : []
+  if (incomplete.length) {
+    setCiExitCode('infrastructure', 3)
+  } else if (getDiffScanBlocking(diffScan, strictBlocking)) {
     setCiExitCode('blocking')
   }
+
+  if (sarif) {
+    const report = createDiffScanSarif(diffScan, strictBlocking, incomplete)
+    const json = `${JSON.stringify(report, null, 2)}\n`
+    if (file && file !== '-') {
+      try {
+        await fs.promises.writeFile(file, json)
+        logger.success(`SARIF report written to \`${fileLink(file)}\``)
+      } catch (error) {
+        setCiExitCode('infrastructure', 3)
+        logger.fail(`Writing SARIF to \`${file}\` failed...`)
+        logger.error(error)
+      }
+    } else {
+      logger.log(json)
+    }
+    return
+  }
+
   if (notificationContext) {
     const payload = mapDiffScanToPythonJson(result, {
       ...pythonJsonContext,

@@ -62,6 +62,24 @@ describe('createSarifReport', () => {
     expect(run.tool.driver.rules[0]?.defaultConfiguration.level).toBe('warning')
   })
 
+  test('omits invalid line numbers from a SARIF region', () => {
+    const result = {
+      ruleId: 'x',
+      title: 'X',
+      message: 'X',
+      location: 'package.json',
+    }
+    const { runs } = createSarifReport([
+      { ...result, startLine: 1.5 },
+      { ...result, startLine: 2, endLine: Infinity },
+    ])
+    const [first, second] = runs[0]!.results
+    expect(first?.locations?.[0]?.physicalLocation).not.toHaveProperty('region')
+    expect(second?.locations?.[0]?.physicalLocation.region).toEqual({
+      startLine: 2,
+    })
+  })
+
   test('supports location-free results and empty reports', () => {
     expect(
       createSarifReport([{ ruleId: 'x', title: 'X', message: 'X' }]).runs[0]!

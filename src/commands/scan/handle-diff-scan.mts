@@ -26,6 +26,7 @@ export async function handleDiffScan({
   outputKind,
   pythonJsonContext = {},
   pythonJsonFormat = false,
+  sarif = false,
   strictBlocking,
 }: {
   companionPaths?: CompanionPaths | undefined
@@ -38,6 +39,7 @@ export async function handleDiffScan({
   strictBlocking: boolean
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
+  sarif?: boolean | undefined
 }): Promise<void> {
   const data = await fetchDiffScan({
     id1,
@@ -50,6 +52,7 @@ export async function handleDiffScan({
     file,
     outputKind,
     strictBlocking,
+    sarif,
     pythonJsonFormat,
     pythonJsonContext,
   })

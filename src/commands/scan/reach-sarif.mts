@@ -344,13 +344,7 @@ export function createReachabilitySarif(
         packageName: item.name,
         packageType: item.ecosystem,
         packageVersion: grouping === 'instance' ? item.version : undefined,
-        location: uri.startsWith('pkg:')
-          ? uri
-          : uri
-              .replaceAll('\\', '/')
-              .split('/')
-              .map(encodeURIComponent)
-              .join('/'),
+        location: uri,
         startLine,
         endLine,
         properties,

@@ -53,6 +53,7 @@ describe('handling diff scan results', () => {
       depth: 4,
       file: 'report.md',
       outputKind: 'markdown',
+      sarif: false,
       strictBlocking: true,
     })
   })

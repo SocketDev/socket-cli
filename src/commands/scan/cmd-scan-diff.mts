@@ -95,6 +95,11 @@ async function run(
         description:
           'Fail when unchanged blocking alerts are present in the scan diff',
       },
+      sarif: {
+        type: 'boolean',
+        default: false,
+        description: 'Write scan diff findings as a SARIF 2.1.0 report',
+      },
       jsonFormat: {
         type: 'string',
         description:
@@ -144,6 +149,7 @@ async function run(
     jsonFormat,
     markdown,
     org: orgFlag,
+    sarif,
     strictBlocking,
   } = cli.flags as {
     depth: number
@@ -153,6 +159,7 @@ async function run(
     markdown: boolean
     org: string
     strictBlocking: boolean
+    sarif: boolean
     jsonFormat: string
   }
   const companionPaths = resolveCompanionPaths(
@@ -239,6 +246,18 @@ async function run(
     },
     {
       nook: true,
+      test: !sarif || !markdown,
+      message: '--sarif cannot be combined with --markdown',
+      fail: 'bad',
+    },
+    {
+      nook: true,
+      test: !sarif || !pythonJsonFormat,
+      message: '--sarif cannot be combined with --json-format python-v1',
+      fail: 'bad',
+    },
+    {
+      nook: true,
       test: dryRun || hasApiToken,
       message: 'This command requires a Socket API token for access',
       fail: 'try `socket login`',
@@ -262,6 +281,7 @@ async function run(
     outputKind,
     file,
     strictBlocking,
+    sarif,
     pythonJsonFormat,
   })
 }
