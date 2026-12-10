@@ -1,3 +1,4 @@
+import { resolvePackageManager } from './package-managers/resolve.mts'
 import {
   readPnpmWorkspaceOverrides,
   renderPnpmWorkspaceOverrides,
@@ -8,15 +9,12 @@ import path from 'node:path'
 
 import semver from 'semver'
 
-import { lsStdoutIncludes } from './deps-includes-by-agent.mts'
 import { getDependencyEntries } from './get-dependency-entries.mts'
 import {
   getOverridesData,
   getOverridesDataNpm,
   getOverridesDataYarnClassic,
 } from './get-overrides-by-agent.mts'
-import { lockSrcIncludes } from './lockfile-includes-by-agent.mts'
-import { listPackages } from './ls-by-agent.mts'
 import { CMD_NAME } from './shared.mts'
 import { updateManifest } from './update-manifest-by-agent.mts'
 import {
@@ -173,6 +171,7 @@ export async function addOverrides(
     updatedInWorkspaces: new Set(),
   }
   const memberDirs = await getWorkspaceMemberDirs(agent, rootPath)
+  const packageManager = resolvePackageManager(agent)
   const isPnpm = agent === PNPM
   const pnpmHasLockfileList = usesPnpmWorkspaceOverrides(pkgEnvDetails)
   const isWorkspace = memberDirs.length > 0
@@ -217,7 +216,7 @@ export async function addOverrides(
   // The package graph is shared by all override candidates.
   const listing =
     prod || pnpmHasLockfileList
-      ? await listPackages(pkgEnvDetails, {
+      ? await packageManager.listPackages(pkgEnvDetails, {
           cwd: pkgPath,
           npmExecPath,
           prod: !!prod,
@@ -297,9 +296,9 @@ export async function addOverrides(
 
       const inGraph =
         listing === undefined
-          ? lockSrcIncludes(pkgEnvDetails, lockSrc, origPkgName, lockName)
+          ? packageManager.lockfileIncludes(lockSrc, origPkgName, lockName)
           : typeof listing === 'string'
-            ? lsStdoutIncludes(pkgEnvDetails, listing, origPkgName)
+            ? packageManager.listingIncludes(listing, origPkgName)
             : listing.has(origPkgName)
       const skipDevSpec = prod && !inGraph
       let origDepAlias: string | undefined
