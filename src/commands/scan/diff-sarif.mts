@@ -57,7 +57,7 @@ export function createDiffScanSarif(
       // Code scanning annotates only the first location of each result. Emit a
       // result per distinct manifest location while sharing the rule metadata.
       const locations = new Map<string, SarifResultInput>()
-      for (const { file, start, end } of alert.manifest_files) {
+      for (const { end, file, start } of alert.manifest_files) {
         if (file) {
           locations.set(JSON.stringify([file, start, end]), {
             ...finding,
