@@ -25,8 +25,9 @@ missing. Read [the pin and snapshot notes](references/pin-and-snapshots.md).
      --dep coana --from "$CURRENT_VERSION"
    ```
 
-   If the helper cannot update them, run `pnpm snapshots:refresh:dep coana` with
-   a built native CLI.
+   If the swap fails, fix the help layout or refresh the snapshots in a
+   separate PR for `v1.x` with its current Coana pin. Once that PR lands, rebase
+   the bump and rerun the swap. The bump check requires the exact swap output.
 3. Add or replace the Unreleased changelog entry:
 
    ```sh

@@ -184,6 +184,19 @@ describe('Coana release input guard', () => {
     )
   })
 
+  it('rejects a rerendered snapshot that shows the new version', async () => {
+    const { prepareRelease, write } = fixture()
+    const release = prepareRelease()
+    const snapshot = SNAPSHOTS[0]
+    write(
+      snapshot,
+      `<text>${NEW_VERSION}  </text>\n<text>New help text</text>\n`,
+    )
+    await expect(checkCoanaRelease(release)).rejects.toThrow(
+      `${snapshot} differs`,
+    )
+  })
+
   it.each(SNAPSHOTS)('rejects a stale snapshot in %s', async snapshot => {
     const { prepareRelease, write } = fixture()
     const release = prepareRelease()
