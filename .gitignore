@@ -574,8 +574,8 @@
 !/src/commands/optimize/cmd-optimize.mts
 !/src/commands/optimize/cmd-optimize.test.mts
 !/src/commands/optimize/get-dependency-entries.mts
-!/src/commands/optimize/get-overrides-by-agent.mts
 !/src/commands/optimize/handle-optimize.mts
+!/src/commands/optimize/manifest-overrides.mts
 !/src/commands/optimize/optimization-transaction.mts
 !/src/commands/optimize/output-optimize-result.mts
 !/src/commands/optimize/override-ledger.mts
@@ -583,8 +583,6 @@
 !/src/commands/optimize/shared.mts
 !/src/commands/optimize/types.mts
 !/src/commands/optimize/update-lockfile.mts
-!/src/commands/optimize/update-manifest-by-agent.mts
-!/src/commands/optimize/update-manifest-by-agent.test.mts
 !/src/commands/organization/cmd-organization-dependencies.mts
 !/src/commands/organization/cmd-organization-dependencies.test.mts
 !/src/commands/organization/cmd-organization-list.mts

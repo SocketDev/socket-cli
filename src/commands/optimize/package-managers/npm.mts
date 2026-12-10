@@ -15,6 +15,7 @@ async function lsNpm(
 }
 
 export const npm: PackageManager = {
+  manifestField: 'overrides',
   listPackages: lsNpm,
   lockfileIncludes: npmLockSrcIncludes,
   listingIncludes: matchQueryCmdStdout,
