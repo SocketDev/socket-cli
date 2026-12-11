@@ -322,14 +322,14 @@ describe('generateAutoManifest — bazel branch', () => {
     },
   )
 
-  it('uses the gradle pom generator when defaults.manifest.gradle.facts is false', async () => {
-    vi.mocked(readOrDefaultSocketJson).mockReturnValue({
-      defaults: { manifest: { gradle: { facts: false } } },
-    } as SocketJson)
+  it('uses the gradle pom generator when the scan config disables facts', async () => {
     await generateAutoManifest({
       cwd: '/tmp/repo',
       detected: { ...baseDetected, gradle: true, count: 1 },
       outputKind: 'text',
+      sockJson: {
+        defaults: { manifest: { gradle: { facts: false } } },
+      } as SocketJson,
       verbose: false,
     })
     expect(convertGradleToMaven).toHaveBeenCalledTimes(1)

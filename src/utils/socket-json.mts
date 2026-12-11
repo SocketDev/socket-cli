@@ -302,8 +302,12 @@ export function mergeSocketJsonChain(
   )
 }
 
-// Every socket.json from the filesystem root down to `dir`, farthest first.
-export function readSocketJsonChain(dir: string): SocketJsonInDir[] {
+// Read ancestor configs farthest first, including the optional scan root.
+export function readSocketJsonChain(
+  dir: string,
+  root?: string,
+): SocketJsonInDir[] {
+  const stop = root && path.resolve(root)
   const chain: SocketJsonInDir[] = []
   let current = path.resolve(dir)
   for (;;) {
@@ -314,7 +318,7 @@ export function readSocketJsonChain(dir: string): SocketJsonInDir[] {
       }
     }
     const parent = path.dirname(current)
-    if (parent === current) {
+    if (current === stop || parent === current) {
       return chain
     }
     current = parent

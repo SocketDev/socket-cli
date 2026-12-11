@@ -28,6 +28,11 @@ import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
 import { suggestOrgSlug } from './suggest-org-slug.mts'
 import { suggestTarget } from './suggest_target.mts'
 import { validateReachabilityTarget } from './validate-reachability-target.mts'
+import {
+  resolveWorkspaceScan,
+  workspaceRepoName,
+  workspaceScanFlags,
+} from './workspace-scan.mts'
 import constants, { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -35,6 +40,7 @@ import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { isSocketFactsFile } from '../../utils/coana.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { parseReachEcosystems } from '../../utils/ecosystem.mts'
+import { InputError } from '../../utils/errors.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import {
   detectDefaultBranch,
@@ -48,7 +54,11 @@ import {
   getFlagListOutput,
 } from '../../utils/output-formatting.mts'
 import { hasDefaultApiToken } from '../../utils/sdk.mts'
-import { readOrDefaultSocketJsonUp } from '../../utils/socket-json.mts'
+import {
+  mergeSocketJsonChain,
+  readOrDefaultSocketJsonUp,
+  readSocketJsonChain,
+} from '../../utils/socket-json.mts'
 import { socketDashboardLink } from '../../utils/terminal-link.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { EXCLUDE_PATHS_HINTS } from '../manifest/run-manifest-facts.mts'
@@ -88,6 +98,7 @@ const generalFlags: MeowFlags = {
   ...commonFlags,
   ...outputFlags,
   ...manifestDiscoveryFlags,
+  ...workspaceScanFlags,
   autoManifest: {
     type: 'boolean',
     description:
@@ -437,17 +448,24 @@ async function run(
     workspace: string
   }
 
-  let { 0: orgSlug } = await determineOrgSlug(
-    String(orgFlag || ''),
-    interactive,
-    dryRun,
-  )
-
   const processCwd = process.cwd()
   const cwd =
     cwdOverride && cwdOverride !== '.' && cwdOverride !== processCwd
       ? path.resolve(processCwd, cwdOverride)
       : processCwd
+
+  const scope = resolveWorkspaceScan(cli.flags, cwd)
+  const input = cli.input.slice(0, cli.input.length - bazelTargets.length)
+  if (scope && input.length) {
+    throw new InputError(
+      'Use --sub-path or positional TARGETs to select the scan directories.',
+    )
+  }
+  let { 0: orgSlug } = await determineOrgSlug(
+    String(orgFlag || ''),
+    interactive,
+    dryRun,
+  )
 
   const sockJson = await readOrDefaultSocketJsonUp(cwd)
 
@@ -501,8 +519,7 @@ async function run(
   let updatedInput = false
 
   // Accept zero or more paths. Default to cwd() if none given.
-  const input = cli.input.slice(0, cli.input.length - bazelTargets.length)
-  let targets = input
+  let targets = scope?.targets ?? input
 
   if (!targets.length && !dryRun && interactive) {
     targets = await suggestTarget()
@@ -566,27 +583,32 @@ async function run(
     }
   }
 
-  const detected = await detectManifestActions(sockJson, cwd)
-  // Suppress the --auto-manifest suggestion when a Socket facts file is
-  // already present at cwd. That file is the output of `socket manifest auto`
-  // (and `--facts` mode of the per-ecosystem manifest commands), so suggesting
-  // to regenerate it would be misleading; the manifest data is already there
-  // and will be picked up by the scan.
-  const hasFactsFile = hasSocketFactsFileIn(cwd)
-  if (
-    detected.count > 0 &&
-    !autoManifest &&
-    !dynamicSbomInference &&
-    !uvMembers &&
-    !bazelScan &&
-    !hasFactsFile
-  ) {
-    logger.info(
-      `Detected ${detected.count} manifest targets we could try to generate. Please set the --auto-manifest flag if you want to include languages covered by \`socket manifest auto\` in the Scan.`,
-    )
+  if (!autoManifest && !dynamicSbomInference && !uvMembers && !bazelScan) {
+    const directories = scope?.targets ?? ['.']
+    let count = 0
+    for (let i = 0, { length } = directories; i < length; i += 1) {
+      const dir = path.resolve(cwd, directories[i]!)
+      if (!hasSocketFactsFileIn(dir)) {
+        const manifestConfig = scope
+          ? mergeSocketJsonChain(readSocketJsonChain(dir, cwd))
+          : sockJson
+        // eslint-disable-next-line no-await-in-loop
+        const detected = await detectManifestActions(
+          manifestConfig,
+          dir,
+          manifestDiscovery.excludedEcosystems,
+        )
+        count += detected.count
+      }
+    }
+    if (count) {
+      logger.info(
+        `Detected ${count} manifest targets we could try to generate. Please set the --auto-manifest flag if you want to include languages covered by \`socket manifest auto\` in the Scan.`,
+      )
+    }
   }
 
-  if (updatedInput && orgSlug && targets.length) {
+  if (updatedInput && orgSlug && targets.length && !scope) {
     logger.info(
       'Note: You can invoke this command next time to skip the interactive questions:',
     )
@@ -852,7 +874,8 @@ async function run(
       runReachabilityAnalysis: Boolean(reach),
     },
     readOnly: Boolean(readOnly),
-    repoName,
+    repoName: workspaceRepoName(repoName, scope),
+    workspaceScan: !!scope,
     report,
     reportLevel,
     saveSubmittedFilesList,

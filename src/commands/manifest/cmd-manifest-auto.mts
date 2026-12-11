@@ -125,6 +125,7 @@ async function run(
   assertValidExcludePaths(excludePaths)
 
   await generateAutoManifest({
+    sockJson,
     detected,
     cwd,
     excludePaths,

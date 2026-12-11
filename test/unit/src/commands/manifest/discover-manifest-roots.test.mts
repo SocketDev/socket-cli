@@ -88,6 +88,16 @@ function dirsOf(roots: BuildRoot[] | undefined): string[] {
 }
 
 describe('findBuildToolCandidates', () => {
+  it('builds only roots in the selected directories', async () => {
+    const candidates = await findBuildToolCandidates({
+      cwd: monorepo,
+      directories: ['dual-marker-dir'],
+      socketConfig: undefined,
+      sockJson: {} as SocketJson,
+    })
+    expect(relDirs(candidates.get('maven') ?? [])).toEqual(['dual-marker-dir'])
+  })
+
   it('discovers maven, gradle, and sbt candidates in depth order', async () => {
     const candidates = await findBuildToolCandidates({
       cwd: monorepo,

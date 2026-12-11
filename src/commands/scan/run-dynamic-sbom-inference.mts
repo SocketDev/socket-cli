@@ -103,6 +103,7 @@ export async function runDynamicSbomInference({
   context,
   continueOnResolutionErrors,
   cwd,
+  directories,
   excludePaths,
   excludedEcosystems = [],
   fallsBackToRegularScan,
@@ -113,6 +114,7 @@ export async function runDynamicSbomInference({
 }: DynamicSbomInference & {
   context: SocketFactsContext
   cwd: string
+  directories?: readonly string[] | undefined
   excludedEcosystems?: readonly string[] | undefined
   excludePaths: string[]
   fallsBackToRegularScan: boolean
@@ -128,6 +130,7 @@ export async function runDynamicSbomInference({
     buildTimeout,
     context: { ...context, continueOnResolutionErrors },
     cwd,
+    directories,
     excludePaths,
     hints,
     ignoreUnresolved,

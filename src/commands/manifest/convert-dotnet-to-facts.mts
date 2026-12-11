@@ -19,6 +19,7 @@ export async function convertDotnetToFacts({
   context,
   cwd,
   entryFile,
+  excludeBase = cwd,
   excludePaths,
   hints,
 }: {
@@ -27,6 +28,7 @@ export async function convertDotnetToFacts({
   cwd: string
   // Builds only this file (relative to cwd) when set.
   entryFile?: string | undefined
+  excludeBase?: string | undefined
   excludePaths?: string[] | undefined
   hints?: BuildOptionHints | undefined
 }): Promise<RunManifestFactsOutcome> {
@@ -48,6 +50,7 @@ export async function convertDotnetToFacts({
       context,
       covered,
       cwd,
+      excludeBase,
       ecosystem: 'dotnet',
       excludePaths,
       hints,

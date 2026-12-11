@@ -886,6 +886,7 @@ export async function generateRecursiveManifests({
   buildTimeout,
   context = {},
   cwd,
+  directories,
   excludePaths,
   hints,
   ignoreUnresolved,
@@ -898,6 +899,7 @@ export async function generateRecursiveManifests({
   // Without a work dir, the walk writes into one of its own.
   context?: SocketFactsContext | undefined
   cwd: string
+  directories?: readonly string[] | undefined
   excludePaths?: string[] | undefined
   // Hints send the options the command takes no flag for to each build root's
   // socket.json.
@@ -917,6 +919,7 @@ export async function generateRecursiveManifests({
   // per-root settings below decide skips, not this scan.
   const candidatesByTool = await findBuildToolCandidates({
     cwd,
+    directories,
     excludePaths,
     purlTypes,
     socketConfig: loadSocketConfig(cwd),

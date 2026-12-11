@@ -38,7 +38,11 @@ import { errorMessage } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
-import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
+import {
+  mergeSocketJsonChain,
+  readOrDefaultSocketJson,
+  readSocketJsonChain,
+} from '../../utils/socket-json.mts'
 import { socketDocsLink } from '../../utils/terminal-link.mts'
 import { pluralize } from '../../utils/words.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
@@ -164,6 +168,7 @@ export type HandleCreateNewScanConfig = {
   saveSubmittedFilesList?: string | undefined
   saveManifestTar?: string | undefined
   targets: string[]
+  workspaceScan?: boolean | undefined
   tmp: boolean
   workspace?: string | undefined
 }
@@ -236,6 +241,7 @@ async function createNewScan(
     targets,
     tmp,
     workspace,
+    workspaceScan = false,
   }: HandleCreateNewScanConfig,
   scanFiles: string[] | undefined,
 ): Promise<void> {
@@ -328,6 +334,7 @@ async function createNewScan(
         const dynamicResult = await runDynamicSbomInference({
           context: factsContext,
           cwd,
+          directories: workspaceScan ? targets : undefined,
           excludePaths: reach.excludePaths,
           fallsBackToRegularScan: reach.reachFallbackToRegularScan,
           hints,
@@ -352,11 +359,19 @@ async function createNewScan(
         }
       }
 
-      if (autoManifest) {
-        const sockJson = readOrDefaultSocketJson(cwd)
+      const generationRoots = workspaceScan
+        ? targets.map(target => path.resolve(cwd, target))
+        : [cwd]
+      for (let i = 0; autoManifest && i < generationRoots.length; i += 1) {
+        const generationRoot = generationRoots[i]!
+        const sockJson = workspaceScan
+          ? mergeSocketJsonChain(readSocketJsonChain(generationRoot, cwd))
+          : readOrDefaultSocketJson(generationRoot)
+        // Run build tools one directory at a time to bound memory.
+        // eslint-disable-next-line no-await-in-loop
         const detected = await detectManifestActions(
           sockJson,
-          cwd,
+          generationRoot,
           manifestDiscovery?.excludedEcosystems,
         )
         debugDir('inspect', { detected })
@@ -371,13 +386,16 @@ async function createNewScan(
           }
         }
 
+        // eslint-disable-next-line no-await-in-loop
         const autoManifestResult = await generateAutoManifest({
           context: factsContext,
-          cwd,
+          cwd: generationRoot,
+          excludeBase: cwd,
           detected,
           excludePaths: reach.excludePaths,
           hints,
           outputKind,
+          sockJson,
           verbose: false,
         })
         if (autoManifestResult.generatedFiles.length) {
@@ -441,6 +459,7 @@ async function createNewScan(
           additionalIgnores: additionalScaIgnores,
           config: socketConfig,
           cwd,
+          ...(workspaceScan && { literalPaths: true }),
         }),
         discardedFactsPaths,
       ))

@@ -761,6 +761,7 @@
 !/src/commands/scan/types.mts
 !/src/commands/scan/validate-reachability-target.mts
 !/src/commands/scan/warn-socket-json-only-flags.mts
+!/src/commands/scan/workspace-scan.mts
 !/src/commands/threat-feed/cmd-threat-feed.mts
 !/src/commands/threat-feed/cmd-threat-feed.test.mts
 !/src/commands/threat-feed/fetch-threat-feed.mts
