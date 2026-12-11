@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -138,6 +144,50 @@ describe('Path Resolve', () => {
       await expect(find(['typo'])).rejects.toThrow(
         'Unknown manifest ecosystem "typo"',
       )
+    })
+
+    it('follows a linked manifest unless scanning installed node modules', async () => {
+      const manifest = path.join(mockFixturePath, 'package.json')
+      const original = path.join(mockFixturePath, 'shared.json')
+      writeFileSync(original, '{}')
+      symlinkSync(original, manifest, 'file')
+      const find = (dir: string) =>
+        getPackageFilesForScan(['package.json'], globPatterns, {
+          cwd: mockFixturePath,
+          includeDirs: [dir],
+        })
+
+      expect((await find('coverage')).map(normalizePath)).toEqual([
+        normalizePath(manifest),
+      ])
+      await expect(find('node_modules')).resolves.toEqual([])
+    })
+
+    it('reopens names below scan targets while keeping user exclusions', async () => {
+      const target = 'app'
+      mockTestFs({
+        [`${mockFixturePath}/app/coverage/package.json`]: '{}',
+        [`${mockFixturePath}/app/coverage/.gitignore`]: 'ignored/\n!keep/\n',
+        [`${mockFixturePath}/app/coverage/ignored/package.json`]: '{}',
+        [`${mockFixturePath}/app/coverage/skip/package.json`]: '{}',
+        [`${mockFixturePath}/app/coverage/coverage/package.json`]: '{}',
+        [`${mockFixturePath}/app/normal/package.json`]: '{}',
+        [`${mockFixturePath}/other/coverage/package.json`]: '{}',
+      })
+      const actual = await sortedGetPackageFilesFullScans(
+        [target, target],
+        globPatterns,
+        {
+          cwd: mockFixturePath,
+          includeDirs: ['coverage', 'missing'],
+          additionalIgnores: ['app/coverage/skip/**'],
+        },
+      )
+      expect(actual.map(normalizePath)).toEqual([
+        `${mockFixturePath}/app/coverage/coverage/package.json`,
+        `${mockFixturePath}/app/coverage/package.json`,
+        `${mockFixturePath}/app/normal/package.json`,
+      ])
     })
 
     it('should handle a directory path input', async () => {

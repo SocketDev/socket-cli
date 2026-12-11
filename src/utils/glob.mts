@@ -234,6 +234,7 @@ type GlobWithGitIgnoreOptions = GlobOptions & {
   // Patterns in `socketConfig.projectIgnorePaths` and discovered `.gitignore`
   // files take the other channel: they're gitignore-translated first.
   additionalIgnores?: readonly string[] | undefined
+  includeDirs?: readonly string[] | undefined
   // Optional filter function to apply during streaming.
   // When provided, only files passing this filter are accumulated.
   // This is critical for memory efficiency when scanning large monorepos.
@@ -316,6 +317,7 @@ export async function globWithGitIgnore(
     additionalIgnores,
     cwd = process.cwd(),
     filter,
+    includeDirs,
     socketConfig,
     ...additionalOptions
   } = { __proto__: null, ...options } as GlobWithGitIgnoreOptions
@@ -324,7 +326,14 @@ export async function globWithGitIgnore(
   // markers, projectIgnorePaths, and every discovered `.gitignore`, translated
   // and anchored from cwd. When no pattern is negated, fast-glob does the whole
   // gitignore match from this set.
-  const ignores = new Set<string>(IGNORED_DIR_PATTERNS)
+  // Only relax built-in folder exclusions. Project and user rules still win.
+  const includedPatterns = new Set(includeDirs?.map(dir => `**/${dir}`))
+  // pnpm links packages into node_modules. Following them scans aliases twice.
+  const scanNodeModules = includedPatterns.has('**/node_modules')
+  const keepIgnored = (pattern: string) =>
+    !includedPatterns.has(pattern) || !IGNORED_DIR_PATTERNS.includes(pattern)
+  const ignoredDirs = IGNORED_DIR_PATTERNS.filter(keepIgnored)
+  const ignores = new Set<string>(ignoredDirs)
 
   // CLI-supplied `additionalIgnores` are already anchored minimatch from cwd, so
   // they go straight to fast-glob and never enter the gitignore matchers (whose
@@ -365,12 +374,13 @@ export async function globWithGitIgnore(
       cwd,
       dot: true,
       ignore: [
-        ...DEFAULT_IGNORE_FOR_GIT_IGNORE,
+        ...DEFAULT_IGNORE_FOR_GIT_IGNORE.filter(keepIgnored),
         ...projectIgnoreGlobs,
         ...cliMinimatchIgnores,
       ]
         .filter(p => p.charCodeAt(0) !== 33 /*'!'*/)
         .map(stripTrailingSlash),
+      ...(scanNodeModules && { followSymbolicLinks: false }),
       suppressErrors: true,
     },
   )
@@ -436,13 +446,14 @@ export async function globWithGitIgnore(
     // fast-glob, which does the whole match.
     ignore: hasNegatedPattern
       ? [
-          ...defaultIgnore,
-          ...IGNORED_DIR_PATTERNS,
+          ...defaultIgnore.filter(keepIgnored),
+          ...ignoredDirs,
           ...venvGlobs,
           ...cliMinimatchIgnores,
         ]
       : [...ignores, ...cliMinimatchIgnores].map(stripTrailingSlash),
     ...additionalOptions,
+    ...(scanNodeModules && { followSymbolicLinks: false }),
     // fast-glob's uniqueness set retains every match before the streaming
     // filter runs. Filtered scans deduplicate only supported paths below.
     unique: filter ? false : additionalOptions.unique,

@@ -104,6 +104,7 @@ export type PackageFilesForScanOptions = {
   // exclusions whose contract is anchored micromatch from `cwd`. Mix with
   // `config.projectIgnorePaths` for gitignore-style patterns.
   additionalIgnores?: readonly string[] | undefined
+  includeDirs?: readonly string[] | undefined
   excludedEcosystems?: readonly string[] | undefined
   cwd?: string | undefined
   config?: SocketYml | undefined
@@ -140,6 +141,7 @@ export async function getPackageFilesForScan(
     config: socketConfig,
     cwd = process.cwd(),
     excludedEcosystems = [],
+    includeDirs,
   } = {
     __proto__: null,
     ...options,
@@ -177,6 +179,7 @@ export async function getPackageFilesForScan(
       additionalIgnores,
       cwd,
       filter,
+      includeDirs,
       socketConfig,
     },
   )

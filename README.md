@@ -105,6 +105,12 @@ families, even for explicit file targets. Names come from your organization's
 supported file list. This option also accepts repeated flags and JSON arrays.
 Bazel targets and uv members generate their own inputs and cannot use this filter.
 
+Use `--include-dirs coverage,node_modules` to search normally skipped
+directories by name anywhere below each target. Other targets keep their usual
+scope. Git and project ignore rules, `--exclude-paths`, and Python virtual
+environment markers still apply. Including `node_modules` skips symlinked files
+and directories across the scan, even when a linked file is an explicit target.
+
 ### Scanning uv workspace members
 
 Use `--uv-members` to scan selected directories of a uv workspace with the

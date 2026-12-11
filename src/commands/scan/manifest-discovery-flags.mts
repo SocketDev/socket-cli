@@ -1,8 +1,15 @@
+import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { InputError } from '../../utils/errors.mts'
 
 import type { MeowFlags } from '../../flags.mts'
 
 export const manifestDiscoveryFlags: MeowFlags = {
+  includeDirs: {
+    type: 'string',
+    isMultiple: true,
+    description:
+      'Scan normally skipped directory names at any depth under each target. Pass comma-separated names or repeat the flag. Project ignores and --exclude-paths still apply.',
+  },
   excludedEcosystems: {
     type: 'string',
     isMultiple: true,
@@ -12,6 +19,7 @@ export const manifestDiscoveryFlags: MeowFlags = {
 }
 
 export type ManifestDiscoveryOptions = {
+  includeDirs?: readonly string[] | undefined
   excludedEcosystems?: readonly string[] | undefined
 }
 
@@ -47,5 +55,27 @@ export function parseManifestDiscoveryFlags(
       names.add(parsed[j].trim().toLowerCase())
     }
   }
-  return names.size ? { excludedEcosystems: [...names] } : {}
+  const includeDirs = [
+    ...new Set(
+      cmdFlagValueToArray(flags['includeDirs']).map(name => name.trim()),
+    ),
+  ]
+  for (let i = 0; i < includeDirs.length; i += 1) {
+    const dir = includeDirs[i]!
+    if (
+      !dir ||
+      dir === '.' ||
+      dir === '..' ||
+      dir === '.git' ||
+      /[/\\:]/u.test(dir)
+    ) {
+      throw new InputError(
+        '--include-dirs takes directory names, such as coverage or node_modules.',
+      )
+    }
+  }
+  return {
+    ...(names.size ? { excludedEcosystems: [...names] } : {}),
+    ...(includeDirs.length ? { includeDirs } : {}),
+  }
 }
