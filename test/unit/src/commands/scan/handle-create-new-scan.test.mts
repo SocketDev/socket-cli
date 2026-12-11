@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -11,6 +12,7 @@ import path from 'node:path'
 import { extract } from 'tar'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { detectManifestActions } from '../../../../../src/commands/manifest/detect-manifest-actions.mts'
 import { finalizeTier1Scan } from '../../../../../src/commands/scan/finalize-tier1-scan.mts'
 import { handleCreateNewScan } from '../../../../../src/commands/scan/handle-create-new-scan.mts'
 import { outputCreateNewScan } from '../../../../../src/commands/scan/output-create-new-scan.mts'
@@ -646,6 +648,76 @@ describe('handleCreateNewScan excludePaths', () => {
       expect.anything(),
       expect.anything(),
     )
+  })
+
+  it('generates inputs only at the selected workspace paths', async () => {
+    const config = createConfig({
+      autoManifest: true,
+      targets: ['apps/api', 'libs/ui'],
+      workspaceScan: true,
+    })
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
+    mockGenerateRecursiveManifests.mockResolvedValueOnce([])
+    mockGenerateAutoManifest.mockResolvedValue({ generatedFiles: [] })
+    await handleCreateNewScan(config)
+    expect(
+      mockGenerateAutoManifest.mock.calls.map(([args]) => args.cwd),
+    ).toEqual([
+      path.resolve(config.cwd, 'apps/api'),
+      path.resolve(config.cwd, 'libs/ui'),
+    ])
+    expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cwd: '/repo',
+        directories: config.targets,
+      }),
+    )
+    expect(mockGetPackageFilesForScan).toHaveBeenCalledWith(
+      config.targets,
+      expect.anything(),
+      expect.objectContaining({
+        cwd: '/repo',
+        literalPaths: true,
+      }),
+    )
+  })
+
+  it('inherits manifest defaults within each selected workspace', async () => {
+    const parent = mkdtempSync(path.join(tmpdir(), 'socket-workspace-config-'))
+    const cwd = path.join(parent, 'repo')
+    const targets = ['api', 'ui']
+    try {
+      for (const target of targets) {
+        mkdirSync(path.join(cwd, target), { recursive: true })
+      }
+      for (const [dir, manifest] of [
+        [parent, { conda: { disabled: true } }],
+        [cwd, { gradle: { facts: false, disabled: true } }],
+        [path.join(cwd, 'api'), { gradle: { disabled: false } }],
+      ] as const) {
+        writeFileSync(
+          path.join(dir, 'socket.json'),
+          JSON.stringify({ version: 1, defaults: { manifest } }),
+        )
+      }
+      mockGenerateAutoManifest.mockResolvedValue({ generatedFiles: [] })
+      await handleCreateNewScan(
+        createConfig({ autoManifest: true, cwd, targets, workspaceScan: true }),
+      )
+      for (const [i, target] of targets.entries()) {
+        const { sockJson } = mockGenerateAutoManifest.mock.calls[i]![0]
+        expect(sockJson.defaults.manifest).toEqual({
+          gradle: { disabled: target === 'ui', facts: false },
+        })
+        expect(detectManifestActions).toHaveBeenCalledWith(
+          sockJson,
+          path.join(cwd, target),
+          undefined,
+        )
+      }
+    } finally {
+      rmSync(parent, { force: true, recursive: true })
+    }
   })
 
   it('includes generated auto-manifest files in SCA discovery targets', async () => {

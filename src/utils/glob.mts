@@ -373,6 +373,7 @@ export async function globWithGitIgnore(
       absolute: true,
       cwd,
       dot: true,
+      followSymbolicLinks: additionalOptions.followSymbolicLinks ?? true,
       ignore: [
         ...DEFAULT_IGNORE_FOR_GIT_IGNORE.filter(keepIgnored),
         ...projectIgnoreGlobs,
@@ -551,9 +552,14 @@ export function isReportSupportedFile(
   return micromatch.some(filepath, patterns, { dot: true, nocase: true })
 }
 
+export function directoryGlob(dir: string, pattern: string): string {
+  return dir === '.' ? pattern : `${fastGlob.escapePath(dir)}/${pattern}`
+}
+
 export function pathsToGlobPatterns(
   paths: string[] | readonly string[],
   cwd?: string | undefined,
+  literalPaths = false,
 ): string[] {
   // TODO: Does not support `~/` paths.
   return paths.map(p => {
@@ -570,8 +576,9 @@ export function pathsToGlobPatterns(
       while (p.charCodeAt(end - 1) === 47 /* '/' */) {
         end -= 1
       }
-      return `${p.slice(0, end)}/**/*`
+      const dir = p.slice(0, end)
+      return literalPaths ? directoryGlob(dir, '**/*') : `${dir}/**/*`
     }
-    return p
+    return literalPaths ? fastGlob.escapePath(p) : p
   })
 }

@@ -28,6 +28,7 @@ import type {
 } from './run-manifest-facts.mts'
 import type { BuildTool } from './scripts/build-tool.mts'
 import type { OutputKind } from '../../types.mts'
+import type { SocketJson } from '../../utils/socket-json.mts'
 
 export type GenerateAutoManifestResult = {
   generatedFiles: string[]
@@ -62,22 +63,25 @@ export async function generateAutoManifest({
   context,
   cwd,
   detected,
+  excludeBase = cwd,
   excludePaths,
   hints: commandHints,
   outputKind,
+  sockJson = readOrDefaultSocketJson(cwd),
   verbose,
 }: {
   context?: SocketFactsContext | undefined
   detected: GeneratableManifests
   cwd: string
   // Scan-root-relative `--exclude-paths`: skip excluded subprojects.
+  excludeBase?: string | undefined
   excludePaths?: string[] | undefined
   // A failure message must name an option the invoking command accepts.
   hints: CommandHints
   outputKind: OutputKind
+  sockJson?: SocketJson | undefined
   verbose: boolean
 }): Promise<GenerateAutoManifestResult> {
-  const sockJson = readOrDefaultSocketJson(cwd)
   const generatedFiles: string[] = []
   const hints: BuildOptionHints = { ...AUTO_MANIFEST_HINTS, ...commandHints }
 
@@ -96,7 +100,7 @@ export async function generateAutoManifest({
     const outcome = await runManifestFacts(
       socketFactsRunOptions(tool, { dir: cwd }, config, {
         context,
-        excludeBase: cwd,
+        excludeBase,
         excludePaths,
         hints,
       }),
@@ -165,6 +169,7 @@ export async function generateAutoManifest({
       config: configOf('dotnet'),
       context,
       cwd,
+      excludeBase,
       excludePaths,
       hints,
     })

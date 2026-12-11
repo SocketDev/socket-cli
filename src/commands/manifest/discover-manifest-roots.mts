@@ -14,7 +14,7 @@ import {
 } from './scripts/build-tool.mts'
 import { realpathOrResolved } from '../../utils/fs.mts'
 import { getOrInsert } from '../../utils/get-or-insert.mts'
-import { globWithGitIgnore } from '../../utils/glob.mts'
+import { directoryGlob, globWithGitIgnore } from '../../utils/glob.mts'
 import { logger } from '../../utils/logger.mts'
 import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 
@@ -323,12 +323,14 @@ export function sortByDepthThenPath<T extends BuildRoot>(
 // its own members and can skip those whose build files it already covers.
 export async function findBuildToolCandidates({
   cwd,
+  directories,
   excludePaths,
   purlTypes = FACTS_PURL_TYPES,
   sockJson,
   socketConfig,
 }: {
   cwd: string
+  directories?: readonly string[] | undefined
   excludePaths?: string[] | undefined
   purlTypes?: readonly PURL_Type[] | undefined
   // The socket.yml a scan applies to its upload, so a build file a scan would
@@ -352,11 +354,17 @@ export async function findBuildToolCandidates({
   const hits = await globWithGitIgnore(
     enabledTools.flatMap(tool => {
       const files = BUILD_FILES[tool]
-      return (files.byFile ? [files.walkGlob] : files.names).map(
-        glob => `**/${glob}`,
+      return (files.byFile ? [files.walkGlob] : files.names).flatMap(glob =>
+        (directories ?? ['.']).map(dir => directoryGlob(dir, `**/${glob}`)),
       )
     }),
-    { absolute: true, additionalIgnores, cwd, socketConfig },
+    {
+      absolute: true,
+      additionalIgnores,
+      cwd,
+      followSymbolicLinks: !directories,
+      socketConfig,
+    },
   )
 
   const rootsByTool = new Map<BuildTool, Map<string, BuildRoot>>(

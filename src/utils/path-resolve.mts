@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { resolveBinPathSync, whichBinSync } from './bin.mts'
 import { InputError } from './errors.mts'
-import { isDirSync } from './fs.mts'
+import { isDirSync, realpathOrResolved } from './fs.mts'
 import {
   createSupportedFilesFilter,
   globWithGitIgnore,
@@ -107,6 +107,7 @@ export type PackageFilesForScanOptions = {
   includeDirs?: readonly string[] | undefined
   excludedEcosystems?: readonly string[] | undefined
   cwd?: string | undefined
+  literalPaths?: boolean | undefined
   config?: SocketYml | undefined
 }
 
@@ -142,6 +143,7 @@ export async function getPackageFilesForScan(
     cwd = process.cwd(),
     excludedEcosystems = [],
     includeDirs,
+    literalPaths = false,
   } = {
     __proto__: null,
     ...options,
@@ -169,14 +171,33 @@ export async function getPackageFilesForScan(
     : supportedFiles
   const filter = createSupportedFilesFilter(includedFiles)
 
-  const normalizedInputPaths = inputPaths.map(p =>
-    normalizeScanInputPath(p, cwd),
-  )
+  const canonicalCwd = literalPaths ? await realpathOrResolved(cwd) : cwd
+  const normalizedInputPaths = inputPaths.map(p => {
+    if (!literalPaths) {
+      return normalizeScanInputPath(p, cwd)
+    }
+    // Generators can return canonical absolute paths from a symlinked checkout.
+    // Keep glob and ignore patterns relative to the same scan root.
+    const absolute = path.resolve(cwd, p)
+    let relative = path.relative(cwd, absolute)
+    if (path.isAbsolute(p) && canonicalCwd !== path.resolve(cwd)) {
+      const canonicalRelative = path.relative(canonicalCwd, absolute)
+      if (
+        canonicalRelative !== '..' &&
+        !canonicalRelative.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(canonicalRelative)
+      ) {
+        relative = canonicalRelative
+      }
+    }
+    return relative.split(path.sep).join('/') || '.'
+  })
 
   return await globWithGitIgnore(
-    pathsToGlobPatterns(normalizedInputPaths, cwd),
+    pathsToGlobPatterns(normalizedInputPaths, cwd, literalPaths),
     {
       additionalIgnores,
+      followSymbolicLinks: !literalPaths,
       cwd,
       filter,
       includeDirs,

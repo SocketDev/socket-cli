@@ -50,7 +50,42 @@ describe('socket scan create', async () => {
     },
   )
 
+  it(
+    'accepts repeated workspace subpaths as uv members',
+    { timeout: 30_000 },
+    async () => {
+      const result = await spawnSocketCli(binCliPath, [
+        ...uvBaseArgs,
+        '--uv-members',
+        '--sub-path',
+        'packages/api',
+        '--sub-path',
+        'packages/other',
+        '--workspace-name',
+        'python',
+      ])
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain('[DryRun]: Bailing now')
+    },
+  )
+
   it.each([
+    {
+      args: [
+        '--reach',
+        '--sub-path',
+        'packages/api',
+        '--sub-path',
+        'packages/other',
+        '--workspace-name',
+        'python',
+      ],
+      error: 'requires exactly one target directory',
+    },
+    {
+      args: ['--sub-path', 'packages/api', '--workspace-name', 'api', '.'],
+      error: 'positional TARGETs',
+    },
     {
       args: ['--uv-members', 'packages/missing'],
       error: 'directory inside --cwd',
@@ -128,9 +163,11 @@ describe('socket scan create', async () => {
             --save-manifest-tar  Save submitted manifest and generated input files to a compressed tar.gz archive.
             --save-submitted-files-list  Write a JSON file listing submitted manifest paths relative to the scan root.
             --set-as-alerts-page  When true and if this is the "default branch" then this Scan will be the one reflected on your alerts page. See help for details. Defaults to true.
+            --sub-path          Scan this directory under the scan root. Repeat to combine directories in one scan. Requires --workspace-name.
             --tmp               Set the visibility (true/false) of the scan in your dashboard.
             --uv-members        Scan each TARGET directory as a uv project, using the versions pinned in its uv.lock or its workspace root uv.lock. Uploads a CycloneDX dependency graph per TARGET in place of manifest discovery, including all extras and dependency groups. Requires uv on PATH; standalone builds use SOCKET_CLI_UV_PATH.
             --workspace         The workspace in the Socket Organization that the repository is in to associate with the full scan.
+            --workspace-name    Append this name to the repository slug for a separate scan history. Requires --sub-path.
 
           Reachability Options (when --reach is used)
             --reach-advisories  List of advisories to run reachability analysis for, as GHSA or CVE IDs, either as a comma separated value or as multiple flags. CVE IDs are converted to GHSA IDs through the GitHub API. Vulnerabilities from other advisories get unknown reachability. Defaults to all advisories.
