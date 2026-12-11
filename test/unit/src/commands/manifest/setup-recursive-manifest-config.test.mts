@@ -48,8 +48,11 @@ import {
 import { findBuildToolCandidates } from '../../../../../src/commands/manifest/discover-manifest-roots.mts'
 import { listBuildProjects } from '../../../../../src/commands/manifest/run-manifest-facts.mts'
 import {
+  setupDotnet,
+  setupGradle,
   setupMaven,
   setupReachability,
+  setupSbt,
 } from '../../../../../src/commands/manifest/setup-manifest-config.mts'
 import {
   discoverBuildRoots,
@@ -311,6 +314,78 @@ describe('setupRecursiveManifestConfig', () => {
     })
     expect(existsSync(file('socket.json'))).toBe(false)
   })
+  it('discards the staged root skip when review of nested builds is canceled', async () => {
+    answer([
+      ['This project (maven)', 'skip'],
+      ['Review the', null],
+    ])
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: true },
+    })
+    expect(existsSync(file('socket.json'))).toBe(false)
+  })
+
+  it('cancels review if the root build fails to load and the user dismisses the recovery prompt', async () => {
+    loads({ 'pom.xml': undefined })
+    answer([
+      ['This project (maven)', 'inherit'],
+      ['Review the', true],
+      ['Socket could not load', null],
+    ])
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: true },
+    })
+    expect(existsSync(file('socket.json'))).toBe(false)
+  })
+
+  it('keeps a skipped directory and its nested builds out of the scan', async () => {
+    await writeSettings('legacy', { maven: { disabled: true } })
+    loads({ 'pom.xml': ['api'] })
+    answer([
+      ['This project (maven)', 'inherit'],
+      ['Review the', true],
+      ['legacy (maven) is skipped.', false],
+    ])
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: false },
+    })
+    expect(asked.filter(message => message.startsWith('legacy'))).toHaveLength(
+      1,
+    )
+    expect(
+      (await readSettings('legacy')).defaults?.manifest?.maven?.disabled,
+    ).toBe(true)
+  })
+
+  it('cancels before changing disabled directory defaults', async () => {
+    await writeSettings('.', { maven: { disabled: true } })
+    answer([['Maven builds here are skipped.', null]])
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: true },
+    })
+    expect((await readSettings('.')).defaults?.manifest?.maven?.disabled).toBe(
+      true,
+    )
+  })
+
+  it('cancels the build wizard before asking about reachability', async () => {
+    vi.mocked(setupMaven).mockResolvedValue({
+      ok: true,
+      data: { canceled: true },
+    })
+    answer([['This project (maven)', 'configure']])
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: true },
+    })
+    expect(setupReachability).not.toHaveBeenCalled()
+    expect(existsSync(file('socket.json'))).toBe(false)
+  })
+
   it('returns a root settings parse error before offering build choices', async () => {
     await fs.writeFile(file('socket.json'), '{')
     const result = await setupRecursiveManifestConfig(repo, false)
@@ -326,6 +401,32 @@ describe('setupRecursiveManifestConfig', () => {
     })
     expect(existsSync(file('socket.json'))).toBe(false)
   })
+  it.for([
+    ['.NET', 'App.csproj', setupDotnet],
+    ['Gradle', 'build.gradle', setupGradle],
+    ['sbt', 'build.sbt', setupSbt],
+  ] as const)(
+    'discards canceled defaults for nested %s projects',
+    async ({ 0: label, 1: filename, 2: setup }) => {
+      await fs.rm(file('pom.xml'))
+      await fs.writeFile(file('api/' + filename), '')
+      vi.mocked(setup).mockResolvedValueOnce({
+        ok: true,
+        data: { canceled: true },
+      })
+      answer([
+        ['Configure ' + label + ' defaults', true],
+        ['Configure Maven defaults', false],
+      ])
+      await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+        ok: true,
+        data: { canceled: true },
+      })
+      expect(setup).toHaveBeenCalled()
+      expect(existsSync(file('socket.json'))).toBe(false)
+    },
+  )
+
   it('persists configured defaults for nested Maven builds', async () => {
     await fs.rm(file('pom.xml'))
     vi.mocked(setupMaven).mockImplementation(async config => {

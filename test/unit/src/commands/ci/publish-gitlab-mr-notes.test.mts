@@ -57,6 +57,41 @@ describe('publishGitLabMergeRequestNotes', () => {
       .mockResolvedValueOnce(response([]))
   })
 
+  it.each([
+    { serverUrl: 'https://other.example' },
+    { projectUrl: 'https://gitlab.example.test/project?source=elsewhere' },
+  ])(
+    'rejects inconsistent project or server URLs before any API call',
+    async override => {
+      await expect(
+        publishGitLabMergeRequestNotes({ ...options, ...override }),
+      ).rejects.toThrow('same origin')
+      expect(apiFetch).not.toHaveBeenCalled()
+    },
+  )
+
+  it('leaves matching notes alone when their content already matches', async () => {
+    vi.mocked(apiFetch)
+      .mockReset()
+      .mockResolvedValueOnce(response({ id: 5 }))
+      .mockResolvedValueOnce(
+        response([
+          {
+            id: 1,
+            author: { id: 5 },
+            body: GITLAB_OVERVIEW_NOTE_MARKER + '\nOverview',
+          },
+          {
+            id: 2,
+            author: { id: 5 },
+            body: GITLAB_SECURITY_NOTE_MARKER + '\nFindings',
+          },
+        ]),
+      )
+    await publishGitLabMergeRequestNotes(options)
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('fetches GitLab rendered comments and creates two notes in the target project', async () => {
     await publishGitLabMergeRequestNotes(options)
     expect(fetchRenderedPullRequestComments).toHaveBeenCalledWith({

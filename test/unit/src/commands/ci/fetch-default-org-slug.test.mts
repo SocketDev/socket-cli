@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getDefaultOrgSlug } from '../../../../../src/commands/ci/fetch-default-org-slug.mts'
 import { fetchOrganization } from '../../../../../src/commands/organization/fetch-organization-list.mts'
+import constants from '../../../../../src/constants.mts'
 import { getConfigValueOrUndef } from '../../../../../src/utils/config.mts'
 
 vi.mock(
@@ -15,7 +16,13 @@ vi.mock('../../../../../src/utils/config.mts', () => ({
 }))
 // Keep SOCKET_CLI_ORG_SLUG unset so the resolver falls through to the API path.
 vi.mock('../../../../../src/constants.mts', () => ({
-  default: { ENV: {} },
+  default: {
+    ENV: {
+      get SOCKET_CLI_ORG_SLUG() {
+        return ''
+      },
+    },
+  },
 }))
 
 describe('getDefaultOrgSlug', () => {
@@ -67,6 +74,26 @@ describe('getDefaultOrgSlug', () => {
 
     expect(result.ok).toBe(true)
     expect(result.ok && result.data).toBe('slug-only')
+  })
+
+  it('uses an explicit environment organization without contacting the API', async () => {
+    const env = vi.spyOn(constants.ENV, 'SOCKET_CLI_ORG_SLUG', 'get')
+    try {
+      env.mockReturnValue('ci-org')
+      await expect(getDefaultOrgSlug()).resolves.toEqual({
+        ok: true,
+        data: 'ci-org',
+      })
+      expect(fetchOrganization).not.toHaveBeenCalled()
+    } finally {
+      env.mockRestore()
+    }
+  })
+
+  it('propagates an organization lookup failure', async () => {
+    const error = { ok: false, message: 'Unavailable' } as const
+    vi.mocked(fetchOrganization).mockResolvedValue(error)
+    await expect(getDefaultOrgSlug()).resolves.toEqual(error)
   })
 
   it('prefers the defaultOrg config value without calling the API', async () => {

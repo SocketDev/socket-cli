@@ -11,6 +11,15 @@ afterEach(() => {
 })
 
 describe('SEA bounded downloads', () => {
+  it('rejects a successful response without a body before retrying', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(downloadBytes(sourceUrl)).rejects.toThrow(
+      'Response has no body',
+    )
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('retries a truncated body with a fresh response and returns only complete bytes', async () => {
     const fetchMock = vi.fn<typeof fetch>()
     fetchMock

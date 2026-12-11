@@ -67,6 +67,21 @@ describe('publishPullRequestComments', () => {
     })
   })
 
+  it.each([
+    [{ ok: false, message: 'render failed' }, 'render failed'],
+    [
+      { ok: true, data: {} },
+      'Socket did not return rendered pull request comments',
+    ],
+  ] as const)(
+    'keeps the existing comments when rendering fails',
+    async (response, message) => {
+      vi.mocked(queryApiSafeJson).mockResolvedValue(response)
+      await expect(publishPullRequestComments(config)).rejects.toThrow(message)
+      expect(upsertPullRequestComment).not.toHaveBeenCalled()
+    },
+  )
+
   it('suppresses each comment type independently', async () => {
     await publishPullRequestComments({
       ...config,

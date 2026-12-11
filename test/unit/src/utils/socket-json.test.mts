@@ -275,6 +275,44 @@ describe('socket.json read and write outcomes', () => {
     }
   })
 
+  it('returns defaults for a missing file, reads saved data, and handles a null config', async () => {
+    const defaults = getDefaultSocketJson()
+    await expect(readSocketJson(root)).resolves.toEqual({
+      ok: true,
+      data: defaults,
+    })
+    await expect(readOrDefaultSocketJsonUp(root)).resolves.toEqual(defaults)
+    await writeSocketJson(root, { version: 2 })
+    await expect(readSocketJson(root)).resolves.toEqual({
+      ok: true,
+      data: { version: 2 },
+    })
+    await writeSocketJson(root, null)
+    expect(readSocketJsonSync(root)).toEqual({ ok: true, data: defaults })
+  })
+
+  it('keeps inherited Bazel and Conda options when a project overrides one field', async () => {
+    const project = path.join(root, 'project')
+    await fs.mkdir(project)
+    await writeSocketJson(root, {
+      defaults: {
+        manifest: {
+          bazel: { bin: 'custom-bazel', verbose: true },
+          conda: { infile: 'env.yml', verbose: true },
+        },
+      },
+    })
+    await writeSocketJson(project, {
+      defaults: {
+        manifest: { bazel: { verbose: false }, conda: { verbose: false } },
+      },
+    })
+    expect(readSocketJsonCascade(project).defaults?.manifest).toMatchObject({
+      bazel: { bin: 'custom-bazel', verbose: false },
+      conda: { infile: 'env.yml', verbose: false },
+    })
+  })
+
   it('writes formatted JSON and returns a failure for circular config values', async () => {
     const config = { version: 1 } as SocketJson
     await expect(persistSocketJson(root, config)).resolves.toEqual({

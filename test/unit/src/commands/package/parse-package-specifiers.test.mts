@@ -3,6 +3,19 @@ import { describe, expect, it } from 'vitest'
 import { parsePackageSpecifiers } from '../../../../../src/commands/package/parse-package-specifiers.mts'
 
 describe('parse-package-specifiers', async () => {
+  it.each([
+    ['npm', ['']],
+    ['not-a-purl', []],
+  ] as const)(
+    'rejects an empty package name or malformed first PURL',
+    (first, rest) => {
+      expect(parsePackageSpecifiers(first, [...rest])).toEqual({
+        purls: [],
+        valid: false,
+      })
+    },
+  )
+
   it('should parse a simple `npm babel`', () => {
     const { purls, valid } = parsePackageSpecifiers('npm', ['babel'])
     expect(valid).toBe(true)

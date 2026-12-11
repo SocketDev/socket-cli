@@ -269,6 +269,37 @@ describe('perRepoTimeout flag wiring', () => {
     )
   })
 
+  it('uses the timeout and verbosity configured in socket.json', async () => {
+    const settings = vi
+      .spyOn(socketJsonUtils, 'readOrDefaultSocketJson')
+      .mockReturnValue({
+        defaults: {
+          manifest: { bazel: { verbose: true, perRepoTimeout: 23000 } },
+        },
+      } as ReturnType<typeof socketJsonUtils.readOrDefaultSocketJson>)
+    try {
+      await cmdManifestBazel.run(['.'], importMeta, {
+        parentName: 'manifest',
+      } as CliCommandContext)
+      expect(extractBazelToMaven).toHaveBeenCalledWith(
+        expect.objectContaining({ verbose: true, perRepoTimeoutMs: 23000 }),
+      )
+    } finally {
+      settings.mockRestore()
+    }
+  })
+
+  it('rejects an unsupported ecosystem before invoking either extractor', async () => {
+    vi.mocked(extractBazelToPypi).mockClear()
+    await expect(
+      cmdManifestBazel.run(['--ecosystem', 'cargo', '.'], importMeta, {
+        parentName: 'manifest',
+      } as CliCommandContext),
+    ).rejects.toThrow('Unsupported --ecosystem value: cargo')
+    expect(extractBazelToPypi).not.toHaveBeenCalled()
+    expect(extractBazelToMaven).not.toHaveBeenCalled()
+  })
+
   it('flows a --per-repo-timeout override through to the extractor', async () => {
     await cmdManifestBazel.run(
       ['--per-repo-timeout', '45000', FLAG_CONFIG, '{}', '.'],

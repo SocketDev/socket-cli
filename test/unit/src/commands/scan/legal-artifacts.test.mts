@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const { fetchScanData, sendApiRequest } = vi.hoisted(() => ({
   fetchScanData: vi.fn(),
@@ -164,6 +164,21 @@ describe('buildSocketLicenseArtifact', () => {
     )
   })
 
+  it('propagates request failures and rejects non-object metadata rows', async () => {
+    const artifacts = [
+      { type: 'npm', name: 'example', version: '1' },
+    ] as SocketArtifact[]
+    const failure = { ok: false, message: 'not authorized' }
+    sendApiRequest.mockResolvedValueOnce(failure)
+    await expect(fetchLicenseMetadata('org', artifacts)).resolves.toEqual(
+      failure,
+    )
+    sendApiRequest.mockResolvedValueOnce({ ok: true, data: 'null' })
+    await expect(fetchLicenseMetadata('org', artifacts)).resolves.toMatchObject(
+      { ok: false, cause: expect.stringContaining('non-object row') },
+    )
+  })
+
   it('chunks PURL metadata requests at the documented 1024-item limit', async () => {
     sendApiRequest.mockResolvedValue({ ok: true, data: '' })
     const artifacts = Array.from(
@@ -216,6 +231,71 @@ describe('writeSocketLegalArtifacts', () => {
       }
     },
   )
+
+  it('exports direct license attribution from the head scan in FOSSA format', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-fossa-'))
+    onTestFinished(() => fs.rm(directory, { recursive: true, force: true }))
+    const jsonFile = path.join(directory, 'analyze.json')
+    const licensesFile = path.join(directory, 'attribution.json')
+    fetchScanData.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        scan: [
+          {
+            id: 'widget-id',
+            name: 'widget',
+            type: 'pypi',
+            version: '1',
+            direct: true,
+            author: ['Maintainer'],
+          },
+          {
+            id: 'lib-id',
+            name: 'lib',
+            type: 'golang',
+            version: '1',
+            topLevelAncestors: ['widget-id'],
+          },
+        ],
+      },
+    })
+    sendApiRequest.mockResolvedValueOnce({
+      ok: true,
+      data: JSON.stringify({ inputPurl: 'pkg:pypi/widget@1', license: 'MIT' }),
+    })
+    await writeSocketLegalArtifacts(
+      { ...report, comparison_status: 'complete' },
+      'org',
+      { jsonFile, licensesFile },
+      'fossa',
+    )
+    expect(JSON.parse(await fs.readFile(licensesFile, 'utf8'))).toMatchObject({
+      directDependencies: [
+        {
+          package: 'widget',
+          source: 'pip',
+          authors: ['Maintainer'],
+          licenses: [{ name: 'MIT' }],
+        },
+      ],
+      deepDependencies: [
+        { package: 'lib', source: 'go', dependencyPaths: ['widget > lib'] },
+      ],
+    })
+    expect(JSON.parse(await fs.readFile(jsonFile, 'utf8'))).toMatchObject({
+      vulnerability: [],
+      licensing: [],
+    })
+  })
+
+  it('requires a head scan and a completed comparison for FOSSA output', async () => {
+    await expect(
+      writeSocketLegalArtifacts(createSkippedPythonDiffJson(), 'org', {}),
+    ).rejects.toThrow('without a head scan ID')
+    await expect(
+      writeSocketLegalArtifacts(report, 'org', {}, 'fossa'),
+    ).rejects.toThrow('complete scan comparison')
+  })
 
   it('reports the API cause when the head scan cannot be read', async () => {
     fetchScanData.mockResolvedValueOnce({

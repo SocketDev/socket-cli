@@ -18,6 +18,7 @@
 
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -410,6 +411,33 @@ describe('coana facts-file utils', () => {
     })
   })
   describe('snapshotSocketFacts', () => {
+    it('keeps uncopiable inputs and restores other captured files independently', async () => {
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-facts-recovery-'))
+      try {
+        const bad = path.join(cwd, 'bad', '.socket.facts.json')
+        mkdirSync(bad, { recursive: true })
+        const good = path.join(cwd, '.socket.facts.json')
+        writeFileSync(good, 'original')
+        const out = path.join(cwd, 'out.json')
+        writeFileSync(out, 'output')
+        const snapshot = await snapshotSocketFacts([bad, good], {
+          cwd,
+          outputPath: out,
+          tmpDir: cwd,
+        })
+        // A directory replaced the output while the analyzer was running.
+        rmSync(out)
+        mkdirSync(out)
+        writeFileSync(good, 'changed')
+        await snapshot.restore()
+        expect(readFileSync(good, 'utf8')).toBe('original')
+        expect(existsSync(bad)).toBe(true)
+        expect(existsSync(out)).toBe(true)
+      } finally {
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    })
+
     it('restores a facts file the analysis overwrote in place', async () => {
       const wrapDir = mkdtempSync(path.join(tmpdir(), 'socket-coana-snap-'))
       const factsPath = path.join(wrapDir, '.socket.facts.json')

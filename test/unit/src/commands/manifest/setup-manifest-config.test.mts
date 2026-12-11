@@ -407,30 +407,63 @@ describe('setup wizards', () => {
   )
 
   it.for([
-    ['dotnet', setupDotnet, 1],
-    ['gradle', setupGradle, 3],
-    ['maven', setupMaven, 3],
-    ['sbt', setupSbt, 3],
+    [setupDotnet, '(--dotnet-opts)'],
+    [setupGradle, '(--gradle-opts)'],
+    [setupMaven, '(--maven-opts)'],
+    [setupSbt, '(--sbt-opts)'],
+    [setupGradle, 'What JDK'],
+    [setupMaven, 'What JDK'],
+    [setupSbt, 'What JDK'],
   ] as const)(
-    '%s returns canceled when its options prompt is canceled',
-    async ({ 1: setup, 2: promptsBeforeOptions }) => {
-      for (let index = 0; index < promptsBeforeOptions; index += 1) {
-        vi.mocked(input).mockResolvedValueOnce('')
-      }
-      // The selected options prompt can be either an input or select. Cancel
-      // both contracts; the first one reached is the one the wizard consumes.
-      vi.mocked(input).mockResolvedValueOnce(undefined)
-      vi.mocked(select).mockResolvedValueOnce(undefined)
-
-      expect(await setup({})).toEqual({
+    '%s stops when the %s prompt is canceled',
+    async ({ 0: setup, 1: question }) => {
+      const { messages } = answerPrompts({ [question]: undefined })
+      await expect(setup({})).resolves.toEqual({
         ok: true,
         data: { canceled: true },
       })
+      expect(messages.at(-1)).toMatch(question)
     },
   )
 })
 
 describe('setupGradle/setupMaven/setupSbt', () => {
+  it.each([
+    ['yes', '', { stdout: true }],
+    ['', '-', { stdout: true }],
+    ['', '', {}],
+  ] as const)(
+    'stores sbt pom output for stdout %j and outfile %j',
+    async (stdout, outfile, expected) => {
+      answerPrompts({
+        '(--facts / --pom)': 'no',
+        '(--stdout)': stdout,
+        '(--out)': outfile,
+      })
+      const config = {}
+      await expect(setupSbt(config)).resolves.toEqual({
+        ok: true,
+        data: { canceled: false },
+      })
+      expect(config).toEqual({ facts: false, ...expected })
+    },
+  )
+
+  it.each(['(--stdout)', '(--out)'])(
+    'cancels sbt pom setup at %s',
+    async question => {
+      answerPrompts({
+        '(--facts / --pom)': 'no',
+        '(--stdout)': 'no',
+        [question]: undefined,
+      })
+      await expect(setupSbt({})).resolves.toEqual({
+        ok: true,
+        data: { canceled: true },
+      })
+    },
+  )
+
   it('still shows and accepts a prior explicit bin value unchanged', async () => {
     const config: Record<string, unknown> = {
       bin: './custom-gradlew',

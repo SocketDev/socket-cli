@@ -243,9 +243,9 @@ describe('CI scheduling', () => {
     expect(ci.concurrency.group).toContain('github.run_id')
   })
 
-  it('runs E2E and regular tests in one fail-fast PR matrix', () => {
+  it('runs unit and integration tests on every platform and adds Linux E2E tests on PRs', () => {
     const { matrix } = ci.jobs.test.strategy
-    expect(matrix.suite).toContain(`'["regular", "e2e"]'`)
+    expect(matrix.suite).toContain(`'["fast", "mid", "e2e"]'`)
     expect(matrix.suite).toContain("github.event_name == 'pull_request'")
     expect(matrix.exclude).toEqual([
       { suite: 'e2e', lane: 'windows-bash' },
@@ -259,8 +259,14 @@ describe('CI scheduling', () => {
     )
     expect(ci.jobs.test.steps).toContainEqual(
       expect.objectContaining({
-        if: "matrix.suite == 'regular' && matrix.shell == 'bash'",
-        run: 'pnpm run test:ci',
+        if: "matrix.suite == 'fast'",
+        run: 'pnpm run test:unit:ci',
+      }),
+    )
+    expect(ci.jobs.test.steps).toContainEqual(
+      expect.objectContaining({
+        if: "matrix.suite == 'mid'",
+        run: 'pnpm run test:integration:ci',
       }),
     )
     expect(e2e.on).toEqual({ workflow_dispatch: null })
@@ -283,10 +289,10 @@ describe('CI scheduling', () => {
     expect(ci.permissions.actions).toBeUndefined()
     expect(ci.jobs.typecheck.needs).toBeUndefined()
     expect(ci.jobs.test.needs).toEqual(['lint', 'typecheck'])
-    expect(ci.jobs['bazel-windows'].needs).toBe('test')
-    for (const name of ['native-cli-pr', 'native-cli-writer']) {
-      expect(ci.jobs[name].needs).toBe('test')
+    for (const name of ['bazel-windows', 'native-cli-pr']) {
+      expect(ci.jobs[name].needs).toEqual(['lint', 'typecheck'])
     }
+    expect(ci.jobs['native-cli-writer'].needs).toBe('test')
     for (const name of [
       'lint',
       'typecheck',

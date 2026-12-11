@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { constants as osConstants, tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,6 +57,54 @@ describe('socket manifest cdxgen output', () => {
     )
     expect(runCdxgen).not.toHaveBeenCalled()
   })
+
+  it('accepts a project directory for dry runs without starting cdxgen', async () => {
+    vi.mocked(runCdxgen).mockClear()
+    await cmdManifestCdxgen.run(['--dry-run', dir], import.meta, {
+      parentName: 'socket manifest',
+    })
+    expect(runCdxgen).not.toHaveBeenCalled()
+    expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('DryRun'))
+  })
+
+  it('preserves the signal exit code when the standalone scanner stops', async () => {
+    vi.mocked(isSea).mockReturnValue(true)
+    vi.mocked(runCdxgen).mockResolvedValue({
+      spawnPromise: Object.assign(
+        Promise.resolve({ signal: 'SIGTERM', code: null }),
+        { process: new EventEmitter() },
+      ),
+    } as Awaited<ReturnType<typeof runCdxgen>>)
+    await cmdManifestCdxgen.run([dir], import.meta, {
+      parentName: 'socket manifest',
+    })
+    expect(process.exitCode).toBe(128 + osConstants.signals.SIGTERM)
+    expect(logger.log).not.toHaveBeenCalledWith(
+      expect.stringContaining('created!'),
+    )
+  })
+
+  it.each(['missing', 'invalid', 'stdout'])(
+    'does not warn about empty components for %s output',
+    async state => {
+      const output = state === 'stdout' ? '-' : path.join(dir, 'bom.json')
+      if (state === 'invalid') {
+        await writeFile(output, '{')
+      }
+      vi.mocked(isSea).mockReturnValue(true)
+      vi.mocked(runCdxgen).mockResolvedValue({
+        spawnPromise: Object.assign(
+          Promise.resolve({ signal: null, code: 0 }),
+          { process: new EventEmitter() },
+        ),
+      } as Awaited<ReturnType<typeof runCdxgen>>)
+      await cmdManifestCdxgen.run([`--output=${output}`], import.meta, {
+        parentName: 'socket manifest',
+      })
+      expect(process.exitCode).toBe(0)
+      expect(logger.warn).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     { standalone: false, components: [], warns: true },

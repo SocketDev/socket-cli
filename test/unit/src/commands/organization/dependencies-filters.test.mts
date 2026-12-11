@@ -11,6 +11,16 @@ describe('parsePurlsOption', () => {
     expect(parsePurlsOption([], [])).toEqual({ ok: true, purls: undefined })
   })
 
+  it('accepts valid filters supplied with an equals sign and rejects mixed input types', () => {
+    expect(parsePurlsOption(['--purls=npm/widget'], ['npm/widget'])).toEqual({
+      ok: true,
+      purls: ['pkg:npm/widget'],
+    })
+    expect(parsePurlsOption(['--purls'], ['npm/widget', false])).toMatchObject({
+      ok: false,
+    })
+  })
+
   it('rejects a bare multi-value flag', () => {
     expect(parsePurlsOption(['--purls'], undefined)).toMatchObject({
       ok: false,
@@ -108,6 +118,10 @@ describe('parseDependenciesPurls', () => {
 })
 
 describe('matchesConfirmedPurls', () => {
+  it('rejects a response that omits the filters', () => {
+    expect(matchesConfirmedPurls(['pkg:npm/widget'], null)).toBe(false)
+  })
+
   it('requires exact server confirmation with no invalid filters', () => {
     expect(
       matchesConfirmedPurls(['pkg:npm/minimist'], {

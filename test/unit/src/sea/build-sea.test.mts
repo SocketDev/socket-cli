@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
+import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   digestTree,
@@ -21,8 +22,10 @@ import {
   stageNodeRuntime,
   stageSocketPatch,
 } from '../../../../src/sea/build-sea.mts'
-import { validateNativeBinary } from '../../../../src/sea/stage/native-binary.mts'
 import { NODE_VERSION } from '../../../../src/sea/node-version.mts'
+import { detectLinuxLibc } from '../../../../src/sea/paths/native-tools.mts'
+import { validateNativeBinary } from '../../../../src/sea/stage/native-binary.mts'
+import { digestVfs } from '../../../../src/sea/vfs-digest.mts'
 
 function tarEntry(name: string, bytes: Buffer): Buffer {
   const header = Buffer.alloc(512)
@@ -162,6 +165,155 @@ async function writeRollupPayload(
   }
 }
 
+async function createBuildFixture() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-success-'))
+  onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
+  const output = path.join(root, 'out')
+  const seaDirectory = path.join(root, 'sea')
+  const runtimeDirectory = path.join(root, 'private-runtime')
+  await fs.mkdir(runtimeDirectory)
+  const nodeRuntime = path.join(runtimeDirectory, 'node')
+  const nodeLicense = path.join(runtimeDirectory, 'node-LICENSE')
+  const socketPatchPackage = path.join(
+    root,
+    'node_modules/@socketsecurity/socket-patch',
+  )
+  await fs.mkdir(seaDirectory)
+  await fs.mkdir(socketPatchPackage, { recursive: true })
+  await fs.writeFile(
+    path.join(root, 'package.json'),
+    JSON.stringify({
+      dependencies: { '@socketsecurity/socket-patch': '1.2.3' },
+      devDependencies: { '@cyclonedx/cdxgen': '12.9.2', synp: '1.9.14' },
+    }),
+  )
+  await fs.writeFile(
+    path.join(socketPatchPackage, 'package.json'),
+    JSON.stringify({
+      name: '@socketsecurity/socket-patch',
+      version: '1.2.3',
+      license: 'MIT',
+    }),
+  )
+  await fs.writeFile(
+    path.join(root, 'pnpm-lock.yaml'),
+    "  '@cyclonedx/cdxgen@12.9.2':\n    resolution: {integrity: sha512-EWpr4kyQHkh1S71cZvViO0vDo9h5unKilopK5gWIlTYpSmem1Ez+zC8QNzSVlteiES9o8QHcsb+Q4Bu4njA5pA==}\n  synp@1.9.14:\n    resolution: {integrity: sha512-0e4u7KtrCrMqvuXvDN4nnHSEQbPlONtJuoolRWzut0PfuT2mEOvIFnYFHEpn5YPIOv7S5Ubher0b04jmYRQOzQ==}\n",
+  )
+  await Promise.all(
+    ['requirements.json', 'translations.json', 'LICENSE'].map(filename =>
+      fs.writeFile(path.join(root, filename), filename),
+    ),
+  )
+  await fs.writeFile(nodeRuntime, 'node executable')
+  await fs.writeFile(nodeLicense, 'node license')
+
+  const cdxgenApi = {
+    packageName: '@cyclonedx/cdxgen',
+    version: '12.9.2',
+    declaredLockIntegrity: 'sha512-locked',
+    license: 'Apache-2.0',
+    digest: 'cdx-digest',
+    sourceInventorySha256: 'source-digest',
+    sourceModuleCount: 1,
+    noticePackageCount: 0,
+    licenseTextCount: 0,
+    noticeTextCount: 0,
+    obligationCount: 0,
+    noticeDocuments: [],
+  }
+  const synpPayload = {
+    packageName: 'synp',
+    version: '1.9.14',
+    license: 'MIT',
+    integrity: 'synp-digest',
+    noticeInventorySha256: 'notice-digest',
+    noticeDocuments: [],
+    noticePackageCount: 0,
+    obligationCount: 0,
+    fileCount: 1,
+  }
+  const uvPayload = {
+    packageName: 'uv',
+    version: '0.8.0',
+    target: 'darwin-arm64' as const,
+    sourceUrl: 'https://example.test/uv.tar.gz',
+    declaredArchiveSha256: 'a'.repeat(64),
+    binaryPath: 'tools/uv/uv',
+    binarySha256: 'uv-digest',
+    binarySize: 10,
+    license: 'Apache-2.0',
+    licenseFiles: [],
+    noticeInventoryPath: 'tools/uv/THIRD-PARTY-NOTICES.json',
+    noticeInventorySha256: 'uv-notice',
+    noticeDocuments: [],
+    noticeObligations: [],
+    archive: 'uv.tar.gz',
+  }
+  const nodePayload = {
+    file: 'tools/node/node',
+    sha256: 'node-digest',
+    size: 14,
+  }
+  const commands: string[] = []
+  const options = {
+    argv: ['--platform=darwin', '--arch=arm64', `--output-dir=${output}`],
+    hostPlatform: 'darwin',
+    hostArch: 'arm64',
+    repositoryRoot: root,
+    seaDirectory,
+    readmeUpdateAlreadyDone: true,
+    pinnedNode: async () => ({
+      executable: nodeRuntime,
+      licenseFile: nodeLicense,
+      temporaryDirectory: runtimeDirectory,
+    }),
+    stageSocketPatch: async () => ({
+      packageName: '@socketsecurity/socket-patch-darwin-arm64',
+      integrity: 'sha512-patch',
+      digest: 'patch-digest',
+      license: 'MIT',
+    }),
+    stageCdxgenApi: async () => cdxgenApi,
+    stageSynp: async () => synpPayload,
+    stageNodeRuntime: async () => nodePayload,
+    stageUv: async () => uvPayload,
+    run: async (command, args, env) => {
+      commands.push(`${command} ${args.join(' ')}`)
+      if (env?.SOCKET_SEA_BUILD === 'true') {
+        await fs.mkdir(path.dirname(env.SOCKET_SEA_DIST_DIR!), {
+          recursive: true,
+        })
+        await fs.writeFile(path.join(env.SOCKET_SEA_DIST_DIR!, 'cli.js'), 'cli')
+      }
+      const archiveArgument = args.find(argument =>
+        argument.endsWith('socket-vfs.zip'),
+      )
+      if (archiveArgument) {
+        await fs.writeFile(archiveArgument, 'vfs archive')
+      }
+      if (args[0] === '--build-sea') {
+        const config = JSON.parse(await fs.readFile(args[1]!, 'utf8')) as {
+          output: string
+        }
+        await fs.writeFile(config.output, 'built SEA')
+      }
+    },
+    archiveOutput: 'darwin',
+    smokeTest: async () => {},
+    digestVfs: () => 'vfs-digest',
+    publish: async ({
+      outputBinary,
+      outputManifest,
+      stagedBinary,
+      stagedManifest,
+    }) => {
+      await fs.copyFile(stagedBinary, outputBinary)
+      await fs.copyFile(stagedManifest, outputManifest)
+    },
+  } satisfies NonNullable<Parameters<typeof main>[0]>
+  return { options, output, runtimeDirectory, commands }
+}
+
 describe('SEA build arguments and pinned artifact metadata', () => {
   it('selects a platform target and resolves output paths from CLI arguments', () => {
     expect(
@@ -230,6 +382,60 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     )
   })
 
+  it.each(['@cyclonedx/cdxgen', 'synp'])(
+    'rejects a floating %s build dependency and releases the output lock',
+    async dependency => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-package-pin-'))
+      const output = path.join(root, 'out')
+      try {
+        const packageRoot = path.join(
+          root,
+          'node_modules/@socketsecurity/socket-patch',
+        )
+        await fs.mkdir(packageRoot, { recursive: true })
+        await fs.writeFile(
+          path.join(packageRoot, 'package.json'),
+          JSON.stringify({
+            name: '@socketsecurity/socket-patch',
+            version: '1.0.0',
+            license: 'MIT',
+          }),
+        )
+        await fs.writeFile(
+          path.join(root, 'package.json'),
+          JSON.stringify({
+            dependencies: { '@socketsecurity/socket-patch': '1.0.0' },
+            devDependencies: {
+              '@cyclonedx/cdxgen': '1.0.0',
+              synp: '1.0.0',
+              [dependency]: '^1.0.0',
+            },
+          }),
+        )
+        await expect(
+          main({
+            argv: [
+              '--platform=darwin',
+              '--arch=arm64',
+              `--output-dir=${output}`,
+            ],
+            hostPlatform: 'darwin',
+            hostArch: 'arm64',
+            repositoryRoot: root,
+            readmeUpdateAlreadyDone: true,
+            pinnedNode: async () => ({
+              executable: process.execPath,
+              licenseFile: path.join(root, 'LICENSE'),
+            }),
+          }),
+        ).rejects.toThrow(`${dependency} must have an exact version`)
+        expect(await fs.readdir(output)).toEqual([])
+      } finally {
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    },
+  )
+
   it('rejects an invalid socket-patch package pin before acquiring the output lock', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-preflight-'))
     try {
@@ -261,147 +467,9 @@ describe('SEA build arguments and pinned artifact metadata', () => {
   })
 
   it('builds and publishes an artifact pair from the verified staged payloads', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-success-'))
-    const output = path.join(root, 'out')
-    const seaDirectory = path.join(root, 'sea')
-    const nodeRuntime = path.join(root, 'node')
-    const nodeLicense = path.join(root, 'node-LICENSE')
-    const socketPatchPackage = path.join(
-      root,
-      'node_modules/@socketsecurity/socket-patch',
-    )
-    await fs.mkdir(seaDirectory)
-    await fs.mkdir(socketPatchPackage, { recursive: true })
-    await fs.writeFile(
-      path.join(root, 'package.json'),
-      JSON.stringify({
-        dependencies: { '@socketsecurity/socket-patch': '1.2.3' },
-        devDependencies: { '@cyclonedx/cdxgen': '12.9.2', synp: '1.9.14' },
-      }),
-    )
-    await fs.writeFile(
-      path.join(socketPatchPackage, 'package.json'),
-      JSON.stringify({
-        name: '@socketsecurity/socket-patch',
-        version: '1.2.3',
-        license: 'MIT',
-      }),
-    )
-    await fs.writeFile(
-      path.join(root, 'pnpm-lock.yaml'),
-      "  '@cyclonedx/cdxgen@12.9.2':\n    resolution: {integrity: sha512-EWpr4kyQHkh1S71cZvViO0vDo9h5unKilopK5gWIlTYpSmem1Ez+zC8QNzSVlteiES9o8QHcsb+Q4Bu4njA5pA==}\n  synp@1.9.14:\n    resolution: {integrity: sha512-0e4u7KtrCrMqvuXvDN4nnHSEQbPlONtJuoolRWzut0PfuT2mEOvIFnYFHEpn5YPIOv7S5Ubher0b04jmYRQOzQ==}\n",
-    )
-    await Promise.all(
-      ['requirements.json', 'translations.json', 'LICENSE'].map(filename =>
-        fs.writeFile(path.join(root, filename), filename),
-      ),
-    )
-    await fs.writeFile(nodeRuntime, 'node executable')
-    await fs.writeFile(nodeLicense, 'node license')
-
-    const cdxgenApi = {
-      packageName: '@cyclonedx/cdxgen',
-      version: '12.9.2',
-      declaredLockIntegrity: 'sha512-locked',
-      license: 'Apache-2.0',
-      digest: 'cdx-digest',
-      sourceInventorySha256: 'source-digest',
-      sourceModuleCount: 1,
-      noticePackageCount: 0,
-      licenseTextCount: 0,
-      noticeTextCount: 0,
-      obligationCount: 0,
-      noticeDocuments: [],
-    }
-    const synpPayload = {
-      packageName: 'synp',
-      version: '1.9.14',
-      license: 'MIT',
-      integrity: 'synp-digest',
-      noticeInventorySha256: 'notice-digest',
-      noticeDocuments: [],
-      noticePackageCount: 0,
-      obligationCount: 0,
-      fileCount: 1,
-    }
-    const uvPayload = {
-      packageName: 'uv',
-      version: '0.8.0',
-      target: 'darwin-arm64' as const,
-      sourceUrl: 'https://example.test/uv.tar.gz',
-      declaredArchiveSha256: 'a'.repeat(64),
-      binaryPath: 'tools/uv/uv',
-      binarySha256: 'uv-digest',
-      binarySize: 10,
-      license: 'Apache-2.0',
-      licenseFiles: [],
-      noticeInventoryPath: 'tools/uv/THIRD-PARTY-NOTICES.json',
-      noticeInventorySha256: 'uv-notice',
-      noticeDocuments: [],
-      noticeObligations: [],
-      archive: 'uv.tar.gz',
-    }
-    const nodePayload = {
-      file: 'tools/node/node',
-      sha256: 'node-digest',
-      size: 14,
-    }
-    const commands: string[] = []
-    await main({
-      argv: ['--platform=darwin', '--arch=arm64', `--output-dir=${output}`],
-      hostPlatform: 'darwin',
-      hostArch: 'arm64',
-      repositoryRoot: root,
-      seaDirectory,
-      readmeUpdateAlreadyDone: true,
-      lockAlreadyAcquired: true,
-      pinnedNode: async () => ({
-        executable: nodeRuntime,
-        licenseFile: nodeLicense,
-      }),
-      stageSocketPatch: async () => undefined,
-      stageCdxgenApi: async () => cdxgenApi,
-      stageSynp: async () => synpPayload,
-      stageNodeRuntime: async () => nodePayload,
-      stageUv: async () => uvPayload,
-      run: async (command, args, env) => {
-        commands.push(`${command} ${args.join(' ')}`)
-        if (env?.SOCKET_SEA_BUILD === 'true') {
-          await fs.mkdir(path.dirname(env.SOCKET_SEA_DIST_DIR!), {
-            recursive: true,
-          })
-          await fs.writeFile(
-            path.join(env.SOCKET_SEA_DIST_DIR!, 'cli.js'),
-            'cli',
-          )
-        }
-        const archiveArgument = args.find(argument =>
-          argument.endsWith('socket-vfs.zip'),
-        )
-        if (archiveArgument) {
-          await fs.writeFile(archiveArgument, 'vfs archive')
-        }
-        if (args[0] === '--build-sea') {
-          const config = JSON.parse(await fs.readFile(args[1]!, 'utf8')) as {
-            output: string
-          }
-          await fs.writeFile(config.output, 'built SEA')
-        }
-      },
-      archiveOutput: 'darwin',
-      smokeTest: async () => {},
-      digestVfs: () => 'vfs-digest',
-      publish: async ({
-        outputBinary,
-        outputManifest,
-        stagedBinary,
-        stagedManifest,
-      }) => {
-        await fs.copyFile(stagedBinary, outputBinary)
-        await fs.copyFile(stagedManifest, outputManifest)
-      },
-    })
-
+    const { commands, options, output, runtimeDirectory } =
+      await createBuildFixture()
+    await main(options)
     expect(commands.some(command => command.startsWith('zip '))).toBe(true)
     expect(commands.some(command => command.startsWith('codesign '))).toBe(true)
     await expect(
@@ -413,8 +481,68 @@ describe('SEA build arguments and pinned artifact metadata', () => {
         'utf8',
       ),
     ) as { payloads: Array<{ id: string }> }
+    expect(manifest.payloads).toContainEqual(
+      expect.objectContaining({
+        id: 'socket-patch',
+        sha256: 'patch-digest',
+        license: 'MIT',
+      }),
+    )
     expect(manifest.payloads.map(payload => payload.id)).toContain('uv')
+    await expect(fs.stat(runtimeDirectory)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(
+      fs.stat(path.join(output, '.socket-sea.lock')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
   })
+
+  it('requires the license file from the staged Node runtime', async () => {
+    const { options, output, runtimeDirectory } = await createBuildFixture()
+    await fs.unlink(path.join(runtimeDirectory, 'node-LICENSE'))
+    await expect(main(options)).rejects.toThrow(
+      'Required SEA VFS runtime file is missing',
+    )
+    expect(await fs.readdir(output)).toEqual([])
+  })
+
+  it('rejects a staged Synp version with no lockfile integrity', async () => {
+    const { options, output } = await createBuildFixture()
+    const staged = await options.stageSynp()
+    await expect(
+      main({
+        ...options,
+        stageSynp: async () => ({ ...staged, version: '0.0.0-missing' }),
+      }),
+    ).rejects.toThrow('pnpm-lock.yaml has no integrity for synp@0.0.0-missing')
+    expect(await fs.readdir(output)).toEqual([])
+  })
+
+  it.each([
+    ['cli', 'Required SEA payload is missing or malformed: dist/cli.js'],
+    ['zip', 'SEA VFS archive was not created or is empty'],
+  ])(
+    'rejects an incomplete %s build before publication',
+    async (outputKind, message) => {
+      const { options, output } = await createBuildFixture()
+      await expect(
+        main({
+          ...options,
+          run: async (command, args, env) => {
+            if (
+              outputKind === 'cli'
+                ? env?.SOCKET_SEA_BUILD === 'true'
+                : command === 'zip'
+            ) {
+              return
+            }
+            await options.run(command, args, env)
+          },
+        }),
+      ).rejects.toThrow(message)
+      expect(await fs.readdir(output)).toEqual([])
+    },
+  )
 
   it('reports malformed installed metadata before locking or staging artifacts', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-metadata-'))
@@ -765,6 +893,27 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     ).toBeUndefined()
   })
 
+  it.each([
+    [{ glibcVersionRuntime: '2.39' }, 'gnu'],
+    [{}, 'musl'],
+  ] as const)(
+    'selects the Socket Patch Linux package from the runtime report',
+    (header, suffix) => {
+      const report = vi
+        .spyOn(process.report, 'getReport')
+        .mockReturnValue({ header })
+      try {
+        expect(
+          getSocketPatchPackageName('linux', 'arm64', {
+            libc: detectLinuxLibc(),
+          }),
+        ).toBe(`@socketsecurity/socket-patch-linux-arm64-${suffix}`)
+      } finally {
+        report.mockRestore()
+      }
+    },
+  )
+
   it('selects platform package names and distinguishes Linux libc variants', () => {
     expect(getSocketPatchPackageName('linux', 'x64')).toBe(
       '@socketsecurity/socket-patch-linux-x64-gnu',
@@ -971,6 +1120,30 @@ describe('SEA payload tree metadata', () => {
     }
   })
 
+  it.skipIf(process.platform === 'win32')(
+    'rejects a Unix socket in the staged and runtime payload digests',
+    async () => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-socket-'))
+      const server = createServer()
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject).listen(path.join(root, 'ipc'), resolve)
+        })
+        await expect(digestTree(root)).rejects.toThrow(
+          'Unsupported non-file SEA payload entry',
+        )
+        expect(() => digestVfs(root, ['ipc'])).toThrow(
+          'Unexpected VFS entry ipc',
+        )
+      } finally {
+        if (server.listening) {
+          await new Promise<void>(resolve => server.close(() => resolve()))
+        }
+        await fs.rm(root, { force: true, recursive: true })
+      }
+    },
+  )
+
   it('rejects an empty payload directory', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-empty-tree-'))
     try {
@@ -1053,6 +1226,47 @@ describe('SEA payload tree metadata', () => {
 })
 
 describe('Node runtime payload staging', () => {
+  it('rejects malformed Node runtime targets before downloading checksums', async () => {
+    await expect(
+      pinnedNode('linux', {
+        download: async () => {
+          throw new Error('unexpected download')
+        },
+      }),
+    ).rejects.toThrow('Invalid Node runtime target')
+  })
+
+  it('rejects a verified runtime with no license and cleans its private extraction', async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'sea-node-no-license-'),
+    )
+    const archive = Buffer.from('verified fixture')
+    const hash = createHash('sha256').update(archive).digest('hex')
+    try {
+      await expect(
+        pinnedNode('win-x64', {
+          cacheRoot: root,
+          cachedDownload: fetchCachedBytes,
+          download: async url =>
+            url.endsWith('SHASUMS256.txt')
+              ? Buffer.from(`${hash}  node-v${NODE_VERSION}-win-x64.zip\n`)
+              : archive,
+          extract: async ({ owned }) => {
+            await fs.writeFile(
+              path.join(owned, 'node.exe'),
+              'fixture executable',
+            )
+          },
+        }),
+      ).rejects.toThrow('did not contain its root LICENSE')
+      expect(
+        await fs.readdir(path.join(root, NODE_VERSION, 'win-x64')),
+      ).toEqual([])
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('copies the selected Node executable and records its digest and size', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-node-stage-'))
     try {
@@ -1315,6 +1529,40 @@ describe('Node runtime payload staging', () => {
     }
   })
 
+  it('cleans the private extraction when promoting it to cache fails', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-promote-error-'))
+    const archive = Buffer.from('verified archive')
+    const digest = createHash('sha256').update(archive).digest('hex')
+    const error = Object.assign(new Error('read only cache'), { code: 'EROFS' })
+    try {
+      await expect(
+        pinnedNode('win-x64', {
+          cacheRoot: root,
+          cachedDownload: fetchCachedBytes,
+          download: async url =>
+            url.endsWith('SHASUMS256.txt')
+              ? Buffer.from(`${digest}  node-v${NODE_VERSION}-win-x64.zip\n`)
+              : archive,
+          extract: async ({ owned }) => {
+            await Promise.all(
+              ['node.exe', 'LICENSE'].map(name =>
+                fs.writeFile(path.join(owned, name), name),
+              ),
+            )
+          },
+          rename: async () => {
+            throw error
+          },
+        }),
+      ).rejects.toBe(error)
+      expect(
+        await fs.readdir(path.join(root, NODE_VERSION, 'win-x64')),
+      ).toEqual([])
+    } finally {
+      await fs.rm(root, { force: true, recursive: true })
+    }
+  })
+
   it('uses the matching cache when another build wins the promotion race', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-node-race-hit-'))
     const archiveBytes = Buffer.from('verified pinned Node archive')
@@ -1400,6 +1648,37 @@ describe('Node runtime payload staging', () => {
 })
 
 describe('cdxgen API payload staging', () => {
+  it.each([
+    ['package.json', 'is not installed'],
+    ['LICENSE', 'license file is missing'],
+    ['data', 'data directory is missing'],
+  ])(
+    'rejects an incomplete cdxgen installation missing %s',
+    async (missing, message) => {
+      const fixture = await createCdxgenFixture()
+      try {
+        await fs.rm(path.join(fixture.packageRoot, missing), {
+          recursive: true,
+        })
+        await expect(
+          stageCdxgenApi(fixture.stageRoot, '11.0.0', {
+            ...fixture,
+            runRollup: ({ payloadRoot }) =>
+              writeRollupPayload(payloadRoot, {
+                notices: JSON.stringify({ packages: [], obligations: [] }),
+                sources: JSON.stringify({
+                  verification: 'unverified',
+                  modules: [],
+                }),
+              }),
+          }),
+        ).rejects.toThrow(message)
+      } finally {
+        await fs.rm(fixture.root, { recursive: true, force: true })
+      }
+    },
+  )
+
   it('stages runtime data without READMEs and records provenance metadata', async () => {
     const fixture = await createCdxgenFixture()
     const result = await stageCdxgenApi(fixture.stageRoot, '11.0.0', {
@@ -1461,6 +1740,24 @@ describe('cdxgen API payload staging', () => {
     await fs.rm(fixture.root, { recursive: true, force: true })
   })
 
+  it('requires package metadata to declare the cdxgen license', async () => {
+    const fixture = await createCdxgenFixture()
+    try {
+      await fs.writeFile(
+        path.join(fixture.packageRoot, 'package.json'),
+        JSON.stringify({
+          name: '@cyclonedx/cdxgen',
+          version: '11.0.0',
+        }),
+      )
+      await expect(
+        stageCdxgenApi(fixture.stageRoot, '11.0.0', fixture),
+      ).rejects.toThrow('does not declare a license')
+    } finally {
+      await fs.rm(fixture.root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects an installed package whose metadata does not match the pin', async () => {
     const fixture = await createCdxgenFixture()
     await fs.writeFile(
@@ -1518,9 +1815,19 @@ describe('cdxgen API payload staging', () => {
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
           ...fixture,
           runRollup: ({ payloadRoot }) =>
+            writeRollupPayload(payloadRoot, {
+              notices: JSON.stringify({ packages: [] }),
+            }),
+        }),
+      ).rejects.toThrow('invalid structure')
+
+      await expect(
+        stageCdxgenApi(fixture.stageRoot, '11.0.0', {
+          ...fixture,
+          runRollup: ({ payloadRoot }) =>
             writeRollupPayload(payloadRoot, { notices: '{' }),
         }),
-      ).rejects.toThrow()
+      ).rejects.toThrow(SyntaxError)
 
       await expect(
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
@@ -1552,6 +1859,43 @@ describe('cdxgen API payload staging', () => {
 })
 
 describe('socket-patch payload staging', () => {
+  it.each([
+    ['sha512-bad', 'invalid sha512 lockfile integrity'],
+    [
+      sha512Sri(Buffer.from('expected')),
+      'failed pnpm lockfile integrity verification',
+    ],
+  ])(
+    'refuses to stage socket-patch from an invalid lock pin or changed archive',
+    async (integrity, error) => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'sea-patch-integrity-'),
+      )
+      try {
+        await fs.writeFile(
+          path.join(root, 'pnpm-lock.yaml'),
+          `packages:\n  '@socketsecurity/socket-patch-darwin-arm64@1.2.3':\n    resolution: {integrity: ${integrity}}\n`,
+        )
+        await expect(
+          stageSocketPatch(
+            ['darwin', 'arm64', 'darwin-arm64'],
+            root,
+            '1.2.3',
+            'MIT',
+            {
+              repositoryRoot: root,
+              cachedDownload: fetchCachedBytes,
+              download: async () => Buffer.from('changed'),
+            },
+          ),
+        ).rejects.toThrow(error)
+        expect(await fs.readdir(root)).toEqual(['pnpm-lock.yaml'])
+      } finally {
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    },
+  )
+
   it('verifies the locked package and stages its matching Linux binary and license', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-socket-patch-'))
     const repositoryRoot = path.join(root, 'repo')

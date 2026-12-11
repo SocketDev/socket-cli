@@ -171,3 +171,64 @@ it('keeps the installed manifests and lockfile if a concurrent edit prevents rec
   expect(await fs.readFile(manifest.filename, 'utf8')).toBe(manifest.after)
   expect(await fs.readFile(lock.filename, 'utf8')).toBe('new lock')
 })
+
+it('refuses installation when the user changes the lockfile after planning', async () => {
+  const { lock, manifest } = await fixture()
+  await fs.writeFile(lock.filename, 'concurrent lockfile')
+  const install = vi.fn()
+  const result = await applyOptimizationFiles([manifest], { install, lock })
+  expect(result).toMatchObject({
+    ok: false,
+    cause: expect.stringContaining(lock.filename),
+  })
+  expect(install).not.toHaveBeenCalled()
+  expect(await fs.readFile(manifest.filename, 'utf8')).toBe(manifest.before)
+  expect(await fs.readFile(lock.filename, 'utf8')).toBe('concurrent lockfile')
+})
+
+it('saves the original lockfile for recovery if installation deletes it', async () => {
+  const { lock } = await fixture()
+  const result = await applyOptimizationFiles([], {
+    lock,
+    install: async () => {
+      await fs.unlink(lock.filename)
+      return { ok: false, message: 'installer failed' }
+    },
+  })
+  if (result.ok) {
+    throw new Error('Expected installer failure')
+  }
+  const backup = result.cause?.match(/pre-install copy is at (.+)\.$/u)?.[1]
+  expect(backup).toBeDefined()
+  onTestFinished(() =>
+    fs.rm(path.dirname(backup!), { force: true, recursive: true }),
+  )
+  expect(await fs.readFile(backup!)).toEqual(lock.before)
+  await expect(fs.stat(lock.filename)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('reports both the failed install and a lockfile recovery error', async () => {
+  const { lock, manifest } = await fixture()
+  const result = await applyOptimizationFiles([manifest], {
+    lock,
+    install: async () => {
+      const originalRead = fs.readFile.bind(fs)
+      const spy = vi
+        .spyOn(fs, 'readFile')
+        .mockImplementation((filename, ...args) =>
+          filename === lock.filename
+            ? Promise.reject(
+                Object.assign(new Error('access denied'), { code: 'EACCES' }),
+              )
+            : originalRead(filename, ...args),
+        )
+      onTestFinished(() => spy.mockRestore())
+      return { ok: false, message: 'resolver unavailable' }
+    },
+  })
+  expect(result).toMatchObject({
+    ok: false,
+    cause: expect.stringMatching(/resolver unavailable[\s\S]*access denied/u),
+  })
+  expect(await fs.readFile(manifest.filename, 'utf8')).toBe(manifest.before)
+})

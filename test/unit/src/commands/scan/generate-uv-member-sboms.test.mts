@@ -141,6 +141,19 @@ describe('uv member SBOM export', () => {
     }
   })
 
+  it('rejects a uv override that names a directory', async () => {
+    mockSea.mockReturnValue(true)
+    vi.stubEnv('SOCKET_CLI_UV_PATH', cwd)
+    try {
+      await expect(generateUvMemberSboms([apiDir])).rejects.toThrow(
+        'must point to an executable uv binary',
+      )
+      expect(mockSpawn).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('surfaces failure to remove an extracted uv payload', async () => {
     mockSea.mockReturnValue(true)
     mockCleanupBundledTool.mockRejectedValueOnce(new Error('cleanup failed'))

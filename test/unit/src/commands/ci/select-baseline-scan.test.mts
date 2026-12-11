@@ -4,8 +4,8 @@ import {
   findBaselineScan,
   selectBaselineScan,
 } from '../../../../../src/commands/ci/select-baseline-scan.mts'
-import { spawn } from '../../../../../src/utils/spawn.mts'
 import { fetchOrgFullScanList } from '../../../../../src/commands/scan/fetch-list-scans.mts'
+import { spawn } from '../../../../../src/utils/spawn.mts'
 
 vi.mock('../../../../../src/commands/scan/fetch-list-scans.mts', () => ({
   fetchOrgFullScanList: vi.fn(),
@@ -255,3 +255,50 @@ describe('selectBaselineScan', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 })
+
+it('stops a scan search when a full page keeps advertising another page', async () => {
+  const results = Array(100).fill({ ...scan, commit_hash: 'unrelated' })
+  vi.mocked(fetchOrgFullScanList).mockImplementation(async ({ page }) => ({
+    ok: true,
+    data: { results, nextPage: Number(page) + 1 },
+  }))
+  await expect(
+    selectBaselineScan({
+      orgSlug: 'test-org',
+      repo: 'test-repo',
+      branch: 'main',
+      commitHash: 'base-sha',
+    }),
+  ).resolves.toMatchObject({
+    ok: false,
+    cause: expect.stringContaining('exceeded 100 pages'),
+  })
+})
+
+it.each([
+  { resolved: '', history: '' },
+  { resolved: 'base-sha', history: 'unrelated-sha' },
+])(
+  'rejects inconsistent local history for $resolved',
+  async ({ history, resolved }) => {
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue({
+      ok: true,
+      data: { results: [] },
+    })
+    vi.mocked(spawn)
+      .mockReset()
+      .mockResolvedValueOnce({ stdout: resolved } as never)
+      .mockResolvedValueOnce({ stdout: history } as never)
+    await expect(
+      selectBaselineScan({
+        orgSlug: 'org',
+        repo: 'repo',
+        branch: 'main',
+        commitHash: 'base-sha',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'Cannot read PR base commit history',
+    })
+  },
+)

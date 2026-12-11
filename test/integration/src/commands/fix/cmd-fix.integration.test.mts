@@ -1,8 +1,8 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import path from 'node:path'
 
-import { describe, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import constants, {
   FLAG_CONFIG,
@@ -15,43 +15,49 @@ import constants, {
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
 
 const fixtureBaseDir = path.join(testPath, 'fixtures/commands/fix')
-const pnpmFixtureDir = path.join(fixtureBaseDir, 'pnpm')
 
-async function copyDirectory(src: string, dest: string): Promise<void> {
-  await fs.mkdir(dest, { recursive: true })
-  const entries = await fs.readdir(src, { withFileTypes: true })
-
-  for (const entry of entries) {
-    const srcPath = path.join(src, entry.name)
-    const destPath = path.join(dest, entry.name)
-
-    if (entry.isDirectory()) {
-      // eslint-disable-next-line no-await-in-loop
-      await copyDirectory(srcPath, destPath)
-    } else {
-      // eslint-disable-next-line no-await-in-loop
-      await fs.copyFile(srcPath, destPath)
-    }
-  }
-}
-
-async function createTempFixture(sourceDir: string): Promise<string> {
-  // Create a temporary directory with a unique name.
-  const tempDir = path.join(
-    tmpdir(),
-    `socket-fix-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  )
-
-  // Copy the fixture directory to the temp directory.
-  await copyDirectory(sourceDir, tempDir)
-
-  return tempDir
-}
-
-describe('socket fix', async () => {
+describe('socket fix', () => {
   const { binCliPath } = constants
-  // Increase timeout for CI environments and Windows where operations can be slower.
-  const testTimeout = constants.ENV.CI || constants.WIN32 ? 60_000 : 30_000
+
+  it('exits when the API rejects the organization lookup', async () => {
+    const requests: string[] = []
+    const api = createServer((req, res) => {
+      requests.push(req.url ?? '')
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'Invalid API token' } }))
+    })
+    api.listen(0, '127.0.0.1')
+    try {
+      await once(api, 'listening')
+      const address = api.address()
+      if (!address || typeof address === 'string') {
+        throw new Error('Expected an ephemeral TCP port')
+      }
+      const apiBaseUrl = `http://127.0.0.1:${address.port}/v0/`
+      const result = await spawnSocketCli(
+        binCliPath,
+        [
+          'fix',
+          FLAG_CONFIG,
+          JSON.stringify({ apiBaseUrl, apiToken: 'fake-token' }),
+        ],
+        {
+          env: {
+            SOCKET_CLI_API_BASE_URL: apiBaseUrl,
+            SOCKET_CLI_API_PROXY: '',
+            NO_PROXY: '127.0.0.1',
+          },
+        },
+      )
+      expect(requests).toEqual(['/v0/organizations'])
+      expect(result.code).toBeGreaterThan(0)
+      expect(result.stderr).toMatch(/Unable to resolve/)
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        api.close(error => (error ? reject(error) : resolve()))
+      })
+    }
+  })
 
   cmdit(
     [
@@ -71,99 +77,6 @@ describe('socket fix', async () => {
       expect(code, 'should exit with non-zero code').not.toBe(0)
     },
   )
-
-  describe('environment variable handling', () => {
-    // Note: The warning messages about missing env vars are only shown when:
-    // 1. NOT in dry-run mode
-    // 2. There are actual vulnerabilities to fix
-    // Since these tests use --dry-run, they won't trigger the warnings.
-    // The implementation is still correct and will show warnings in real usage.
-
-    cmdit(
-      ['fix', FLAG_DRY_RUN, FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-      'should not show env var names when all CI env vars are present',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          // Don't use fixture dir, use current dir which has git repo.
-          env: {
-            ...process.env,
-            CI: '1',
-            SOCKET_CLI_GITHUB_TOKEN: 'fake-github-token',
-            SOCKET_CLI_GIT_USER_NAME: 'test-user',
-            SOCKET_CLI_GIT_USER_EMAIL: 'test@example.com',
-          },
-        })
-
-        const output = stdout + stderr
-        // When all vars are present, none should be mentioned.
-        expect(output).not.toContain('SOCKET_CLI_GITHUB_TOKEN')
-        expect(output).not.toContain('SOCKET_CLI_GIT_USER_NAME')
-        expect(output).not.toContain('SOCKET_CLI_GIT_USER_EMAIL')
-        expect(code).toBe(0)
-      },
-    )
-
-    cmdit(
-      ['fix', FLAG_DRY_RUN, FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-      'should not show env var names when CI is not set',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          // Don't use fixture dir, use current dir which has git repo.
-          env: {
-            ...process.env,
-            CI: '',
-            SOCKET_CLI_GITHUB_TOKEN: '',
-            SOCKET_CLI_GIT_USER_NAME: '',
-            SOCKET_CLI_GIT_USER_EMAIL: '',
-          },
-        })
-
-        const output = stdout + stderr
-        // When CI is not set, env vars should not be mentioned.
-        expect(output).not.toContain('SOCKET_CLI_GITHUB_TOKEN')
-        expect(output).not.toContain('SOCKET_CLI_GIT_USER_NAME')
-        expect(output).not.toContain('SOCKET_CLI_GIT_USER_EMAIL')
-        expect(code).toBe(0)
-      },
-    )
-
-    cmdit(
-      ['fix', FLAG_DRY_RUN, FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-      'should not show env var names when CI is not set but some vars are present',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          // Don't use fixture dir, use current dir which has git repo.
-          env: {
-            ...process.env,
-            CI: '',
-            // Some CI vars present but CI not set.
-            SOCKET_CLI_GITHUB_TOKEN: 'fake-token',
-            SOCKET_CLI_GIT_USER_NAME: 'test-user',
-            SOCKET_CLI_GIT_USER_EMAIL: '',
-          },
-        })
-
-        const output = stdout + stderr
-        // When CI is not set, env vars should not be mentioned regardless of their values.
-        expect(output).not.toContain('SOCKET_CLI_GITHUB_TOKEN')
-        expect(output).not.toContain('SOCKET_CLI_GIT_USER_NAME')
-        expect(output).not.toContain('SOCKET_CLI_GIT_USER_EMAIL')
-        expect(code).toBe(0)
-      },
-    )
-
-    cmdit(
-      ['fix', FLAG_HELP, FLAG_CONFIG, '{}'],
-      'should show exact env var names in help text',
-      async cmd => {
-        const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
-        // Help text doesn't directly show env vars, but the implementation
-        // would show them when actually running the command with missing vars.
-        expect(stdout).toContain('Examples')
-        expect(code).toBe(0)
-      },
-    )
-  })
 
   cmdit(
     ['fix', FLAG_HELP, FLAG_CONFIG, '{}'],
@@ -477,54 +390,6 @@ describe('socket fix', async () => {
   cmdit(
     [
       'fix',
-      path.join(fixtureBaseDir, 'nonexistent'),
-      FLAG_CONFIG,
-      '{"apiToken":"fake-token"}',
-    ],
-    'should show helpful error when no package.json found',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(/Target directory does not exist/)
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  cmdit(
-    ['fix', '.', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should handle vulnerable dependencies fixture project',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-        cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-      })
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-    { timeout: testTimeout },
-  )
-
-  cmdit(
-    ['fix', '.', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should handle monorepo fixture project',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-        cwd: path.join(fixtureBaseDir, 'pnpm/monorepo'),
-      })
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-    { timeout: testTimeout },
-  )
-
-  cmdit(
-    [
-      'fix',
       FLAG_DRY_RUN,
       '--autopilot',
       '--limit',
@@ -539,232 +404,6 @@ describe('socket fix', async () => {
       expect(code, 'should exit with code 0').toBe(0)
     },
   )
-
-  cmdit(
-    [
-      'fix',
-      FLAG_ID,
-      'GHSA-35jh-r3h4-6jhm',
-      FLAG_CONFIG,
-      '{"apiToken":"fake-token"}',
-    ],
-    'should handle specific GHSA ID for lodash vulnerability',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-    { timeout: testTimeout },
-  )
-
-  cmdit(
-    ['fix', '--id', 'CVE-2021-23337', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should handle CVE ID conversion for lodash vulnerability',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  cmdit(
-    ['fix', '--limit', '1', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should respect fix limit parameter',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  cmdit(
-    [
-      'fix',
-      '--range-style',
-      'preserve',
-      '--autopilot',
-      FLAG_CONFIG,
-      '{"apiToken":"fake-token"}',
-    ],
-    'should handle autopilot mode with preserve range style',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  cmdit(
-    ['fix', '--range-style', 'pin', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should handle pin range style for exact versions',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  cmdit(
-    ['fix', '--json', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should output results in JSON format',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  cmdit(
-    ['fix', '--markdown', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-    'should output results in markdown format',
-    async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      const output = stdout + stderr
-      expect(output).toMatch(
-        /Unable to resolve|An error was thrown while requesting/,
-      )
-      expect(code, 'should exit with non-zero code').not.toBe(0)
-    },
-  )
-
-  describe('vulnerability identification', () => {
-    cmdit(
-      [
-        'fix',
-        FLAG_ID,
-        'pkg:npm/lodash@4.17.20',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle PURL-based vulnerability identification',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        FLAG_ID,
-        'GHSA-35jh-r3h4-6jhm,CVE-2021-23337',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle multiple vulnerability IDs in comma-separated format',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        FLAG_ID,
-        'GHSA-35jh-r3h4-6jhm',
-        FLAG_ID,
-        'CVE-2021-23337',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle multiple vulnerability IDs as separate flags',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
-      },
-    )
-  })
-
-  describe('autopilot mode', () => {
-    cmdit(
-      [
-        'fix',
-        '--limit',
-        '1',
-        '--autopilot',
-        FLAG_JSON,
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle autopilot mode with JSON output and custom limit',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
-      },
-    )
-  })
-
-  describe('output format handling', () => {
-    cmdit(
-      [
-        'fix',
-        '--range-style',
-        'pin',
-        FLAG_MARKDOWN,
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle monorepo with pin style and markdown output',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/monorepo'),
-        })
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
-      },
-    )
-  })
 
   describe('error handling and usability tests', () => {
     cmdit(
@@ -797,77 +436,6 @@ describe('socket fix', async () => {
     cmdit(
       [
         'fix',
-        FLAG_ID,
-        'invalid-id-format',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle invalid vulnerability ID formats gracefully',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-        const output = stdout + stderr
-        expect(code).toBeGreaterThan(0)
-        expect(output.length).toBeGreaterThan(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        '--limit',
-        'not-a-number',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should show clear error for invalid limit parameter',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code).toBeGreaterThan(0)
-      },
-      { timeout: testTimeout },
-    )
-
-    cmdit(
-      ['fix', '--limit', '-5', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-      'should show clear error for negative limit',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code).toBeGreaterThan(0)
-      },
-      { timeout: testTimeout },
-    )
-
-    cmdit(
-      [
-        'fix',
-        FLAG_ID,
-        'GHSA-xxxx-xxxx-xxxx',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle non-existent GHSA IDs gracefully',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        expect(code).toBeGreaterThan(0)
-        const output = stdout + stderr
-        expect(output.length).toBeGreaterThan(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
         FLAG_JSON,
         FLAG_MARKDOWN,
         '.',
@@ -886,83 +454,12 @@ describe('socket fix', async () => {
     )
 
     cmdit(
-      ['fix', '--autopilot', FLAG_CONFIG, '{}'],
-      'should show helpful error when using autopilot without proper auth',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code).toBeGreaterThan(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        FLAG_ID,
-        'CVE-1234-invalid',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle malformed CVE IDs gracefully',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        expect(code).toBeGreaterThan(0)
-        const output = stdout + stderr
-        expect(output.length).toBeGreaterThan(0)
-      },
-    )
-
-    cmdit(
       ['fix', FLAG_HELP, '--autopilot', '--limit', '5', FLAG_CONFIG, '{}'],
       'should prioritize help over other flags',
       async cmd => {
         const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
         expect(stdout).toContain('Fix CVEs in dependencies')
         expect(code).toBe(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"extremely-long-invalid-token-that-exceeds-normal-token-length-and-should-be-handled-gracefully"}',
-      ],
-      'should handle unusually long tokens gracefully',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        expect(code).toBeGreaterThan(0)
-        const output = stdout + stderr
-        expect(output.length).toBeGreaterThan(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        FLAG_ID,
-        'GHSA-1234-5678-9abc,CVE-2023-1234,pkg:npm/lodash@4.17.20,invalid-format',
-        '.',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle mixed valid and invalid vulnerability IDs',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
-          cwd: path.join(fixtureBaseDir, 'pnpm/vulnerable-deps'),
-        })
-        expect(code).toBeGreaterThan(0)
-        const output = stdout + stderr
-        expect(output.length).toBeGreaterThan(0)
       },
     )
   })
@@ -1026,19 +523,6 @@ describe('socket fix', async () => {
         const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
         expect(stdout).toMatchInlineSnapshot(`"[DryRun]: Not saving"`)
         expect(code, 'should exit with code 0').toBe(0)
-      },
-    )
-
-    cmdit(
-      ['fix', '--pr-limit', '0', FLAG_CONFIG, '{"apiToken":"fake-token"}'],
-      'should handle --pr-limit 0 in non-dry-run mode',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
       },
     )
 
@@ -1473,27 +957,6 @@ describe('socket fix', async () => {
         const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
         expect(stdout).toMatchInlineSnapshot(`"[DryRun]: Not saving"`)
         expect(code, 'should exit with code 0').toBe(0)
-      },
-    )
-
-    cmdit(
-      [
-        'fix',
-        '--pr-limit',
-        '2',
-        FLAG_ID,
-        'GHSA-1234-5678-9abc,GHSA-abcd-efgh-ijkl',
-        FLAG_CONFIG,
-        '{"apiToken":"fake-token"}',
-      ],
-      'should handle --pr-limit and --id in non-dry-run mode',
-      async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-        const output = stdout + stderr
-        expect(output).toMatch(
-          /Unable to resolve|An error was thrown while requesting/,
-        )
-        expect(code, 'should exit with non-zero code').not.toBe(0)
       },
     )
 

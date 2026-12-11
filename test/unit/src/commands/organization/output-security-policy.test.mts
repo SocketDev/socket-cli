@@ -30,3 +30,31 @@ it('lists security actions and skips extra fields from the API', async () => {
     log.mockRestore()
   }
 })
+
+it.each(['text', 'json'] as const)(
+  'reports the API error and exit status with %s output',
+  async output => {
+    const previousCode = process.exitCode
+    const method = output === 'json' ? 'log' : 'fail'
+    const printed = vi.spyOn(logger, method).mockImplementation(() => logger)
+    try {
+      await outputSecurityPolicy(
+        { ok: false, code: 2, message: 'policy unavailable' },
+        output,
+      )
+      expect(process.exitCode).toBe(2)
+      expect(printed).toHaveBeenCalledWith(
+        expect.stringContaining('policy unavailable'),
+      )
+      if (output === 'json') {
+        expect(JSON.parse(String(printed.mock.calls[0]?.[0]))).toMatchObject({
+          ok: false,
+          code: 2,
+        })
+      }
+    } finally {
+      process.exitCode = previousCode
+      printed.mockRestore()
+    }
+  },
+)

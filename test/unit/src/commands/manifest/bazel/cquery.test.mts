@@ -210,6 +210,34 @@ describe('buildMetadataCqueryArgv', () => {
 })
 
 describe('parseCqueryJsonproto', () => {
+  it('resolves unique hub suffixes and bare coordinates in a streamed query', () => {
+    const app = rule('@maven//:app', [
+      { name: 'maven_coordinates', type: 'STRING', stringValue: 'g:app:1' },
+      {
+        name: 'deps',
+        type: 'LABEL_LIST',
+        stringListValue: ['@maven//alias:lib', 'g:third:2', '//:local'],
+      },
+    ])
+    const lib = rule('@maven//:lib', [
+      {
+        name: 'tags',
+        type: 'STRING_LIST',
+        stringListValue: ['maven_coordinates=g:lib:1'],
+      },
+    ])
+    const stream = [app.target, {}, lib.target]
+      .map(line => JSON.stringify(line))
+      .join('\n\n')
+    expect(parseCqueryJsonproto(stream, 'maven', '')).toMatchObject({
+      artifacts: [
+        { mavenCoordinates: 'g:app:1', deps: ['g:lib', 'g:third'] },
+        { mavenCoordinates: 'g:lib:1', deps: [] },
+      ],
+      unresolvedLabels: [],
+    })
+  })
+
   it('reads snake-case protobuf attributes and resolves dependency labels', () => {
     const target = '@maven//:dep'
     const { artifacts } = parseCqueryJsonproto(

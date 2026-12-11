@@ -2,6 +2,7 @@ import childProcess from 'node:child_process'
 import {
   chmodSync,
   existsSync,
+  promises as fs,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -28,9 +29,11 @@ import {
 import {
   BazelTimeoutError,
   getBazelEnvironment,
+  resolveBazelExecutable,
   spawnBazel,
 } from '../../../../../../src/commands/manifest/bazel/process.mts'
 import { splitBazelFlags } from '../../../../../../src/commands/manifest/bazel/query-runner.mts'
+import { logger } from '../../../../../../src/utils/logger.mts'
 
 const ARGUMENTS = [
   '',
@@ -152,6 +155,27 @@ describe('Bazel process invocation', () => {
       },
     )
   }
+
+  it('explains which Windows launchers can use an unmapped batch wrapper', async () => {
+    const simulated = Object.create(process) as NodeJS.Process
+    Object.defineProperty(simulated, 'platform', { value: 'win32' })
+    vi.stubGlobal('process', simulated)
+    try {
+      const powershell = path.join(cwd, 'bazel.ps1')
+      const batch = path.join(cwd, 'bazel.cmd')
+      writeFileSync(powershell, 'Write-Output demo')
+      writeFileSync(batch, '@echo demo')
+      expect(() => resolveBazelExecutable(powershell)).toThrow(
+        'PowerShell Bazel launcher could not be resolved',
+      )
+      expect(resolveBazelExecutable(batch)).toBe(batch)
+      await expect(
+        spawnBazel(batch, ['query', 'line1\nline2'], { cwd }),
+      ).rejects.toThrow('cannot accept arguments containing newlines')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
   it('normalizes Windows environment key casing', () => {
     const env = getBazelEnvironment(
@@ -389,11 +413,42 @@ if (args.includes('info')) { process.stdout.write(${JSON.stringify(`install_base
     },
   )
 
+  it('keeps the temporary output and reports a cleanup failure when deletion fails', async () => {
+    const dir = makeBazelOutputUserRoot({ SOCKET_BAZEL_OUTPUT_ROOT: cwd }, cwd)
+    const failure = Object.assign(new Error('device busy'), { code: 'EBUSY' })
+    const rm = vi.spyOn(fs, 'rm').mockRejectedValueOnce(failure)
+    const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+    try {
+      await expect(removeBazelTempdir(dir)).resolves.toBe(false)
+      expect(existsSync(dir)).toBe(true)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('device busy'))
+    } finally {
+      rm.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it('does not start a shutdown for a workspace without an owned output root', async () => {
+    await expect(
+      shutDownBazelServer(
+        { bin: launcher, cwd, invocationFlags: [] },
+        new AbortController().signal,
+      ),
+    ).resolves.toBeUndefined()
+  })
+
   it('bounds a real subprocess with a timeout', async () => {
     writeFileSync(launcher, 'setInterval(() => {}, 1000)\n')
     await expect(
       spawnBazel(launcher, [], { cwd, timeout: 100 }),
     ).rejects.toBeInstanceOf(BazelTimeoutError)
+  })
+
+  it('honors an already canceled request', async () => {
+    writeFileSync(launcher, 'setInterval(() => {}, 1000)\n')
+    await expect(
+      spawnBazel(launcher, [], { cwd, signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('cancels a real subprocess', async () => {

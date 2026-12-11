@@ -1,9 +1,11 @@
 import { promises as fs } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FLAG_DRY_RUN } from '../../../../../src/constants.mts'
 import shadowYarn from '../../../../../src/shadow/yarn/bin.mts'
+import { Spinner } from '../../../../../src/utils/spinner.mts'
 
 // Mock readPackageJson from registry
 const mockReadPackageJson = vi.hoisted(() => vi.fn())
@@ -106,6 +108,23 @@ describe('shadowYarn', () => {
   afterEach(() => {
     delete process.env.SOCKET_CLI_ACCEPT_RISKS
     delete process.env.SOCKET_CLI_VIEW_ALL_RISKS
+  })
+
+  it('forwards a file URL working directory and restores the caller’s spinner', async () => {
+    const cwd = new URL('.', import.meta.url)
+    const spinner = new Spinner().start()
+    try {
+      await shadowYarn(['--version'], { cwd, spinner })
+      expect(mockSpawn).toHaveBeenCalledWith(
+        expect.anything(),
+        ['--version'],
+        expect.objectContaining({ cwd: fileURLToPath(cwd) }),
+        undefined,
+      )
+      expect(spinner.isSpinning).toBe(true)
+    } finally {
+      spinner.stop()
+    }
   })
 
   it('should handle yarn add with single package', async () => {

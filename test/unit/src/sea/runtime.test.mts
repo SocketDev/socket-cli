@@ -7,6 +7,7 @@ import { PassThrough, Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const detectSea = vi.hoisted(() => vi.fn(() => true))
+const loadSea = vi.hoisted(() => vi.fn(() => ({ isSea: detectSea })))
 
 vi.mock('node:module', async importOriginal => {
   const actual = await importOriginal<typeof import('node:module')>()
@@ -15,7 +16,7 @@ vi.mock('node:module', async importOriginal => {
     createRequire: (url: string | URL) => {
       const require = actual.createRequire(url)
       return (specifier: string) =>
-        specifier === 'node:sea' ? { isSea: detectSea } : require(specifier)
+        specifier === 'node:sea' ? loadSea() : require(specifier)
     },
   }
 })
@@ -85,6 +86,18 @@ describe('standalone SEA runtime adapters', () => {
     await fs.rm(root, { recursive: true, force: true })
   })
 
+  it('loads as an ordinary CLI when the Node runtime has no SEA module', async () => {
+    vi.resetModules()
+    loadSea.mockImplementationOnce(() => {
+      throw new Error('unknown node:sea builtin')
+    })
+    const runtime = await import('../../../../src/sea/runtime.mts')
+    expect(runtime.isSea()).toBe(false)
+    await expect(runtime.getBundledTool('node')).rejects.toThrow(
+      'only in the standalone Socket build',
+    )
+  })
+
   it('requires an available standalone VFS root and confines resolved paths to it', () => {
     expect(isSea()).toBe(true)
     expect(getEmbeddedVfsPath('tools/synp/bin/synp.js')).toBe(
@@ -118,6 +131,21 @@ describe('standalone SEA runtime adapters', () => {
     expect(() => assertEmbeddedToolAvailable('synp')).toThrow(
       'Yarn Classic payload was omitted.',
     )
+  })
+
+  it('reports the relevant unavailable reason even when other capability records are malformed', async () => {
+    await writeFixture(
+      SEA_CAPABILITIES_PATH,
+      JSON.stringify({
+        available: [],
+        unavailable: [
+          null,
+          'unknown',
+          { id: 'synp', reason: 'missing package' },
+        ],
+      }),
+    )
+    expect(() => assertEmbeddedToolAvailable('synp')).toThrow('missing package')
   })
 
   it('materializes only a digest-verified native tool and removes it on cleanup', async () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createSkippedPythonDiffJson,
   mapDiffScanToPythonJson,
+  mapFullScanAlerts,
 } from '../../../../../src/commands/scan/python-diff-json.mts'
 
 import type { DiffScanData } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
@@ -56,6 +57,51 @@ function diffData(
 }
 
 describe('mapDiffScanToPythonJson', () => {
+  it('keeps findings for unidentified packages without inventing package links', () => {
+    const item = artifact({
+      type: null,
+      author: [],
+      alerts: [{ key: 'alert-1', type: 'example', action: 'error' }],
+    })
+    const report = mapDiffScanToPythonJson(
+      {
+        ok: true,
+        data: diffData({
+          added: [item],
+          updated: [],
+          removed: [],
+          unchanged: [],
+          replaced: [],
+        }),
+      },
+      { strictBlocking: true },
+    )
+    expect(report.new_packages).toEqual([
+      expect.objectContaining({ purl: null, url: null, author_url: null }),
+    ])
+    expect(report.new_alerts).toEqual([
+      expect.objectContaining({ key: 'alert-1', purl: null, url: null }),
+    ])
+  })
+
+  it('maps full scan findings and skips artifacts without alerts', () => {
+    const alerts = mapFullScanAlerts([
+      artifact({ alerts: undefined }),
+      artifact({
+        direct: true,
+        alerts: [{ key: 'found', type: 'envVars', action: 'warn' }],
+      }),
+    ] as never)
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        key: 'found',
+        direct: true,
+        warn: true,
+        purl: 'npm/%40example/widget@1.2.3',
+      }),
+    ])
+  })
+
   it('maps package changes, findings, IDs and URLs to the Python v1 contract', () => {
     const data = diffData({
       added: [

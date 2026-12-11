@@ -2,7 +2,9 @@ import { promises as fs } from 'node:fs'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { cleanupStaleBranch } from '../../../../../src/commands/fix/branch-cleanup.mts'
 import { coanaFix } from '../../../../../src/commands/fix/coana-fix.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 
 import type { FixConfig } from '../../../../../src/commands/fix/types.mts'
 
@@ -334,12 +336,38 @@ describe('socket fix PR mode commits', () => {
     ])
     mockGitPushBranch.mockResolvedValueOnce(false)
 
-    await coanaFix(baseConfig)
+    const warn = vi.spyOn(logger, 'warn')
+    try {
+      await coanaFix({ ...baseConfig, silence: false })
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Push failed'))
+    } finally {
+      warn.mockRestore()
+    }
 
     expect(mockGitResetAndClean).toHaveBeenCalledWith('main', baseConfig.cwd)
     expect(mockGitCheckoutBranch).toHaveBeenCalledWith('main', baseConfig.cwd)
     expect(mockGitDeleteBranch).toHaveBeenCalledOnce()
     expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
+  })
+
+  it('keeps the per-advisory PR check if the initial open PR count is unavailable', async () => {
+    applyFix({ modified: ['package.json'], untracked: [] }, ['package.json'])
+    mockGetSocketFixPrs
+      .mockRejectedValueOnce(new Error('count unavailable'))
+      .mockResolvedValueOnce([{ number: 17 }])
+    await coanaFix(baseConfig)
+    expect(mockSpawnCoana).toHaveBeenCalledOnce()
+    expect(mockGitCreateBranch).not.toHaveBeenCalled()
+    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
+  })
+
+  it('leaves a stale branch alone if cleanup declines the fix', async () => {
+    applyFix({ modified: ['package.json'], untracked: [] }, ['package.json'])
+    mockGitRemoteBranchExists.mockResolvedValueOnce(true)
+    vi.mocked(cleanupStaleBranch).mockResolvedValueOnce(false)
+    await coanaFix(baseConfig)
+    expect(cleanupStaleBranch).toHaveBeenCalledOnce()
+    expect(mockGitPushBranch).not.toHaveBeenCalled()
   })
 
   it('cleans the pushed branch when GitHub rejects a PR for validation errors', async () => {

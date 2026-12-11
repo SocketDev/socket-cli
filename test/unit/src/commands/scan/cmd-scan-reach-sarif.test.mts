@@ -34,6 +34,23 @@ describe('socket scan reach-sarif', () => {
     await expect(run(facts, '--file', facts)).rejects.toThrow()
     expect(await fs.readFile(facts, 'utf8')).toBe(data)
   })
+  it.each([
+    [['one.json', 'two.json'], 'at most one'],
+    [['--sarif-grouping', 'package'], '--sarif-grouping must be'],
+    [['--sarif-reachability', 'possible'], '--sarif-reachability must be'],
+  ] as const)(
+    'validates report options before opening a file',
+    async (args, message) => {
+      await expect(run(...args)).rejects.toThrow(message)
+    },
+  )
+
+  it('accepts a dry run before reading a missing facts file', async () => {
+    await expect(
+      run(path.join(dir, 'missing.json'), '--dry-run'),
+    ).resolves.toBeUndefined()
+  })
+
   it('includes the facts path when a read error has no message', async () => {
     const facts = path.join(dir, 'facts.json')
     const read = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(new Error())

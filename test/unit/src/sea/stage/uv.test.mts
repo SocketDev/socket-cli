@@ -34,13 +34,18 @@ const unexpectedFetch = async (): Promise<Buffer> => {
   throw new Error('download should not run')
 }
 
-function tarEntry(name: string, bytes: Buffer, type = '0'): Buffer {
+function tarEntry(
+  name: string,
+  bytes: Buffer,
+  type = '0',
+  declaredSize = bytes.length.toString(8),
+): Buffer {
   const header = Buffer.alloc(512)
   header.write(name, 0, 100)
   header.write('0000644\0', 100, 8)
   header.write('0000000\0', 108, 8)
   header.write('0000000\0', 116, 8)
-  header.write(bytes.length.toString(8).padStart(11, '0') + '\0', 124, 12)
+  header.write(declaredSize.padStart(11, '0') + '\0', 124, 12)
   header.write('00000000000\0', 136, 12)
   header.fill(0x20, 148, 156)
   header[156] = type.charCodeAt(0)
@@ -156,6 +161,15 @@ describe('uv tar archive executable validation', () => {
     )
   })
 
+  it('rejects a package root encoded as a file instead of a directory', () => {
+    const archive = tarArchive(
+      tarEntry('uv-x86_64-unknown-linux-gnu/', Buffer.from('wrong type')),
+    )
+    expect(() => readTarExecutable(archive, tarExecutable)).toThrow(
+      'unsupported entry type',
+    )
+  })
+
   it('reports a missing executable when the archive only contains its directory', () => {
     const directory = 'uv-x86_64-unknown-linux-gnu/'
     const archive = tarArchive(tarEntry(directory, Buffer.alloc(0), '5'))
@@ -198,6 +212,20 @@ describe('uv tar archive executable validation', () => {
     )
     expect(() => readTarExecutable(invalidCompanion, tarExecutable)).toThrow(
       'uvx entry is not a regular file',
+    )
+  })
+
+  it('rejects an entry larger than the permitted expanded payload', () => {
+    const archive = tarArchive(
+      tarEntry(
+        tarExecutable,
+        Buffer.alloc(0),
+        '0',
+        (129 * 1024 * 1024).toString(8),
+      ),
+    )
+    expect(() => readTarExecutable(archive, tarExecutable)).toThrow(
+      'invalid size',
     )
   })
 
@@ -359,6 +387,24 @@ describe('uv ZIP archive executable validation', () => {
     ])
     expect(() => readZipExecutable(duplicate, zipExecutable)).toThrow(
       'executable is duplicated',
+    )
+  })
+
+  it('requires the Windows executable even when the ZIP contains its companion', () => {
+    expect(() =>
+      readZipExecutable(
+        zipEntry('uvx.exe', Buffer.from('companion')),
+        zipExecutable,
+      ),
+    ).toThrow('missing')
+  })
+
+  it('rejects an executable whose compressed bytes overlap the central directory', () => {
+    const archive = zipEntry(zipExecutable, Buffer.from('uv'))
+    const central = archive.readUInt32LE(archive.length - 6)
+    archive.writeUInt32LE(3, central + 20)
+    expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
+      'data is out of bounds',
     )
   })
 
@@ -594,6 +640,16 @@ describe('uv payload staging', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('reports a missing platform pin before downloading', async () => {
+    await expect(
+      stageUv('unused', 'linux', 'riscv64', {
+        hostPlatform: 'linux',
+        hostArch: 'riscv64',
+        download: unexpectedFetch,
+      }),
+    ).rejects.toThrow('Bundled uv is unavailable for linux-riscv64')
   })
 
   it('rejects cross-host requests before downloading and archive checksum mismatches', async () => {

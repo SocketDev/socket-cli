@@ -223,6 +223,7 @@ function stubHttpsResponse({
       setTimeout(() => {
         const mockRes = {
           headers,
+          resume: vi.fn(),
           on: vi.fn(),
           statusCode,
           statusMessage,
@@ -847,6 +848,15 @@ describe('apiFetch with extra CA certificates', () => {
 
     const secondCallHeaders = (mockHttpsRequest.mock.calls[1][1] as any).headers
     expect(secondCallHeaders['Authorization']).toBe('Bearer ghp_secret')
+  })
+
+  it('stops at the first redirect when redirects are forbidden', async () => {
+    stubHttpsResponse({ statusCode: 302, headers: { location: '/redirected' } })
+    const { apiFetch } = await import('../../../../src/utils/api.mts')
+    await expect(
+      apiFetch('https://api.socket.dev/start', { rejectRedirects: true }),
+    ).rejects.toThrow('Redirects are not allowed')
+    expect(mockHttpsRequest).toHaveBeenCalledOnce()
   })
 
   it('stops following redirects after the configured redirect limit', async () => {

@@ -360,6 +360,24 @@ describe('package environment detection', () => {
     })
   })
 
+  it('reports the required Node version when the installed runtime is too old', async () => {
+    const version = Object.getOwnPropertyDescriptor(process, 'version')!
+    Object.defineProperty(process, 'version', { ...version, value: 'v12.0.0' })
+    try {
+      await expect(
+        detectAndValidatePackageEnvironment('/old-node'),
+      ).resolves.toMatchObject({
+        ok: false,
+        message: 'Version mismatch',
+        cause: expect.stringMatching(
+          /Requires Node >=.+Current version: 12.0.0/,
+        ),
+      })
+    } finally {
+      Object.defineProperty(process, 'version', version)
+    }
+  })
+
   it('reports when the lockfile cannot be found', async () => {
     setProject({ lock: null })
 

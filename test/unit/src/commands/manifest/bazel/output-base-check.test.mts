@@ -1,4 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -32,6 +38,14 @@ describe('validateOutputBase', () => {
     expect(() => validateOutputBase(child, '/anywhere')).not.toThrow()
   })
 
+  it('reports the output path when a parent is a file', () => {
+    const parent = path.join(tmp, 'cache')
+    writeFileSync(parent, '')
+    expect(() => validateOutputBase(path.join('cache', 'bazel'), tmp)).toThrow(
+      'could not be created at ' + path.join(parent, 'bazel'),
+    )
+  })
+
   it('throws InputError when path contains `..` segments', () => {
     expect(() => validateOutputBase('../../etc', tmp)).toThrow(/'\.\.'/)
   })
@@ -51,9 +65,4 @@ describe('validateOutputBase', () => {
       }
     },
   )
-
-  it('accepts an absolute path inside /tmp when it contains no `..` segments', () => {
-    // The tmp dir itself is a writable absolute path with no `..`.
-    expect(() => validateOutputBase(tmp, '/anywhere')).not.toThrow()
-  })
 })

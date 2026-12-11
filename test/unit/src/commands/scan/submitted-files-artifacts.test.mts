@@ -86,6 +86,13 @@ describe('writeSubmittedFilesList', () => {
     expect(JSON.parse(contents)).toEqual({ files: ['socket-facts.json'] })
   })
 
+  it('rejects the scan root itself as a submitted member', async () => {
+    const cwd = await makeDirectory()
+    await expect(
+      writeSubmittedFilesList(['.'], cwd, path.join(cwd, 'out.json')),
+    ).rejects.toThrow('portable relative path')
+  })
+
   it('rejects paths outside the root unless the scan generated them', async () => {
     const cwd = await makeDirectory()
     const output = path.join(cwd, 'list.json')
@@ -147,6 +154,24 @@ async function saveArchive(files: string[], cwd: string, output: string) {
 }
 
 describe('writeManifestArchive', () => {
+  it('refuses to stage a directory or a file colliding with compressed facts', async () => {
+    const cwd = await makeDirectory()
+    const stage = await makeDirectory()
+    await mkdir(path.join(cwd, 'folder'))
+    await expect(
+      stageSubmittedFiles(['folder'], cwd, new Set(), stage),
+    ).rejects.toThrow('not a regular file')
+    await writeFile(path.join(cwd, '.socket.facts.json.br'), 'archive')
+    await expect(
+      stageSubmittedFiles(
+        ['.socket.facts.json', '.socket.facts.json.br'],
+        cwd,
+        new Set(),
+        stage,
+      ),
+    ).rejects.toThrow('conflicts with the compressed facts')
+  })
+
   it('archives submitted files with their original paths and contents even when the archive is named files', async () => {
     const cwd = await makeDirectory()
     const nested = path.join(cwd, '@scope', 'api', 'package-lock.json')

@@ -347,3 +347,117 @@ describe('readPrIgnoreCommands authorization', () => {
     )
   })
 })
+
+describe('partial or missing PR comment data', () => {
+  const commands = [{ author: 'reviewer', commentId: 7, ignoreAll: true }]
+
+  it.each([githubContext, gitLabContext])(
+    'keeps alerts when comment listing fails on $provider',
+    async context => {
+      mocks.githubPaginate.mockRejectedValue(new Error('unavailable'))
+      mocks.gitLabRequest.mockRejectedValue(new Error('unavailable'))
+      expect(
+        await readPrIgnoreCommands({
+          context,
+          authorization: 'off',
+          disabled: false,
+        }),
+      ).toEqual([])
+    },
+  )
+
+  it.each([githubContext, gitLabContext])(
+    'skips reads and reactions with a missing project on $provider',
+    async context => {
+      vi.stubEnv('GITHUB_REPOSITORY', 'invalid')
+      vi.stubEnv('CI_MERGE_REQUEST_PROJECT_ID', '')
+      expect(
+        await readPrIgnoreCommands({
+          context,
+          authorization: 'off',
+          disabled: false,
+        }),
+      ).toEqual([])
+      await markPrIgnoreCommandsProcessed({ commands, context })
+      expect(mocks.getOctokit).not.toHaveBeenCalled()
+      expect(mocks.gitLabRequest).not.toHaveBeenCalled()
+    },
+  )
+
+  it('discards GitLab notes when the final page cannot be reached', async () => {
+    mocks.gitLabRequest.mockResolvedValue({
+      data: [gitLabNote()],
+      nextPage: '2',
+    })
+    expect(
+      await readPrIgnoreCommands({
+        context: gitLabContext,
+        authorization: 'off',
+        disabled: false,
+      }),
+    ).toEqual([])
+    expect(mocks.gitLabRequest).toHaveBeenCalledTimes(100)
+  })
+
+  it('rejects commands when the GitLab member list exceeds the lookup limit', async () => {
+    mocks.gitLabRequest
+      .mockResolvedValueOnce({ data: [gitLabNote()] })
+      .mockResolvedValue({ data: Array(100).fill({ id: 8, access_level: 40 }) })
+    expect(
+      await readPrIgnoreCommands({
+        context: gitLabContext,
+        authorization: 'strict',
+        disabled: false,
+      }),
+    ).toEqual([])
+  })
+
+  it('honors a GitHub permission lookup that explicitly rejects a former owner', async () => {
+    mocks.githubComments = [
+      githubComment('@SocketSecurity ignore-all', {
+        author_association: 'OWNER',
+      }),
+    ]
+    mocks.githubPermission.mockRejectedValue({ status: 404 })
+    expect(
+      await readPrIgnoreCommands({
+        context: githubContext,
+        authorization: 'enforce',
+        disabled: false,
+      }),
+    ).toEqual([])
+  })
+
+  it('skips existing reactions on both providers', async () => {
+    mocks.githubListReactions.mockResolvedValue({ data: [{ content: '+1' }] })
+    mocks.gitLabRequest.mockResolvedValue({ data: [{ name: 'thumbsup' }] })
+    await markPrIgnoreCommandsProcessed({ commands, context: githubContext })
+    await markPrIgnoreCommandsProcessed({ commands, context: gitLabContext })
+    expect(mocks.githubCreateReaction).not.toHaveBeenCalled()
+    expect(mocks.gitLabRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([githubContext, gitLabContext])(
+    'continues marking later comments after a reaction fails on $provider',
+    async context => {
+      mocks.gitLabRequest.mockRejectedValueOnce(new Error('unavailable'))
+      mocks.githubListReactions.mockRejectedValueOnce(new Error('unavailable'))
+      await markPrIgnoreCommandsProcessed({
+        commands: [...commands, { ...commands[0]!, commentId: 9 }],
+        context,
+      })
+      if (context.provider === 'github') {
+        expect(mocks.githubCreateReaction).toHaveBeenCalledWith(
+          expect.objectContaining({ comment_id: 9 }),
+        )
+      } else {
+        expect(mocks.gitLabRequest).toHaveBeenCalledWith(
+          expect.objectContaining({
+            method: 'POST',
+            path: expect.stringContaining('/notes/9/'),
+          }),
+        )
+      }
+    },
+  )
+})

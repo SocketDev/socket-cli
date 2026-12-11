@@ -123,6 +123,17 @@ describe('SEA lockfile metadata', () => {
 })
 
 describe('SEA README Node version', () => {
+  it.each([
+    NODE_VERSION_START,
+    NODE_VERSION_END + NODE_VERSION_START,
+    NODE_VERSION_START + NODE_VERSION_START + NODE_VERSION_END,
+    NODE_VERSION_START + NODE_VERSION_END + NODE_VERSION_END,
+  ])('rejects incomplete, reversed or duplicate README markers', source => {
+    expect(() => renderSeaReadme(source, '22.0.0')).toThrow(
+      'one ordered Node version marker pair',
+    )
+  })
+
   it('renders the pinned version between its hidden markers', async () => {
     const nodeVersion = await readSeaNodeVersion()
     const source = `The builder uses ${NODE_VERSION_START}old${NODE_VERSION_END}.`

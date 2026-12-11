@@ -85,6 +85,13 @@ function withPlatform<T>(platform: string, run: () => T): T {
 }
 
 describe('whichBinSync', () => {
+  it('rejects a Windows batch shim containing binary data', () => {
+    const { shim } = createShim('@echo off\0')
+    expect(() => withPlatform('win32', () => resolveBinPathSync(shim))).toThrow(
+      'not resolved',
+    )
+  })
+
   it('resolves quoted sibling-node Windows pnpm shims and skips broken candidates', () => {
     const broken = createShim('@echo off\r\nexit /b 1\r\n')
     const valid = createShim(
@@ -306,4 +313,21 @@ describe('whichBin', () => {
 
     await expect(whichBin('missing')).rejects.toBe(failure)
   })
+})
+
+it('resolves a generic Windows command shim and rejects its missing entrypoint', () => {
+  const { entry, shim } = createShim(
+    '"%dp0%\\node_modules/pnpm/bin/pnpm.cjs" %*\r\n',
+    'tool.cmd',
+  )
+  withPlatform('win32', () => {
+    expect(resolveBinPathSync(shim)).toBe(realpathSync.native(entry))
+    rmSync(entry)
+    expect(() => resolveBinPathSync(shim)).toThrow()
+  })
+})
+
+it('rejects arbitrary PowerShell wrappers on Windows', () => {
+  const { shim } = createShim('Write-Output "test"', 'tool.ps1')
+  withPlatform('win32', () => expect(() => resolveBinPathSync(shim)).toThrow())
 })

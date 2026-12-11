@@ -1,3 +1,7 @@
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { detectCiPullRequestContext } from '../../../../../src/commands/ci/detect-ci-pull-request-context.mts'
@@ -100,4 +104,31 @@ describe('detectCiPullRequestContext', () => {
       provider: undefined,
     })
   })
+})
+
+it('reads the GitHub base commit from the event and tolerates a malformed payload', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-pr-event-'))
+  const file = path.join(dir, 'event.json')
+  vi.stubEnv('GITHUB_BASE_SHA', '')
+  vi.stubEnv('GITHUB_REF', 'refs/pull/2/merge')
+  vi.stubEnv('GITHUB_EVENT_PATH', file)
+  vi.stubEnv('GITHUB_SERVER_URL', 'ftp://unsupported.example')
+  vi.stubEnv('GITHUB_REPOSITORY', 'org/project')
+  try {
+    await fs.writeFile(
+      file,
+      JSON.stringify({ pull_request: { base: { sha: 'base-commit' } } }),
+    )
+    expect(await detectCiPullRequestContext()).toMatchObject({
+      baseCommitHash: 'base-commit',
+      url: undefined,
+    })
+    await fs.writeFile(file, 'invalid JSON')
+    expect(await detectCiPullRequestContext()).toMatchObject({
+      provider: 'github',
+      baseCommitHash: undefined,
+    })
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
 })

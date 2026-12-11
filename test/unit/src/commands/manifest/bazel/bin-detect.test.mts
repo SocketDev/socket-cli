@@ -117,6 +117,17 @@ describe('resolveBazelBinary', () => {
     )
   })
 
+  it('uses the configured native binary and rejects a JavaScript launcher in standalone mode', async () => {
+    vi.mocked(isSea).mockReturnValue(true)
+    const native = install('bazel')
+    await expect(
+      resolveBazelBinary(undefined, { SOCKET_CLI_BAZEL_PATH: native }, cwd),
+    ).resolves.toBe(native)
+    await expect(resolveBazelBinary(process.execPath, {}, cwd)).rejects.toThrow(
+      'cannot launch Bazel through a JavaScript launcher',
+    )
+  })
+
   it('validates the standalone override and refuses Bazelisk', async () => {
     vi.mocked(isSea).mockReturnValue(true)
 

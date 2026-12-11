@@ -8,6 +8,7 @@ import constants, {
   FLAG_HELP,
   FLAG_ORG,
 } from '../../../../../src/constants.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
 vi.mock(
@@ -35,6 +36,38 @@ function runThreatFeed(args: string[]) {
 }
 
 describe('threat type selection', () => {
+  it('collects positional filters and warns about unused arguments', async () => {
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => logger)
+    try {
+      await runThreatFeed(['npm', 'joke', 'v1.2.3', 'widget', 'unused'])
+      expect(handleThreatFeed).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          ecosystem: 'npm',
+          filter: 'joke',
+          pkg: 'widget',
+          version: 'v1.2.3',
+        }),
+      )
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('unused'))
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it('skips the API in dry-run mode or when conflicting output flags are given', async () => {
+    const originalCode = process.exitCode
+    vi.mocked(handleThreatFeed).mockClear()
+    try {
+      await runThreatFeed(['--dry-run'])
+      expect(handleThreatFeed).not.toHaveBeenCalled()
+      await runThreatFeed(['--markdown'])
+      expect(handleThreatFeed).not.toHaveBeenCalled()
+      expect(process.exitCode).toBe(2)
+    } finally {
+      process.exitCode = originalCode
+    }
+  })
+
   it.each([
     'anom',
     'c',

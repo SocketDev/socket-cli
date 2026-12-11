@@ -61,6 +61,9 @@ describe('generate-report', () => {
       { first: 'warn', second: 'monitor', expected: 'warn' },
       { first: 'monitor', second: 'ignore', expected: 'monitor' },
       { first: 'ignore', second: 'defer', expected: 'ignore' },
+      { first: 'ignore', second: 'warn', expected: 'ignore' },
+      { first: 'ignore', second: 'monitor', expected: 'ignore' },
+      { first: 'ignore', second: 'ignore', expected: 'ignore' },
     ] as const
 
     for (const { expected, first, second } of cases) {

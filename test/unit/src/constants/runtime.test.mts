@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import {
   chmodSync,
   mkdirSync,
@@ -51,6 +52,12 @@ describe('pnpm executable discovery', () => {
     chmodSync(candidate, mode)
     return candidate
   }
+
+  it('falls back to command names when PATH contains no usable executables', () => {
+    vi.stubEnv('PATH', path.delimiter + directory + path.delimiter)
+    expect(runtimeConstantsAttribs.getters.npmExecPath()).toBe('npm')
+    expect(runtimeConstantsAttribs.getters.pnpmExecPath()).toBe('pnpm')
+  })
 
   it.skipIf(process.platform === 'win32')(
     'skips a pnpm file without execute permission',
@@ -109,11 +116,41 @@ describe('runtime constant initialization', () => {
     expect(kInternalsSymbol in constants).toBe(true)
   })
 
-  it('resolves an empty immutable IPC object when no parent process is available', async () => {
-    const ipc = await getIpc()
+  it('accepts the first parent handshake and exposes its frozen values by key', async () => {
+    const events = new EventEmitter()
+    const child = Object.assign(Object.create(process), {
+      once: events.once.bind(events),
+      removeListener: events.removeListener.bind(events),
+      send: vi.fn(),
+    })
+    vi.stubGlobal('process', child)
+    try {
+      vi.resetModules()
+      const { getIpc: receive } = await import(
+        '../../../../src/constants/runtime.mts'
+      )
+      const result = receive('command')
+      events.emit('message', { SOCKET_IPC_HANDSHAKE: { command: 'install' } })
+      events.emit('message', { SOCKET_IPC_HANDSHAKE: { command: 'ignored' } })
+      await expect(result).resolves.toBe('install')
+      expect(Object.isFrozen(await receive())).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
-    expect(ipc).toEqual({})
-    expect(Object.isFrozen(ipc)).toBe(true)
-    await expect(getIpc('missing')).resolves.toBeUndefined()
+  it('resolves an empty immutable IPC object when no parent process is available', async () => {
+    vi.stubGlobal(
+      'process',
+      Object.assign(Object.create(process), { send: undefined }),
+    )
+    try {
+      const ipc = await getIpc()
+      expect(ipc).toEqual({})
+      expect(Object.isFrozen(ipc)).toBe(true)
+      await expect(getIpc('missing')).resolves.toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

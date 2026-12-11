@@ -87,6 +87,133 @@ describe('cachedDownload', () => {
     expect(existsSync(blobPath(root))).toBe(false)
   })
 
+  it('still verifies the response when the cache root cannot be created', async () => {
+    const root = await makeRoot()
+    const file = path.join(root, 'existing-file')
+    await fs.writeFile(file, 'keep')
+    await expect(
+      cachedDownload(
+        'invalid URL with private information',
+        options(file),
+        async () => Buffer.from('wrong'),
+      ),
+    ).rejects.toThrow('digest mismatch for <invalid URL>')
+    expect(await fs.readFile(file, 'utf8')).toBe('keep')
+  })
+
+  it.each(['ENOENT', 'EACCES'])(
+    'refetches verified bytes if reading the cached blob fails with %s',
+    async code => {
+      const root = await makeRoot()
+      const blob = blobPath(root)
+      await fs.mkdir(path.dirname(blob), { recursive: true })
+      await fs.writeFile(blob, bytes)
+      const read = fs.readFile.bind(fs)
+      // Model a concurrent eviction or access change after lstat succeeds.
+      vi.spyOn(fs, 'readFile').mockImplementation(async (file, options) => {
+        if (file === blob) {
+          throw Object.assign(new Error('blob unavailable'), { code })
+        }
+        return await read(file, options)
+      })
+      const fetch = vi.fn(async () => bytes)
+      await expect(
+        cachedDownload('https://example.test/file', options(root), fetch),
+      ).resolves.toEqual(bytes)
+      expect(fetch).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each(['v1', 'blob', 'lock'])(
+    'falls back to verified bytes when the %s path cannot be inspected',
+    async kind => {
+      const root = await makeRoot()
+      const lock = lockPath(root)
+      // The lock must exist for the contender to inspect it.
+      if (kind === 'lock') {
+        await fs.mkdir(lock, { recursive: true })
+      }
+      const target =
+        kind === 'blob'
+          ? blobPath(root)
+          : kind === 'lock'
+            ? lock
+            : path.join(root, 'v1')
+      const lstat = fs.lstat.bind(fs)
+      vi.spyOn(fs, 'lstat').mockImplementation(async (filename, options) => {
+        if (filename === target) {
+          throw Object.assign(new Error('access denied'), { code: 'EACCES' })
+        }
+        return await lstat(filename, options)
+      })
+      const fetch = vi.fn(async () => bytes)
+      await expect(
+        cachedDownload('https://example.test/file', options(root), fetch),
+      ).resolves.toEqual(bytes)
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(existsSync(blobPath(root))).toBe(false)
+    },
+  )
+
+  it('retries the download lock if its owner released it between mkdir and inspection', async () => {
+    const root = await makeRoot()
+    const lock = lockPath(root)
+    await fs.mkdir(lock, { recursive: true })
+    const lstat = fs.lstat.bind(fs)
+    let released = false
+    vi.spyOn(fs, 'lstat').mockImplementation(async (filename, options) => {
+      if (filename === lock && !released) {
+        await fs.rmdir(lock)
+        released = true
+      }
+      return await lstat(filename, options)
+    })
+    await expect(
+      cachedDownload(
+        'https://example.test/file',
+        options(root),
+        async () => bytes,
+      ),
+    ).resolves.toEqual(bytes)
+    expect(await fs.readFile(blobPath(root))).toEqual(bytes)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  it('preserves a cache entry replaced with a directory while checking its contents', async () => {
+    const root = await makeRoot()
+    const blob = blobPath(root)
+    await fs.mkdir(path.dirname(blob), { recursive: true })
+    await fs.writeFile(blob, 'corrupt')
+    const read = fs.readFile.bind(fs)
+    vi.spyOn(fs, 'readFile').mockImplementation(async (file, options) => {
+      const contents = await read(file, options)
+      if (file === blob && existsSync(lockPath(root))) {
+        await fs.unlink(blob)
+        await fs.mkdir(blob)
+      }
+      return contents
+    })
+    const fetch = vi.fn(async () => bytes)
+    await expect(
+      cachedDownload('https://example.test/file', options(root), fetch),
+    ).resolves.toEqual(bytes)
+    expect((await fs.stat(blob)).isDirectory()).toBe(true)
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a replacement file at the lock path alone', async () => {
+    const root = await makeRoot()
+    const lock = lockPath(root)
+    await expect(
+      cachedDownload('https://example.test/file', options(root), async () => {
+        await fs.rm(lock, { recursive: true })
+        await fs.writeFile(lock, 'replacement')
+        return bytes
+      }),
+    ).resolves.toEqual(bytes)
+    expect(await fs.readFile(lock, 'utf8')).toBe('replacement')
+  })
+
   it('coalesces concurrent misses into one fetch', async () => {
     const root = await makeRoot()
     let fetchCount = 0

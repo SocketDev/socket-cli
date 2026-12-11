@@ -92,6 +92,38 @@ describe('notification reachability', () => {
     ])
   })
 
+  it('bounds reachable traces and skips incomplete frames and components', () => {
+    const report = createScanNotificationReport([], {
+      decision: 'pass',
+      reachabilityEnabled: true,
+      reachabilityFacts: {
+        components: [
+          { type: 'npm', vulnerabilities: [{ ghsaId: 'missing-name' }] },
+          {
+            type: 'npm',
+            name: 'widget',
+            vulnerabilities: [{ ghsaId: 'GHSA-1' }],
+            reachability: [
+              {
+                ghsa_id: 'GHSA-1',
+                reachability: [
+                  {
+                    type: 'reachable',
+                    matches: [null, [null, { package: 'x'.repeat(550) }]],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    expect(report.reachabilityFindings).toHaveLength(1)
+    const trace = report.reachabilityFindings?.[0]?.reachabilityTrace
+    expect(trace).toHaveLength(500)
+    expect(trace).toMatch(/\.\.\.$/u)
+  })
+
   it('attaches reachable, potentially reachable, and unreachable states by package and advisory', () => {
     const report = createDiffNotificationReport(
       {
