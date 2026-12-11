@@ -35,6 +35,9 @@
 !/docs/commands/
 !/docs/commands/**
 !/docs/dynamic-sbom-inference-settings.md
+!/docs/migration/
+!/docs/migration/python-cli/
+!/docs/migration/python-cli/config.md
 !/workflows/
 !/workflows/azure-pipelines.yml
 !/patches/
@@ -730,6 +733,7 @@
 !/src/commands/scan/output-create-new-scan.test.mts
 !/src/commands/scan/output-delete-scan.mts
 !/src/commands/scan/output-diff-scan.mts
+!/src/commands/scan/python-config.mts
 !/src/commands/scan/python-diff-json.mts
 !/src/commands/scan/output-diff-scan.test.mts
 !/src/commands/scan/output-list-scans.mts
@@ -992,6 +996,7 @@
 !/src/utils/walk-nested-map.mts
 !/src/utils/walk-nested-map.test.mts
 !/src/utils/words.mts
+!/src/utils/write-new-file.mts
 !/src/utils/yarn-paths.mts
 !/src/utils/yarn-version.mts
 !/src/yarn-cli.mts

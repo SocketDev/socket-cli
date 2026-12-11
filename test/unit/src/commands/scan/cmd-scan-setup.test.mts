@@ -17,29 +17,21 @@ describe('socket scan setup', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Start interactive configurator to customize default flag values for \`socket scan\` in this dir
+        "Set scan defaults in socket.json
 
           Usage
             $ socket scan setup [options] [CWD=.]
 
           Options
-            --default-on-read-error  If reading the socket.json fails, just use a default config? Warning: This might override the existing json file!
+            --default-on-read-error  Start with defaults if socket.json cannot be read. Saving can overwrite the file.
+            --from-python       Create a new socket.json from a Python CLI TOML or JSON file.
 
-          Interactive configurator to create a local json file in the target directory
-          that helps to set flag defaults for \`socket scan create\`.
-
-          This helps to configure the (Socket reported) repo and branch names, as well
-          as which branch name is the "default branch" (main, master, etc). This way
-          you don't have to specify these flags when creating a scan in this dir.
-
-          This generated configuration file will only be used locally by the CLI. You
-          can commit it to the repo (useful for collaboration) or choose to add it to
-          your .gitignore all the same. Only this CLI will use it.
+          Run without flags for guided setup. To check an import before writing,
+          use --from-python with --dry-run.
 
           Examples
-
             $ socket scan setup
-            $ socket scan setup ./proj"
+            $ socket scan setup --from-python socketcli.toml ./proj"
       `,
       )
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
