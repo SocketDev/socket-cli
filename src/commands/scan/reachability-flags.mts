@@ -161,6 +161,32 @@ export function parseDynamicSbomInferenceFlags(flags: {
   }
 }
 
+const REACH_SEVERITIES = [
+  'info',
+  'low',
+  'moderate',
+  'high',
+  'critical',
+] as const
+
+export type ReachSeverity = (typeof REACH_SEVERITIES)[number]
+
+export function parseReachMinSeverity(
+  value: unknown,
+): ReachSeverity | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  const severity = REACH_SEVERITIES.find(level => level === normalized)
+  if (!severity) {
+    throw new InputError(
+      `Invalid --reach-min-severity value "${value}". Use ${REACH_SEVERITIES.join(', ')}.`,
+    )
+  }
+  return severity
+}
+
 export const reachabilityFlags: MeowFlags = {
   reachVersion: {
     type: 'string',
@@ -287,6 +313,10 @@ export const reachabilityFlags: MeowFlags = {
     hidden: true,
     description:
       'Deprecated: lazy mode is no longer supported. This flag is a no-op.',
+  },
+  reachMinSeverity: {
+    type: 'string',
+    description: `Check reachability for vulnerabilities at or above this level: ${REACH_SEVERITIES.join(', ')}. Defaults to all levels. Vulnerabilities with no severity still qualify.`,
   },
   reachRetainFactsFile: {
     type: 'boolean',

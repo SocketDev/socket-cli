@@ -5,6 +5,7 @@ import {
   buildTimeoutFlags,
   parseBuildTimeout,
   parseDynamicSbomInferenceFlags,
+  parseReachMinSeverity,
 } from '../../../../../src/commands/scan/reachability-flags.mts'
 
 const DSI_FLAG = '--dynamic-sbom-inference-build-timeout'
@@ -19,6 +20,25 @@ const DEFAULTS = {
 
 const EXPECTED_FORMAT =
   'Expected a whole number of seconds (e.g. 1800), optionally followed by s, m or h.'
+
+describe('parseReachMinSeverity', () => {
+  it.each(['info', 'low', 'moderate', 'high', 'critical'])(
+    'accepts %s regardless of case',
+    severity => {
+      expect(parseReachMinSeverity(severity.toUpperCase())).toBe(severity)
+    },
+  )
+
+  it.each(['unknown', 'medium', '', 'high,low'])('rejects "%s"', value => {
+    expect(() => parseReachMinSeverity(value)).toThrow(
+      'Use info, low, moderate, high, critical.',
+    )
+  })
+
+  it('leaves the severity unset by default', () => {
+    expect(parseReachMinSeverity(undefined)).toBeUndefined()
+  })
+})
 
 describe('parseDynamicSbomInferenceFlags', () => {
   it.for([

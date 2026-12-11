@@ -116,6 +116,24 @@ describe('socket scan create', async () => {
     },
   )
 
+  it.each([
+    { flags: ['--reach-min-severity', 'high'], expected: 'requires --reach' },
+    {
+      flags: ['--reach', '--reach-min-severity', 'unknown'],
+      expected: 'Invalid --reach-min-severity',
+    },
+  ])('rejects $flags before scan setup', async ({ expected, flags }) => {
+    const result = await spawnSocketCli(binCliPath, [
+      'scan',
+      'create',
+      ...flags,
+      FLAG_CONFIG,
+      '{}',
+    ])
+    expect(result.code).not.toBe(0)
+    expect(result.stdout + result.stderr).toContain(expected)
+  })
+
   cmdit(
     ['scan', 'create', FLAG_HELP, FLAG_CONFIG, '{}'],
     `should support ${FLAG_HELP}`,
@@ -186,6 +204,7 @@ describe('socket scan create', async () => {
             --reach-ecosystems  List of ecosystems to conduct reachability analysis on, as either a comma separated value or as multiple flags. Supported: cargo, composer, gem, golang, maven, npm, nuget, pypi. Defaults to all supported ecosystems.
             --reach-fallback-to-regular-scan  If reachability analysis fails, continue with a regular SCA scan (without reachability results) instead of halting. By default, the CLI halts on reachability errors.
             --reach-incomplete-analysis-as-error  An analysis that stops early (e.g. at --reach-analysis-timeout or --reach-analysis-memory-limit) can report a vulnerability unreachable because it found no path before it stopped. Report such a vulnerability as an analysis error instead. Analysis errors halt the scan unless --reach-continue-on-analysis-errors is set.
+            --reach-min-severity  Check reachability for vulnerabilities at or above this level: info, low, moderate, high, critical. Defaults to all levels. Vulnerabilities with no severity still qualify.
             --reach-retain-facts-file  Keep the \`.socket.facts.json\` reachability report that the analysis writes to the scan directory instead of deleting it after a successful scan. Delete it once inspected: later reachability scans ignore it, but a scan without --reach uploads it as an SBOM carrying stale reachability results.
             --reach-skip-cache  Skip caching-based optimizations. By default, the reachability analysis will use cached configurations from previous runs to speed up the analysis.
             --reach-use-only-pregenerated-sboms  When using this option, the scan is created based only on pre-generated CDX and SPDX files in your project.

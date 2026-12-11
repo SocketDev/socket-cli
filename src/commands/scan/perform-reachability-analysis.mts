@@ -19,7 +19,10 @@ import { setupSdk } from '../../utils/sdk.mts'
 import { socketDevLink } from '../../utils/terminal-link.mts'
 import { fetchOrganization } from '../organization/fetch-organization-list.mts'
 
-import type { DynamicSbomInference } from './reachability-flags.mts'
+import type {
+  DynamicSbomInference,
+  ReachSeverity,
+} from './reachability-flags.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
@@ -48,6 +51,7 @@ export type ReachabilityOptions = {
   reachEcosystems: PURL_Type[]
   reachExcludePaths: string[]
   reachIncompleteAnalysisAsError: boolean
+  reachMinSeverity?: ReachSeverity | undefined
   reachRetainFactsFile: boolean
   reachSkipCache: boolean
   reachUseOnlyPregeneratedSboms: boolean
@@ -256,6 +260,9 @@ export async function performReachabilityAnalysis(
     // Empty reachEcosystems implies scanning all ecosystems.
     ...(reachabilityOptions.reachEcosystems.length
       ? ['--purl-types', ...reachabilityOptions.reachEcosystems]
+      : []),
+    ...(reachabilityOptions.reachMinSeverity
+      ? ['--min-severity', reachabilityOptions.reachMinSeverity]
       : []),
     ...(reachabilityOptions.reachAdvisories.length
       ? ['--ghsas', ...reachabilityOptions.reachAdvisories]

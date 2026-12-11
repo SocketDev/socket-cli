@@ -406,6 +406,22 @@ describe('performReachabilityAnalysis flag forwarding', () => {
     expect(args).not.toContain('--memory-limit')
   })
 
+  it.each(['info', 'low', 'moderate', 'high', 'critical'] as const)(
+    'passes %s as the minimum severity to Coana',
+    async reachMinSeverity => {
+      const args = await coanaArgsFor(scanCwd, { reachMinSeverity })
+      const index = args.indexOf('--min-severity')
+      expect(args.slice(index, index + 2)).toEqual([
+        '--min-severity',
+        reachMinSeverity,
+      ])
+    },
+  )
+
+  it('leaves severity unrestricted by default', async () => {
+    expect(await coanaArgsFor(scanCwd, {})).not.toContain('--min-severity')
+  })
+
   it('passes --reach-advisories to Coana as --ghsas', async () => {
     const args = await coanaArgsFor(scanCwd, {
       reachAdvisories: ['GHSA-35jh-r3h4-6jhm', 'GHSA-r5fr-rjxr-66jc'],

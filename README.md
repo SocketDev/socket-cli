@@ -161,6 +161,14 @@ Socket reachability analysis comes in three forms:
 - **Precomputed reachability** (formerly Tier 2): Determines whether vulnerable code in transitive dependencies is reachable through your direct dependencies, using precomputed static analysis of dependency chains (no access to your application code required). In the CLI this is the fallback used when full application reachability cannot complete (see the `--reach-continue-on-*` flags).
 - **Dependency reachability** (formerly Tier 3): Package-level filtering that detects which dependencies are actually used, so CVEs in unused/dead dependencies can be filtered out.
 
+As in the Socket Python CLI, pass `--reach-min-severity` to focus full
+reachability analysis on vulnerabilities at or above a severity. For example,
+`socket scan create . --reach --reach-min-severity high` checks high and
+critical vulnerabilities. The same flag works with `socket scan reach`. Choose
+`info`, `low`, `moderate`, `high`, or `critical`. By default, every level
+qualifies. Vulnerabilities without a severity still qualify at any setting.
+Your scan policy and package alerts stay the same.
+
 #### Network access
 
 Full application reachability (`socket scan reach`, `socket scan create --reach`) downloads its analysis engine, the Coana CLI, on first use and installs your project's dependencies to analyze them. On a restricted network, allow:
