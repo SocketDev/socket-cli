@@ -193,6 +193,8 @@ const importFlatConfigsForModule = getImportXFlatConfigs(true)
 module.exports = [
   gitIgnores,
   biomeIgnores,
+  // Package compatibility tests run under the same Oxlint rules as their sources.
+  { ignores: ['packages/npm/**', 'test/unit/packages/npm/**'] },
   {
     files: ['**/*.{cts,mts,ts}'],
     ...js.configs.recommended,

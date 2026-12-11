@@ -1,0 +1,66 @@
+{
+  "name": "@socketregistry/jsonify",
+  "version": "1.0.8",
+  "description": "Socket.dev optimized package override for jsonify",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/jsonify",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/jsonify"
+  },
+  "files": [
+    "*.d.ts",
+    "*.js",
+    "lib/*.d.ts",
+    "lib/*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./lib/parse.js": {
+      "types": "./lib/parse.d.ts",
+      "default": "./lib/parse.js"
+    },
+    "./lib/parse": {
+      "types": "./lib/parse.d.ts",
+      "default": "./lib/parse.js"
+    },
+    "./lib/stringify.js": {
+      "types": "./lib/stringify.d.ts",
+      "default": "./lib/stringify.js"
+    },
+    "./lib/stringify": {
+      "types": "./lib/stringify.d.ts",
+      "default": "./lib/stringify.js"
+    },
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

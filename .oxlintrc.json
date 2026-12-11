@@ -7,6 +7,12 @@
     "suspicious": "warn"
   },
   "settings": {},
+  "overrides": [
+    {
+      "files": ["packages/npm/assert/package/build/**/*.js"],
+      "rules": { "no-var": "off" }
+    }
+  ],
   "rules": {
     "@typescript-eslint/array-type": ["error", { "default": "array-simple" }],
     "@typescript-eslint/no-misused-new": "error",

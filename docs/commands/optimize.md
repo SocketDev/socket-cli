@@ -4,6 +4,9 @@ Add or update `@socketregistry` package overrides in the current project. The
 command requires a valid `package.json` and a nonempty lockfile. It updates
 the lockfile when needed.
 
+For an npm project, use npm 10.8.2 or later. Node.js 18.0.0 ships with npm 8.6.0.
+If you use Node.js 18, you need at least 18.17.0 to run npm 10.8.2.
+
 ```sh
 socket optimize
 socket optimize ./path/to/project --pin

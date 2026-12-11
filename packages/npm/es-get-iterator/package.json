@@ -1,0 +1,60 @@
+{
+  "name": "@socketregistry/es-get-iterator",
+  "version": "1.0.9",
+  "description": "Socket.dev optimized package override for es-get-iterator",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/es-get-iterator",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/es-get-iterator"
+  },
+  "files": [
+    "*.d.ts",
+    "*.mjs",
+    "*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "browser": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      },
+      "import": {
+        "types": "./index.d.ts",
+        "default": "./node.mjs"
+      },
+      "default": {
+        "types": "./index.d.ts",
+        "default": "./node.js"
+      }
+    },
+    "./package": "./package.json",
+    "./package.json": "./package.json",
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

@@ -25,44 +25,34 @@ describe('branch-cleanup integration tests', () => {
   let remoteDir: string
 
   beforeEach(async () => {
-    // Create a temporary directory with unique name.
-    tempDir = path.join(
-      tmpdir(),
-      `socket-branch-cleanup-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    )
-    await fs.mkdir(tempDir, { recursive: true })
-
-    // Create separate directories for remote and local repos.
+    tempDir = await fs.mkdtemp(path.join(tmpdir(), 'socket-branch-cleanup-'))
     remoteDir = path.join(tempDir, 'remote.git')
     repoDir = path.join(tempDir, 'repo')
 
-    // Initialize bare remote repository with main as default branch.
-    await fs.mkdir(remoteDir, { recursive: true })
-    await spawn('git', ['init', '--bare', '--initial-branch', 'main'], {
-      cwd: remoteDir,
-      stdio: 'ignore',
-    })
-
-    // Clone the remote to create local repository.
-    await spawn('git', ['clone', remoteDir, repoDir], {
-      cwd: tempDir,
-      stdio: 'ignore',
-    })
-
-    // Configure git user for commits.
-    await spawn('git', ['config', 'user.email', 'test@socket-cli.test'], {
-      cwd: repoDir,
-      stdio: 'ignore',
-    })
-    await spawn('git', ['config', 'user.name', 'Socket CLI Test'], {
-      cwd: repoDir,
-      stdio: 'ignore',
-    })
-
-    // Create initial commit on main branch.
-    await fs.writeFile(path.join(repoDir, 'README.md'), '# Test Repo\n')
-    await spawn('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' })
-    await spawn('git', ['commit', '-m', 'Initial commit'], {
+    await spawn(
+      'git',
+      ['init', '--bare', '--initial-branch', 'main', remoteDir],
+      {
+        cwd: tempDir,
+        stdio: 'ignore',
+      },
+    )
+    await spawn(
+      'git',
+      [
+        'clone',
+        '--config',
+        'user.email=test@socket-cli.test',
+        '--config',
+        'user.name=Socket CLI Test',
+        '--config',
+        'commit.gpgSign=false',
+        remoteDir,
+        repoDir,
+      ],
+      { cwd: tempDir, stdio: 'ignore' },
+    )
+    await spawn('git', ['commit', '--allow-empty', '-m', 'Initial commit'], {
       cwd: repoDir,
       stdio: 'ignore',
     })
@@ -70,7 +60,7 @@ describe('branch-cleanup integration tests', () => {
       cwd: repoDir,
       stdio: 'ignore',
     })
-  })
+  }, 30_000)
 
   afterEach(async () => {
     // Clean up temp directory.

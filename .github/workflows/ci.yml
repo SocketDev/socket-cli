@@ -320,18 +320,22 @@ jobs:
         env: *loopback_test_env
         run: pnpm run test:integration:ci
 
-      - name: Install the minimum supported Node.js for the built CLI
+      - name: Pack the built CLI and install the minimum supported Node.js
         if: matrix.suite == 'fast' && matrix.lane == 'linux-22'
         shell: bash
-        run: node scripts/setup/node.mts --version 18.20.8
+        run: |
+          mkdir -p "$RUNNER_TEMP/socket-pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/socket-pack" --silent
+          node scripts/setup/node.mts --version 18.0.0
 
       - name: Check CLI startup on Node.js 18
         if: matrix.suite == 'fast' && matrix.lane == 'linux-22'
         shell: bash
         run: |
-          test "$(node --version)" = v18.20.8
-          node --test test/integration/runtime/packageurl-node18.test.mjs
-          test "$(node bin/cli.js --version)" = "$(node -p "require('./package.json').version")"
+          test "$(node --version)" = v18.0.0
+          node test/integration/runtime/packageurl-node18.test.mjs
+          npm install --prefix "$RUNNER_TEMP/socket-consumer" --engine-strict --no-audit --no-fund "$RUNNER_TEMP/socket-pack/"*.tgz
+          test "$("$RUNNER_TEMP/socket-consumer/node_modules/.bin/socket" --version)" = "$(node -p "require('./package.json').version")"
 
       - name: Build for E2E tests
         if: matrix.suite == 'e2e'

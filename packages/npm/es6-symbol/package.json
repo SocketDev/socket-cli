@@ -1,0 +1,64 @@
+{
+  "name": "@socketregistry/es6-symbol",
+  "version": "1.0.8",
+  "description": "Socket.dev optimized package override for es6-symbol",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/es6-symbol",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/es6-symbol"
+  },
+  "files": [
+    "*.d.ts",
+    "*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./implement": {
+      "types": "./implement.d.ts",
+      "default": "./implement.js"
+    },
+    "./polyfill": {
+      "types": "./polyfill.d.ts",
+      "default": "./polyfill.js"
+    },
+    "./package.json": "./package.json",
+    "./valid-symbol.js": {
+      "types": "./validate-symbol.d.ts",
+      "default": "./validate-symbol.js"
+    },
+    "./valid-symbol": {
+      "types": "./validate-symbol.d.ts",
+      "default": "./validate-symbol.js"
+    },
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}
