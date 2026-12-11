@@ -132,7 +132,13 @@ async function runExport(
         env: {
           SOCKET_CLI_API_BASE_URL: url,
           NO_PROXY: '127.0.0.1',
+          // The SDK also reads these proxy aliases when the CLI proxy is empty.
           SOCKET_CLI_API_PROXY: '',
+          SOCKET_SECURITY_API_PROXY: '',
+          HTTPS_PROXY: '',
+          https_proxy: '',
+          HTTP_PROXY: '',
+          http_proxy: '',
           NODE_EXTRA_CA_CERTS: certPath,
           SSL_CERT_FILE: certPath,
         },

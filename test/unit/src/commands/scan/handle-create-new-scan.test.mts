@@ -672,6 +672,32 @@ describe('handleCreateNewScan excludePaths', () => {
     expect(mockFetchCreateOrgFullScan).toHaveBeenCalled()
   })
 
+  it('passes exclusions to auto-manifest detection and runs recursive generation only for included ecosystems', async () => {
+    const { detectManifestActions } = await import(
+      '../../../../../src/commands/manifest/detect-manifest-actions.mts'
+    )
+    const config = createConfig({
+      autoManifest: true,
+      manifestDiscovery: { excludedEcosystems: ['maven'] },
+    })
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
+    await handleCreateNewScan(config)
+    expect(detectManifestActions).toHaveBeenCalledWith({}, '/repo', ['maven'])
+    expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+      expect.objectContaining({ purlTypes: ['nuget'] }),
+    )
+  })
+
+  it('skips recursive generation when all selected ecosystems are excluded', async () => {
+    const config = createConfig({
+      manifestDiscovery: { excludedEcosystems: ['maven', 'nuget'] },
+    })
+    config.reach.dynamicSbomInference = makeDynamicSbomInference()
+    await handleCreateNewScan(config)
+    expect(mockGenerateRecursiveManifests).not.toHaveBeenCalled()
+    expect(mockFetchCreateOrgFullScan).toHaveBeenCalled()
+  })
+
   it('generates nothing beyond Gradle/sbt/Maven when --dynamic-sbom-inference is used without --auto-manifest', async () => {
     mockGenerateRecursiveManifests.mockResolvedValueOnce([
       {

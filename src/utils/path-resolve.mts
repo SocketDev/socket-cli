@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import { resolveBinPathSync, whichBinSync } from './bin.mts'
+import { InputError } from './errors.mts'
 import { isDirSync } from './fs.mts'
 import {
   createSupportedFilesFilter,
@@ -103,6 +104,7 @@ export type PackageFilesForScanOptions = {
   // exclusions whose contract is anchored micromatch from `cwd`. Mix with
   // `config.projectIgnorePaths` for gitignore-style patterns.
   additionalIgnores?: readonly string[] | undefined
+  excludedEcosystems?: readonly string[] | undefined
   cwd?: string | undefined
   config?: SocketYml | undefined
 }
@@ -137,6 +139,7 @@ export async function getPackageFilesForScan(
     additionalIgnores,
     config: socketConfig,
     cwd = process.cwd(),
+    excludedEcosystems = [],
   } = {
     __proto__: null,
     ...options,
@@ -145,7 +148,24 @@ export async function getPackageFilesForScan(
   // Apply the supported files filter during streaming to avoid accumulating
   // all files in memory. This is critical for large monorepos with 100k+ files
   // where accumulating all paths before filtering causes OOM errors.
-  const filter = createSupportedFilesFilter(supportedFiles)
+  // Use the API's manifest families (including SBOM formats), which can differ
+  // from package URL types and can change by organization.
+  for (let i = 0; i < excludedEcosystems.length; i += 1) {
+    const name = excludedEcosystems[i]!
+    if (!Object.hasOwn(supportedFiles, name)) {
+      throw new InputError(
+        `Unknown manifest ecosystem "${name}". Choose from: ${Object.keys(supportedFiles).sort().join(', ')}.`,
+      )
+    }
+  }
+  const includedFiles = excludedEcosystems.length
+    ? Object.fromEntries(
+        Object.entries(supportedFiles).filter(
+          ([name]) => !excludedEcosystems.includes(name),
+        ),
+      )
+    : supportedFiles
+  const filter = createSupportedFilesFilter(includedFiles)
 
   const normalizedInputPaths = inputPaths.map(p =>
     normalizeScanInputPath(p, cwd),

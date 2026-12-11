@@ -50,6 +50,7 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
+import type { ManifestDiscoveryOptions } from './manifest-discovery-flags.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -113,6 +114,7 @@ export type BazelScan = {
 }
 
 export type HandleCreateNewScanConfig = {
+  manifestDiscovery?: ManifestDiscoveryOptions | undefined
   autoManifest: boolean
   baselineScanId?: string | undefined
   bazel?: BazelScan | undefined
@@ -213,6 +215,7 @@ async function createNewScan(
     integrationOrgSlug,
     integrationType,
     interactive,
+    manifestDiscovery,
     onDiffReport,
     orgSlug,
     outputKind,
@@ -328,6 +331,7 @@ async function createNewScan(
           excludePaths: reach.excludePaths,
           fallsBackToRegularScan: reach.reachFallbackToRegularScan,
           hints,
+          excludedEcosystems: manifestDiscovery?.excludedEcosystems,
           ...reach.dynamicSbomInference,
         })
         for (const file of dynamicResult?.factsPaths ?? []) {
@@ -350,7 +354,11 @@ async function createNewScan(
 
       if (autoManifest) {
         const sockJson = readOrDefaultSocketJson(cwd)
-        const detected = await detectManifestActions(sockJson, cwd)
+        const detected = await detectManifestActions(
+          sockJson,
+          cwd,
+          manifestDiscovery?.excludedEcosystems,
+        )
         debugDir('inspect', { detected })
 
         if (reach.dynamicSbomInference) {
@@ -429,6 +437,7 @@ async function createNewScan(
       bazelFacts ??
       (await withoutDiscardedFacts(
         await getPackageFilesForScan(scanTargets, supportedFiles, {
+          ...manifestDiscovery,
           additionalIgnores: additionalScaIgnores,
           config: socketConfig,
           cwd,

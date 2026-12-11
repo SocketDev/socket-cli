@@ -25,6 +25,39 @@ function touch(dir: string, name: string): void {
   writeFileSync(path.join(dir, name), '')
 }
 
+it('runs only the generators for included ecosystems in a mixed workspace', async () => {
+  for (const file of [
+    'MODULE.bazel',
+    'build.gradle',
+    'build.sbt',
+    'pom.xml',
+    'App.csproj',
+    'environment.yml',
+  ]) {
+    touch(cwd, file)
+  }
+  const jvm = await detectManifestActions(null, cwd, ['nuget', 'pypi'])
+  expect(jvm).toMatchObject({
+    bazel: true,
+    gradle: true,
+    sbt: true,
+    maven: true,
+    dotnet: false,
+    conda: false,
+    count: 4,
+  })
+  const others = await detectManifestActions(null, cwd, ['maven'])
+  expect(others).toMatchObject({
+    bazel: false,
+    gradle: false,
+    sbt: false,
+    maven: false,
+    dotnet: true,
+    conda: true,
+    count: 2,
+  })
+})
+
 describe('detectManifestActions — bazel detector', () => {
   it('counts only enabled generators in a mixed Maven and sbt workspace', async () => {
     touch(cwd, 'MODULE.bazel')
