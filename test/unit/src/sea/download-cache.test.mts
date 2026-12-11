@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { promises as fs } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   DownloadIntegrityError,
@@ -12,7 +12,240 @@ import {
   validateDownloadDigest,
 } from '../../../../src/sea/download-cache.mts'
 
-describe('verified download cache identities', () => {
+const roots: string[] = []
+const bytes = Buffer.from('verified download fixture')
+const digest = createHash('sha256').update(bytes).digest('hex')
+const fetchAgain = async () => {
+  throw new Error('cache hit should not fetch')
+}
+const options = (cacheRoot: string, overrides = {}) => ({
+  algorithm: 'sha256' as const,
+  digest,
+  cacheRoot,
+  ...overrides,
+})
+
+async function makeRoot(): Promise<string> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-download-cache-'))
+  roots.push(root)
+  return root
+}
+
+function blobPath(root: string, hash = digest): string {
+  return path.join(root, 'v1', 'blobs', 'sha256', hash)
+}
+
+function lockPath(root: string): string {
+  return path.join(root, 'v1', 'locks', `sha256-${digest}.lock`)
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await Promise.all(
+    roots.splice(0).map(root => fs.rm(root, { recursive: true, force: true })),
+  )
+})
+
+describe('cachedDownload', () => {
+  it('reuses a digest-verified hit without fetching', async () => {
+    const root = await makeRoot()
+    const fetchBytes = async () => bytes
+    await expect(
+      cachedDownload('https://example.invalid/file', options(root), fetchBytes),
+    ).resolves.toEqual(bytes)
+    await expect(
+      cachedDownload('https://example.invalid/file', options(root), fetchAgain),
+    ).resolves.toEqual(bytes)
+  })
+
+  it('repairs an invalid regular cache blob under the digest lock', async () => {
+    const root = await makeRoot()
+    const file = blobPath(root)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, 'corrupt')
+    let fetchCount = 0
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      options(root),
+      async () => {
+        fetchCount++
+        return bytes
+      },
+    )
+    expect(result).toEqual(bytes)
+    expect(fetchCount).toBe(1)
+    await expect(fs.readFile(file)).resolves.toEqual(bytes)
+  })
+
+  it('rejects a downloaded integrity mismatch without publishing it', async () => {
+    const root = await makeRoot()
+    await expect(
+      cachedDownload('https://example.invalid/file', options(root), async () =>
+        Buffer.from('wrong bytes'),
+      ),
+    ).rejects.toBeInstanceOf(DownloadIntegrityError)
+    expect(existsSync(blobPath(root))).toBe(false)
+  })
+
+  it('coalesces concurrent misses into one fetch', async () => {
+    const root = await makeRoot()
+    let fetchCount = 0
+    const fetchBytes = async () => {
+      fetchCount++
+      await new Promise(resolve => setTimeout(resolve, 30))
+      return bytes
+    }
+    const results = await Promise.all([
+      cachedDownload('https://example.invalid/file', options(root), fetchBytes),
+      cachedDownload('https://example.invalid/file', options(root), fetchBytes),
+    ])
+    expect(results).toEqual([bytes, bytes])
+    expect(fetchCount).toBe(1)
+  })
+
+  it('falls back after lock timeout without removing the owner lock', async () => {
+    const root = await makeRoot()
+    const lock = lockPath(root)
+    await fs.mkdir(path.dirname(lock), { recursive: true })
+    await fs.mkdir(lock)
+    const owner = path.join(lock, '.owner')
+    await fs.writeFile(owner, 'another process')
+    let fetchCount = 0
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      options(root, { lockTimeoutMs: 5, lockPollMs: 1 }),
+      async () => {
+        fetchCount++
+        return bytes
+      },
+    )
+    expect(result).toEqual(bytes)
+    expect(fetchCount).toBe(1)
+    await expect(fs.readFile(owner, 'utf8')).resolves.toBe('another process')
+    expect(existsSync(blobPath(root))).toBe(false)
+  })
+
+  it('falls back when cache publication fails and cleans its temp and lock', async () => {
+    const root = await makeRoot()
+    vi.spyOn(fs, 'rename').mockRejectedValueOnce(
+      new Error('simulated rename failure'),
+    )
+    let fetchCount = 0
+    await expect(
+      cachedDownload(
+        'https://example.invalid/file',
+        options(root),
+        async () => {
+          fetchCount++
+          return bytes
+        },
+      ),
+    ).resolves.toEqual(bytes)
+    expect(fetchCount).toBe(1)
+    expect(existsSync(blobPath(root))).toBe(false)
+    expect(await fs.readdir(path.join(root, 'v1', 'tmp'))).toEqual([])
+    expect(await fs.readdir(path.join(root, 'v1', 'locks'))).toEqual([])
+  })
+
+  it('does not traverse a symlink cache root', async () => {
+    const root = await makeRoot()
+    const outside = path.join(root, 'outside')
+    const link = path.join(root, 'cache-link')
+    await fs.mkdir(outside)
+    await fs.symlink(outside, link, 'dir')
+    let fetchCount = 0
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      options(link),
+      async () => {
+        fetchCount++
+        return bytes
+      },
+    )
+    expect(result).toEqual(bytes)
+    expect(fetchCount).toBe(1)
+    expect(await fs.readdir(outside)).toEqual([])
+  })
+
+  it('does not follow or replace a symlink blob entry', async () => {
+    const root = await makeRoot()
+    const outside = path.join(root, 'outside.bin')
+    const file = blobPath(root)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(outside, 'outside data')
+    await fs.symlink(outside, file)
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      options(root),
+      async () => bytes,
+    )
+    expect(result).toEqual(bytes)
+    await expect(fs.readFile(outside, 'utf8')).resolves.toBe('outside data')
+    expect((await fs.lstat(file)).isSymbolicLink()).toBe(true)
+  })
+
+  it('does not traverse a symlinked restored blob directory', async () => {
+    const root = await makeRoot()
+    const outside = path.join(root, 'outside')
+    await fs.mkdir(path.join(root, 'v1'))
+    await fs.mkdir(outside)
+    await fs.symlink(outside, path.join(root, 'v1', 'blobs'), 'dir')
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      options(root),
+      async () => bytes,
+    )
+    expect(result).toEqual(bytes)
+    expect(await fs.readdir(outside)).toEqual([])
+  })
+
+  it('keeps a replacement lock owned by another process', async () => {
+    const root = await makeRoot()
+    const lock = lockPath(root)
+    let fetchCount = 0
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      options(root),
+      async () => {
+        fetchCount++
+        await fs.unlink(path.join(lock, '.owner'))
+        await fs.rmdir(lock)
+        await fs.mkdir(lock)
+        await fs.writeFile(path.join(lock, '.owner'), 'another-owner')
+        return bytes
+      },
+    )
+    expect(result).toEqual(bytes)
+    expect(fetchCount).toBe(1)
+    await expect(fs.readFile(path.join(lock, '.owner'), 'utf8')).resolves.toBe(
+      'another-owner',
+    )
+  })
+
+  it('rejects invalid digest options before calling the fetcher', async () => {
+    await expect(
+      cachedDownload(
+        'https://example.invalid/file',
+        options(await makeRoot(), { digest: '../outside' }),
+        fetchAgain,
+      ),
+    ).rejects.toThrow('Invalid sha256 download digest')
+  })
+
+  it('supports sha512 content addressing', async () => {
+    const root = await makeRoot()
+    const sha512 = createHash('sha512').update(bytes).digest('hex')
+    const result = await cachedDownload(
+      'https://example.invalid/file',
+      { algorithm: 'sha512', digest: sha512, cacheRoot: root },
+      async () => bytes,
+    )
+    expect(result).toEqual(bytes)
+    await expect(
+      fs.readFile(path.join(root, 'v1', 'blobs', 'sha512', sha512)),
+    ).resolves.toEqual(bytes)
+  })
+
   it('rejects invalid cache limits and lock timing before accessing the cache', async () => {
     const digest = 'a'.repeat(64)
     await Promise.all(
@@ -145,115 +378,16 @@ describe('verified download cache identities', () => {
     }
   })
 
-  it('downloads once, verifies bytes, and reuses the immutable digest cache', async () => {
-    const root = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'download-cache-valid-'),
-    )
-    const bytes = Buffer.from('pinned fixture')
-    const digest = createHash('sha256').update(bytes).digest('hex')
-    let calls = 0
-    const fetchBytes = async () => {
-      calls += 1
-      return Buffer.from(bytes)
-    }
-    try {
-      const options = { algorithm: 'sha256' as const, digest, cacheRoot: root }
-      await expect(
-        cachedDownload('https://example.test/a.tgz', options, fetchBytes),
-      ).resolves.toEqual(bytes)
-      await expect(
-        cachedDownload('https://example.test/a.tgz', options, fetchBytes),
-      ).resolves.toEqual(bytes)
-      expect(calls).toBe(1)
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
-  })
-
-  it('rejects bad bytes and invalid sizes instead of caching an unverified artifact', async () => {
-    const root = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'download-cache-reject-'),
-    )
-    const bytes = Buffer.from('wrong')
-    const digest = createHash('sha256').update('expected').digest('hex')
-    try {
-      await expect(
-        cachedDownload(
-          'https://example.test/private?token=secret',
-          { algorithm: 'sha256', digest, cacheRoot: root },
-          async () => bytes,
-        ),
-      ).rejects.toBeInstanceOf(DownloadIntegrityError)
-      await expect(
-        cachedDownload(
-          'https://example.test/oversized',
-          {
-            algorithm: 'sha256',
-            digest: createHash('sha256').update(bytes).digest('hex'),
-            maxBytes: 2,
-            cacheRoot: root,
-          },
-          async () => bytes,
-        ),
-      ).rejects.toThrow('exceed the 2-byte limit')
-      await expect(
-        fs.lstat(path.join(root, 'v1', 'sha256')),
-      ).rejects.toMatchObject({ code: 'ENOENT' })
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
-  })
-
-  it('falls back to a verified download when the cache root is a symlink', async () => {
-    const parent = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'download-cache-link-'),
-    )
-    const root = path.join(parent, 'cache')
-    const outside = path.join(parent, 'outside')
-    const bytes = Buffer.from('verified outside cache')
-    const digest = createHash('sha256').update(bytes).digest('hex')
-    await fs.mkdir(outside)
-    await fs.symlink(outside, root, 'dir')
-    try {
-      await expect(
-        cachedDownload(
-          'https://example.test/artifact',
-          { algorithm: 'sha256', digest, cacheRoot: root },
-          async () => bytes,
-        ),
-      ).resolves.toEqual(bytes)
-      await expect(fs.readdir(outside)).resolves.toEqual([])
-    } finally {
-      await fs.rm(parent, { recursive: true, force: true })
-    }
-  })
-
-  it('replaces a corrupt cached blob after acquiring its digest lock', async () => {
-    const root = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'download-cache-repair-'),
-    )
-    const bytes = Buffer.from('restored pinned bytes')
-    const digest = createHash('sha256').update(bytes).digest('hex')
-    const blob = path.join(root, 'v1', 'blobs', 'sha256', digest)
-    await fs.mkdir(path.dirname(blob), { recursive: true })
-    await fs.writeFile(blob, 'corrupt')
-    let calls = 0
-    try {
-      await expect(
-        cachedDownload(
-          'https://example.test/repaired',
-          { algorithm: 'sha256', digest, cacheRoot: root },
-          async () => {
-            calls += 1
-            return bytes
-          },
-        ),
-      ).resolves.toEqual(bytes)
-      expect(calls).toBe(1)
-      await expect(fs.readFile(blob)).resolves.toEqual(bytes)
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
+  it('rejects oversized responses before publishing verified bytes', async () => {
+    const root = await makeRoot()
+    await expect(
+      cachedDownload(
+        'https://example.test/oversized',
+        options(root, { maxBytes: bytes.length - 1 }),
+        async () => bytes,
+      ),
+    ).rejects.toThrow(`exceed the ${bytes.length - 1}-byte limit`)
+    expect(existsSync(blobPath(root))).toBe(false)
   })
 
   it('repairs an oversized cached blob before returning verified bytes', async () => {
@@ -326,31 +460,6 @@ describe('verified download cache identities', () => {
       ).resolves.toEqual(bytes)
     } finally {
       await fs.rm(parent, { recursive: true, force: true })
-    }
-  })
-
-  it('uses verified bytes when another process holds the cache lock too long', async () => {
-    const root = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'download-cache-busy-'),
-    )
-    const bytes = Buffer.from('valid uncached response')
-    const digest = createHash('sha256').update(bytes).digest('hex')
-    const lock = path.join(root, 'v1', 'locks', `sha256-${digest}.lock`)
-    await fs.mkdir(lock, { recursive: true })
-    await fs.writeFile(path.join(lock, '.owner'), 'another process')
-    try {
-      await expect(
-        cachedDownload(
-          'https://example.test/busy',
-          { algorithm: 'sha256', digest, cacheRoot: root, lockTimeoutMs: 0 },
-          async () => bytes,
-        ),
-      ).resolves.toEqual(bytes)
-      await expect(
-        fs.readFile(path.join(lock, '.owner'), 'utf8'),
-      ).resolves.toBe('another process')
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
     }
   })
 

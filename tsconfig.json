@@ -2,10 +2,12 @@
   "extends": "./.config/tsconfig.base.json",
   "include": [
     "src/**/*.mts",
+    "scripts/check/**/*.mts",
     "scripts/ci/**/*.mts",
     "scripts/lib/**/*.mts",
     "scripts/paths/**/*.mts",
     "scripts/release/**/*.mts",
+    "scripts/refresh/snapshots/**/*.mts",
     "scripts/setup/**/*.mts",
     "scripts/utils/**/*.mts"
   ],

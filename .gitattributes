@@ -1,5 +1,7 @@
 * text=auto eol=lf
 
+src/vendor/coana-*.generated.* linguist-generated=true
+
 # Generated terminal image baselines are reviewed through the screenshot report.
 test/snapshots/termless/**/*.svg binary linguist-generated=true
 test/snapshots/termless/**/*.png binary linguist-generated=true

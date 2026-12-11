@@ -168,7 +168,10 @@ export async function writeCompanionArtifacts(
       })
     } catch (error) {
       // The comparison files remain useful when the SBOM export fails.
-      await writeArtifactFiles(files)
+      // Legal bundles include a license inventory and must publish as a whole.
+      if (!extraFiles.length) {
+        await writeArtifactFiles(files)
+      }
       throw error
     }
   }

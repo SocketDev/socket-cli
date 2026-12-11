@@ -22,7 +22,7 @@ import {
   renderTerminalHeader,
   supportsHeaderColor,
   trackWorkingHeader,
-} from './terminal-header.mts'
+} from './terminal/header/render.mts'
 import { socketPackageLink } from './terminal-link.mts'
 import constants, {
   API_V0_URL,
@@ -471,8 +471,7 @@ export async function meowWithSubcommands(
     spinner: boolean
   }
 
-  const compactMode =
-    compactHeaderFlag || (constants.ENV.CI && !constants.ENV.VITEST)
+  const compactMode = compactHeaderFlag || constants.ENV.CI
   const noSpinner = spinnerFlag === false || isDebug()
 
   // Use CI spinner style when --no-spinner is passed or debug mode is enabled.
@@ -870,8 +869,7 @@ export function meowOrExit(
     version: boolean | undefined
   }
 
-  const compactMode =
-    compactHeaderFlag || (constants.ENV.CI && !constants.ENV.VITEST)
+  const compactMode = compactHeaderFlag || constants.ENV.CI
   const noSpinner = spinnerFlag === false || isDebug()
 
   // Use CI spinner style when --no-spinner is passed.
@@ -888,8 +886,7 @@ export function meowOrExit(
     if (
       process.env['SOCKET_SEA_BUILD'] === 'true' &&
       !noSpinner &&
-      !compactMode &&
-      !process.env['CI']
+      !compactMode
     ) {
       constants.spinner.workingHeader = trackWorkingHeader(header)
     }

@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 
 import { resolveSnapshotPath } from './snapshot-path.mts'
+import { NATIVE_TEST_GLOB } from '../scripts/paths/terminal-tests.mts'
 
 import type { UserConfig } from 'vitest/config'
 
@@ -17,7 +18,7 @@ export default {
     // The integration files already execute complete CLI processes through
     // spawnSocketCli, which switches to the SEA binary in this lane.
     include: [
-      'test/integration/**/*.native.test.mts',
+      NATIVE_TEST_GLOB,
       'test/integration/**/*.integration.test.mts',
       'test/integration/src/commands/cli.test.mts',
       'test/integration/src/commands/json/cmd-json.test.mts',

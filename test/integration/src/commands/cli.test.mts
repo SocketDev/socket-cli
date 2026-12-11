@@ -1,5 +1,6 @@
 import { describe, expect } from 'vitest'
 
+import packageJson from '../../../../package.json' with { type: 'json' }
 import constants, {
   API_V0_URL,
   FLAG_CONFIG,
@@ -7,10 +8,38 @@ import constants, {
   FLAG_HELP,
   FLAG_VERSION,
 } from '../../../../src/constants.mts'
+import { spawn } from '../../../../src/utils/spawn.mts'
 import { cmdit, spawnSocketCli } from '../../../utils.mts'
 
 describe('socket root command', async () => {
   const { binCliPath } = constants
+
+  for (const subcommand of [[], ['config']] as const) {
+    const command = ['socket', ...subcommand].join(' ')
+    cmdit(
+      [...subcommand, FLAG_HELP, FLAG_CONFIG, '{}'],
+      `prints only a plain-text header for ${command} help in CI`,
+      async cmd => {
+        const { code, stderr } = await spawn(
+          constants.execPath,
+          [binCliPath, ...cmd],
+          {
+            env: { CI: '1', SOCKET_CLI_NO_API_TOKEN: '1' },
+            stripAnsi: false,
+          },
+        )
+        expect(code).toBe(0)
+        // The build can bake in Vitest redaction. Check the rest of the line verbatim.
+        const { REDACTED } = constants
+        const version = stderr.startsWith(`CLI: ${REDACTED} | `)
+          ? REDACTED
+          : `v${packageJson.version}`
+        expect(stderr).toBe(
+          `CLI: ${version} | cmd: ${command} | org: (not set) | token: (disabled)`,
+        )
+      },
+    )
+  }
 
   cmdit(
     [FLAG_HELP, FLAG_CONFIG, '{}'],
@@ -64,7 +93,7 @@ describe('socket root command', async () => {
           Options
             Note: All commands have these flags even when not displayed in their help
 
-            --compact-header            Use compact single-line header format (auto-enabled in CI)
+            --compact-header            Show a one-line plain-text header (default in CI)
             --config                    Override the local config with this JSON
             --dry-run                   Run without uploading
             --help                      Show help

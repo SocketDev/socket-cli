@@ -14,6 +14,28 @@ describe('socket scan diff', async () => {
   const { binCliPath } = constants
 
   cmdit(
+    [
+      'scan',
+      'diff',
+      'base',
+      'head',
+      '--sarif',
+      FLAG_MARKDOWN,
+      FLAG_DRY_RUN,
+      FLAG_ORG,
+      'test-org',
+      FLAG_CONFIG,
+      '{}',
+    ],
+    'rejects conflicting Markdown and SARIF formats',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stderr).toContain('--sarif cannot be combined with --markdown')
+    },
+  )
+
+  cmdit(
     ['scan', 'diff', FLAG_HELP, FLAG_CONFIG, '{}'],
     `should support ${FLAG_HELP}`,
     async cmd => {
@@ -44,9 +66,13 @@ describe('socket scan diff', async () => {
             --json              Output as JSON
             --json-file         Save the Python-compatible diff JSON to this file
             --json-format       Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.
+            --legal             Save the Socket legal bundle, including the package license inventory
+            --legal-format      Choose the legal export format: socket or fossa
+            --license-file      Save the Socket license inventory to this file
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
             --report-link-file  Save the report URL to this file when available
+            --sarif             Write scan diff findings as a SARIF 2.1.0 report
             --save-report       Save the JSON report, summary, report link, and CycloneDX SBOM
             --sbom-file         Export the head scan as CycloneDX JSON to this file
             --strict-blocking   Fail when unchanged blocking alerts are present in the scan diff
@@ -175,6 +201,27 @@ describe('socket scan diff', async () => {
       expect(stdout).toContain(
         '--json-format python-v1 cannot be combined with --markdown',
       )
+    },
+  )
+  cmdit(
+    [
+      'scan',
+      'diff',
+      '--legal-format',
+      'unknown',
+      FLAG_ORG,
+      'fakeOrg',
+      FLAG_DRY_RUN,
+      FLAG_CONFIG,
+      '{"apiToken":"fakeToken"}',
+      'before-id',
+      'after-id',
+    ],
+    'rejects unknown legal export formats before scanning',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stderr).toContain('--legal-format must be socket or fossa.')
     },
   )
 })

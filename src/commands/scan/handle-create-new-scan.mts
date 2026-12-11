@@ -17,6 +17,11 @@ import {
   warnOfLeftOutManifests,
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
+import {
+  stageSubmittedFiles,
+  writeManifestArchive,
+  writeSubmittedFilesList,
+} from './submitted-files-artifacts.mts'
 import constants from '../../constants.mts'
 import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
@@ -29,6 +34,7 @@ import {
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
+import { errorMessage } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
@@ -44,7 +50,6 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
-import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -53,6 +58,7 @@ import type { OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { Remap } from '../../utils/objects.mts'
+import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type {
   CommandHints,
   SocketFactsContext,
@@ -153,6 +159,8 @@ export type HandleCreateNewScanConfig = {
   repoName: string
   report: boolean
   reportLevel: REPORT_LEVEL
+  saveSubmittedFilesList?: string | undefined
+  saveManifestTar?: string | undefined
   targets: string[]
   tmp: boolean
   workspace?: string | undefined
@@ -219,6 +227,8 @@ async function createNewScan(
     repoName,
     report,
     reportLevel,
+    saveManifestTar: manifestTarPath,
+    saveSubmittedFilesList: submittedFilesListPath,
     strictBlocking = false,
     targets,
     tmp,
@@ -226,6 +236,7 @@ async function createNewScan(
   }: HandleCreateNewScanConfig,
   scanFiles: string[] | undefined,
 ): Promise<void> {
+  const generatedFiles = new Set(scanFiles)
   let scanTargets = targets
 
   debugFn(
@@ -284,6 +295,7 @@ async function createNewScan(
         )
       }
       // The scan is of the targets alone.
+      generatedFiles.add(result.targetPath)
       bazelFacts = [result.targetPath]
       if (reach.runReachabilityAnalysis) {
         const reachable = await bazelReachableTypes(result.targetPath)
@@ -318,6 +330,9 @@ async function createNewScan(
           hints,
           ...reach.dynamicSbomInference,
         })
+        for (const file of dynamicResult?.factsPaths ?? []) {
+          generatedFiles.add(file)
+        }
         scanTargets = arrayUnique([
           ...scanTargets,
           ...(dynamicResult?.factsPaths ?? []),
@@ -358,6 +373,9 @@ async function createNewScan(
           verbose: false,
         })
         if (autoManifestResult.generatedFiles.length) {
+          for (const file of autoManifestResult.generatedFiles) {
+            generatedFiles.add(file)
+          }
           scanTargets = Array.from(
             new Set([...scanTargets, ...autoManifestResult.generatedFiles]),
           )
@@ -516,6 +534,9 @@ async function createNewScan(
         logger.success('Reachability analysis completed successfully')
 
         reachabilityReport = reachResult.data?.reachabilityReport
+        if (reachabilityReport) {
+          generatedFiles.add(reachabilityReport)
+        }
 
         // Upload Coana's inputs next to its report: depscan drops the report's
         // components without public metadata, such as private libraries.
@@ -553,7 +574,27 @@ async function createNewScan(
     // on disk, so the local read paths (extractTier1ReachabilityScanId,
     // extractReachabilityErrors) stay correct. The cleanup() in the finally
     // block removes the temp dirs whether the upload succeeded or threw.
-    const compressed = await compressSocketFactsForUpload(scanPaths)
+    let snapshot: Awaited<ReturnType<typeof stageSubmittedFiles>> | undefined
+    if (manifestTarPath) {
+      try {
+        snapshot = await stageSubmittedFiles(
+          scanPaths,
+          cwd,
+          generatedFiles,
+          path.join(manifestTmpDir, 'submitted-files'),
+        )
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not stage submitted manifest archive for ${manifestTarPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
+    const uploadCwd = snapshot?.cwd ?? cwd
+    const compressed = await compressSocketFactsForUpload(
+      snapshot?.paths ?? scanPaths,
+    )
+    let submittedPaths = scanPaths
     let fullScanCResult: Awaited<ReturnType<typeof fetchCreateOrgFullScan>>
     try {
       fullScanCResult = await fetchCreateOrgFullScan(
@@ -575,10 +616,30 @@ async function createNewScan(
           workspace,
         },
         {
-          cwd,
+          cwd: uploadCwd,
           defaultBranch,
           pendingHead,
           tmp,
+          ...(submittedFilesListPath || snapshot
+            ? {
+                sdkOpts: {
+                  onFileValidation(validPaths, invalidPaths) {
+                    const accepted = new Set(validPaths)
+                    submittedPaths = scanPaths.filter((_file, index) =>
+                      accepted.has(
+                        path
+                          .resolve(uploadCwd, compressed.paths[index]!)
+                          .replaceAll('\\', '/'),
+                      ),
+                    )
+                    logger.warn(
+                      `Skipping ${invalidPaths.length} unreadable scan files.`,
+                    )
+                    return { shouldContinue: true }
+                  },
+                },
+              }
+            : {}),
         },
       )
     } finally {
@@ -586,6 +647,36 @@ async function createNewScan(
     }
 
     const scanId = fullScanCResult.ok ? fullScanCResult.data?.id : undefined
+
+    if (scanId && submittedFilesListPath) {
+      try {
+        await writeSubmittedFilesList(
+          submittedPaths,
+          cwd,
+          submittedFilesListPath,
+          generatedFiles,
+        )
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not write submitted file list to ${submittedFilesListPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
+    if (scanId && manifestTarPath && snapshot) {
+      try {
+        await writeManifestArchive(
+          snapshot,
+          new Set(submittedPaths.map(file => path.resolve(cwd, file))),
+          manifestTarPath,
+        )
+      } catch (error) {
+        setCiExitCode('infrastructure')
+        logger.fail(
+          `Could not write submitted manifest archive to ${manifestTarPath}: ${errorMessage(error)}`,
+        )
+      }
+    }
 
     if (reach && scanId && tier1ReachabilityScanId) {
       await finalizeTier1Scan(tier1ReachabilityScanId, scanId)

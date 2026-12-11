@@ -8,6 +8,7 @@
  */
 
 export const ALL_PACKAGE_MANAGERS = [
+  'BUN',
   'CARGO',
   'COMPOSER',
   'GO',

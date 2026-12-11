@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:https'
 import os from 'node:os'
 import path from 'node:path'
+
+import { createLocalhostTls } from './localhost-tls.mts'
 
 export interface TuiApiFixture {
   readonly baseUrl: string
@@ -95,49 +96,24 @@ export async function createTuiApiFixture(
   waitForResponse?: Promise<void>,
 ): Promise<TuiApiFixture> {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'socket-tui-api-'))
-  const keyPath = path.join(tempDir, 'key.pem')
-  const certPath = path.join(tempDir, 'cert.pem')
   const requests: string[] = []
   let server: ReturnType<typeof createServer> | undefined
   try {
-    execFileSync(
-      'openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-keyout',
-        keyPath,
-        '-out',
-        certPath,
-        '-days',
-        '1',
-        '-subj',
-        '/CN=127.0.0.1',
-        '-addext',
-        'subjectAltName=IP:127.0.0.1',
-      ],
-      { stdio: 'ignore', timeout: 30_000 },
-    )
-    server = createServer(
-      { key: await readFile(keyPath), cert: await readFile(certPath) },
-      async (request, response) => {
-        const route = request.url ?? ''
-        requests.push(route)
-        await waitForResponse
-        const body = route.startsWith('/orgs/fixture-org/threat-feed')
-          ? threatFeed
-          : route.startsWith('/analytics/org/')
-            ? analytics
-            : route.startsWith('/orgs/fixture-org/audit-log')
-              ? audit
-              : {}
-        response.writeHead(200, { 'content-type': 'application/json' })
-        response.end(JSON.stringify(body))
-      },
-    )
+    const { certPath, tls } = await createLocalhostTls(tempDir)
+    server = createServer(tls, async (request, response) => {
+      const route = request.url ?? ''
+      requests.push(route)
+      await waitForResponse
+      const body = route.startsWith('/orgs/fixture-org/threat-feed')
+        ? threatFeed
+        : route.startsWith('/analytics/org/')
+          ? analytics
+          : route.startsWith('/orgs/fixture-org/audit-log')
+            ? audit
+            : {}
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(body))
+    })
     await new Promise<void>((resolve, reject) => {
       const onListening = () => {
         server?.off('error', onError)

@@ -12,6 +12,7 @@ Guides for Socket CLI commands:
 - [ci](ci.md)
 - [`socket scan report`](scan/report.md)
 - [scan diff](scan-diff.md)
+- [Legal and compliance exports](scan/legal-exports.md)
 
 Patch subcommands:
 

@@ -1,10 +1,8 @@
 import path from 'node:path'
 
 import { handleOptimize } from './handle-optimize.mts'
-import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
-import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import {
   getFlagApiRequirementsOutput,
@@ -39,10 +37,20 @@ async function run(
     hidden,
     flags: {
       ...commonFlags,
+      listOverrides: {
+        type: 'boolean',
+        default: false,
+        description: 'List pnpm override ownership and use',
+      },
       pin: {
         type: 'boolean',
         default: false,
         description: 'Pin overrides to latest version',
+      },
+      prune: {
+        type: 'boolean',
+        default: false,
+        description: 'Remove unused pnpm overrides added by Socket',
       },
       prod: {
         type: 'boolean',
@@ -75,11 +83,6 @@ async function run(
 
   const dryRun = !!cli.flags['dryRun']
 
-  if (dryRun) {
-    logger.log(constants.DRY_RUN_BAILING_NOW)
-    return
-  }
-
   const { json, markdown, pin, prod } = cli.flags
 
   let [cwd = '.'] = cli.input
@@ -91,6 +94,9 @@ async function run(
 
   await handleOptimize({
     cwd,
+    dryRun,
+    prune: Boolean(cli.flags['prune']),
+    listOverrides: Boolean(cli.flags['listOverrides']),
     pin: Boolean(pin),
     outputKind,
     prod: Boolean(prod),

@@ -9,7 +9,7 @@ import {
   gleamFrames,
   headerSources,
 } from '../../../../../scripts/refresh/header/gleam.mts'
-import artwork from '../../../../../src/utils/header/sprites.generated.json' with {
+import artwork from '../../../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
 }
 

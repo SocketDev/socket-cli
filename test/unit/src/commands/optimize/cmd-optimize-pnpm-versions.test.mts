@@ -87,8 +87,7 @@ describe('socket optimize - pnpm 10', { timeout: 120_000 }, () => {
         },
       )
 
-      // With dry-run, should exit early.
-      expect(stdout).toContain('[DryRun]: Bailing now')
+      expect(stdout).toContain('abab')
       expect(code, stderr).toBe(0)
     },
   )

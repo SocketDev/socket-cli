@@ -4,13 +4,19 @@ import path from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { handlePrDiffScan } from '../../../../../src/commands/scan/handle-diff-scan.mts'
+import {
+  handleDiffScan,
+  handlePrDiffScan,
+} from '../../../../../src/commands/scan/handle-diff-scan.mts'
 import { outputDiffScan } from '../../../../../src/commands/scan/output-diff-scan.mts'
+import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 const { postSlack } = vi.hoisted(() => ({ postSlack: vi.fn() }))
 vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../../../../src/utils/api.mts')>()),
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/api.mts')
+  >()),
   apiFetch: postSlack,
 }))
 
@@ -66,6 +72,7 @@ const diff = {
 describe('outputDiffScan strict blocking', () => {
   afterEach(() => {
     process.exitCode = 0
+    setCiExitCodePolicy(undefined)
     vi.clearAllMocks()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
@@ -147,6 +154,84 @@ describe('outputDiffScan strict blocking', () => {
       strictBlocking: false,
     })
     expect(process.exitCode).toBe(1)
+  })
+
+  it('preserves the blocking gate while writing SARIF', async () => {
+    const changed = structuredClone(diff)
+    changed.diff_scan.artifacts.added.push({
+      type: 'npm',
+      name: 'new-package',
+      version: '1.0.0',
+      alerts: [{ action: 'error', type: 'test-alert', key: 'alert-2' }],
+    })
+    await outputDiffScan({ ok: true, data: changed } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'json',
+      sarif: true,
+      strictBlocking: false,
+    })
+    expect(process.exitCode).toBe(1)
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('"version": "2.1.0"'),
+    )
+  })
+
+  it('marks incomplete SARIF output as an infrastructure failure', async () => {
+    const incomplete = structuredClone(diff)
+    incomplete.diff_scan.incomplete = true
+    await outputDiffScan({ ok: true, data: incomplete } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'json',
+      sarif: true,
+      strictBlocking: false,
+    })
+    expect(process.exitCode).toBe(3)
+  })
+
+  it('writes available findings when the server omits a diff group', async () => {
+    const partial = structuredClone(diff)
+    Reflect.deleteProperty(partial.diff_scan.artifacts, 'added')
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'socket-diff-sarif-'))
+    try {
+      const file = path.join(dir, 'diff.sarif')
+      fetchDiffScan.mockResolvedValue({ ok: true, data: partial })
+      await handleDiffScan({
+        id1: 'before',
+        id2: 'after',
+        orgSlug: 'example',
+        depth: 0,
+        file,
+        outputKind: 'json',
+        sarif: true,
+        strictBlocking: true,
+      })
+      const report = JSON.parse(await readFile(file, 'utf8'))
+      expect(process.exitCode).toBe(3)
+      expect(report.runs[0].invocations[0]).toMatchObject({
+        executionSuccessful: false,
+        toolExecutionNotifications: [
+          { message: { text: expect.stringContaining('artifacts.added') } },
+        ],
+      })
+      expect(report.runs[0].results).toHaveLength(1)
+      expect(logger.log).not.toHaveBeenCalled()
+    } finally {
+      await rm(dir, { force: true, recursive: true })
+    }
+  })
+
+  it('returns an infrastructure failure when standalone SARIF output cannot be written', async () => {
+    await outputDiffScan({ ok: true, data: diff } as never, {
+      depth: 0,
+      file: os.tmpdir(),
+      outputKind: 'json',
+      sarif: true,
+      strictBlocking: false,
+    })
+    expect(process.exitCode).toBe(3)
+    expect(logger.fail).toHaveBeenCalledOnce()
   })
 
   it('passes the PR URL to diff scan creation', async () => {
@@ -495,5 +580,4 @@ describe('diff scan report formats', () => {
     expect(body).toContain('feature/security')
     expect(body).toContain('left-pad')
   })
-
 })

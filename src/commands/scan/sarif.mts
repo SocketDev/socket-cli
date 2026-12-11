@@ -26,8 +26,24 @@ const severityLevels = new Map<string, SarifLevel>([
   ['warning', 'warning'],
 ])
 
+function artifactUri(uri: string): string {
+  const normalized = uri.replaceAll('\\', '/')
+  if (/^(?:[a-z][a-z\d+.-]*:\/\/|pkg:|file:)/iu.test(normalized)) {
+    return normalized
+  }
+  const segments = normalized.split('/')
+  if (/^[a-z]:$/iu.test(segments[0]!) && segments.length > 1) {
+    // A drive letter in a bare URI would be parsed as a scheme.
+    return `file:///${segments[0]}/${segments.slice(1).map(encodeURIComponent).join('/')}`
+  }
+  return segments.map(encodeURIComponent).join('/')
+}
+
 /** Build a deterministic SARIF 2.1.0 document from Socket findings. */
-export function createSarifReport(results: readonly SarifResultInput[]) {
+export function createSarifReport(
+  results: readonly SarifResultInput[],
+  incompleteReason?: string,
+) {
   const rules = new Map<
     string,
     {
@@ -52,12 +68,16 @@ export function createSarifReport(results: readonly SarifResultInput[]) {
       ? [
           {
             physicalLocation: {
-              artifactLocation: { uri: result.location },
-              ...(result.startLine && result.startLine > 0
+              artifactLocation: { uri: artifactUri(result.location) },
+              ...(result.startLine &&
+              Number.isSafeInteger(result.startLine) &&
+              result.startLine > 0
                 ? {
                     region: {
                       startLine: result.startLine,
-                      ...(result.endLine && result.endLine >= result.startLine
+                      ...(result.endLine &&
+                      Number.isSafeInteger(result.endLine) &&
+                      result.endLine >= result.startLine
                         ? { endLine: result.endLine }
                         : {}),
                     },
@@ -107,6 +127,18 @@ export function createSarifReport(results: readonly SarifResultInput[]) {
           },
         },
         results: sarifResults,
+        ...(incompleteReason
+          ? {
+              invocations: [
+                {
+                  executionSuccessful: false,
+                  toolExecutionNotifications: [
+                    { level: 'warning', message: { text: incompleteReason } },
+                  ],
+                },
+              ],
+            }
+          : {}),
       },
     ],
   }

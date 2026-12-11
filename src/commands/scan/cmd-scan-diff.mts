@@ -49,6 +49,15 @@ async function run(
         description:
           'Save the JSON report, summary, report link, and CycloneDX SBOM',
       },
+      legalFormat: {
+        type: 'string',
+        description: 'Choose the legal export format: socket or fossa',
+      },
+      legal: {
+        type: 'boolean',
+        description:
+          'Save the Socket legal bundle, including the package license inventory',
+      },
       jsonFile: {
         type: 'string',
         description: 'Save the Python-compatible diff JSON to this file',
@@ -64,6 +73,10 @@ async function run(
       sbomFile: {
         type: 'string',
         description: 'Export the head scan as CycloneDX JSON to this file',
+      },
+      licenseFile: {
+        type: 'string',
+        description: 'Save the Socket license inventory to this file',
       },
       depth: {
         type: 'number',
@@ -94,6 +107,11 @@ async function run(
         default: false,
         description:
           'Fail when unchanged blocking alerts are present in the scan diff',
+      },
+      sarif: {
+        type: 'boolean',
+        default: false,
+        description: 'Write scan diff findings as a SARIF 2.1.0 report',
       },
       jsonFormat: {
         type: 'string',
@@ -144,6 +162,7 @@ async function run(
     jsonFormat,
     markdown,
     org: orgFlag,
+    sarif,
     strictBlocking,
   } = cli.flags as {
     depth: number
@@ -153,10 +172,15 @@ async function run(
     markdown: boolean
     org: string
     strictBlocking: boolean
+    sarif: boolean
     jsonFormat: string
   }
+  const legalFormat = String(cli.flags['legalFormat'] ?? '')
+  const fossa = legalFormat === 'fossa'
   const companionPaths = resolveCompanionPaths(
-    Boolean(cli.flags['saveReport']),
+    Boolean(
+      cli.flags['saveReport'] || cli.flags['legal'] || legalFormat === 'socket',
+    ) && !fossa,
     {
       jsonFile: cli.flags['jsonFile'] as string | undefined,
       summaryFile: cli.flags['summaryFile'] as string | undefined,
@@ -164,9 +188,24 @@ async function run(
       sbomFile: cli.flags['sbomFile'] as string | undefined,
     },
   )
+  if (fossa) {
+    companionPaths.jsonFile ??= 'fossa-analyze.json'
+    companionPaths.summaryFile ??= 'fossa-test.txt'
+    companionPaths.reportLinkFile ??= 'fossa-link.txt'
+  }
+  const licensesFile = cli.flags['licenseFile']
+    ? String(cli.flags['licenseFile'])
+    : fossa
+      ? 'fossa-sbom.json'
+      : cli.flags['legal'] || legalFormat === 'socket'
+        ? 'socket-license.json'
+        : undefined
   const destinations = Object.values(companionPaths).filter(
     (dest): dest is string => Boolean(dest),
   )
+  if (licensesFile) {
+    destinations.push(licensesFile)
+  }
   if (file && file !== '-') {
     destinations.push(file)
   }
@@ -196,6 +235,12 @@ async function run(
 
   const wasValidInput = checkCommandInput(
     outputKind,
+    {
+      nook: true,
+      test: !legalFormat || ['socket', 'fossa'].includes(legalFormat),
+      message: '--legal-format must be socket or fossa.',
+      fail: 'unknown legal format',
+    },
     {
       nook: true,
       test: destinations.length === distinct.size,
@@ -239,6 +284,18 @@ async function run(
     },
     {
       nook: true,
+      test: !sarif || !markdown,
+      message: '--sarif cannot be combined with --markdown',
+      fail: 'bad',
+    },
+    {
+      nook: true,
+      test: !sarif || !pythonJsonFormat,
+      message: '--sarif cannot be combined with --json-format python-v1',
+      fail: 'bad',
+    },
+    {
+      nook: true,
       test: dryRun || hasApiToken,
       message: 'This command requires a Socket API token for access',
       fail: 'try `socket login`',
@@ -254,7 +311,9 @@ async function run(
   }
 
   await handleDiffScan({
+    fossa,
     companionPaths,
+    licensesFile,
     id1,
     id2,
     depth,
@@ -262,6 +321,10 @@ async function run(
     outputKind,
     file,
     strictBlocking,
+    sarif,
     pythonJsonFormat,
+    pythonJsonContext: {
+      legalMode: Boolean(cli.flags['legal'] || legalFormat),
+    },
   })
 }

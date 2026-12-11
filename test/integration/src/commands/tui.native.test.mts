@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest'
 
 import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
-import { headerRows } from '../../../../src/utils/header/art.mts'
+import { REDACTED } from '../../../../src/constants/redaction.mts'
+import { headerRows } from '../../../../src/utils/terminal/header/art.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 import { describeTuiSnapshots } from '../../../lib/termless/tui-snapshots.mts'
@@ -14,6 +15,38 @@ if (!binary) {
 describeTuiSnapshots('sea', [binary], rows =>
   createNativeTerminalFixture(rows, process.env, 120),
 )
+
+it('prints the compact header in CI even in a graphics-capable terminal', async () => {
+  const { cwd, normalizer, terminal } = await createNativeTerminalFixture(
+    34,
+    process.env,
+    140,
+  )
+  vi.stubEnv('NO_COLOR', undefined)
+  try {
+    await terminal.spawn([binary, 'config', '--help', '--config', '{}'], {
+      cwd,
+      env: {
+        ...openTuiTerminalEnv,
+        CI: '1',
+        FORCE_COLOR: '3',
+        SOCKET_CLI_NO_API_TOKEN: '1',
+        TERM_PROGRAM: 'iTerm.app',
+        TERM_PROGRAM_VERSION: '3.7.9',
+      },
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  await expect.poll(() => terminal.exitInfo, { timeout: 10_000 }).toBe('exit=0')
+  await terminal.waitForStable(150, 5_000)
+  normalizer.flush()
+  // ConPTY may position text with cursor controls instead of newlines.
+  const [header] = terminal.screen.getLines()
+  expect(header?.trimEnd()).toBe(
+    `CLI: ${REDACTED} | cmd: socket config | org: (not set) | token: (disabled)`,
+  )
+})
 
 it('shimmers while the audit request is pending and stops when the table opens', async () => {
   let release!: () => void

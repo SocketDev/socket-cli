@@ -258,6 +258,7 @@ export async function resolveDefaultApiToken(options?: {
 }
 
 export type SetupSdkOptions = {
+  onFileValidation?: SocketSdkOptions['onFileValidation']
   apiBaseUrl?: string | undefined
   apiProxy?: string | undefined
   apiToken?: string | undefined
@@ -321,6 +322,9 @@ export async function setupSdk(
   // is bounded only by a real SOCKET_CLI_API_TIMEOUT (applied below via the
   // SDK's timeout option) or until interrupted.
   const sdkOptions: SocketSdkOptions = {
+    ...(opts.onFileValidation
+      ? { onFileValidation: opts.onFileValidation }
+      : {}),
     httpAgent,
     httpsAgent,
     ...(apiBaseUrl ? { baseUrl: apiBaseUrl } : {}),

@@ -1,6 +1,6 @@
 import process from 'node:process'
 
-import type { trackWorkingHeader } from './terminal-header.mts'
+import type { trackWorkingHeader } from './terminal/header/render.mts'
 
 export type SpinnerStyle = { frames: string[]; interval?: number | undefined }
 export type SpinnerOptions = {

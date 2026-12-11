@@ -4,6 +4,7 @@ import {
 } from './companion-artifacts.mts'
 import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
+import { writeSocketLegalArtifacts } from './legal-artifacts.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 import { mapDiffScanToPythonJson } from './python-diff-json.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
@@ -20,24 +21,30 @@ export async function handleDiffScan({
   companionPaths,
   depth,
   file,
+  fossa = false,
   id1,
   id2,
+  licensesFile,
   orgSlug,
   outputKind,
   pythonJsonContext = {},
   pythonJsonFormat = false,
+  sarif = false,
   strictBlocking,
 }: {
+  fossa?: boolean | undefined
   companionPaths?: CompanionPaths | undefined
   depth: number
   file: string
   id1: string
   id2: string
+  licensesFile?: string | undefined
   orgSlug: string
   outputKind: OutputKind
   strictBlocking: boolean
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
+  sarif?: boolean | undefined
 }): Promise<void> {
   const data = await fetchDiffScan({
     id1,
@@ -50,16 +57,32 @@ export async function handleDiffScan({
     file,
     outputKind,
     strictBlocking,
+    sarif,
     pythonJsonFormat,
     pythonJsonContext,
   })
-  if (companionPaths && Object.values(companionPaths).some(Boolean)) {
+  if (
+    licensesFile ||
+    (companionPaths && Object.values(companionPaths).some(Boolean))
+  ) {
+    const report = mapDiffScanToPythonJson(data, {
+      ...pythonJsonContext,
+      strictBlocking,
+    })
     try {
-      await writeCompanionArtifacts(
-        mapDiffScanToPythonJson(data, { ...pythonJsonContext, strictBlocking }),
-        orgSlug,
-        companionPaths,
-      )
+      if (licensesFile) {
+        await writeSocketLegalArtifacts(
+          report,
+          orgSlug,
+          {
+            ...companionPaths,
+            licensesFile,
+          },
+          fossa ? 'fossa' : 'socket',
+        )
+      } else if (companionPaths) {
+        await writeCompanionArtifacts(report, orgSlug, companionPaths)
+      }
     } catch (error) {
       // The diff is already on stdout. Keep its exit code and send file errors to stderr.
       logger.fail(errorMessage(error))

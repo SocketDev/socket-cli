@@ -61,3 +61,42 @@ Use a path flag on its own to save just that file. The SBOM export requires
 `report:read`. A comparison without a report URL produces no link file. If the
 comparison fails or is incomplete and has no head scan ID, `--save-report`
 still saves the JSON and summary. An SBOM-only request needs a head scan ID. Existing files are preserved.
+
+## Export SARIF
+
+Use `--sarif` to emit a SARIF 2.1.0 report for changed-package findings. The
+report goes to stdout by default. Use `--file <path>` to save it or `--file -`
+to force stdout. `--strict-blocking` also includes unchanged blocking findings.
+Each manifest location gets its own result so code scanning can show the
+finding in each file. Incomplete comparisons keep the available findings and
+mark the SARIF run unsuccessful.
+
+```sh
+socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --sarif --file results.sarif
+```
+
+## Save the Socket legal bundle
+
+Use `--legal` to save the standard Socket compliance bundle alongside the
+comparison. It includes the report JSON, summary, report link, CycloneDX SBOM,
+and a package-keyed license inventory enriched with Socket license details and
+attribution:
+
+```sh
+socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" --legal
+```
+
+The defaults are `socket-report.json`, `socket-summary.txt`,
+`socket-report-link.txt`, `socket-sbom.json`, and `socket-license.json`. Use
+`--json-file`, `--summary-file`, `--report-link-file`, `--sbom-file`, and
+`--license-file` to choose explicit paths. The license inventory comes from the
+head scan and Socket's package license metadata; the SBOM comes from Socket's
+CycloneDX export. A failed export prevents the bundle from being written.
+
+Use `--legal-format fossa` for a job that reads FOSSA files. It writes
+`fossa-analyze.json` (project and issues), `fossa-test.txt` (summary),
+`fossa-link.txt` (report URL when available), and `fossa-sbom.json` (direct and
+transitive dependencies with license attribution). Override these paths with
+`--json-file`, `--summary-file`, `--report-link-file`, and `--license-file`.
+The analysis includes current and unchanged findings. A partial comparison
+fails so it cannot produce a clean-looking FOSSA report.

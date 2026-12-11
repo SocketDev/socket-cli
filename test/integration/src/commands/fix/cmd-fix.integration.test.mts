@@ -1193,11 +1193,11 @@ describe('socket fix', async () => {
         'fix',
         FLAG_DRY_RUN,
         '--package-managers',
-        'NPM',
+        'bun',
         FLAG_CONFIG,
         '{"apiToken":"fakeToken"}',
       ],
-      'should accept --package-managers with single value',
+      'should accept Bun as the selected package manager',
       async cmd => {
         const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
         expect(stdout).toMatchInlineSnapshot(`"[DryRun]: Not saving"`)

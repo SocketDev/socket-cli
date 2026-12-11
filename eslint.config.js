@@ -256,6 +256,7 @@ module.exports = [
             'test/unit/sea/build/*.test.mts',
             'test/native/commands/*.native.test.mts',
             'test/unit/scripts/assets/*.test.mts',
+            'test/unit/scripts/ci/*.test.mts',
             'test/unit/scripts/test/*.test.mts',
             'test/unit/scripts/refresh/*.test.mts',
             'test/unit/scripts/refresh/*/*.test.mts',
@@ -266,7 +267,7 @@ module.exports = [
             'scripts/test/*.mts',
             'scripts/test/*/*.mts',
             'scripts/refresh/*.mts',
-            'scripts/refresh/*/*.mts',
+            'scripts/refresh/header/*.mts',
             'test/utils/*.mts',
           ],
           defaultProject: 'tsconfig.json',
@@ -381,6 +382,19 @@ module.exports = [
       ...nodePlugin.configs['flat/recommended-module'].rules,
       ...sharedRulesForNode,
       ...sharedRules,
+    },
+  },
+  {
+    name: 'Indexed loops in snapshot scripts',
+    files: ['scripts/refresh/snapshots/**/*.mts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ForOfStatement[await=false]',
+          message: 'Use an indexed for loop for arrays in snapshot scripts.',
+        },
+      ],
     },
   },
 ]

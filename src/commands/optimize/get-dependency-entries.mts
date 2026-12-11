@@ -1,12 +1,12 @@
-import type { EnvDetails } from '../../utils/package-environment.mts'
+import type { EditablePackageJson } from '../../utils/packages.mts'
 
-export function getDependencyEntries(pkgEnvDetails: EnvDetails) {
+export function getDependencyEntries(editor: EditablePackageJson) {
   const {
     dependencies,
     devDependencies,
     optionalDependencies,
     peerDependencies,
-  } = pkgEnvDetails.editablePkgJson.content
+  } = editor.content
   return [
     [
       'dependencies',

@@ -1,52 +1,63 @@
+import { resolvePackageManager } from './package-managers/resolve.mts'
+import {
+  readPnpmWorkspaceOverrides,
+  renderPnpmWorkspaceOverrides,
+} from './package-managers/pnpm/overrides.mts'
+import { usesPnpmWorkspaceOverrides } from './package-managers/pnpm/versions.mts'
+import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import semver from 'semver'
 
-import { lsStdoutIncludes } from './deps-includes-by-agent.mts'
 import { getDependencyEntries } from './get-dependency-entries.mts'
-import {
-  getOverridesData,
-  getOverridesDataNpm,
-  getOverridesDataYarnClassic,
-  readPnpmWorkspaceOverrides,
-} from './get-overrides-by-agent.mts'
-import { lockSrcIncludes } from './lockfile-includes-by-agent.mts'
-import { listPackages } from './ls-by-agent.mts'
 import { CMD_NAME } from './shared.mts'
 import {
-  updateManifest,
-  updatePnpmWorkspaceOverrides,
-} from './update-manifest-by-agent.mts'
-import { NPM, PNPM } from '../../constants.mts'
+  readManifestOverrides,
+  writeManifestOverrides,
+} from './manifest-overrides.mts'
+import { npm } from './package-managers/npm.mts'
+import { yarnClassic } from './package-managers/yarn/classic.mts'
+import {
+  NPM,
+  PACKAGE_JSON,
+  PNPM,
+  PNPM_WORKSPACE_YAML,
+} from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { globWorkspace } from '../../utils/glob.mts'
 import { safeNpa } from '../../utils/npm-package-arg.mts'
 import { hasOwn, toSortedObject } from '../../utils/objects.mts'
-import { getManifestData } from '../../utils/packages.mts'
+import { getManifestData, readPackageJson } from '../../utils/packages.mts'
+import { normalizePath } from '../../utils/path.mts'
 import { pEach } from '../../utils/promises.mts'
 import { getMajor } from '../../utils/semver.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { Spinner } from '../../utils/spinner.mts'
 
-import type { GetOverridesResult } from './get-overrides-by-agent.mts'
+import type { PackageManager } from './package-managers/types.mts'
+import type { Overrides } from './types.mts'
+import type {
+  OptimizationChange,
+  OptimizationFile,
+} from './optimization-transaction.mts'
+import type { OverrideRecord } from './override-ledger.mts'
 import type { Logger } from '../../utils/logger.mts'
 import type { AliasResult } from '../../utils/npm-package-arg.mts'
 import type { EnvDetails } from '../../utils/package-environment.mts'
-import type { PackageJson } from '../../utils/packages.mts'
+import type { EditablePackageJson, PackageJson } from '../../utils/packages.mts'
 
 type AddOverridesOptions = {
+  ownership?: OverrideRecord[] | undefined
   logger?: Logger | undefined
   pin?: boolean | undefined
   prod?: boolean | undefined
   spinner?: Spinner | undefined
-  state?: AddOverridesState | undefined
 }
 type AddOverridesState = {
   added: Set<string>
   addedInWorkspaces: Set<string>
   updated: Set<string>
   updatedInWorkspaces: Set<string>
-  warnedPnpmWorkspaceRequiresNpm: boolean
 }
 
 const manifestNpmOverrides = getManifestData(NPM)
@@ -96,46 +107,76 @@ async function fetchPackageVersion(
   return undefined
 }
 
+function project(dir: string, editor: EditablePackageJson) {
+  return {
+    dir,
+    filename: path.join(dir, PACKAGE_JSON),
+    editor,
+    entries: getDependencyEntries(editor),
+    changed: false,
+  }
+}
+
+async function getWorkspaceMemberDirs(
+  agent: EnvDetails['agent'],
+  root: string,
+) {
+  const resolvedRoot = await fs.realpath(root)
+  const rootManifest = path.join(root, PACKAGE_JSON)
+  const filenames = [rootManifest, ...(await globWorkspace(agent, root))]
+  const seen = new Set<string>()
+  const memberDirs: string[] = []
+  // A workspace pattern can match a parent directory or follow a symlink
+  // outside the project. Check the manifest itself before planning any writes.
+  const resolved = await Promise.all(
+    filenames.map(filename => fs.realpath(filename)),
+  )
+  for (let i = 0, { length } = filenames; i < length; i += 1) {
+    const filename = filenames[i]!
+    const target = resolved[i]!
+    const relative = path.relative(resolvedRoot, target)
+    if (
+      relative === '..' ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      throw new Error(`Workspace manifest is outside the project: ${filename}`)
+    }
+    if (i > 0 && !seen.has(target)) {
+      memberDirs.push(path.dirname(filename))
+    }
+    seen.add(target)
+  }
+  return memberDirs
+}
+
 export async function addOverrides(
   pkgEnvDetails: EnvDetails,
   pkgPath: string,
   options?: AddOverridesOptions | undefined,
-): Promise<AddOverridesState> {
+) {
+  const files: OptimizationFile[] = []
+  const changes: OptimizationChange[] = []
   const {
     agent,
-    agentVersion,
     lockName,
     lockSrc,
     npmExecPath,
     pkgPath: rootPath,
   } = pkgEnvDetails
-  const {
-    logger,
-    pin,
-    prod,
-    spinner,
-    state = {
-      added: new Set(),
-      addedInWorkspaces: new Set(),
-      updated: new Set(),
-      updatedInWorkspaces: new Set(),
-      warnedPnpmWorkspaceRequiresNpm: false,
-    },
-  } = { __proto__: null, ...options } as AddOverridesOptions
-  const workspacePkgJsonPaths = await globWorkspace(agent, pkgPath)
+  const { logger, pin, prod, spinner } = options ?? {}
+  const state: AddOverridesState = {
+    added: new Set(),
+    addedInWorkspaces: new Set(),
+    updated: new Set(),
+    updatedInWorkspaces: new Set(),
+  }
+  const memberDirs = await getWorkspaceMemberDirs(agent, rootPath)
+  const packageManager = resolvePackageManager(agent)
   const isPnpm = agent === PNPM
-  const isWorkspace = workspacePkgJsonPaths.length > 0
-  const isWorkspaceRoot = pkgPath === rootPath
-  const isLockScanned = isWorkspaceRoot && !prod
-  const workspace = isWorkspaceRoot ? 'root' : path.relative(rootPath, pkgPath)
-  if (
-    isWorkspace &&
-    isPnpm &&
-    // npmExecPath will === the agent name IF it CANNOT be resolved.
-    npmExecPath === NPM &&
-    !state.warnedPnpmWorkspaceRequiresNpm
-  ) {
-    state.warnedPnpmWorkspaceRequiresNpm = true
+  const pnpmHasLockfileList = usesPnpmWorkspaceOverrides(pkgEnvDetails)
+  const isWorkspace = memberDirs.length > 0
+  if (isWorkspace && isPnpm && !pnpmHasLockfileList && npmExecPath === NPM) {
     spinner?.stop()
     logger?.warn(
       cmdPrefixMessage(
@@ -146,32 +187,77 @@ export async function addOverrides(
     spinner?.start()
   }
 
-  const overridesDataObjects = [] as GetOverridesResult[]
+  const overrideTargets: Array<{
+    manager: PackageManager
+    workspaceFile?: string
+    overrides: Overrides
+  }> = []
+  const manifestTarget = (manager: PackageManager) => ({
+    manager,
+    overrides: readManifestOverrides(
+      pkgEnvDetails.editablePkgJson.content,
+      manager.manifestField,
+    ),
+  })
   // pnpm 11 moved its settings out of the package.json pnpm field.
-  const pnpmWorkspaceOverrides =
-    isWorkspaceRoot && isPnpm && agentVersion.major >= 11
-      ? await readPnpmWorkspaceOverrides(rootPath)
-      : undefined
+  const pnpmWorkspaceOverrides = pnpmHasLockfileList
+    ? await readPnpmWorkspaceOverrides(rootPath, {
+        rootOnly: true,
+      })
+    : undefined
+  const owned = new Map(
+    options?.ownership
+      ?.filter(entry => entry.path === PNPM_WORKSPACE_YAML)
+      .map(entry => [entry.selector, entry.value]),
+  )
   if (!isWorkspace && !pkgEnvDetails.editablePkgJson.content['private']) {
-    overridesDataObjects.push(
-      getOverridesDataNpm(pkgEnvDetails),
-      getOverridesDataYarnClassic(pkgEnvDetails),
-    )
+    overrideTargets.push(manifestTarget(npm), manifestTarget(yarnClassic))
   } else if (!pnpmWorkspaceOverrides) {
-    overridesDataObjects.push(getOverridesData(pkgEnvDetails))
+    overrideTargets.push(manifestTarget(packageManager))
   }
   if (pnpmWorkspaceOverrides) {
-    overridesDataObjects.push({
-      type: PNPM,
+    overrideTargets.push({
+      manager: packageManager,
+      workspaceFile: pnpmWorkspaceOverrides.filename,
       overrides: pnpmWorkspaceOverrides.overrides,
     })
   }
 
-  const depAliasMap = new Map<string, string>()
-  const depEntries = getDependencyEntries(pkgEnvDetails)
+  // The package graph is shared by all override candidates.
+  const listing =
+    prod || pnpmHasLockfileList
+      ? await packageManager.listPackages(pkgEnvDetails, {
+          cwd: pkgPath,
+          npmExecPath,
+          prod: !!prod,
+        })
+      : undefined
 
-  const addingText = `Adding overrides to ${workspace}...`
-  let loggedAddingText = false
+  const root = project(rootPath, pkgEnvDetails.editablePkgJson)
+  const projects = [root]
+  await pEach(
+    memberDirs,
+    async dir => {
+      const editor = await readPackageJson(dir, { editable: true })
+      if (!editor) {
+        throw new Error(`Cannot read workspace manifest in ${dir}`)
+      }
+      projects.push(project(dir, editor))
+    },
+    { concurrency: 3 },
+  )
+
+  // Preserve version-specific overrides. A new unqualified override for the
+  // same package can change the result for the other versions in the tree.
+  const qualifiedOverrideNames = new Set<string>()
+  for (const { overrides } of overrideTargets) {
+    for (const selector of Object.keys(overrides)) {
+      const name = safeNpa(selector)?.name
+      if (name && name !== selector) {
+        qualifiedOverrideNames.add(name)
+      }
+    }
+  }
 
   // Chunk package names to process them in parallel 3 at a time.
   await pEach(
@@ -181,191 +267,220 @@ export async function addOverrides(
       const major = getMajor(version)!
       const sockOverridePrefix = `npm:${sockRegPkgName}@`
       const sockOverrideSpec = `${sockOverridePrefix}${pin ? version : `^${major}`}`
-      for (const { 1: depObj } of depEntries) {
-        const sockSpec = hasOwn(depObj, sockRegPkgName)
-          ? depObj[sockRegPkgName]
-          : undefined
-        if (sockSpec) {
-          depAliasMap.set(sockRegPkgName, sockSpec)
-        }
-        const origSpec = hasOwn(depObj, origPkgName)
-          ? depObj[origPkgName]
-          : undefined
-        if (origSpec) {
-          let thisSpec = origSpec
-          // Add package aliases for direct dependencies to avoid npm EOVERRIDE
-          // errors...
-          // https://docs.npmjs.com/cli/v8/using-npm/package-spec#aliases
-          if (
-            // ...if the spec doesn't start with a valid Socket override.
-            !(
-              thisSpec.startsWith(sockOverridePrefix) &&
-              // Check the validity of the spec by parsing it with npm-package-arg
-              // and seeing if it will coerce to a version.
-              semver.coerce((safeNpa(thisSpec) as AliasResult).subSpec.rawSpec)
-                ?.version
-            )
-          ) {
-            thisSpec = sockOverrideSpec
-            depObj[origPkgName] = thisSpec
-            state.added.add(sockRegPkgName)
-            if (!isWorkspaceRoot) {
-              state.addedInWorkspaces.add(workspace)
+      // A root override applies throughout the workspace. Leave the package
+      // alone if a project chose its own override, local source or alias.
+      if (
+        qualifiedOverrideNames.has(origPkgName) ||
+        (options?.ownership &&
+          pnpmWorkspaceOverrides &&
+          hasOwn(pnpmWorkspaceOverrides.originalOverrides, origPkgName) &&
+          owned.get(origPkgName) !==
+            pnpmWorkspaceOverrides.originalOverrides[origPkgName]) ||
+        overrideTargets.some(({ overrides }) => {
+          if (!hasOwn(overrides, origPkgName)) {
+            return false
+          }
+          const spec = overrides[origPkgName]
+          return !(
+            typeof spec === 'string' &&
+            (spec.startsWith(sockOverridePrefix) ||
+              (spec === `$${origPkgName}` &&
+                root.entries.some(([, deps]) =>
+                  deps[origPkgName]?.startsWith(sockOverridePrefix),
+                )))
+          )
+        }) ||
+        projects.some(({ entries }) =>
+          entries.some(([, deps]) => {
+            const spec = deps[origPkgName]
+            if (!spec || spec.startsWith(sockOverridePrefix)) {
+              return false
             }
-            if (!loggedAddingText) {
-              spinner?.setText(addingText)
-              loggedAddingText = true
+            const parsed = safeNpa(`${origPkgName}@${spec}`)
+            return !parsed?.registry || parsed.type === 'alias'
+          }),
+        )
+      ) {
+        return
+      }
+
+      const inGraph =
+        listing === undefined
+          ? packageManager.lockfileIncludes(lockSrc, origPkgName, lockName)
+          : typeof listing === 'string'
+            ? packageManager.listingIncludes(listing, origPkgName)
+            : listing.has(origPkgName)
+      const skipDevSpec = prod && !inGraph
+      let origDepAlias: string | undefined
+      // npm requires every direct declaration affected by the root override
+      // to use its exact spec, including in workspace members.
+      const rootSocketSpec = root.entries.find(([, deps]) =>
+        deps[origPkgName]?.startsWith(sockOverridePrefix),
+      )?.[1][origPkgName]
+      const directSpec =
+        agent === NPM && !pin && rootSocketSpec
+          ? rootSocketSpec
+          : sockOverrideSpec
+      for (const current of projects) {
+        for (const [field, depObj] of current.entries) {
+          if (skipDevSpec && field === 'devDependencies') {
+            continue
+          }
+          const origSpec = depObj[origPkgName]
+          if (!origSpec) {
+            continue
+          }
+          if (
+            agent === NPM
+              ? origSpec !== directSpec
+              : !origSpec.startsWith(sockOverridePrefix)
+          ) {
+            changes.push({
+              path: normalizePath(path.relative(rootPath, current.filename)),
+              field,
+              selector: origPkgName,
+              before: origSpec,
+              after: directSpec,
+              reason: 'Use the Socket registry package for this dependency',
+            })
+            depObj[origPkgName] = directSpec
+            current.changed = true
+            state.added.add(sockRegPkgName)
+            if (current !== root) {
+              state.addedInWorkspaces.add(path.relative(rootPath, current.dir))
             }
           }
-          depAliasMap.set(origPkgName, thisSpec)
+          if (current === root) {
+            origDepAlias = depObj[origPkgName]
+          }
         }
       }
-      if (isWorkspaceRoot) {
-        // The lockSrcIncludes and lsStdoutIncludes functions overlap in their
-        // first two parameters. lockSrcIncludes accepts an optional third parameter
-        // which lsStdoutIncludes will ignore.
-        const thingScanner = (
-          isLockScanned ? lockSrcIncludes : lsStdoutIncludes
-        ) as typeof lockSrcIncludes
-
-        const thingToScan = isLockScanned
-          ? lockSrc
-          : await listPackages(pkgEnvDetails, { cwd: pkgPath, npmExecPath })
-        // Chunk package names to process them in parallel 3 at a time.
-        await pEach(
-          overridesDataObjects,
-          async ({ overrides, type }) => {
-            const overrideExists = hasOwn(overrides, origPkgName)
-            if (
-              overrideExists ||
-              thingScanner(pkgEnvDetails, thingToScan, origPkgName, lockName)
-            ) {
-              const oldSpec = overrideExists
-                ? overrides[origPkgName]!
-                : undefined
-              const origDepAlias = depAliasMap.get(origPkgName)
-              const sockRegDepAlias = depAliasMap.get(sockRegPkgName)
-              const depAlias = sockRegDepAlias ?? origDepAlias
-              let newSpec = sockOverrideSpec
-              if (type === NPM && depAlias) {
-                // With npm one may not set an override for a package that one directly
-                // depends on unless both the dependency and the override itself share
-                // the exact same spec. To make this limitation easier to deal with,
-                // overrides may also be defined as a reference to a spec for a direct
-                // dependency by prefixing the name of the package to match the version
-                // of with a $.
-                // https://docs.npmjs.com/cli/v8/configuring-npm/package-json#overrides
-                newSpec = `$${sockRegDepAlias ? sockRegPkgName : origPkgName}`
-              } else if (typeof oldSpec === 'string') {
-                const thisSpec = oldSpec.startsWith('$')
-                  ? depAlias || newSpec
-                  : oldSpec || newSpec
-                if (thisSpec.startsWith(sockOverridePrefix)) {
-                  if (
-                    pin &&
-                    getMajor(
-                      // Check the validity of the spec by parsing it with npm-package-arg
-                      // and seeing if it will coerce to a version. semver.coerce
-                      // will strip leading v's, carets (^), comparators (<,<=,>,>=,=),
-                      // and tildes (~). If not coerced to a valid version then
-                      // default to the manifest entry version.
-                      semver.coerce(
-                        (safeNpa(thisSpec) as AliasResult).subSpec.rawSpec,
-                      )?.version ?? version,
-                    ) !== major
-                  ) {
-                    const otherVersion = await fetchPackageVersion(
-                      thisSpec,
-                      npmExecPath,
-                      pkgPath,
-                    )
-                    if (otherVersion && otherVersion !== version) {
-                      newSpec = `${sockOverridePrefix}${pin ? otherVersion : `^${getMajor(otherVersion)!}`}`
-                    }
+      const devOnly =
+        skipDevSpec &&
+        projects.some(({ editor }) =>
+          hasOwn(editor.content.devDependencies ?? {}, origPkgName),
+        )
+      const requireGraph = pnpmHasLockfileList || devOnly
+      // Chunk package names to process them in parallel 3 at a time.
+      await pEach(
+        overrideTargets,
+        async ({ manager, overrides, workspaceFile }) => {
+          const overrideExists = hasOwn(overrides, origPkgName)
+          if (inGraph || (overrideExists && !requireGraph)) {
+            const oldSpec = overrideExists ? overrides[origPkgName]! : undefined
+            let newSpec = sockOverrideSpec
+            if (manager === npm && origDepAlias) {
+              // With npm one may not set an override for a package that one directly
+              // depends on unless both the dependency and the override itself share
+              // the exact same spec. To make this limitation easier to deal with,
+              // overrides may also be defined as a reference to a spec for a direct
+              // dependency by prefixing the name of the package to match the version
+              // of with a $.
+              // https://docs.npmjs.com/cli/v8/configuring-npm/package-json#overrides
+              newSpec = `$${origPkgName}`
+            } else if (typeof oldSpec === 'string') {
+              const thisSpec = oldSpec.startsWith('$')
+                ? origDepAlias || newSpec
+                : oldSpec || newSpec
+              if (thisSpec.startsWith(sockOverridePrefix)) {
+                if (
+                  pin &&
+                  getMajor(
+                    // Check the validity of the spec by parsing it with npm-package-arg
+                    // and seeing if it will coerce to a version. semver.coerce
+                    // will strip leading v's, carets (^), comparators (<,<=,>,>=,=),
+                    // and tildes (~). If not coerced to a valid version then
+                    // default to the manifest entry version.
+                    semver.coerce(
+                      (safeNpa(thisSpec) as AliasResult).subSpec.rawSpec,
+                    )?.version ?? version,
+                  ) !== major
+                ) {
+                  const otherVersion = await fetchPackageVersion(
+                    thisSpec,
+                    npmExecPath,
+                    pkgPath,
+                  )
+                  if (otherVersion && otherVersion !== version) {
+                    newSpec = `${sockOverridePrefix}${pin ? otherVersion : `^${getMajor(otherVersion)!}`}`
                   }
-                } else {
-                  newSpec = oldSpec
                 }
-              }
-              if (newSpec !== oldSpec) {
-                overrides[origPkgName] = newSpec
-                const addedOrUpdated = overrideExists ? 'updated' : 'added'
-                state[addedOrUpdated].add(sockRegPkgName)
-                if (!loggedAddingText) {
-                  spinner?.setText(addingText)
-                  loggedAddingText = true
-                }
+              } else {
+                newSpec = oldSpec
               }
             }
-          },
-          { concurrency: 3 },
-        )
-      }
+            if (newSpec !== oldSpec) {
+              changes.push({
+                path: normalizePath(
+                  path.relative(rootPath, workspaceFile ?? root.filename),
+                ),
+                field: workspaceFile ? 'overrides' : manager.manifestField,
+                selector: origPkgName,
+                before: oldSpec,
+                after: newSpec,
+                reason:
+                  'Use the Socket registry package during dependency resolution',
+              })
+              overrides[origPkgName] = newSpec
+              const addedOrUpdated = overrideExists ? 'updated' : 'added'
+              state[addedOrUpdated].add(sockRegPkgName)
+              if (!workspaceFile) {
+                root.changed = true
+              }
+            }
+          }
+        },
+        { concurrency: 3 },
+      )
     },
     { concurrency: 3 },
   )
 
-  if (isWorkspace) {
-    // Chunk package names to process them in parallel 3 at a time.
-    await pEach(
-      workspacePkgJsonPaths,
-      async workspacePkgJsonPath => {
-        const otherState = await addOverrides(
-          pkgEnvDetails,
-          path.dirname(workspacePkgJsonPath),
-          {
-            logger,
-            pin,
-            prod,
-            spinner,
-          },
-        )
-        for (const key of [
-          'added',
-          'addedInWorkspaces',
-          'updated',
-          'updatedInWorkspaces',
-        ] satisfies
-          // Here we're just telling TS that we're looping over key names
-          // of the type and that they're all Set<string> props.
-          Array<
-            keyof Pick<
-              AddOverridesState,
-              'added' | 'addedInWorkspaces' | 'updated' | 'updatedInWorkspaces'
-            >
-          >) {
-          for (const value of otherState[key]) {
-            state[key].add(value)
-          }
-        }
-      },
-      { concurrency: 3 },
-    )
-  }
-
-  if (state.added.size > 0 || state.updated.size > 0) {
-    pkgEnvDetails.editablePkgJson.update(
-      Object.fromEntries(depEntries) as PackageJson,
-    )
-    if (isWorkspaceRoot) {
-      for (const { overrides, type } of overridesDataObjects) {
-        if (type !== PNPM || !pnpmWorkspaceOverrides) {
-          updateManifest(
-            type,
-            pkgEnvDetails.editablePkgJson,
+  for (const current of projects) {
+    if (!current.changed) {
+      continue
+    }
+    const workspace =
+      current === root ? 'root' : path.relative(rootPath, current.dir)
+    spinner?.setText(`Adding overrides to ${workspace}...`)
+    current.editor.update(Object.fromEntries(current.entries) as PackageJson)
+    if (current === root) {
+      for (const { manager, overrides, workspaceFile } of overrideTargets) {
+        if (!workspaceFile) {
+          writeManifestOverrides(
+            current.editor,
+            manager.manifestField,
             toSortedObject(overrides),
           )
         }
       }
-      if (pnpmWorkspaceOverrides) {
-        await updatePnpmWorkspaceOverrides(
-          pnpmWorkspaceOverrides,
-          toSortedObject(pnpmWorkspaceOverrides.overrides),
-        )
-      }
     }
-    await pkgEnvDetails.editablePkgJson.save()
+    if (current.editor.willSave()) {
+      files.push({
+        filename: current.filename,
+        before: current.editor.source,
+        after: current.editor.serialize(),
+      })
+    }
+  }
+  if (pnpmWorkspaceOverrides) {
+    const after = renderPnpmWorkspaceOverrides(
+      pnpmWorkspaceOverrides,
+      toSortedObject(pnpmWorkspaceOverrides.overrides),
+    )
+    if (after !== undefined) {
+      files.push({
+        filename: pnpmWorkspaceOverrides.filename,
+        before: pnpmWorkspaceOverrides.source,
+        after,
+      })
+    }
   }
 
-  return state
+  return {
+    files,
+    changes,
+    originalOverrides: pnpmWorkspaceOverrides?.originalOverrides,
+    state,
+  }
 }

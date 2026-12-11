@@ -1089,6 +1089,33 @@ describe('Socket API query and write results', () => {
     )
   })
 
+  it('returns raw text from authenticated JSON writes for NDJSON endpoints', async () => {
+    const ndjson =
+      '{"type":"npm","name":"pkg"}\n{"_type":"summary","value":{}}\n'
+    stubHttpsResponse({
+      body: ndjson,
+      headers: { 'content-type': 'application/x-ndjson' },
+    })
+    const { sendApiRequest } = await import('../../../../src/utils/api.mts')
+
+    await expect(
+      sendApiRequest<string>('orgs/my-org/purl?licenseattrib=true', {
+        body: { components: [{ purl: 'pkg:npm/pkg@1.0.0' }] },
+        method: 'POST',
+        responseFormat: 'text',
+      }),
+    ).resolves.toEqual({ ok: true, data: ndjson })
+
+    const [url, options] = mockHttpsRequest.mock.calls[0]!
+    expect(url).toBe(
+      'https://api.socket.dev/v0/orgs/my-org/purl?licenseattrib=true',
+    )
+    expect(options.method).toBe('POST')
+    expect(mockHttpsRequest.mock.results[0]?.value.write).toHaveBeenCalledWith(
+      '{"components":[{"purl":"pkg:npm/pkg@1.0.0"}]}',
+    )
+  })
+
   it('includes the server error and endpoint when a write is rejected', async () => {
     stubHttpsResponse({
       body: JSON.stringify({ error: { message: 'write permission required' } }),

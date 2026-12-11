@@ -1,7 +1,26 @@
 {
   "name": "socket",
-  "version": "1.23.0",
-  "socketCliPrereleaseVersion": "2.1.1-rc.2",
+  "version": "0.0.0",
+  "private": true,
+  "socket": {
+    "build": {
+      "dependencies": {
+        "coana": {
+          "version": "15.16.0",
+          "sha256": "c00d0cc830e6bcf832c22e7ca8662078e12c27b674ac4489dda7ab97a6bf78d9",
+          "size": 1506628
+        }
+      }
+    },
+    "publish": {
+      "npm": {
+        "version": "1.23.0"
+      },
+      "sea": {
+        "version": "2.1.1-rc.2"
+      }
+    }
+  },
   "description": "CLI for Socket.dev",
   "contentPolicy": {
     "class": "dual-use"
@@ -48,12 +67,14 @@
     "build:package-matrix": "node scripts/build-package-matrix.mts",
     "build:sea": "node src/sea/build-sea.mts",
     "build:sea:internal:bootstrap": "rollup -c .config/rollup.sea.config.mjs",
+    "bump:coana": "node scripts/release/coana/bump.mts",
     "check": "node scripts/check.mts",
     "check:actions": "node scripts/ci/check-actions.mts",
     "check:assets": "node scripts/assets/run.mts",
-    "check:ci": "run-s check:actions check:assets test:assets check:installer check:lint",
+    "check:ci": "node scripts/check/ci.mts",
+    "check:coana-release": "node scripts/release/coana/check.mts",
     "check:installer": "node scripts/release/installer-version.mts",
-    "check:lint": "eslint --report-unused-disable-directives .",
+    "check:lint": "node scripts/ci/check-gitignore.mts && eslint --report-unused-disable-directives .",
     "check:tsc": "run-s check:tsc:src check:tsc:scripts",
     "check:tsc:scripts": "tsgo --project .config/tsconfig.scripts.json",
     "check:tsc:src": "tsgo",
@@ -124,7 +145,7 @@
     "@inquirer/input": "4.2.2",
     "@inquirer/password": "4.0.18",
     "@inquirer/select": "4.3.2",
-    "@socketregistry/packageurl-js": "1.7.0",
+    "@socketregistry/packageurl-js": "1.7.1",
     "@socketsecurity/socket-patch": "5.1.0",
     "cross-spawn": "7.1.2",
     "form-data": "4.0.6"

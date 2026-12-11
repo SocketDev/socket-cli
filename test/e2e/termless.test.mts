@@ -24,7 +24,7 @@ import {
   createRecording,
   expectTerminalAnimation,
 } from '../../scripts/test/termless/animation.mts'
-import { headerColumns } from '../../src/utils/header/art.mts'
+import { headerColumns } from '../../src/utils/terminal/header/art.mts'
 
 test('shows and cancels scan setup through the built socket CLI', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'socket-cli-'))

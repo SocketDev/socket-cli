@@ -6,7 +6,7 @@ import process from 'node:process'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import {
-  NATIVE_TEST_FILES,
+  NATIVE_SNAPSHOT_TEST_FILES,
   nativeTestArtifactsRoot,
 } from '../paths/terminal-tests.mts'
 import {
@@ -70,7 +70,11 @@ export function parseSnapshotArgs(args: readonly string[]): SnapshotOptions {
 }
 
 export function nativeSnapshotArgs(update: boolean): string[] {
-  return ['--build', ...NATIVE_TEST_FILES, ...(update ? ['--update'] : [])]
+  return [
+    '--build',
+    ...NATIVE_SNAPSHOT_TEST_FILES,
+    ...(update ? ['--update'] : []),
+  ]
 }
 
 export function dependencySnapshotArgs(

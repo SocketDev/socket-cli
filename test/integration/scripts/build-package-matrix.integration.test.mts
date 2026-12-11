@@ -75,13 +75,12 @@ describe('package matrix helpers', () => {
     ])
   })
 
-  it('changes only the package name and version and reads packed metadata', () => {
+  it('materializes a public manifest and reads packed metadata', () => {
     const raw =
       '{\n  "name": "socket",\n  "version": "2.1.0-rc.0",\n  "private": true\n}\n'
     expect(JSON.parse(updateRootManifest(raw, '1.14.1'))).toEqual({
       name: 'socket',
       version: '1.14.1',
-      private: true,
     })
     const bytes = tarEntry(
       'package/package.json',

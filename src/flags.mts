@@ -158,7 +158,7 @@ export const commonFlags: MeowFlags = {
   compactHeader: {
     type: 'boolean',
     default: false,
-    description: 'Use compact single-line header format (auto-enabled in CI)',
+    description: 'Show a one-line plain-text header (default in CI)',
     // Only show in root command.
     hidden: true,
   },

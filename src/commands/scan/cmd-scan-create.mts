@@ -192,6 +192,16 @@ const generalFlags: MeowFlags = {
       'When true and if this is the "default branch" then this Scan will be the one reflected on your alerts page. See help for details. Defaults to true.',
     aliases: ['pendingHead'],
   },
+  saveSubmittedFilesList: {
+    type: 'string',
+    description:
+      'Write a JSON file listing submitted manifest paths relative to the scan root.',
+  },
+  saveManifestTar: {
+    type: 'string',
+    description:
+      'Save submitted manifest and generated input files to a compressed tar.gz archive.',
+  },
   tmp: {
     type: 'boolean',
     default: false,
@@ -348,6 +358,8 @@ async function run(
     reachVersion,
     readOnly,
     reportLevel,
+    saveManifestTar,
+    saveSubmittedFilesList,
     setAsAlertsPage: pendingHeadFlag,
     tmp,
   } = cli.flags as {
@@ -363,6 +375,8 @@ async function run(
     pullRequest: number
     readOnly: boolean
     reportLevel: REPORT_LEVEL
+    saveSubmittedFilesList: string
+    saveManifestTar: string
     setAsAlertsPage: boolean
     tmp: boolean
     // Reachability flags.
@@ -827,6 +841,8 @@ async function run(
     repoName,
     report,
     reportLevel,
+    saveSubmittedFilesList,
+    saveManifestTar,
     targets,
     tmp: Boolean(tmp),
     workspace: (workspace && String(workspace)) || '',

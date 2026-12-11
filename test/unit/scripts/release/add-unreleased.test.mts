@@ -1,13 +1,11 @@
-import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { parseArgs } from '../../../../scripts/release/add-unreleased.mts'
+import { main, parseArgs } from '../../../../scripts/release/add-unreleased.mts'
 import {
   addUnreleasedEntry,
   changelogHeading,
@@ -390,8 +388,7 @@ describe('parseArgs', () => {
   })
 })
 
-// Leave time for the child process deadline and fixture cleanup on busy runners.
-describe('add-unreleased command', { timeout: 15_000 }, () => {
+describe('add-unreleased command', () => {
   it.each([
     [
       '--replace',
@@ -401,6 +398,7 @@ describe('add-unreleased command', { timeout: 15_000 }, () => {
     ['--replace-prefix', 'Tool [cli] ', ''],
   ])('updates the matching bullet with %s', (flag, prefix, warning) => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'add-unreleased-'))
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
     try {
       const file = path.join(cwd, 'CHANGELOG.md')
       const original = build(
@@ -411,24 +409,18 @@ describe('add-unreleased command', { timeout: 15_000 }, () => {
         '- Tool [cli] old.',
       )
       writeFileSync(file, original)
-      const script = fileURLToPath(
-        new URL(
-          '../../../../scripts/release/add-unreleased.mts',
-          import.meta.url,
-        ),
-      )
-      const result = spawnSync(
-        process.execPath,
-        [script, flag, prefix, 'Tool [cli] new.'],
-        { cwd, encoding: 'utf8', timeout: 10_000 },
-      )
-      expect(result.error).toBeUndefined()
-      expect(result.status).toBe(0)
-      expect(result.stderr.trim()).toBe(warning)
+      main(['--file', file, flag, prefix, 'Tool [cli] new.'])
+      expect(
+        stderr.mock.calls
+          .map(([chunk]) => chunk)
+          .join('')
+          .trim(),
+      ).toBe(warning)
       expect(readFileSync(file, 'utf8')).toBe(
         original.replace('Tool [cli] old.', 'Tool [cli] new.').trimEnd() + '\n',
       )
     } finally {
+      stderr.mockRestore()
       rmSync(cwd, { recursive: true, force: true })
     }
   })

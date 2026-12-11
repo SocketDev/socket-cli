@@ -3,10 +3,12 @@ import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { pluralize } from '../../utils/words.mts'
 
+import type { OptimizationPlan } from './apply-optimization.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 
 export async function outputOptimizeResult(
   result: CResult<{
+    changes?: OptimizationPlan['changes']
     addedCount: number
     updatedCount: number
     pkgJsonChanged: boolean
@@ -29,6 +31,18 @@ export async function outputOptimizeResult(
   }
 
   const data = result.data
+
+  if (data.changes) {
+    if (!data.changes.length) {
+      logger.log('No changes planned.')
+    }
+    for (const change of data.changes) {
+      logger.log(
+        `${change.path} (${change.field}.${change.selector}): ${change.before ?? '(unset)'} → ${change.after ?? '(unset)'} (${change.reason})`,
+      )
+    }
+    return
+  }
 
   if (data.updatedCount > 0) {
     logger?.log(

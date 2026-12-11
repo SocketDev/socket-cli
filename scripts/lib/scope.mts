@@ -70,6 +70,7 @@ export const FORMATTABLE_EXTENSIONS: ReadonlySet<string> = new Set([
  */
 const ESCALATION_PATTERNS: readonly RegExp[] = [
   /^\.config\//,
+  /^\.gitignore$/,
   /^\.oxlintrc\.json$/,
   /^\.oxlintignore$/,
   /^biome\.json$/,
