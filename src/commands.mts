@@ -28,7 +28,7 @@ import { cmdRepository } from './commands/repository/cmd-repository.mts'
 import { cmdScan } from './commands/scan/cmd-scan.mts'
 import { cmdThreatFeed } from './commands/threat-feed/cmd-threat-feed.mts'
 import { cmdUninstall } from './commands/uninstall/cmd-uninstall.mts'
-import { cmdWrapper } from './commands/wrapper/cmd-wrapper.mts'
+import { cmdSfw, cmdWrapper } from './commands/wrapper/cmd-wrapper.mts'
 import { cmdYarn } from './commands/yarn/cmd-yarn.mts'
 
 export const rootCommands = {
@@ -58,6 +58,7 @@ export const rootCommands = {
   repository: cmdRepository,
   scan: cmdScan,
   security: cmdOrganizationPolicySecurity,
+  sfw: cmdSfw,
   'threat-feed': cmdThreatFeed,
   uninstall: cmdUninstall,
   wrapper: cmdWrapper,

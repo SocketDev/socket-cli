@@ -86,7 +86,7 @@ async function run(
     Note: Everything after "${NPM}" is passed to the ${NPM} command.
           Only the \`${FLAG_DRY_RUN}\` and \`${FLAG_HELP}\` flags are caught here.
 
-    Use \`socket wrapper on\` to alias this command as \`${NPM}\`.
+    Use Socket Firewall (sfw) to protect package installs.
 
     Examples
       $ ${command}

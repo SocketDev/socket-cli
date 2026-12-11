@@ -226,7 +226,7 @@ describe('socket npm', async () => {
           Note: Everything after "npm" is passed to the npm command.
                 Only the \`--dry-run\` and \`--help\` flags are caught here.
 
-          Use \`socket wrapper on\` to alias this command as \`npm\`.
+          Use Socket Firewall (sfw) to protect package installs.
 
           Examples
             $ socket npm

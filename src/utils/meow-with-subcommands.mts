@@ -2,7 +2,6 @@ import meow from 'meow'
 import terminalLink from 'terminal-link'
 import colors from 'yoctocolors-cjs'
 
-import { joinAnd } from './arrays.mts'
 import {
   getConfigValueOrUndef,
   isConfigFromFlag,
@@ -15,32 +14,34 @@ import { getOwn, hasOwn, toSortedObject } from './objects.mts'
 import { getFlagListOutput, getHelpListOutput } from './output-formatting.mts'
 import { normalizePath } from './path.mts'
 import { getVisibleTokenPrefix } from './sdk.mts'
-import { naturalCompare } from './sorts.mts'
 import { getCliSpinners } from './spinner.mts'
 import { indentString, trimNewlines } from './strings.mts'
+import { withNativeUi } from '../sea/native-ui.mts'
 import {
+  animateHelpHeader,
+  getHelpLogo,
   renderTerminalHeader,
   supportsHeaderColor,
+  supportsInlineHeader,
   trackWorkingHeader,
 } from './terminal/header/render.mts'
+import {
+  deprecatedHelpCommands,
+  rootHelpCatalog,
+} from './terminal/help/catalog.mts'
 import { socketPackageLink } from './terminal-link.mts'
 import constants, {
   API_V0_URL,
   CONFIG_KEY_API_TOKEN,
   CONFIG_KEY_DEFAULT_ORG,
   FLAG_HELP_FULL,
-  FLAG_JSON,
-  FLAG_MARKDOWN,
   FLAG_ORG,
-  NPM,
-  NPX,
-  // PNPM,
-  // YARN,
 } from '../constants.mts'
 import { commonFlags } from '../flags.mts'
 import { tildify } from './tildify.mts'
 
 import type { MeowFlag, MeowFlags } from '../flags.mts'
+import type { HeaderDetails, HeaderMode } from './terminal/header/render.mts'
 import type { Options, Result } from 'meow'
 
 export interface CliAlias {
@@ -97,16 +98,6 @@ const HELP_INDENT = 2
 const HELP_PAD_NAME = 28
 
 /**
- * Format a command description for help output.
- */
-function description(command: CliSubcommand | undefined): string {
-  const description = command?.description
-  const str =
-    typeof description === 'string' ? description : String(description)
-  return indentString(str, HELP_PAD_NAME).trimStart()
-}
-
-/**
  * Find the best matching command name for a typo.
  */
 function findBestCommandMatch(
@@ -156,7 +147,8 @@ function getAsciiHeader(
   command: string,
   orgFlag: string | undefined,
   compactMode: boolean = false,
-) {
+  headerMode: HeaderMode = 'static',
+): { text: string; details?: HeaderDetails } {
   // Note: In tests we return <redacted> because otherwise snapshots will fail.
   const { REDACTED } = constants
   const redacting = constants.ENV.VITEST
@@ -218,7 +210,9 @@ function getAsciiHeader(
     const compactOrg =
       orgFlag ||
       (defaultOrg && defaultOrg !== 'null' ? defaultOrg : '(not set)')
-    return `CLI: ${cliVersion} | cmd: ${command} | org: ${compactOrg} | token: ${compactToken}`
+    return {
+      text: `CLI: ${cliVersion} | cmd: ${command} | org: ${compactOrg} | token: ${compactToken}`,
+    }
   }
 
   if (
@@ -226,11 +220,12 @@ function getAsciiHeader(
     process.env['TERM'] !== 'dumb' &&
     process.env['TERM'] !== 'linux'
   ) {
-    return renderTerminalHeader([
+    const details: HeaderDetails = [
       `CLI: ${colors.bold(cliVersion)}`,
       `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}${isConfigFromFlag() ? ' [--config]' : ''}`,
       `Command: ${colors.bold(command)}, cwd: ${relCwd}`,
-    ])
+    ]
+    return { text: renderTerminalHeader(details, headerMode), details }
   }
 
   // Note: We could draw these with ascii box art instead but I worry about
@@ -242,7 +237,7 @@ function getAsciiHeader(
   |_____|___|___|_,_|___|_|.dev   | Command: \`${command}\`, cwd: ${relCwd}
   `.trim()
   // Note: logger will auto-append a newline.
-  return `   ${body}`
+  return { text: `   ${body}` }
 }
 
 /**
@@ -293,6 +288,7 @@ export function emitBanner(
   name: string,
   orgFlag: string | undefined,
   compactMode: boolean = false,
+  headerMode: HeaderMode = 'static',
 ) {
   // Print a banner at the top of each command.
   // This helps with brand recognition and marketing.
@@ -302,7 +298,12 @@ export function emitBanner(
   //       and pipe the result to other tools. By emitting the banner over stderr
   //       you can do something like `socket scan view xyz | jq | process`.
   //       The spinner also emits over stderr for example.
-  const header = getAsciiHeader(name, orgFlag, compactMode)
+  const { text: header } = getAsciiHeader(
+    name,
+    orgFlag,
+    compactMode,
+    headerMode,
+  )
   logger.error(header)
   return header
 }
@@ -546,109 +547,43 @@ export async function meowWithSubcommands(
     }
   }
 
-  const lines = ['', 'Usage', `  $ ${name} <command>`]
-  if (isRootCommand) {
-    lines.push(
-      `  $ ${name} scan create ${FLAG_JSON}`,
-      `  $ ${name} package score ${NPM} lodash ${FLAG_MARKDOWN}`,
-    )
+  const canBrowse =
+    process.env['SOCKET_SEA_BUILD'] === 'true' &&
+    process.stdin.isTTY &&
+    process.stdout.isTTY &&
+    process.stderr.isTTY &&
+    !constants.ENV.CI &&
+    process.env['TERM'] !== 'dumb'
+  const sections: Array<{ title: string; lines: string[] }> = []
+  function section(title: string, ...lines: string[]) {
+    sections.push({ title, lines })
+    return lines
   }
-  lines.push('')
+  const deprecatedLines: string[] = []
   if (isRootCommand) {
-    // "Bucket" some commands for easier usage.
-    const commands = new Set([
-      'analytics',
-      'audit-log',
-      'ci',
-      'cdxgen',
-      'config',
-      'dependencies',
-      'fix',
-      'install',
-      //'json',
-      'license',
-      'login',
-      'logout',
-      'manifest',
-      NPM,
-      NPX,
-      'optimize',
-      'organization',
-      'package',
-      'patch',
-      // PNPM,
-      'raw-npm',
-      'raw-npx',
-      'repository',
-      'scan',
-      //'security',
-      'threat-feed',
-      'uninstall',
-      'wrapper',
-      // YARN,
-    ])
-    Object.entries(subcommands)
-      .filter(([_name, subcommand]) => !subcommand.hidden)
-      .map(([name]) => name)
-      .forEach(name => {
-        if (commands.has(name)) {
-          commands.delete(name)
-        } else {
-          logger.fail('Received an unknown command:', name)
-        }
-      })
-    if (commands.size) {
-      logger.fail(
-        'Found commands in the list that were not marked as public or not defined at all:',
-        // Node < 22 will print 'Object (n)' before the array. So to have consistent
-        // test snapshots we use joinAnd.
-        joinAnd(
-          Array.from(commands)
-            .sort(naturalCompare)
-            .map(c => `'${c}'`),
-        ),
-      )
-    }
-    lines.push(
-      'Note: All commands have their own --help',
-      '',
-      'Main commands',
-      `  socket login                ${description(subcommands['login'])}`,
-      `  socket scan create          Create a new Socket scan and report`,
-      `  socket npm/lodash@4.17.21   Request the Socket score of a package`,
-      `  socket fix                  ${description(subcommands['fix'])}`,
-      `  socket optimize             ${description(subcommands['optimize'])}`,
-      `  socket cdxgen               ${description(subcommands['cdxgen'])}`,
-      `  socket ci                   ${description(subcommands['ci'])}`,
-      ``,
-      'Socket API',
-      `  analytics                   ${description(subcommands['analytics'])}`,
-      `  audit-log                   ${description(subcommands['audit-log'])}`,
-      `  organization                ${description(subcommands['organization'])}`,
-      `  package                     ${description(subcommands['package'])}`,
-      `  repository                  ${description(subcommands['repository'])}`,
-      `  scan                        ${description(subcommands['scan'])}`,
-      `  threat-feed                 ${description(subcommands['threat-feed'])}`,
-      ``,
-      'Local tools',
-      `  manifest                    ${description(subcommands['manifest'])}`,
-      `  npm                         ${description(subcommands[NPM])}`,
-      `  npx                         ${description(subcommands[NPX])}`,
-      `  patch                       ${description(subcommands['patch'])}`,
-      `  raw-npm                     ${description(subcommands['raw-npm'])}`,
-      `  raw-npx                     ${description(subcommands['raw-npx'])}`,
-      '',
-      'CLI configuration',
-      `  config                      ${description(subcommands['config'])}`,
-      `  install                     ${description(subcommands['install'])}`,
-      `  login                       Socket API login and CLI setup`,
-      `  logout                      ${description(subcommands['logout'])}`,
-      `  uninstall                   ${description(subcommands['uninstall'])}`,
-      `  wrapper                     ${description(subcommands['wrapper'])}`,
+    const remaining = new Set(
+      Object.keys(subcommands).filter(key => !subcommands[key]!.hidden),
     )
+    function appendCommands(lines: string[], commands: Record<string, string>) {
+      for (const [command, summary] of Object.entries(commands)) {
+        if (!remaining.delete(command)) {
+          logger.fail('Help lists a missing or hidden command:', command)
+          continue
+        }
+        lines.push(`  ${`${name} ${command}`.padEnd(22)}${summary}`)
+      }
+    }
+    for (const [title, commands] of Object.entries(rootHelpCatalog)) {
+      appendCommands(section(title), commands)
+    }
+    appendCommands(deprecatedLines, deprecatedHelpCommands)
+    for (const command of remaining) {
+      logger.fail('Received an unknown command:', command)
+    }
   } else {
-    lines.push('Commands')
-    lines.push(
+    section('Usage', `  $ ${name} <command>`)
+    section(
+      'Commands',
       `  ${getHelpListOutput(
         {
           ...toSortedObject(
@@ -674,79 +609,67 @@ export async function meowWithSubcommands(
     )
   }
 
-  lines.push('', 'Options')
-  if (isRootCommand) {
-    lines.push(
-      '  Note: All commands have these flags even when not displayed in their help',
+  const showFullHelp = isRootCommand && argv.includes(FLAG_HELP_FULL)
+  if (!isRootCommand || showFullHelp) {
+    section(
+      isRootCommand ? 'Flags' : 'Options',
       '',
+      `  ${getFlagListOutput(
+        {
+          ...flags,
+          // Explicitly document the negated --no-banner variant.
+          noBanner: {
+            ...flags['banner'],
+            hidden: false,
+          } as MeowFlag,
+          // Explicitly document the negated --no-spinner variant.
+          noSpinner: {
+            ...flags['spinner'],
+            hidden: false,
+          } as MeowFlag,
+        },
+        { indent: HELP_INDENT, padName: HELP_PAD_NAME },
+      )}`,
     )
-  } else {
-    lines.push('')
   }
-  lines.push(
-    `  ${getFlagListOutput(
-      {
-        ...flags,
-        // Explicitly document the negated --no-banner variant.
-        noBanner: {
-          ...flags['banner'],
-          hidden: false,
-        } as MeowFlag,
-        // Explicitly document the negated --no-spinner variant.
-        noSpinner: {
-          ...flags['spinner'],
-          hidden: false,
-        } as MeowFlag,
-      },
-      { indent: HELP_INDENT, padName: HELP_PAD_NAME },
-    )}`,
-  )
-  if (isRootCommand) {
-    // Check if we should show full help with environment variables.
-    const showFullHelp = argv.includes(FLAG_HELP_FULL)
+  if (showFullHelp) {
+    section(
+      'Environment variables',
+      '  SOCKET_CLI_API_TOKEN        Set the Socket API token',
+      '  SOCKET_CLI_CONFIG           A JSON stringified Socket configuration object',
+      '  SOCKET_CLI_GITHUB_API_URL   Change the base URL for GitHub REST API calls',
+      '  SOCKET_CLI_GIT_USER_EMAIL   The git config `user.email` used by Socket CLI',
+      `                              ${colors.italic('Defaults:')} github-actions[bot]@users.noreply.github.com`,
+      '  SOCKET_CLI_GIT_USER_NAME    The git config `user.name` used by Socket CLI',
+      `                              ${colors.italic('Defaults:')} github-actions[bot]`,
+      `  SOCKET_CLI_GITHUB_TOKEN     A classic or fine-grained ${terminalLink('GitHub personal access token', 'https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens')}`,
+      `                              ${colors.italic('Aliases:')} GITHUB_TOKEN`,
+      '  SOCKET_CLI_NO_API_TOKEN     Make the default API token `undefined`',
+      '  SOCKET_CLI_NPM_PATH         The absolute location of the npm directory',
+      '  SOCKET_CLI_SOCKET_PATCH_PATH  Executable socket-patch path for standalone builds',
+      '  SOCKET_CLI_ORG_SLUG         Specify the Socket organization slug',
+      '',
+      '  SOCKET_CLI_ACCEPT_RISKS     Accept risks of a Socket wrapped npm/npx run',
+      '  SOCKET_CLI_VIEW_ALL_RISKS   View all risks of a Socket wrapped npm/npx run',
+    )
+    section(
+      'Debug settings',
+      '  SOCKET_CLI_API_BASE_URL     Change the base URL for Socket API calls',
+      `                              ${colors.italic('Defaults:')} The "apiBaseUrl" value of socket/settings local app data`,
+      `                              if present, else ${API_V0_URL}`,
+      '  SOCKET_CLI_API_PROXY        Set the proxy Socket API requests are routed through, e.g. if set to',
+      `                              ${terminalLink('http://127.0.0.1:9090', 'https://docs.proxyman.io/troubleshooting/couldnt-see-any-requests-from-3rd-party-network-libraries')} then all request are passed through that proxy`,
+      `                              ${colors.italic('Aliases:')} HTTPS_PROXY, https_proxy, HTTP_PROXY, and http_proxy`,
+      '  SOCKET_CLI_API_TIMEOUT      Set the timeout in milliseconds for Socket API requests',
+      '  SOCKET_CLI_DEBUG            Enable debug logging in Socket CLI',
+      `  DEBUG                       Enable debug logging based on the ${socketPackageLink('npm', 'debug', undefined, 'debug')} package`,
+    )
+  }
 
-    if (showFullHelp) {
-      // Show full help with environment variables.
-      lines.push(
-        '',
-        'Environment variables',
-        '  SOCKET_CLI_API_TOKEN        Set the Socket API token',
-        '  SOCKET_CLI_CONFIG           A JSON stringified Socket configuration object',
-        '  SOCKET_CLI_GITHUB_API_URL   Change the base URL for GitHub REST API calls',
-        '  SOCKET_CLI_GIT_USER_EMAIL   The git config `user.email` used by Socket CLI',
-        `                              ${colors.italic('Defaults:')} github-actions[bot]@users.noreply.github.com`,
-        '  SOCKET_CLI_GIT_USER_NAME    The git config `user.name` used by Socket CLI',
-        `                              ${colors.italic('Defaults:')} github-actions[bot]`,
-        `  SOCKET_CLI_GITHUB_TOKEN     A classic or fine-grained ${terminalLink('GitHub personal access token', 'https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens')}`,
-        `                              ${colors.italic('Aliases:')} GITHUB_TOKEN`,
-        '  SOCKET_CLI_NO_API_TOKEN     Make the default API token `undefined`',
-        '  SOCKET_CLI_NPM_PATH         The absolute location of the npm directory',
-        '  SOCKET_CLI_SOCKET_PATCH_PATH  Executable socket-patch path for standalone builds',
-        '  SOCKET_CLI_ORG_SLUG         Specify the Socket organization slug',
-        '',
-        '  SOCKET_CLI_ACCEPT_RISKS     Accept risks of a Socket wrapped npm/npx run',
-        '  SOCKET_CLI_VIEW_ALL_RISKS   View all risks of a Socket wrapped npm/npx run',
-        '',
-        'Environment variables for development',
-        '  SOCKET_CLI_API_BASE_URL     Change the base URL for Socket API calls',
-        `                              ${colors.italic('Defaults:')} The "apiBaseUrl" value of socket/settings local app data`,
-        `                              if present, else ${API_V0_URL}`,
-        '  SOCKET_CLI_API_PROXY        Set the proxy Socket API requests are routed through, e.g. if set to',
-        `                              ${terminalLink('http://127.0.0.1:9090', 'https://docs.proxyman.io/troubleshooting/couldnt-see-any-requests-from-3rd-party-network-libraries')} then all request are passed through that proxy`,
-        `                              ${colors.italic('Aliases:')} HTTPS_PROXY, https_proxy, HTTP_PROXY, and http_proxy`,
-        '  SOCKET_CLI_API_TIMEOUT      Set the timeout in milliseconds for Socket API requests',
-        '  SOCKET_CLI_DEBUG            Enable debug logging in Socket CLI',
-        `  DEBUG                       Enable debug logging based on the ${socketPackageLink('npm', 'debug', undefined, 'debug')} package`,
-      )
-    } else {
-      // Show condensed help with hint about --help-full.
-      lines.push(
-        '',
-        'Environment variables [more...]',
-        `  Use ${colors.bold(FLAG_HELP_FULL)} to view all environment variables`,
-      )
-    }
-  }
+  // Keep legacy commands at the end of printed help and out of the browser.
+  const printSections = deprecatedLines.length
+    ? [...sections, { title: 'Deprecated', lines: deprecatedLines }]
+    : sections
 
   // Parse it again. Config overrides should now be applied (may affect help).
   // Note: this is displayed as help screen if the command does not override it
@@ -764,7 +687,10 @@ export async function meowWithSubcommands(
     autoVersion: false,
     // We want to detect whether a bool flag is given at all.
     booleanDefault: undefined,
-    help: lines.map(l => indentString(l, HELP_INDENT)).join('\n'),
+    help: printSections
+      .flatMap(({ lines, title }) => ['', title, ...lines])
+      .map(line => indentString(line, HELP_INDENT))
+      .join('\n'),
   })
 
   const {
@@ -784,18 +710,54 @@ export async function meowWithSubcommands(
     return
   }
 
-  // ...else we provide basic instructions and help.
-  if (!shouldSuppressBanner(cli2.flags)) {
-    emitBanner(name, orgFlag, compactMode)
-    // Meow will add newline so don't add stderr spacing here.
+  const showBanner = !shouldSuppressBanner(cli2.flags)
+  const header = showBanner
+    ? getAsciiHeader(name, orgFlag, compactMode, helpFlag ? 'help' : 'static')
+    : undefined
+  if (helpFlag && canBrowse) {
+    const details = header?.details
+    const graphics =
+      details && supportsInlineHeader(details) ? getHelpLogo() : undefined
+    const shown = await withNativeUi(ui =>
+      ui.browseHelp(
+        sections,
+        graphics ? details!.join('\n') : header?.text,
+        graphics,
+        !noSpinner && !process.env['NO_MOTION'],
+        isRootCommand ? 2 : 1,
+      ),
+    ).catch(() => false)
+    if (shown) {
+      // Keep the resting PNG in scrollback after the interactive view closes.
+      if (header) {
+        logger.error(
+          graphics && details ? renderTerminalHeader(details) : header.text,
+        )
+      }
+      process.exitCode = 0
+      return
+    }
   }
-  if (!helpFlag && dryRun) {
+  if (header) {
+    const { text } = header
+    const animate =
+      helpFlag &&
+      process.env['SOCKET_SEA_BUILD'] === 'true' &&
+      !noSpinner &&
+      !compactMode
+    logger.error(text)
+    if (animate && (await animateHelpHeader(text, cli2.help))) {
+      process.exitCode = 0
+      return
+    }
+  }
+  if (!helpFlag && !showFullHelp && dryRun) {
     process.exitCode = 0
     logger.log(`${constants.DRY_RUN_LABEL}: No-op, call a sub-command; ok`)
   } else {
     // When you explicitly request --help, the command should be successful
     // so we exit(0). If we do it because we need more input, we exit(2).
-    cli2.showHelp(helpFlag ? 0 : 2)
+    cli2.showHelp(helpFlag || showFullHelp ? 0 : 2)
   }
 }
 
@@ -879,15 +841,17 @@ export function meowOrExit(
   }
 
   if (!shouldSuppressBanner(cli.flags)) {
-    const header = emitBanner(command, orgFlag, compactMode)
+    const animate =
+      process.env['SOCKET_SEA_BUILD'] === 'true' &&
+      !noSpinner &&
+      !compactMode &&
+      !helpFlag
+    const headerMode = helpFlag ? 'help' : animate ? 'animated' : 'static'
+    const header = emitBanner(command, orgFlag, compactMode, headerMode)
     // Add newline in stderr.
     // Meow help adds a newline too so we do it here.
     logger.error('')
-    if (
-      process.env['SOCKET_SEA_BUILD'] === 'true' &&
-      !noSpinner &&
-      !compactMode
-    ) {
+    if (animate) {
       constants.spinner.workingHeader = trackWorkingHeader(header)
     }
   }

@@ -53,7 +53,7 @@ async function run(
     Note: Everything after "${PNPM}" is passed to the ${PNPM} command.
           Only the \`${FLAG_DRY_RUN}\` and \`${FLAG_HELP}\` flags are caught here.
 
-    Use \`socket wrapper on\` to alias this command as \`${PNPM}\`.
+    Use Socket Firewall (sfw) to protect package installs.
 
     Examples
       $ ${command}

@@ -53,7 +53,7 @@ async function run(
     Note: Everything after "${YARN}" is passed to the ${YARN} command.
           Only the \`${FLAG_DRY_RUN}\` and \`${FLAG_HELP}\` flags are caught here.
 
-    Use \`socket wrapper on\` to alias this command as \`${YARN}\`.
+    Use Socket Firewall (sfw) to protect package installs.
 
     Examples
       $ ${command}

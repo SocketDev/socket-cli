@@ -189,6 +189,7 @@ describe('subcommand dispatch', () => {
       'raw-npx',
       'repository',
       'scan',
+      'sfw',
       'threat-feed',
       'uninstall',
       'wrapper',
@@ -306,13 +307,13 @@ describe('subcommand dispatch', () => {
 
   it('documents environment variables on the full root help screen', async () => {
     const showHelp = vi.fn()
-    setParsedFlags({ help: true })
+    setParsedFlags({ help: false })
     mockMeow.mockReturnValue({
       flags: {
         compactHeader: false,
         config: undefined,
         dryRun: false,
-        help: true,
+        help: false,
         json: false,
         markdown: false,
         org: undefined,
@@ -345,6 +346,7 @@ describe('subcommand dispatch', () => {
       'raw-npx',
       'repository',
       'scan',
+      'sfw',
       'threat-feed',
       'uninstall',
       'wrapper',
@@ -361,7 +363,8 @@ describe('subcommand dispatch', () => {
     })
 
     const help = mockMeow.mock.calls.at(-1)?.[0].help as string
-    expect(help).toContain('Environment variables for development')
+    expect(help).toContain('Flags')
+    expect(help).toContain('Debug settings')
     expect(help).toContain('SOCKET_CLI_GITHUB_TOKEN')
     expect(showHelp).toHaveBeenCalledWith(0)
   })
@@ -523,8 +526,8 @@ describe('subcommand dispatch', () => {
     })
 
     expect(mockLogger.fail).toHaveBeenCalledWith(
-      'Found commands in the list that were not marked as public or not defined at all:',
-      expect.stringContaining("'analytics'"),
+      'Help lists a missing or hidden command:',
+      'analytics',
     )
   })
 

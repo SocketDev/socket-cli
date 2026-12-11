@@ -8,16 +8,17 @@ vi.mock('../../../../../../src/constants.mts', () => ({
   default: { socketAppDataPath: '' },
 }))
 import constants from '../../../../../../src/constants.mts'
-import { headerRow } from '../../../../../../src/utils/terminal/header/art.mts'
-import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
-  type: 'json',
-}
 import { Spinner } from '../../../../../../src/utils/spinner.mts'
+import { headerRow } from '../../../../../../src/utils/terminal/header/art.mts'
 import {
+  animateHelpHeader,
   clearTerminalHeaderImage,
   renderTerminalHeader,
   trackWorkingHeader,
 } from '../../../../../../src/utils/terminal/header/render.mts'
+import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
+  type: 'json',
+}
 
 const imagePayload = (output: string) =>
   output
@@ -42,7 +43,16 @@ function stubTerminal(program: string) {
       return true
     },
   }
-  const stdout = { bytesWritten: 0, isTTY: true }
+  const helpWrites: string[] = []
+  const stdout = {
+    bytesWritten: 0,
+    isTTY: true,
+    write(text: string) {
+      this.bytesWritten += Buffer.byteLength(text)
+      helpWrites.push(text)
+      return true
+    },
+  }
   vi.stubEnv('TERM_PROGRAM', program)
   vi.stubEnv('TERM_PROGRAM_VERSION', '3.7.9')
   vi.stubGlobal(
@@ -52,7 +62,7 @@ function stubTerminal(program: string) {
       stdout: { value: stdout },
     }),
   )
-  return { stderr, writes }
+  return { helpWrites, stderr, writes }
 }
 
 beforeEach(() => {
@@ -78,7 +88,7 @@ it('plays the inline intro once across CLI invocations sharing settings', () => 
     vi.stubEnv('NO_MOTION', '1')
     expect(imagePayload(renderTerminalHeader(details))).toBe(sprites.dots)
     vi.stubEnv('NO_MOTION', undefined)
-    const banner = renderTerminalHeader(details)
+    const banner = renderTerminalHeader(details, 'animated')
     expect(imagePayload(banner)).toBe(sprites.sheet)
     const stillId = process.pid * 128
     const sheetId = stillId + 1
@@ -231,4 +241,37 @@ it('returns to the spinner and frees animation frames when the terminal resizes'
   } finally {
     spinner.stop()
   }
+})
+
+it.each(['iTerm.app', 'xterm'])(
+  'prints help during the animation and leaves a resting text logo in %s',
+  async program => {
+    const { helpWrites, stderr, writes } = stubTerminal(program)
+    stderr.rows = 8
+    vi.useFakeTimers()
+    const banner = renderTerminalHeader(details, 'help')
+    expect(banner).toContain(headerRow(0, true))
+    expect(banner).not.toContain('\x1b_G')
+
+    const help = '\nUsage\nFirst line\nSecond line\nRemaining help\n'
+    const animation = animateHelpHeader(banner, help)
+    expect(helpWrites.join('')).toBe('\nUsage\nFirst line\nSecond line\n')
+    await vi.advanceTimersByTimeAsync(130)
+    expect(writes.join('')).toContain('\x1b[7A')
+    expect(helpWrites.join('')).not.toContain('Remaining help')
+    await vi.runAllTimersAsync()
+    expect(await animation).toBe(true)
+    expect(writes.at(-1)).toContain(headerRow(0, true))
+    expect(helpWrites.join('')).toBe(help + '\n')
+    expect(vi.getTimerCount()).toBe(0)
+  },
+)
+
+it('skips help animation when motion is disabled', async () => {
+  const { helpWrites, writes } = stubTerminal('xterm')
+  vi.stubEnv('NO_MOTION', '1')
+  const banner = renderTerminalHeader(details, 'help')
+  expect(await animateHelpHeader(banner, 'Usage\n')).toBe(false)
+  expect(writes).toEqual([])
+  expect(helpWrites).toEqual([])
 })
