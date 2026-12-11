@@ -43,6 +43,7 @@ import { homedir } from 'node:os'
 import process from 'node:process'
 
 import constants, { CONFIG_KEY_DEFAULT_ORG } from '../../constants.mts'
+import { additionalFirewallTools } from '../../sea/firewall-tools.mts'
 import { getConfigValueOrUndef } from '../config.mts'
 import { debugFn } from '../debug.mts'
 import { escapeRegExp } from '../escape-regexp.mts'
@@ -180,8 +181,15 @@ export async function trackSubprocessExit(
   await finalizeTelemetry()
 }
 
-// Add other subcommands
-const WRAPPER_CLI = new Set(['bun', 'npm', 'npx', 'pip', 'pnpm', 'vlt', 'yarn'])
+const WRAPPER_CLI = new Set([
+  'bun',
+  'npm',
+  'npx',
+  'pnpm',
+  'vlt',
+  'yarn',
+  ...additionalFirewallTools,
+])
 
 // Add other sensitive flags
 const API_TOKEN_FLAGS = new Set(['--api-token', '--token', '-t'])

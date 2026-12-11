@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants from '../../constants.mts'
 import { withNativeUi } from '../../sea/native-ui.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -47,7 +48,7 @@ export async function outputThreatFeed(
     }
   }
 
-  if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+  if (isSeaBuild()) {
     if (process.stdout.isTTY && process.stdin.isTTY) {
       const selected = await withNativeUi(ui =>
         ui.showNativeTable(

@@ -9,17 +9,12 @@ import {
   createRecording,
   expectTerminalAnimation,
 } from '../../../../scripts/test/termless/animation.mts'
-import { isSea } from '../../../../src/sea/runtime.mts'
 import { runSelfUpdateCheck } from '../../../../src/utils/self-update.mts'
 
 const { loggerLog } = vi.hoisted(() => ({ loggerLog: vi.fn() }))
 
 vi.mock('tiny-updater', () => ({
   default: vi.fn(async () => false),
-}))
-
-vi.mock('../../../../src/sea/runtime.mts', () => ({
-  isSea: vi.fn(() => false),
 }))
 
 vi.mock('../../../../src/utils/logger.mts', () => ({
@@ -36,7 +31,7 @@ describe('self-update terminal notice screenshot', () => {
   it('captures mocked update notices at standard and wrapped widths', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '1')
-    vi.mocked(isSea).mockReturnValue(false)
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
     vi.mocked(updateNotifier).mockImplementation(async options => {
       options.logCallback?.('socket', '1.0.0', '1.1.0')
       return true
@@ -51,7 +46,7 @@ describe('self-update terminal notice screenshot', () => {
   it('captures a stable command line when the notice is suppressed', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '1')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '1')
-    vi.mocked(isSea).mockReturnValue(false)
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
     vi.mocked(updateNotifier).mockClear()
     vi.mocked(loggerLog).mockReset()
 

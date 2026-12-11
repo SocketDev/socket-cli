@@ -657,6 +657,34 @@ describe('telemetry integration', () => {
       )
     })
 
+    it.each([
+      'uv',
+      'cargo',
+      'go',
+      'gem',
+      'bundle',
+      'bundler',
+      'nuget',
+      'mvn',
+      'gradle',
+      'poetry',
+      'pip',
+    ])('redacts all %s wrapper arguments at startup', async tool => {
+      await trackCliStart([
+        'node',
+        'socket',
+        tool,
+        'install',
+        'private-project',
+        '--password=private',
+      ])
+      expect(mockTrack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: expect.objectContaining({ argv: [tool] }),
+        }),
+      )
+    })
+
     it('strips arguments after npm wrapper', async () => {
       await trackCliStart([
         'node',

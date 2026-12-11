@@ -8,16 +8,16 @@ vi.mock('../../../../../../src/constants.mts', () => ({
   default: { socketAppDataPath: '' },
 }))
 import constants from '../../../../../../src/constants.mts'
-import { headerRow } from '../../../../../../src/utils/terminal/header/art.mts'
-import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
-  type: 'json',
-}
 import { Spinner } from '../../../../../../src/utils/spinner.mts'
+import { headerRow } from '../../../../../../src/utils/terminal/header/art.mts'
 import {
   clearTerminalHeaderImage,
   renderTerminalHeader,
   trackWorkingHeader,
 } from '../../../../../../src/utils/terminal/header/render.mts'
+import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
+  type: 'json',
+}
 
 const imagePayload = (output: string) =>
   output
@@ -56,6 +56,7 @@ function stubTerminal(program: string) {
 }
 
 beforeEach(() => {
+  vi.stubEnv('SOCKET_SEA_BUILD', 'true')
   vi.stubEnv('TERM', 'xterm-256color')
   for (const key of ['CI', 'NO_COLOR', 'NO_MOTION', 'TMUX', 'STY']) {
     vi.stubEnv(key, undefined)
@@ -67,6 +68,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.useRealTimers()
+})
+
+it('keeps the npm header still and leaves the first intro for the native build', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'socket-banner-'))
+  const previousDirectory = constants.socketAppDataPath
+  try {
+    Object.assign(constants, { socketAppDataPath: directory })
+    stubTerminal('iTerm.app')
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
+    expect(imagePayload(renderTerminalHeader(details))).toBe(sprites.dots)
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    expect(imagePayload(renderTerminalHeader(details, false))).toBe(
+      sprites.dots,
+    )
+    expect(imagePayload(renderTerminalHeader(details))).toBe(sprites.sheet)
+  } finally {
+    Object.assign(constants, { socketAppDataPath: previousDirectory })
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 it('plays the inline intro once across CLI invocations sharing settings', () => {

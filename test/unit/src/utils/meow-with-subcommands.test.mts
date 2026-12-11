@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const mockMeow = vi.hoisted(() => vi.fn())
 const mockLogger = vi.hoisted(() => ({
@@ -304,67 +304,74 @@ describe('subcommand dispatch', () => {
     expect(showHelp).toHaveBeenCalledWith(0)
   })
 
-  it('documents environment variables on the full root help screen', async () => {
-    const showHelp = vi.fn()
-    setParsedFlags({ help: true })
-    mockMeow.mockReturnValue({
-      flags: {
-        compactHeader: false,
-        config: undefined,
-        dryRun: false,
-        help: true,
-        json: false,
-        markdown: false,
-        org: undefined,
-        silence: false,
-        spinner: true,
-        version: false,
-      },
-      showHelp,
-    })
-    const publicNames = [
-      'analytics',
-      'audit-log',
-      'ci',
-      'cdxgen',
-      'config',
-      'dependencies',
-      'fix',
-      'install',
-      'license',
-      'login',
-      'logout',
-      'manifest',
-      'npm',
-      'npx',
-      'optimize',
-      'organization',
-      'package',
-      'patch',
-      'raw-npm',
-      'raw-npx',
-      'repository',
-      'scan',
-      'threat-feed',
-      'uninstall',
-      'wrapper',
-    ]
-    const subcommands = Object.fromEntries(
-      publicNames.map(name => [name, { description: name, run: vi.fn() }]),
-    )
+  it.each([false, true])(
+    'documents environment variables for the selected build (native=%s)',
+    async native => {
+      vi.stubEnv('SOCKET_SEA_BUILD', String(native))
+      onTestFinished(() => vi.unstubAllEnvs())
+      const showHelp = vi.fn()
+      setParsedFlags({ help: true })
+      mockMeow.mockReturnValue({
+        flags: {
+          compactHeader: false,
+          config: undefined,
+          dryRun: false,
+          help: true,
+          json: false,
+          markdown: false,
+          org: undefined,
+          silence: false,
+          spinner: true,
+          version: false,
+        },
+        showHelp,
+      })
+      const publicNames = [
+        'analytics',
+        'audit-log',
+        'ci',
+        'cdxgen',
+        'config',
+        'dependencies',
+        'fix',
+        'install',
+        'license',
+        'login',
+        'logout',
+        'manifest',
+        'npm',
+        'npx',
+        'optimize',
+        'organization',
+        'package',
+        'patch',
+        'raw-npm',
+        'raw-npx',
+        'repository',
+        'scan',
+        'threat-feed',
+        'uninstall',
+        'wrapper',
+      ]
+      const subcommands = Object.fromEntries(
+        publicNames.map(name => [name, { description: name, run: vi.fn() }]),
+      )
 
-    await meowWithSubcommands({
-      name: 'socket',
-      argv: ['--help-full'],
-      importMeta,
-      subcommands,
-    })
+      await meowWithSubcommands({
+        name: 'socket',
+        argv: ['--help-full'],
+        importMeta,
+        subcommands,
+      })
 
-    const help = mockMeow.mock.calls.at(-1)?.[0].help as string
-    expect(help).toContain('Environment variables for development')
-    expect(help).toContain('SOCKET_CLI_GITHUB_TOKEN')
-    expect(showHelp).toHaveBeenCalledWith(0)
-  })
+      const help = mockMeow.mock.calls.at(-1)?.[0].help as string
+      expect(help).toContain('Environment variables for development')
+      expect(help).toContain('SOCKET_CLI_GITHUB_TOKEN')
+      expect(help.includes('SOCKET_CLI_ACCEPT_RISKS')).toBe(!native)
+      expect(help.includes('SOCKET_CLI_VIEW_ALL_RISKS')).toBe(!native)
+      expect(showHelp).toHaveBeenCalledWith(0)
+    },
+  )
 
   it('prints a successful no-op for a subcommand group in dry-run mode', async () => {
     const showHelp = vi.fn()
@@ -564,54 +571,64 @@ describe('subcommand dispatch', () => {
     expect(getLastSeenCommand()).toBe('socket items list')
   })
 
-  it('uses the colored dotted banner and tracks it during native terminal work', () => {
-    constants.ENV.VITEST = false
-    mockGetVisibleTokenPrefix.mockReturnValueOnce('')
-    setParsedFlags({ org: 'fixture-org' })
-    const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
-      Object.create(process.stderr, {
-        isTTY: { value: true },
-        hasColors: { value: () => true },
-        columns: { value: 180 },
-        rows: { value: 30 },
-      }),
-    )
-    const stdout = vi
-      .spyOn(process, 'stdout', 'get')
-      .mockReturnValue(
-        Object.create(process.stdout, { isTTY: { value: true } }),
+  it.each([
+    ['true', true, false, true],
+    ['true', false, false, false],
+    ['true', true, true, false],
+    ['false', true, false, false],
+  ] as const)(
+    'selects the header spinner for build=%s spinner=%s help=%s',
+    (build, spinner, help, tracksHeader) => {
+      constants.ENV.VITEST = false
+      mockGetVisibleTokenPrefix.mockReturnValueOnce('')
+      setParsedFlags({ org: 'fixture-org', spinner, help })
+      const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+        Object.create(process.stderr, {
+          isTTY: { value: true },
+          hasColors: { value: () => true },
+          columns: { value: 180 },
+          rows: { value: 30 },
+        }),
       )
-    vi.stubEnv('CI', undefined)
-    vi.stubEnv('TERM', 'xterm-256color')
-    vi.stubEnv('TERM_PROGRAM', 'xterm')
-    vi.stubEnv('NO_COLOR', undefined)
-    vi.stubEnv('NO_MOTION', undefined)
-    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
-    try {
-      meowOrExit({
-        argv: [],
-        config: {
-          commandName: 'list',
-          description: 'list items',
-          hidden: false,
-          flags: {},
-          help: () => 'List help',
-        },
-        parentName: 'socket items',
-        importMeta,
-      })
-      const header = String(mockLogger.error.mock.calls[0]?.[0])
-      expect(header).toContain('\x1b[38;2;115;215;250mfixture-org\x1b[39m')
-      expect(header).toContain('\x1b[38;2;229;192;123m(not set)\x1b[39m')
-      expect(header).toMatch(/[\u2801-\u28ff]/u)
-      expect(constants.spinner.workingHeader?.visible()).toBe(true)
-    } finally {
-      constants.spinner.workingHeader = undefined
-      stderr.mockRestore()
-      stdout.mockRestore()
-      vi.unstubAllEnvs()
-    }
-  })
+      const stdout = vi
+        .spyOn(process, 'stdout', 'get')
+        .mockReturnValue(
+          Object.create(process.stdout, { isTTY: { value: true } }),
+        )
+      vi.stubEnv('CI', undefined)
+      vi.stubEnv('TERM', 'xterm-256color')
+      vi.stubEnv('TERM_PROGRAM', 'xterm')
+      vi.stubEnv('NO_COLOR', undefined)
+      vi.stubEnv('NO_MOTION', undefined)
+      vi.stubEnv('SOCKET_SEA_BUILD', build)
+      try {
+        meowOrExit({
+          argv: [],
+          config: {
+            commandName: 'list',
+            description: 'list items',
+            hidden: false,
+            flags: {},
+            help: () => 'List help',
+          },
+          parentName: 'socket items',
+          importMeta,
+        })
+        const header = String(mockLogger.error.mock.calls[0]?.[0])
+        expect(header).toContain('\x1b[38;2;115;215;250mfixture-org\x1b[39m')
+        expect(header).toContain('\x1b[38;2;229;192;123m(not set)\x1b[39m')
+        expect(header).toMatch(/[\u2801-\u28ff]/u)
+        expect(Boolean(constants.spinner.workingHeader?.visible())).toBe(
+          tracksHeader,
+        )
+      } finally {
+        constants.spinner.workingHeader = undefined
+        stderr.mockRestore()
+        stdout.mockRestore()
+        vi.unstubAllEnvs()
+      }
+    },
+  )
 
   it('reports unregistered root commands instead of hiding them from help output', async () => {
     await meowWithSubcommands({

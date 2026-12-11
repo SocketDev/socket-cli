@@ -1,32 +1,18 @@
-import fs from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 
+import { isSeaBuild } from '../../build-target.mts'
 import { logger } from '../../utils/logger.mts'
 
 export function addSocketWrapper(file: string): void {
-  return fs.appendFile(
+  const profile = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const separator = profile && !profile.endsWith('\n') ? '\n' : ''
+  appendFileSync(
     file,
-    'alias npm="socket npm"\nalias npx="socket npx"\n',
-    err => {
-      if (err) {
-        return new Error(`There was an error setting up the alias: ${err}`)
-      }
-      logger.success(
-        `The alias was added to ${file}. Running 'npm install' will now be wrapped in Socket's "safe npm" 🎉`,
-      )
-      logger.log(
-        `  If you want to disable it at any time, run \`socket wrapper off\``,
-      )
-      logger.log('')
-      logger.info(
-        `This will only be active in new terminal sessions going forward.`,
-      )
-      logger.log(
-        `  You will need to restart your terminal or run this command to activate the alias in the current session:`,
-      )
-      logger.log('')
-      logger.log(`    source ${file}`)
-      logger.log('')
-      logger.log(`(You only need to do this once)`)
-    },
+    separator + 'alias npm="socket npm"\nalias npx="socket npx"\n',
   )
+
+  const wrapper = isSeaBuild() ? 'Socket Firewall' : 'Socket safe npm'
+  logger.success(`Added npm and npx aliases to ${file}. They use ${wrapper}.`)
+  logger.log('Open a new terminal or reload your shell profile to use them.')
+  logger.log('To turn them off, run `socket wrapper off`.')
 }

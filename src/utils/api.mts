@@ -25,6 +25,7 @@ import { ReadableStream } from 'node:stream/web'
 import { HttpsProxyAgent } from 'hpagent'
 import { messageWithCauses } from 'pony-cause'
 
+import { isSeaBuild } from '../build-target.mts'
 import { getConfigValueOrUndef } from './config.mts'
 import {
   debugApiRequest,
@@ -490,7 +491,7 @@ export async function handleApiCall<R extends SocketSdkReturnedResult>(
   const spinner =
     providedSpinner ??
     (!silence &&
-    process.env['SOCKET_SEA_BUILD'] === 'true' &&
+    isSeaBuild() &&
     constants.spinner.workingHeader?.visible() &&
     !constants.spinner.isSpinning
       ? constants.spinner

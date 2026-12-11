@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 
 import { waitForNpmVersion } from './availability.mts'
-import { releasePackagesForVersion } from './packages.mts'
+import { releaseBuildTarget, releasePackagesForVersion } from './packages.mts'
 import { npmDistTagForRelease } from './validate-npm-policy.mts'
 import {
   readNpmReleaseVersion,
@@ -115,11 +115,11 @@ export function verifyTaggedReleaseManifest(
   manifest: SeaReleaseManifest & { name?: string },
   stage: { name: string; version: string },
 ): void {
-  const versionMatches =
-    readNpmReleaseVersion(manifest) === stage.version ||
-    (stage.version.includes('-') &&
-      readSeaRcVersion(manifest) === stage.version)
-  if (manifest.name !== 'socket' || !versionMatches) {
+  const version =
+    releaseBuildTarget(stage.version) === 'sea'
+      ? (readSeaRcVersion(manifest) ?? manifest.version)
+      : readNpmReleaseVersion(manifest)
+  if (manifest.name !== 'socket' || version !== stage.version) {
     throw new Error(
       `Tag v${stage.version} does not contain ${stage.name}@${stage.version}.`,
     )
@@ -263,7 +263,10 @@ async function approve(id: string): Promise<void> {
       ),
       stage,
     )
-    if (stage.name === 'socket' && stage.version.includes('-')) {
+    if (
+      stage.name === 'socket' &&
+      releaseBuildTarget(stage.version) === 'sea'
+    ) {
       await Promise.all(
         releasePackagesForVersion(stage.version)
           .slice(1)

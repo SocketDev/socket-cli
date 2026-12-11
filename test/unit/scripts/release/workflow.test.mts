@@ -518,15 +518,17 @@ describe('v1 release workflow contract', () => {
           }
         }
         const firstPackage = nativePackages[0]!
-        writeFileSync(
-          path.join(directory, 'verify-release.mts'),
-          readFileSync(
-            new URL(
-              '../../../../.github/scripts/verify-release.mts',
-              import.meta.url,
-            ),
-          ),
-        )
+        for (const file of [
+          '.github/scripts/verify-release.mts',
+          'scripts/release/packages.mts',
+        ]) {
+          const target = path.join(directory, file)
+          mkdirSync(path.dirname(target), { recursive: true })
+          writeFileSync(
+            target,
+            readFileSync(new URL(`../../../../${file}`, import.meta.url)),
+          )
+        }
         writeFileSync(
           path.join(directory, 'pnpm'),
           '#!/bin/sh\nexec node "$(dirname "$0")/fake-stage.cjs" "$@"\n',

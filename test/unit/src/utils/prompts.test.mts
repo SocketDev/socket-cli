@@ -106,6 +106,7 @@ function validate(value: string) {
 describe('SEA prompt routing', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
     vi.mocked(isSea).mockReturnValue(true)
     for (const stream of ['stdin', 'stdout'] as const) {
       vi.spyOn(process, stream, 'get').mockReturnValue(
@@ -115,8 +116,16 @@ describe('SEA prompt routing', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
     vi.mocked(isSea).mockReturnValue(false)
+  })
+
+  it('uses Inquirer for the npm build even when hosted inside a SEA', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
+    vi.mocked(confirmPrompt).mockResolvedValueOnce(true as never)
+    await expect(confirm({ message: 'Continue?' })).resolves.toBe(true)
+    expect(nativePrompt).not.toHaveBeenCalled()
   })
 
   it('selects the configured default and returns the selected choice value', async () => {

@@ -1,7 +1,9 @@
 import { createRequire } from 'node:module'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants, { FLAG_DRY_RUN, FLAG_HELP, NPX } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
+import { firewallCommand } from '../../sea/firewall.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagApiRequirementsOutput } from '../../utils/output-formatting.mts'
@@ -23,11 +25,13 @@ const description = 'Wraps npx with Socket security scanning'
 
 const hidden = false
 
-export const cmdNpx = {
-  description,
-  hidden,
-  run,
-}
+export const cmdNpx = isSeaBuild()
+  ? firewallCommand(CMD_NAME, description, hidden)
+  : {
+      description,
+      hidden,
+      run,
+    }
 
 async function run(
   argv: string[] | readonly string[],

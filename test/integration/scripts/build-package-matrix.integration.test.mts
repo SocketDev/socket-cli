@@ -64,6 +64,15 @@ describe('package matrix helpers', () => {
     )
   })
 
+  it.each([
+    ['2.1.1-rc.2', '1.16.0'],
+    ['1.16.0-rc.1', '2.1.1-rc.2'],
+    ['1.16.0', '2.1.1-beta.2'],
+    ['1.16.0', '2.1.1'],
+  ])('rejects crossed or unsupported package versions %s / %s', (npm, sea) => {
+    expect(() => makeVariants(npm, sea)).toThrow()
+  })
+
   it('defines the four stable and prerelease package variants', () => {
     expect(
       makeVariants('1.16.0', '2.1.0-rc.3').map(({ artifact }) => artifact),

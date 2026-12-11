@@ -1,6 +1,8 @@
 import { babel } from '@rollup/plugin-babel'
 
-export function seaWorkerTypeScript() {
+import type { Plugin } from 'rollup'
+
+export function seaWorkerTypeScript(): Plugin {
   return babel({
     babelHelpers: 'bundled',
     babelrc: false,

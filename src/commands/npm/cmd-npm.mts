@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants, {
   FLAG_DRY_RUN,
   FLAG_HELP,
@@ -7,20 +8,22 @@ import constants, {
   NPM,
 } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
+import { firewallCommand } from '../../sea/firewall.mts'
 import { filterFlags } from '../../utils/cmd.mts'
 import { logger } from '../../utils/logger.mts'
-import type {
-  CliCommandConfig,
-  CliCommandContext,
-} from '../../utils/meow-with-subcommands.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagApiRequirementsOutput } from '../../utils/output-formatting.mts'
-import type { SpawnResult } from '../../utils/spawn.mts'
 import { isSpawnError } from '../../utils/spawn.mts'
 import {
   trackSubprocessExit,
   trackSubprocessStart,
 } from '../../utils/telemetry/integration.mts'
+
+import type {
+  CliCommandConfig,
+  CliCommandContext,
+} from '../../utils/meow-with-subcommands.mts'
+import type { SpawnResult } from '../../utils/spawn.mts'
 
 const require = createRequire(import.meta.url)
 
@@ -57,11 +60,13 @@ const description = 'Wraps npm with Socket security scanning'
 
 const hidden = false
 
-export const cmdNpm = {
-  description,
-  hidden,
-  run,
-}
+export const cmdNpm = isSeaBuild()
+  ? firewallCommand(CMD_NAME, description, hidden)
+  : {
+      description,
+      hidden,
+      run,
+    }
 
 async function run(
   argv: string[] | readonly string[],

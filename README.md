@@ -39,6 +39,28 @@ The installer verifies the binary's SHA-256 checksum and installs it to
 `~/.local/bin/socket`. Make sure `~/.local/bin` is on your `PATH`. You can also
 download a native binary from [GitHub Releases](https://github.com/SocketDev/socket-cli/releases).
 
+To use Socket Firewall with the native RC, put `sfw` on your `PATH`.
+For example, `socket pip install requests` runs `sfw pip install requests`.
+
+Socket reads `--help`, `-h`, `--dry-run`, `--no-banner`, and `--no-spinner`
+when they come first. Use `--` to pass them to the tool. For example,
+`socket pip -- --help` shows pip’s help.
+
+| Ecosystem | Socket commands |
+| --- | --- |
+| JavaScript | `socket npm`, `socket npx`, `socket pnpm`, `socket yarn` |
+| Python | `socket pip`, `socket uv` |
+| Rust | `socket cargo` |
+| Go (Enterprise, Linux) | `socket go` |
+| Ruby (Enterprise) | `socket gem`, `socket bundle`, `socket bundler` |
+| .NET (Enterprise) | `socket nuget` |
+
+You cannot use this mode with Maven, Gradle, or Poetry. [Firewall support matrix](https://github.com/SocketDev/firewall-release/wiki#support-matrix)
+
+In a terminal, the RC checks GitHub Releases while you work. On a later run,
+it tells you once about each new build it finds for your system.
+The v1 CLI uses its own wrappers and checks npm for updates.
+
 ## Usage
 
 ### Commands
