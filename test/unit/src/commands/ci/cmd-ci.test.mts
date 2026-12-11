@@ -1,4 +1,4 @@
-import { describe, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import constants, {
   FLAG_CONFIG,
@@ -9,6 +9,20 @@ import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
 describe('socket ci', async () => {
   const { binCliPath } = constants
+
+  it('rejects incomplete workspace options even when blocking is disabled', async () => {
+    const result = await spawnSocketCli(binCliPath, [
+      'ci',
+      '--disable-blocking',
+      '--dry-run',
+      '--workspace-name',
+      'api',
+    ])
+    expect(result.code).toBe(2)
+    expect(result.stderr + result.stdout).toContain(
+      'Use --sub-path and --workspace-name together',
+    )
+  })
 
   cmdit(
     ['ci', FLAG_HELP, FLAG_CONFIG, '{}'],
@@ -33,6 +47,8 @@ describe('socket ci', async () => {
             --include-module-folders  Search node_modules, bower_components and jspm_packages for manifests. Project and path exclusions still apply.
             --json-format       Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
+            --sub-path          Scan this directory under the scan root. Repeat to combine directories in one scan. Requires --workspace-name.
+            --workspace-name    Append this name to the repository slug for a separate scan history. Requires --sub-path.
 
           This command is intended to use in CI runs to allow automated systems to
           accept or reject a current build. It will use the default org of the

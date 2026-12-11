@@ -8,6 +8,17 @@ nonzero status if the scan fails your security policy.
 socket ci
 ```
 
+To give a monorepo component its own scan and PR baseline, run from the
+repository root. Use the same name and subpaths on branch and PR builds.
+
+```sh
+socket ci --workspace-name web --sub-path apps/web --sub-path packages/ui
+```
+
+For a repository named `shop`, this scans both directories under `shop-web`.
+Each named workspace runs a comparison even on source-only PRs. It posts its own
+overview and security comments on the checkout's pull or merge request.
+
 On pull requests, use `--strict-blocking` to fail when a blocking alert is
 present on an unchanged dependency as well as when the PR introduces one:
 

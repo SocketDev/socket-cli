@@ -171,6 +171,26 @@ describe('CI scan orchestration', () => {
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
   })
 
+  it('reports the workspace repository in Python JSON when its baseline is missing', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      provider: 'github',
+    })
+    mocks.selectBaselineScan.mockResolvedValue({
+      ok: false,
+      message: 'No matching PR scan baseline found',
+    })
+
+    await handleCi(false, true, false, {
+      workspaceScan: { name: 'api', targets: ['apps/api'] },
+    })
+
+    expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
+      repo: 'socket-cli-api',
+      error: { message: 'No matching PR scan baseline found' },
+    })
+  })
+
   it('selects a PR baseline and publishes comments only after a GitHub diff scan', async () => {
     mocks.detectCiPullRequestContext.mockResolvedValue({
       number: 42,
@@ -219,6 +239,42 @@ describe('CI scan orchestration', () => {
           previousOverviewSetting
       }
     }
+  })
+
+  it('compares and scans the named workspace while posting to the real repository', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      baseBranch: 'main',
+      baseCommitHash: 'abc123',
+      provider: 'github',
+    })
+    mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = 'test-token'
+    const targets = ['apps/api', 'packages/core']
+    const manifestDiscovery = { excludedEcosystems: ['pypi'] }
+    await handleCi(false, false, false, {
+      manifestDiscovery,
+      workspaceScan: { name: 'api', targets },
+    })
+    expect(mocks.selectBaselineScan).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: 'socket-cli-api', branch: 'main' }),
+    )
+    const scan = mocks.handleCreateNewScan.mock.calls[0]![0]
+    expect(scan).toMatchObject({
+      repoName: 'socket-cli-api',
+      manifestDiscovery,
+      targets,
+      workspaceScan: true,
+      cwd: process.cwd(),
+      baselineScanId: 'base',
+    })
+    await scan.onDiffReport('diff-123', cleanOutcome)
+    expect(mocks.publishPullRequestComments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: 'SocketDev',
+        repo: 'socket-cli',
+        workspaceName: 'api',
+      }),
+    )
   })
 
   it('continues the scan when publishing the GitHub comments fails', async () => {

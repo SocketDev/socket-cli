@@ -12,6 +12,10 @@ import {
   manifestDiscoveryFlags,
   parseManifestDiscoveryFlags,
 } from '../scan/manifest-discovery-flags.mts'
+import {
+  resolveWorkspaceScan,
+  workspaceScanFlags,
+} from '../scan/workspace-scan.mts'
 
 import type {
   CliCommandConfig,
@@ -26,6 +30,7 @@ const config: CliCommandConfig = {
   flags: {
     ...commonFlags,
     ...manifestDiscoveryFlags,
+    ...workspaceScanFlags,
     autoManifest: {
       type: 'boolean',
       // Dev tools in CI environments are not likely to be set up, so this is safer.
@@ -126,6 +131,13 @@ async function run(
     exitCodeOnApiError,
   })
 
+  const workspaceScan = resolveWorkspaceScan(cli.flags, process.cwd())
+  if (workspaceScan && cli.input.length) {
+    logger.fail('Use --sub-path for each scan directory.')
+    setCiExitCode('usage')
+    return
+  }
+
   if (
     !Number.isInteger(exitCodeOnApiError) ||
     exitCodeOnApiError < 0 ||
@@ -166,6 +178,7 @@ async function run(
       authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,
+      workspaceScan,
     },
   )
 }

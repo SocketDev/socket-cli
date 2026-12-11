@@ -168,6 +168,32 @@ describe('publishGitLabMergeRequestNotes', () => {
     })
   })
 
+  it('clears only the security note for the selected workspace', async () => {
+    vi.mocked(fetchRenderedPullRequestComments).mockResolvedValue({
+      overview: '',
+      alerts: '',
+    })
+    const marker = '<!-- socket-security-comment-actions workspace=617069 -->'
+    vi.mocked(apiFetch)
+      .mockReset()
+      .mockResolvedValueOnce(response({ id: 5 }))
+      .mockResolvedValueOnce(
+        response([
+          { id: 3, body: GITLAB_SECURITY_NOTE_MARKER, author: { id: 5 } },
+          { id: 4, body: marker + '\nOld', author: { id: 5 } },
+        ]),
+      )
+      .mockResolvedValueOnce(response(undefined))
+    await publishGitLabMergeRequestNotes({ ...options, workspaceName: 'api' })
+    expect(apiFetch).toHaveBeenCalledTimes(3)
+    const [url, init] = vi.mocked(apiFetch).mock.calls[2]!
+    expect(new URL(url).pathname).toMatch(/notes\/4$/u)
+    expect(init).toMatchObject({
+      method: 'PUT',
+      body: JSON.stringify({ body: marker }),
+    })
+  })
+
   it('does not create empty notes when no previous notes exist', async () => {
     vi.mocked(fetchRenderedPullRequestComments).mockResolvedValue({
       overview: '',

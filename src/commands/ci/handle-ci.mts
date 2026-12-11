@@ -37,10 +37,12 @@ import {
   createSkippedPythonDiffJson,
   createUnsupportedPythonDiffJson,
 } from '../scan/python-diff-json.mts'
+import { workspaceRepoName } from '../scan/workspace-scan.mts'
 
 import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
 import type { ManifestDiscoveryOptions } from '../scan/manifest-discovery-flags.mts'
 import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
+import type { WorkspaceScan } from '../scan/workspace-scan.mts'
 
 export async function handleCi(
   autoManifest: boolean,
@@ -50,6 +52,7 @@ export async function handleCi(
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
     authorization?: IgnoreAuthorization | undefined
     disabled?: boolean | undefined
+    workspaceScan?: WorkspaceScan | undefined
   } = {},
 ): Promise<void> {
   debugFn('notice', 'Starting CI scan')
@@ -58,15 +61,20 @@ export async function handleCi(
   const pullRequestContext = await detectCiPullRequestContext()
   const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
+  const { workspaceScan } = options
+  const workspaceRepo = workspaceScan
+    ? workspaceRepoName(await getRepoName(cwd), workspaceScan)
+    : undefined
+  const providerRepo =
+    pullRequestContext.provider === 'github'
+      ? constants.ENV.GITHUB_REPOSITORY
+      : pullRequestContext.provider === 'gitlab'
+        ? process.env['CI_PROJECT_PATH']
+        : pullRequestContext.provider === 'azure'
+          ? process.env['BUILD_REPOSITORY_NAME']
+          : undefined
   const pythonJsonContext = {
-    repo:
-      pullRequestContext.provider === 'github'
-        ? constants.ENV.GITHUB_REPOSITORY || null
-        : pullRequestContext.provider === 'gitlab'
-          ? process.env['CI_PROJECT_PATH'] || null
-          : pullRequestContext.provider === 'azure'
-            ? process.env['BUILD_REPOSITORY_NAME'] || null
-            : null,
+    repo: workspaceRepo || providerRepo || null,
     branch:
       pullRequestContext.provider === 'github'
         ? process.env['GITHUB_HEAD_REF'] || null
@@ -122,6 +130,7 @@ export async function handleCi(
     await reportGitLabCommitStatusFailure(
       pullRequestContext,
       'Socket API unavailable; scan did not complete',
+      workspaceScan?.name,
     )
     return
   }
@@ -140,7 +149,8 @@ export async function handleCi(
     pullRequestContext.number &&
     !autoManifest &&
     !strictBlocking &&
-    !hasDiscoveryFilters
+    !hasDiscoveryFilters &&
+    !workspaceScan
   ) {
     const supportedFilesCResult = await fetchSupportedScanFileNames({
       orgSlug,
@@ -193,24 +203,29 @@ export async function handleCi(
   }
 
   const branchName = (await gitBranch(cwd)) || (await detectDefaultBranch(cwd))
-  const repoName = await getRepoName(cwd)
-  await withGitLabCommitStatus(pullRequestContext, async onDiffOutcome => {
-    await runCiScan({
-      autoManifest,
-      branchName,
-      cwd,
-      strictBlocking,
-      onDiffOutcome,
-      orgSlug,
-      pullRequestContext,
-      pythonJsonContext,
-      pythonJsonFormat,
-      manifestDiscovery,
-      ignoreAuthorization: options.authorization ?? 'enforce',
-      disableIgnore: options.disabled ?? false,
-      repoName,
-    })
-  })
+  const repoName = workspaceRepo ?? (await getRepoName(cwd))
+  await withGitLabCommitStatus(
+    pullRequestContext,
+    async onDiffOutcome => {
+      await runCiScan({
+        autoManifest,
+        branchName,
+        cwd,
+        strictBlocking,
+        onDiffOutcome,
+        orgSlug,
+        pullRequestContext,
+        pythonJsonContext,
+        pythonJsonFormat,
+        manifestDiscovery,
+        workspaceScan,
+        ignoreAuthorization: options.authorization ?? 'enforce',
+        disableIgnore: options.disabled ?? false,
+        repoName,
+      })
+    },
+    workspaceScan?.name,
+  )
 }
 
 async function runCiScan({
@@ -227,6 +242,7 @@ async function runCiScan({
   pythonJsonFormat,
   repoName,
   strictBlocking,
+  workspaceScan,
 }: {
   autoManifest: boolean
   branchName: string
@@ -245,6 +261,7 @@ async function runCiScan({
   ignoreAuthorization: IgnoreAuthorization
   disableIgnore: boolean
   repoName: string
+  workspaceScan?: WorkspaceScan | undefined
 }): Promise<void> {
   const { number: pullRequest } = pullRequestContext
   let baselineScanId: string | undefined
@@ -379,6 +396,7 @@ async function runCiScan({
             ignoreCommands,
             disableIgnore,
             mergeRequestIid: pullRequest,
+            workspaceName: workspaceScan?.name,
             projectId,
             projectUrl,
             serverUrl,
@@ -421,6 +439,7 @@ async function runCiScan({
           ignoreCommands,
           disableIgnore,
           owner,
+          workspaceName: workspaceScan?.name,
           pullRequest,
           repo,
           serverUrl: constants.ENV.GITHUB_SERVER_URL,
@@ -466,7 +485,8 @@ async function runCiScan({
     readOnly: false,
     report: true,
     reportLevel: constants.REPORT_LEVEL_ERROR,
-    targets: ['.'],
+    targets: workspaceScan?.targets ?? ['.'],
+    workspaceScan: !!workspaceScan,
     // Don't set 'tmp' when 'pendingHead' is true.
     tmp: false,
   })

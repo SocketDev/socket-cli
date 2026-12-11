@@ -43,6 +43,50 @@ describe('GitLab commit status publication', () => {
     )
   })
 
+  it('publishes workspace failures and verdicts under separate status names', async () => {
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+    vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+    vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+    const context = {
+      provider: 'gitlab',
+      number: 17,
+      baseBranch: 'main',
+      baseCommitHash: 'base',
+    } as const
+
+    await reportGitLabCommitStatusFailure(
+      context,
+      'Baseline unavailable',
+      'api',
+    )
+    await withGitLabCommitStatus(
+      context,
+      async setOutcome => {
+        setOutcome({ blocking: false, incomplete: false, reportUrl: null })
+      },
+      'web',
+    )
+
+    expect(gitLabApiRequest).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        body: expect.objectContaining({
+          context: 'socket-security-commit-status:api',
+          state: 'failed',
+        }),
+      }),
+    )
+    expect(gitLabApiRequest).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        body: expect.objectContaining({
+          context: 'socket-security-commit-status:web',
+          state: 'success',
+        }),
+      }),
+    )
+  })
+
   it('explains the required access when GitLab rejects a merge check change', async () => {
     vi.mocked(gitLabApiRequest).mockRejectedValue(
       new Error('HTTP 403 Forbidden'),

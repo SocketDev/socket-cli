@@ -110,8 +110,14 @@ it('keeps normal baseline selection when no supported manifests are discoverable
     '../../../../../src/commands/ci/handle-ci.mts'
   )
   await handleCi(false)
-
-  expect(mockSelectBaselineScan).toHaveBeenCalledOnce()
+  expect(mockGetPackageFilesForScan).toHaveBeenCalledWith(
+    ['.'],
+    expect.anything(),
+    expect.objectContaining({ cwd: process.cwd() }),
+  )
+  expect(mockSelectBaselineScan).toHaveBeenCalledWith(
+    expect.objectContaining({ repo: 'project' }),
+  )
   expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
   expect(JSON.parse(mockLog.mock.calls[0]?.[0] ?? '{}')).toMatchObject({
     message: 'baseline unavailable',
@@ -134,6 +140,31 @@ it('compares source-only PRs when discovery filters change the scan inputs', asy
     expect.objectContaining({ baselineScanId: 'base', manifestDiscovery }),
   )
   expect(mockLog).not.toHaveBeenCalled()
+})
+
+it('compares source-only workspace changes against the workspace baseline', async () => {
+  mockFetchSupportedScanFileNames.mockResolvedValue({
+    ok: true,
+    data: { npm: { manifest: { pattern: 'package.json' } } },
+  })
+  mockGetPackageFilesForScan.mockResolvedValue(['api/package.json'])
+  mockSelectBaselineScan.mockResolvedValue({
+    ok: true,
+    data: { id: 'baseline' },
+  })
+  const { handleCi } = await import(
+    '../../../../../src/commands/ci/handle-ci.mts'
+  )
+  await handleCi(false, false, false, {
+    workspaceScan: { name: 'api', targets: ['api'] },
+  })
+  expect(mockFetchSupportedScanFileNames).not.toHaveBeenCalled()
+  expect(mockSelectBaselineScan).toHaveBeenCalledWith(
+    expect.objectContaining({ repo: 'project-api' }),
+  )
+  expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
+    expect.objectContaining({ baselineScanId: 'baseline', targets: ['api'] }),
+  )
 })
 
 it('evaluates unchanged dependencies in strict blocking mode on a source-only PR', async () => {
