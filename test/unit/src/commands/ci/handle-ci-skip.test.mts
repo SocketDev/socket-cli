@@ -72,24 +72,27 @@ afterEach(() => {
   process.exitCode = undefined
 })
 
-it('returns a successful JSON no-op before baseline selection for source-only PRs', async () => {
-  mockFetchSupportedScanFileNames.mockResolvedValue({
-    ok: true,
-    data: { npm: { manifest: { pattern: 'package.json' } } },
-  })
-  mockGetPackageFilesForScan.mockResolvedValue(['package.json'])
+it.each([undefined, {}])(
+  'skips source-only PRs without discovery filters (%j)',
+  async manifestDiscovery => {
+    mockFetchSupportedScanFileNames.mockResolvedValue({
+      ok: true,
+      data: { npm: { manifest: { pattern: 'package.json' } } },
+    })
+    mockGetPackageFilesForScan.mockResolvedValue(['package.json'])
 
-  const { handleCi } = await import(
-    '../../../../../src/commands/ci/handle-ci.mts'
-  )
-  await handleCi(false)
+    const { handleCi } = await import(
+      '../../../../../src/commands/ci/handle-ci.mts'
+    )
+    await handleCi(false, false, false, { manifestDiscovery })
 
-  expect(mockSelectBaselineScan).not.toHaveBeenCalled()
-  expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
-  expect(mockLog).toHaveBeenCalledWith(
-    '{\n  "ok": true,\n  "skipped": true,\n  "reason": "no-manifest-changes"\n}\n',
-  )
-})
+    expect(mockSelectBaselineScan).not.toHaveBeenCalled()
+    expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
+    expect(mockLog).toHaveBeenCalledWith(
+      '{\n  "ok": true,\n  "skipped": true,\n  "reason": "no-manifest-changes"\n}\n',
+    )
+  },
+)
 
 it('keeps normal baseline selection when no supported manifests are discoverable', async () => {
   mockFetchSupportedScanFileNames.mockResolvedValue({
@@ -113,6 +116,24 @@ it('keeps normal baseline selection when no supported manifests are discoverable
   expect(JSON.parse(mockLog.mock.calls[0]?.[0] ?? '{}')).toMatchObject({
     message: 'baseline unavailable',
   })
+})
+
+it('compares source-only PRs when discovery filters change the scan inputs', async () => {
+  mockFetchSupportedScanFileNames.mockResolvedValue({
+    ok: true,
+    data: { npm: { manifest: { pattern: 'package.json' } } },
+  })
+  mockGetPackageFilesForScan.mockResolvedValue(['package.json'])
+  mockSelectBaselineScan.mockResolvedValue({ ok: true, data: { id: 'base' } })
+  const { handleCi } = await import(
+    '../../../../../src/commands/ci/handle-ci.mts'
+  )
+  const manifestDiscovery = { includeDirs: ['coverage'] }
+  await handleCi(false, false, false, { manifestDiscovery })
+  expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
+    expect.objectContaining({ baselineScanId: 'base', manifestDiscovery }),
+  )
+  expect(mockLog).not.toHaveBeenCalled()
 })
 
 it('evaluates unchanged dependencies in strict blocking mode on a source-only PR', async () => {

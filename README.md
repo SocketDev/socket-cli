@@ -115,6 +115,11 @@ Use `--include-module-folders` to scan installed JavaScript dependencies in
 `node_modules`, `bower_components`, and `jspm_packages`. Socket CLI already
 searches `jspm_packages` by default. The same ignore rules apply to all three.
 
+Use the same three filters with `socket ci`. For example, `socket ci
+--include-module-folders --excluded-ecosystems pypi` scans installed modules
+and skips Python manifests. A filtered CI run always scans, since an earlier
+run may have used other filters.
+
 ### Scanning uv workspace members
 
 Use `--uv-members` to scan selected directories of a uv workspace with the
