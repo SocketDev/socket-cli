@@ -98,6 +98,13 @@ All aliases support the flags and arguments of the commands they alias.
 
 - `socket ci` - Alias for `socket scan create --report` (creates report and exits with error if unhealthy)
 
+### Choosing scan manifests
+
+Use `socket scan create . --excluded-ecosystems npm,pypi` to skip manifest
+families, even for explicit file targets. Names come from your organization's
+supported file list. This option also accepts repeated flags and JSON arrays.
+Bazel targets and uv members generate their own inputs and cannot use this filter.
+
 ### Scanning uv workspace members
 
 Use `--uv-members` to scan selected directories of a uv workspace with the

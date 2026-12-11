@@ -695,6 +695,7 @@
 !/src/commands/scan/cmd-scan.test.mts
 !/src/commands/scan/create-scan-from-github.mts
 !/src/commands/scan/create-scan-from-github.test.mts
+!/src/commands/scan/manifest-discovery-flags.mts
 !/src/commands/scan/exclude-paths.mts
 !/src/commands/scan/exclude-paths.test.mts
 !/src/commands/scan/fetch-create-org-full-scan.mts

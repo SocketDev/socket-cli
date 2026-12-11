@@ -15,6 +15,10 @@ jobs:
     name: e2e-tests
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # Share the live API slots used by the PR test matrix.
+    concurrency:
+      group: live-fix-node-${{ matrix.node-version }}
+      queue: max
     strategy:
       fail-fast: true
       matrix:

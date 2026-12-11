@@ -120,6 +120,26 @@ describe('Path Resolve', () => {
       ])
     })
 
+    it.each([
+      { targets: ['.'] },
+      { targets: ['package.json', 'pyproject.toml'] },
+    ])('excludes selected API families for $targets', async ({ targets }) => {
+      mockTestFs({
+        [`${mockFixturePath}/package.json`]: '{}',
+        [`${mockFixturePath}/pyproject.toml`]: '',
+      })
+      const find = (excludedEcosystems: string[]) =>
+        getPackageFilesForScan(targets, globPatterns, {
+          cwd: mockFixturePath,
+          excludedEcosystems,
+        })
+      expect(await find(['npm'])).toEqual([`${mockFixturePath}/pyproject.toml`])
+      expect(await find(['npm', 'pypi'])).toEqual([])
+      await expect(find(['typo'])).rejects.toThrow(
+        'Unknown manifest ecosystem "typo"',
+      )
+    })
+
     it('should handle a directory path input', async () => {
       const subDirPath = normalizePath(path.join(mockFixturePath, 'subdir'))
       mockTestFs({

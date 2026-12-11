@@ -104,18 +104,26 @@ export async function runDynamicSbomInference({
   continueOnResolutionErrors,
   cwd,
   excludePaths,
+  excludedEcosystems = [],
   fallsBackToRegularScan,
   hints,
   ignoreUnresolved,
-  purlTypes,
+  purlTypes: requestedTypes,
   skipTooling,
 }: DynamicSbomInference & {
   context: SocketFactsContext
   cwd: string
+  excludedEcosystems?: readonly string[] | undefined
   excludePaths: string[]
   fallsBackToRegularScan: boolean
   hints: CommandHints
 }): Promise<DynamicSbomInferenceResult | undefined> {
+  const purlTypes = requestedTypes.filter(
+    type => !excludedEcosystems.includes(type),
+  )
+  if (!isFactsOnlyTypes(purlTypes)) {
+    return undefined
+  }
   const outcomes = await generateRecursiveManifests({
     buildTimeout,
     context: { ...context, continueOnResolutionErrors },

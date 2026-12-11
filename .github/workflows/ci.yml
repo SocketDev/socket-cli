@@ -163,6 +163,11 @@ jobs:
       run:
         shell: ${{ matrix.shell }}
     timeout-minutes: ${{ matrix.timeout }}
+    # The live API caps concurrent fix computations per org. Share one E2E
+    # slot per Node version across PRs and manual runs. Queue every waiting PR.
+    concurrency:
+      group: ${{ matrix.suite == 'e2e' && format('live-fix-node-{0}', matrix.node-version == 26 && '26.13.0' || matrix.node-version) || format('test-{0}-{1}', github.run_id, matrix.lane) }}
+      queue: max
     permissions:
       actions: write
       contents: read

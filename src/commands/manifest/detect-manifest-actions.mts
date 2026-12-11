@@ -58,6 +58,7 @@ export async function detectManifestActions(
   // regardless of local socket.json status. Sometimes we want that.
   sockJson: SocketJson | null,
   cwd = process.cwd(),
+  excludedEcosystems: readonly string[] = [],
 ): Promise<GeneratableManifests> {
   const output = {
     bazel: false,
@@ -71,15 +72,17 @@ export async function detectManifestActions(
     sbt: false,
   }
 
+  const includeMaven = !excludedEcosystems.includes('maven')
   if (sockJson?.defaults?.manifest?.bazel?.disabled) {
     debugLog(
       'notice',
       `[DEBUG] - bazel auto-detection is disabled in ${SOCKET_JSON}`,
     )
   } else if (
-    existsSync(path.join(cwd, 'MODULE.bazel')) ||
-    existsSync(path.join(cwd, 'WORKSPACE')) ||
-    existsSync(path.join(cwd, 'WORKSPACE.bazel'))
+    includeMaven &&
+    (existsSync(path.join(cwd, 'MODULE.bazel')) ||
+      existsSync(path.join(cwd, 'WORKSPACE')) ||
+      existsSync(path.join(cwd, 'WORKSPACE.bazel')))
   ) {
     debugLog('notice', '[DEBUG] - Detected a Bazel workspace')
     output.bazel = true
@@ -91,7 +94,7 @@ export async function detectManifestActions(
       'notice',
       `[DEBUG] - sbt auto-detection is disabled in ${SOCKET_JSON}`,
     )
-  } else if (existsSync(path.join(cwd, 'build.sbt'))) {
+  } else if (includeMaven && existsSync(path.join(cwd, 'build.sbt'))) {
     debugLog('notice', '[DEBUG] - Detected a Scala sbt build file')
 
     output.sbt = true
@@ -104,10 +107,11 @@ export async function detectManifestActions(
       `[DEBUG] - gradle auto-detection is disabled in ${SOCKET_JSON}`,
     )
   } else if (
-    existsSync(path.join(cwd, 'build.gradle')) ||
-    existsSync(path.join(cwd, 'build.gradle.kts')) ||
-    existsSync(path.join(cwd, 'settings.gradle')) ||
-    existsSync(path.join(cwd, 'settings.gradle.kts'))
+    includeMaven &&
+    (existsSync(path.join(cwd, 'build.gradle')) ||
+      existsSync(path.join(cwd, 'build.gradle.kts')) ||
+      existsSync(path.join(cwd, 'settings.gradle')) ||
+      existsSync(path.join(cwd, 'settings.gradle.kts')))
   ) {
     // Detect by build descriptor, not the `gradlew` wrapper (a project can build via
     // `gradle` on PATH). `settings.gradle(.kts)` covers Kotlin-DSL roots with no root build script.
@@ -121,7 +125,7 @@ export async function detectManifestActions(
       'notice',
       `[DEBUG] - maven auto-detection is disabled in ${SOCKET_JSON}`,
     )
-  } else if (existsSync(path.join(cwd, 'pom.xml'))) {
+  } else if (includeMaven && existsSync(path.join(cwd, 'pom.xml'))) {
     debugLog('notice', '[DEBUG] - Detected a Maven pom.xml build file')
     output.maven = true
     output.count += 1
@@ -132,7 +136,10 @@ export async function detectManifestActions(
       'notice',
       `[DEBUG] - dotnet auto-detection is disabled in ${SOCKET_JSON}`,
     )
-  } else if (findDotnetEntries(cwd).length) {
+  } else if (
+    !excludedEcosystems.includes('nuget') &&
+    findDotnetEntries(cwd).length
+  ) {
     debugLog('notice', '[DEBUG] - Detected a .NET solution or project file')
     output.dotnet = true
     output.count += 1
@@ -143,7 +150,7 @@ export async function detectManifestActions(
       'notice',
       `[DEBUG] - conda auto-detection is disabled in ${SOCKET_JSON}`,
     )
-  } else {
+  } else if (!excludedEcosystems.includes('pypi')) {
     const condaFile = findCondaFile(cwd)
     if (condaFile) {
       debugLog('notice', `[DEBUG] - Detected the Conda file ${condaFile}`)

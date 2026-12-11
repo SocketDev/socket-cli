@@ -7,6 +7,10 @@ import {
   resolveUvMemberDirs,
 } from './generate-uv-member-sboms.mts'
 import { handleCreateNewScan } from './handle-create-new-scan.mts'
+import {
+  manifestDiscoveryFlags,
+  parseManifestDiscoveryFlags,
+} from './manifest-discovery-flags.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { resolveReachAdvisories } from './reach-advisories.mts'
 import {
@@ -83,6 +87,7 @@ const hidden = false
 const generalFlags: MeowFlags = {
   ...commonFlags,
   ...outputFlags,
+  ...manifestDiscoveryFlags,
   autoManifest: {
     type: 'boolean',
     description:
@@ -409,6 +414,7 @@ async function run(
   const dynamicSbomInference = parseDynamicSbomInferenceFlags(cli.flags)
 
   const dryRun = !!cli.flags['dryRun']
+  const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
   const uvMembers = !!cli.flags['uvMembers']
   const bazelScan = !!cli.flags['bazel']
   // As Bazel's own command line takes them, after `--`, where a negative
@@ -675,6 +681,13 @@ async function run(
     },
     {
       nook: true,
+      test: !(uvMembers || bazelScan) || !Object.keys(manifestDiscovery).length,
+      message:
+        'Manifest discovery flags cannot be combined with --uv-members or --bazel',
+      fail: 'choose manifest discovery or generated scan inputs',
+    },
+    {
+      nook: true,
       test: !uvMembers || (!autoManifest && !dynamicSbomInference),
       message:
         '--uv-members cannot be combined with --auto-manifest or --dynamic-sbom-inference',
@@ -806,6 +819,7 @@ async function run(
       ? () => generateUvMemberSboms(uvMemberDirs)
       : undefined,
     hints: EXCLUDE_PATHS_HINTS,
+    manifestDiscovery,
     interactive: Boolean(interactive),
     orgSlug,
     outputKind,
