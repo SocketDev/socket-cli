@@ -4,8 +4,7 @@ import path from 'node:path'
 import { create as createTar } from 'tar'
 
 import constants from '../../constants.mts'
-import { errorMessage } from '../../utils/errors.mts'
-import { logger } from '../../utils/logger.mts'
+import { writeAtomicallyWithoutOverwrite } from '../../utils/write-new-file.mts'
 
 function submittedFileEntries(
   files: readonly string[],
@@ -51,32 +50,6 @@ function submittedFileEntries(
       }
       return a.member < b.member ? -1 : 1
     })
-}
-
-async function writeAtomicallyWithoutOverwrite(
-  outputPath: string,
-  writeTemporary: (temporaryPath: string) => Promise<void>,
-): Promise<void> {
-  const destination = path.resolve(outputPath)
-  const directory = path.dirname(destination)
-  await fs.mkdir(directory, { recursive: true })
-  const temporaryDirectory = await fs.mkdtemp(
-    path.join(directory, '.socket-artifact-'),
-  )
-  const temporaryPath = path.join(temporaryDirectory, 'artifact')
-  try {
-    await writeTemporary(temporaryPath)
-    await fs.link(temporaryPath, destination)
-  } finally {
-    // Cleanup must preserve the result of publishing the artifact.
-    try {
-      await fs.rm(temporaryDirectory, { recursive: true, force: true })
-    } catch (error) {
-      logger.warn(
-        `Could not remove temporary artifact directory ${temporaryDirectory}: ${errorMessage(error)}`,
-      )
-    }
-  }
 }
 
 /** Write the exact submitted path set, sorted and without local absolute paths. */
