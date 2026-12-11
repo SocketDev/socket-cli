@@ -48,6 +48,7 @@ vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
 
 import { getDefaultOrgSlug } from '../../../../../src/commands/ci/fetch-default-org-slug.mts'
 import { spawnCoana } from '../../../../../src/utils/coana/release.mts'
+import { withTmpDir } from '../../../../../src/utils/fs.mts'
 
 const releaseArtifact = (url: string) => ({
   ok: true,
@@ -56,6 +57,20 @@ const releaseArtifact = (url: string) => ({
     components: { cli: { url, size: 1, sha256: 'a'.repeat(64) } },
   },
 })
+
+const exitMessage = (detail: string) =>
+  `The local Coana at /local/coana.mjs stopped (${detail}). Check Coana's output for details. If the cause is still unclear, please report it to Socket`
+
+function withIsolatedTmpDir(fn: (tmpDir: string) => Promise<void>) {
+  return withTmpDir('coana-silent-', async tmpDir => {
+    const tmpdirSpy = vi.spyOn(os, 'tmpdir').mockReturnValue(tmpDir)
+    try {
+      await fn(tmpDir)
+    } finally {
+      tmpdirSpy.mockRestore()
+    }
+  })
+}
 
 describe('spawnCoana local executable', () => {
   beforeEach(() => {
@@ -126,6 +141,69 @@ describe('spawnCoana local executable', () => {
       ['--version'],
       expect.any(Object),
     )
+  })
+
+  it('points to terminal output and the log after a non-zero exit with inherited output', async () => {
+    await withIsolatedTmpDir(async tmpDir => {
+      const staleLog = path.join(tmpDir, 'coana-cli-stale', 'coana-log.txt')
+      await fs.mkdir(path.dirname(staleLog))
+      await fs.writeFile(staleLog, 'an earlier run')
+      await fs.utimes(staleLog, new Date(0), new Date(0))
+      await fs.mkdir(path.join(tmpDir, 'unrelated'))
+      const freshLog = path.join(tmpDir, 'coana-cli-fresh', 'coana-log.txt')
+      spawn.mockImplementation(async () => {
+        await fs.mkdir(path.dirname(freshLog))
+        await fs.writeFile(freshLog, 'this run')
+        // A coarse kernel clock can stamp the log slightly before the spawn.
+        const lagging = new Date(Date.now() - 100)
+        await fs.utimes(freshLog, lagging, lagging)
+        throw Object.assign(new Error('command failed'), {
+          code: 1,
+          signal: null,
+          stderr: null,
+          stdout: null,
+        })
+      })
+
+      const result = await spawnCoana(['run'], 'socket-org')
+
+      expect(result).toMatchObject({
+        ok: false,
+        data: expect.objectContaining({ code: 1 }),
+        message: `${exitMessage('exit code 1')} and include Coana's log, ${freshLog}.`,
+      })
+    })
+  })
+
+  it('asks for a report when a silent exit left no log', async () => {
+    await withIsolatedTmpDir(async () => {
+      spawn.mockRejectedValue(
+        Object.assign(new Error('command failed'), {
+          code: null,
+          signal: 'SIGKILL',
+          stderr: '',
+          stdout: '',
+        }),
+      )
+
+      await expect(spawnCoana(['run'], 'socket-org')).resolves.toMatchObject({
+        ok: false,
+        message: `${exitMessage('signal SIGKILL')}.`,
+      })
+    })
+  })
+
+  it('preserves the bundled Node error when Coana could not start', async () => {
+    const error = new Error('Embedded node payload failed SHA-256 verification')
+    isSea.mockReturnValueOnce(true)
+    getBundledTool.mockRejectedValueOnce(error)
+
+    await expect(spawnCoana([], 'socket-org')).resolves.toEqual({
+      ok: false,
+      data: error,
+      message: `Failed to launch Coana: ${error.message}`,
+    })
+    expect(spawn).not.toHaveBeenCalled()
   })
 
   it('reports a missing local executable and returns authentication failures before spawning', async () => {

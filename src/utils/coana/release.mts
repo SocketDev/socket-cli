@@ -13,6 +13,9 @@
  */
 
 import { createHash } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { Readable } from 'node:stream'
 
 import semver from 'semver'
@@ -97,9 +100,20 @@ type CoanaSpawnOptions = {
 const CACHE_NOT_WRITABLE_EXIT_CODE = 3
 // SOCKET_COANA_MIRROR_URL replaces this prefix of the signed URLs.
 const COANA_BUCKET_URL = 'https://storage.googleapis.com/socket-coana-cli/'
+// Where Coana's subcommands write their full logs, in folders they create
+// under the temp directory.
+const COANA_LOG_LOCATIONS = [
+  { dirPrefix: 'coana-cli-', file: 'coana-log.txt' },
+  {
+    dirPrefix: 'compute-fixes-and-upgrade-purls-',
+    file: 'compute-fixes-and-upgrade-purls.log',
+  },
+] as const
 const COMPONENT = 'cli'
 // Bounds a stalled download without capping a slow one that still progresses.
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
+// Kernels stamp mtimes from a coarse clock that can trail Date.now() by a tick.
+const MTIME_CLOCK_SLACK_MS = 1_000
 const NOT_CACHED_EXIT_CODE = 4
 const SHA256_REGEXP = /^[0-9a-f]{64}$/
 const TOKEN_VARIABLES: ReadonlySet<string> = new Set([
@@ -151,7 +165,11 @@ function coanaUserEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  * Build a CResult error from a thrown spawn error, preserving exit code,
  * signal, and stderr context.
  */
-function coanaSpawnErrorResult(e: unknown): CResult<string> {
+async function coanaSpawnErrorResult(
+  e: unknown,
+  coanaLabel: string,
+  spawnedAtMs: number,
+): Promise<CResult<string>> {
   const stderr = (e as any)?.stderr
   const stdout = (e as any)?.stdout
   const exitCode = (e as any)?.code
@@ -160,21 +178,31 @@ function coanaSpawnErrorResult(e: unknown): CResult<string> {
   if (typeof exitCode === 'number') {
     details.push(`exit code ${exitCode}`)
   }
-  if (signal) {
+  if (typeof signal === 'string') {
     details.push(`signal ${signal}`)
   }
   const detailSuffix = details.length ? ` (${details.join(', ')})` : ''
   // Coana logs some failures, e.g. unresolved Gradle dependencies, to stdout.
-  const detail = stderr || stdout || errorMessage(e)
-  const message =
-    typeof exitCode === 'string'
-      ? `Failed to launch Coana${detailSuffix}: ${detail}`
-      : `Coana command failed${detailSuffix}: ${detail}`
-  return {
-    ok: false,
-    data: e,
-    message,
+  const output = stderr || stdout
+  let message: string
+  if (typeof exitCode === 'string') {
+    message = `Failed to launch Coana${detailSuffix}: ${output || errorMessage(e)}`
+  } else if (output) {
+    message = `Coana command failed${detailSuffix}: ${output}`
+  } else if (
+    (typeof exitCode === 'number' && exitCode !== 0) ||
+    typeof signal === 'string'
+  ) {
+    const logPath = await findCoanaLog(spawnedAtMs)
+    message = [
+      `${coanaLabel} stopped${detailSuffix}.`,
+      "Check Coana's output for details.",
+      `If the cause is still unclear, please report it to Socket${logPath ? ` and include Coana's log, ${logPath}` : ''}.`,
+    ].join(' ')
+  } else {
+    message = `Failed to launch Coana: ${errorMessage(e)}`
   }
+  return { ok: false, data: e, message }
 }
 
 /**
@@ -236,6 +264,39 @@ async function downloadComponent(
     }
     return { ok: true }
   }
+}
+
+/**
+ * The newest Coana log written since `sinceMs`, or undefined when there is
+ * none to read.
+ */
+async function findCoanaLog(sinceMs: number): Promise<string | undefined> {
+  const tmpDir = os.tmpdir()
+  let names: string[]
+  try {
+    names = await fs.readdir(tmpDir)
+  } catch {
+    return undefined
+  }
+  const logPaths = names.flatMap(name => {
+    const location = COANA_LOG_LOCATIONS.find(({ dirPrefix }) =>
+      name.startsWith(dirPrefix),
+    )
+    return location ? [path.join(tmpDir, name, location.file)] : []
+  })
+  const stats = await Promise.all(
+    logPaths.map(logPath => fs.stat(logPath).catch(() => undefined)),
+  )
+  let newest: string | undefined
+  let newestMtimeMs = sinceMs - MTIME_CLOCK_SLACK_MS
+  for (let i = 0; i < logPaths.length; i += 1) {
+    const mtimeMs = stats[i]?.mtimeMs
+    if (mtimeMs !== undefined && mtimeMs >= newestMtimeMs) {
+      newest = logPaths[i]
+      newestMtimeMs = mtimeMs
+    }
+  }
+  return newest
 }
 
 type CoanaCliDir = { dir: string; version: string }
@@ -569,6 +630,7 @@ export async function spawnCoana(
 
   let scriptPath = localPath
   let coana: ResolvedCoana = { atLeast: () => true }
+  let coanaLabel = `The local Coana at ${localPath}`
   if (!scriptPath) {
     const coanaDir = await getCoanaCliDir(
       coanaVersion || COANA_CLI_VERSION,
@@ -588,6 +650,7 @@ export async function spawnCoana(
       }
     }
     scriptPath = coanaCliWrapperPath(dir)
+    coanaLabel = `Coana ${version}`
     coana = { atLeast: minimum => semver.gte(version, minimum) }
   }
   await beforeSpawn?.(coana)
@@ -595,6 +658,7 @@ export async function spawnCoana(
   // A local path may name a native binary.
   const isBinary = !scriptPath.endsWith('.js') && !scriptPath.endsWith('.mjs')
   let nodePath: string | undefined
+  const spawnedAtMs = Date.now()
   try {
     const executable = isBinary
       ? scriptPath
@@ -608,7 +672,7 @@ export async function spawnCoana(
     )
     return { ok: true, data: String(spawnResult.stdout) }
   } catch (e) {
-    return coanaSpawnErrorResult(e)
+    return await coanaSpawnErrorResult(e, coanaLabel, spawnedAtMs)
   } finally {
     if (nodePath) {
       await cleanupBundledTool(nodePath)
