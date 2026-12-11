@@ -19,3 +19,16 @@ it.each(['[invalid', '[2]', 'npm,,pypi'])(
     ).toThrow('--excluded-ecosystems')
   },
 )
+
+it('merges directory names and rejects paths and the Git database', () => {
+  expect(
+    parseManifestDiscoveryFlags({
+      includeDirs: ['coverage,node_modules', 'coverage'],
+    }),
+  ).toEqual({ includeDirs: ['coverage', 'node_modules'] })
+  for (const name of ['../escape', 'nested/dir', '.git', 'C:\\temp']) {
+    expect(() => parseManifestDiscoveryFlags({ includeDirs: name })).toThrow(
+      '--include-dirs',
+    )
+  }
+})
