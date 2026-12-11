@@ -1,7 +1,11 @@
 import { handleScanView } from './handle-scan-view.mts'
 import { streamScan } from './stream-scan.mts'
 import constants, { FLAG_JSON, FLAG_MARKDOWN } from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -46,14 +50,12 @@ async function run(
       stream: {
         type: 'boolean',
         default: false,
-        description:
-          'Only valid with --json. Streams the response as "ndjson" (chunks of valid json blobs).',
+        description: 'With --json, stream one JSON value per line.',
       },
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',
@@ -68,7 +70,7 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    When no output path is given the contents is sent to stdout.
+    Print to stdout or save to OUTPUT_PATH.
 
     Options
       ${getFlagListOutput(config.flags)}

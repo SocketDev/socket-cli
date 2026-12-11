@@ -64,7 +64,7 @@ const generalFlags: MeowFlags = {
     type: 'boolean',
     default: false,
     description:
-      "When the only fix for a vulnerability is blocked by a parent package's declared version range, write an override or resolution that forces the fixed version under that parent. This can install a version outside the range the parent declares, so test the parent afterwards. Works for npm, pnpm, Yarn and Rush projects.",
+      'Force a fix outside the parent’s version range when needed. Test the parent after the change. Supports npm, pnpm, Yarn and Rush.',
   },
   autopilot: {
     type: 'boolean',
@@ -76,22 +76,21 @@ const generalFlags: MeowFlags = {
   },
   fixVersion: {
     type: 'string',
-    description: `Override the version of @coana-tech/cli used for fix analysis. Default: ${COANA_CLI_VERSION}.`,
+    description: `Use this @coana-tech/cli version (default ${COANA_CLI_VERSION}).`,
   },
   applyFixes: {
     aliases: ['onlyCompute'],
     type: 'boolean',
     default: true,
     description:
-      'Compute fixes only, do not apply them. Logs what upgrades would be applied. If combined with --output-file, the output file will contain the upgrades that would be applied.',
+      'Show upgrades without applying them. Use --output-file to save the list.',
     // Hidden to allow custom documenting of the negated `--no-apply-fixes` variant.
     hidden: true,
   },
   exclude: {
     type: 'string',
     default: [],
-    description:
-      'Exclude workspaces matching these glob patterns. Can be provided as comma separated values or as multiple flags',
+    description: 'Skip workspaces by glob. Repeat or use commas.',
     isMultiple: true,
     // Hidden in favor of --exclude-paths, which covers both manifest
     // discovery and workspace filtering. --exclude is preserved for
@@ -103,15 +102,14 @@ const generalFlags: MeowFlags = {
     type: 'string',
     default: [],
     description:
-      'Skip matching paths from the scan entirely: manifests under these paths are not uploaded, and fixes are not applied to workspaces under them. Patterns are anchored micromatch globs matched relative to the target directory (CWD); `data/postgres/pgdata` matches that exact path, `**/pgdata` matches at any depth. Use this to skip directories the current user cannot read so they do not abort manifest collection. Negation patterns (`!path`) are not supported. Accepts a comma-separated value or multiple flags.',
+      'Skip uploads and fixes for matching paths. Use pgdata at the root or **/pgdata at any depth. Repeat or use commas. No ! patterns.',
     isMultiple: true,
     hidden: false,
   },
   include: {
     type: 'string',
     default: [],
-    description:
-      'Include workspaces matching these glob patterns. Can be provided as comma separated values or as multiple flags',
+    description: 'Include workspaces by glob. Repeat or use commas.',
     isMultiple: true,
     hidden: false,
   },
@@ -132,7 +130,7 @@ const generalFlags: MeowFlags = {
   id: {
     type: 'string',
     default: [],
-    description: `Provide a list of vulnerability identifiers to compute fixes for:
+    description: `Pick fixes by ID:
     - ${terminalLink(
       'GHSA IDs',
       'https://docs.github.com/en/code-security/security-advisories/working-with-global-security-advisories-from-the-github-advisory-database/about-the-github-advisory-database#about-ghsa-ids',
@@ -140,40 +138,35 @@ const generalFlags: MeowFlags = {
     - ${terminalLink(
       'CVE IDs',
       'https://cve.mitre.org/cve/identifiers/',
-    )} (e.g., CVE-${new Date().getFullYear()}-1234) - automatically converted to GHSA
+    )} (e.g., CVE-${new Date().getFullYear()}-1234) → GHSA
     - ${terminalLink(
       'PURLs',
       'https://github.com/package-url/purl-spec',
-    )} (e.g., pkg:npm/package@1.0.0) - automatically converted to GHSA
-    Can be provided as comma separated values or as multiple flags. Cannot be used with --all.`,
+    )} (e.g., pkg:npm/package@1.0.0) → GHSA
+    Repeat --id or use commas. Cannot pair with --all.`,
     isMultiple: true,
   },
   prLimit: {
     aliases: ['limit'],
     type: 'number',
     default: DEFAULT_LIMIT,
-    description: `Maximum number of pull requests to create in CI mode (default ${DEFAULT_LIMIT}). Has no effect in local mode.`,
+    description: `Limit PRs in CI (default ${DEFAULT_LIMIT}). Ignored locally.`,
   },
   rangeStyle: {
     type: 'string',
     default: 'preserve',
-    description: `
-Define how dependency version ranges are updated in package.json (default 'preserve').
-Available styles:
-  * pin - Use the exact version (e.g. 1.2.3)
-  * preserve - Retain the existing version range style as-is
-      `.trim(),
+    description:
+      'Keep the range style (preserve, default) or use an exact version (pin).',
   },
   outputFile: {
     type: 'string',
     default: '',
-    description: 'Path to store upgrades as a JSON file at this path.',
+    description: 'Save upgrades as JSON.',
   },
   minimumReleaseAge: {
     type: 'string',
     default: '',
-    description:
-      'Set a minimum age requirement for suggested upgrade versions (e.g., 1h, 2d, 3w). A higher age requirement reduces the risk of upgrading to malicious versions. For example, setting the value to 1 week (1w) gives ecosystem maintainers one week to remove potentially malicious versions.',
+    description: 'Set the minimum age of upgrades, e.g. 1h, 2d or 3w.',
   },
   debug: {
     type: 'boolean',
@@ -190,28 +183,28 @@ Available styles:
   dynamicSbomInference: {
     type: 'boolean',
     default: false,
-    description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} Fixes are then attributed to the projects/modules that actually resolve each vulnerable dependency. The generated files are removed afterwards.`,
+    description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} Match fixes to affected projects, then remove generated files.`,
   },
   ...dynamicSbomInferenceFlags,
   ecosystems: {
     type: 'string',
     default: [],
     description:
-      'Limit fix analysis to specific ecosystems. Accepts space- or comma-separated values and is case-insensitive. Defaults to all ecosystems.',
+      'Limit fixes to these ecosystems. Use spaces or commas. Case does not matter. Default: all.',
     isMultiple: true,
   },
   packageManagers: {
     type: 'string',
     default: [],
     description:
-      'Limit fix analysis to specific package managers within an ecosystem (e.g. NPM, PNPM, YARN, MAVEN, POETRY). Accepts space- or comma-separated values and is case-insensitive. When combined with --ecosystems, an artifact must satisfy both filters.',
+      'Filter by package manager, e.g. NPM, YARN or MAVEN. Use spaces or commas. Case does not matter. Both this and --ecosystems must match.',
     isMultiple: true,
   },
   showAffectedDirectDependencies: {
     type: 'boolean',
     default: false,
     description:
-      'List the direct dependencies responsible for introducing transitive vulnerabilities and list the updates required to resolve the vulnerabilities',
+      'Show which direct dependencies bring in vulnerable packages and how to update them.',
   },
   silence: {
     type: 'boolean',
@@ -307,7 +300,7 @@ async function run(
         noMajorUpdates: {
           ...config.flags['majorUpdates'],
           description:
-            'Do not suggest or apply fixes that require major version updates of direct or transitive dependencies',
+            'Skip major upgrades for direct and indirect dependencies.',
           hidden: false,
         } as MeowFlag,
       })}

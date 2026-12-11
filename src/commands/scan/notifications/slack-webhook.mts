@@ -19,10 +19,9 @@ const MAX_FINDINGS = 40
 const MAX_TEXT_LENGTH = 2800
 const REQUEST_TIMEOUT_MS = 10_000
 
-export function getSlackNotificationConfig():
-  | Record<string, unknown>
-  | undefined {
-  const raw = process.env['SOCKET_SLACK_CONFIG_JSON']
+export function getSlackNotificationConfig(
+  raw = process.env['SOCKET_SLACK_CONFIG_JSON'],
+): Record<string, unknown> | undefined {
   if (!raw) {
     return undefined
   }
@@ -280,6 +279,7 @@ export async function sendSlackWebhookNotifications(
     | Record<string, unknown>
     | null
     | undefined = getSlackNotificationConfig(),
+  allowedActions = getAllowedSlackActions(),
 ): Promise<void> {
   if (!config?.['url']) {
     return
@@ -297,7 +297,6 @@ export async function sendSlackWebhookNotifications(
     return
   }
   const urlConfigs = (rawUrlConfigs ?? {}) as Record<string, unknown>
-  const allowedActions = getAllowedSlackActions()
   const configured = destinations(config['url'])
   if (!configured.length) {
     logger.warn(

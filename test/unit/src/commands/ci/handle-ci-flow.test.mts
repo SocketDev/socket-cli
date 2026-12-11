@@ -15,12 +15,9 @@ const mocks = vi.hoisted(() => ({
   gitBranch: vi.fn(),
   detectDefaultBranch: vi.fn(),
   getRepoName: vi.fn(),
-  envAsBoolean: vi.fn((value: string | undefined) => value === 'true'),
   serializeResultJson: vi.fn((value: unknown) => JSON.stringify(value)),
   constants: {
     ENV: {
-      GITHUB_REPOSITORY: 'SocketDev/socket-cli',
-      GITHUB_SERVER_URL: 'https://github.com',
       SOCKET_CLI_GITHUB_TOKEN: '',
     },
     REPORT_LEVEL_ERROR: 'error',
@@ -85,9 +82,6 @@ vi.mock('../../../../../src/utils/debug.mts', () => ({
   debugDir: mocks.debugDir,
   debugFn: mocks.debugFn,
 }))
-vi.mock('../../../../../src/utils/env.mts', () => ({
-  envAsBoolean: mocks.envAsBoolean,
-}))
 vi.mock('../../../../../src/utils/git.mts', () => ({
   detectDefaultBranch: mocks.detectDefaultBranch,
   getRepoName: mocks.getRepoName,
@@ -107,8 +101,8 @@ const cleanOutcome = { blocking: false, incomplete: false, reportUrl: null }
 beforeEach(() => {
   vi.clearAllMocks()
   process.exitCode = 0
-  mocks.constants.ENV.GITHUB_REPOSITORY = 'SocketDev/socket-cli'
-  mocks.constants.ENV.GITHUB_SERVER_URL = 'https://github.com'
+  vi.stubEnv('GITHUB_REPOSITORY', 'SocketDev/socket-cli')
+  vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com')
   mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = ''
   mocks.getDefaultOrgSlug.mockResolvedValue({ ok: true, data: 'socket' })
   mocks.detectCiPullRequestContext.mockResolvedValue({ number: 0 })
@@ -119,6 +113,8 @@ beforeEach(() => {
   mocks.handleCreateNewScan.mockResolvedValue(undefined)
   mocks.publishPullRequestComments.mockResolvedValue(undefined)
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 async function reportDiff() {
   await handleCi(true)
@@ -199,46 +195,35 @@ describe('CI scan orchestration', () => {
       provider: 'github',
     })
     mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = 'test-token'
-    const previousOverviewSetting =
-      process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT']
-    process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'] = 'true'
+    vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', 'true')
+    await handleCi(false)
+    const scanOptions = mocks.handleCreateNewScan.mock.calls[0]?.[0]
 
-    try {
-      await handleCi(false)
-      const scanOptions = mocks.handleCreateNewScan.mock.calls[0]?.[0]
-
-      expect(mocks.selectBaselineScan).toHaveBeenCalledWith({
-        branch: 'main',
-        commitHash: 'abc123',
+    expect(mocks.selectBaselineScan).toHaveBeenCalledWith({
+      branch: 'main',
+      commitHash: 'abc123',
+      orgSlug: 'socket',
+      repo: 'socket-cli',
+    })
+    expect(scanOptions).toMatchObject({
+      baselineScanId: 'base',
+      branchName: 'feature/test',
+      pendingHead: true,
+      prIgnoreCommands: [],
+      pullRequest: 42,
+    })
+    vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', 'false')
+    await scanOptions.onDiffReport('diff-123', cleanOutcome)
+    expect(mocks.publishPullRequestComments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diffScanId: 'diff-123',
+        disableOverview: true,
         orgSlug: 'socket',
-        repo: 'socket-cli',
-      })
-      expect(scanOptions).toMatchObject({
-        baselineScanId: 'base',
-        branchName: 'feature/test',
-        pendingHead: true,
-        prIgnoreCommands: [],
+        owner: 'SocketDev',
         pullRequest: 42,
-      })
-      await scanOptions.onDiffReport('diff-123', cleanOutcome)
-      expect(mocks.publishPullRequestComments).toHaveBeenCalledWith(
-        expect.objectContaining({
-          diffScanId: 'diff-123',
-          disableOverview: true,
-          orgSlug: 'socket',
-          owner: 'SocketDev',
-          pullRequest: 42,
-          repo: 'socket-cli',
-        }),
-      )
-    } finally {
-      if (previousOverviewSetting === undefined) {
-        delete process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT']
-      } else {
-        process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'] =
-          previousOverviewSetting
-      }
-    }
+        repo: 'socket-cli',
+      }),
+    )
   })
 
   it('compares and scans the named workspace while posting to the real repository', async () => {
@@ -315,7 +300,6 @@ describe('CI scan orchestration', () => {
       )
       vi.stubEnv('CI_SERVER_URL', 'https://gitlab.example')
     })
-    afterEach(() => vi.unstubAllEnvs())
 
     it('publishes the diff to the target project for a fork merge request', async () => {
       vi.stubEnv('CI_PROJECT_ID', '456')

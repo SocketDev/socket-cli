@@ -79,25 +79,21 @@ export async function getBaseBranch(cwd = process.cwd()): Promise<string> {
 
 /**
  * The branch a GitHub Actions workflow run is on, or undefined when the
- * environment does not identify one. Read straight from process.env because
- * GITHUB_HEAD_REF is not part of the constants.ENV snapshot.
+ * environment does not identify one.
  */
-export function getCiBranch(): string | undefined {
+export function getCiBranch(env = process.env): string | undefined {
   // The head branch of a pull request, only set for pull_request and
   // pull_request_target events. Checked first because GITHUB_REF_NAME is
   // '<pr_number>/merge' on those events, which is not a branch name.
   // https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
-  const githubHeadRef = envAsString(process.env['GITHUB_HEAD_REF'])
+  const githubHeadRef = envAsString(env['GITHUB_HEAD_REF'])
   if (githubHeadRef) {
     return githubHeadRef
   }
   // The pushed ref. GITHUB_REF_TYPE tells branches and tags apart, and a tag
   // is not a branch name.
-  const githubRefName = envAsString(process.env['GITHUB_REF_NAME'])
-  if (
-    envAsString(process.env['GITHUB_REF_TYPE']) === 'branch' &&
-    githubRefName
-  ) {
+  const githubRefName = envAsString(env['GITHUB_REF_NAME'])
+  if (envAsString(env['GITHUB_REF_TYPE']) === 'branch' && githubRefName) {
     return githubRefName
   }
   return undefined
@@ -144,6 +140,7 @@ export async function getRepoOwner(
 
 export async function gitBranch(
   cwd = process.cwd(),
+  env = process.env,
 ): Promise<string | undefined> {
   const stdioPipeOptions: SpawnOptions = { cwd }
   // Try symbolic-ref first which returns the branch name or fails in a
@@ -163,7 +160,7 @@ export async function gitBranch(
   // where the commit-SHA fallback below would mislabel the scan's branch — a
   // SHA can never match the repo's default branch, so scans vanish from the
   // Main/PR tabs. Prefer the branch the CI run says it is on.
-  const ciBranch = getCiBranch()
+  const ciBranch = getCiBranch(env)
   if (ciBranch) {
     return ciBranch
   }

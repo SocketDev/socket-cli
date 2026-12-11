@@ -23,6 +23,8 @@ export function createSeaCapabilities({
   return {
     available: [
       'socket-core',
+      'sfw',
+      'sfw-free',
       ...(hasSocketPatch ? ['socket-patch'] : []),
       'coana',
       ...(hasCdxgen ? ['manifest-cdxgen-npm-lock-v3'] : []),

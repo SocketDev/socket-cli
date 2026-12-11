@@ -20,12 +20,8 @@ const config: CliCommandConfig = {
     Usage
       $ ${command} ...
 
-    Execute \`npm\` without gating installs through the Socket API.
-    Useful when  \`socket wrapper on\` is enabled and you want to bypass
-    the Socket wrapper. Use at your own risk.
-
-    Note: Everything after "raw-npm" is passed to the npm command.
-          Only the \`${FLAG_DRY_RUN}\` and \`${FLAG_HELP}\` flags are caught here.
+    Pass all args except ${FLAG_HELP} and ${FLAG_DRY_RUN} to npm.
+    This skips Socket’s safety checks.
 
     Examples
       $ ${command} install -g cowsay

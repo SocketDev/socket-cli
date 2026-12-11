@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
-import { existsSync, promises as fs, readFileSync } from 'node:fs'
+import {
+  createReadStream,
+  existsSync,
+  promises as fs,
+  readFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -200,6 +205,53 @@ export function assertEmbeddedToolAvailable(
   )
 }
 
+// Verify cached bytes against the embedded digest on every launch. A hit
+// skips reading the large VFS payload and writing a new executable.
+async function firewallCache(binary: string, digest: string) {
+  const dir = path.join(os.homedir(), '.socket-sfw-cache')
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+  const stat = await fs.lstat(dir)
+  if (
+    !stat.isDirectory() ||
+    (process.getuid &&
+      (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0))
+  ) {
+    return
+  }
+  const file = path.join(dir, digest + '-' + path.basename(binary))
+  const info = await fs.lstat(file).catch(() => undefined)
+  if (info) {
+    if (
+      !info.isFile() ||
+      (process.getuid &&
+        (info.uid !== process.getuid() || (info.mode & 0o777) !== 0o700))
+    ) {
+      return
+    }
+    const hash = createHash('sha256')
+    for await (const chunk of createReadStream(file)) {
+      hash.update(chunk)
+    }
+    if (hash.digest('hex') === digest) {
+      return file
+    }
+  }
+  const bytes = await fs.readFile(binary)
+  if (createHash('sha256').update(bytes).digest('hex') !== digest) {
+    return
+  }
+  // Publish only complete files, even when two shells start together.
+  const temp = await fs.mkdtemp(path.join(dir, 'install-'))
+  try {
+    const source = path.join(temp, path.basename(binary))
+    await fs.writeFile(source, bytes, { mode: 0o700, flag: 'wx' })
+    await fs.rename(source, file)
+    return file
+  } finally {
+    await removeExtractedToolDirectory(temp)
+  }
+}
+
 export async function getBundledTool(id: SeaNativeTool): Promise<string> {
   if (!isSea()) {
     throw new Error(
@@ -208,6 +260,20 @@ export async function getBundledTool(id: SeaNativeTool): Promise<string> {
   }
   const paths = seaNativeToolPaths(id, process.platform)
   const root = getVfsRoot()
+  if (id === 'sfw' || id === 'sfw-free') {
+    const expected = (
+      await fs.readFile(path.join(root, paths.digest), 'utf8')
+    ).trim()
+    if (/^[a-f0-9]{64}$/.test(expected)) {
+      const cached = await firewallCache(
+        path.join(root, paths.binary),
+        expected,
+      ).catch(() => undefined)
+      if (cached) {
+        return cached
+      }
+    }
+  }
   const [binary, digest] = await Promise.all([
     fs.readFile(path.join(root, paths.binary)),
     fs.readFile(path.join(root, paths.digest), 'utf8'),

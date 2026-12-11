@@ -39,10 +39,18 @@ The installer verifies the binary's SHA-256 checksum and installs it to
 `~/.local/bin/socket`. Make sure `~/.local/bin` is on your `PATH`. You can also
 download a native binary from [GitHub Releases](https://github.com/SocketDev/socket-cli/releases).
 
-To use Socket Firewall with the native RC, put `sfw` on your `PATH`.
+Run `socket --help` to browse commands or `socket --help-text` to print all help.
+Use `-n` or `--no-interactive` to skip prompts and menus. Neither means yes.
+CI and agents do this by default. Agents also get full text help.
+Use `--header=full` (default), `--header=compact` (default in CI), or
+`--no-header`. Both `--header=no` and `--header=none` hide the header.
+
+The native RC uses `sfw` on your `PATH` if present. If absent,
+it runs the built-in Free edition. Set `SOCKET_CLI_API_TOKEN` or
+`SOCKET_API_TOKEN` for Enterprise. Saved logins stay private to the CLI.
 For example, `socket pip install requests` runs `sfw pip install requests`.
 
-Socket reads `--help`, `-h`, `--dry-run`, `--no-banner`, and `--no-spinner`
+Socket reads `--help`, `-h`, `--dry-run`, `--header`, `--no-header`, and `--no-spinner`
 when they come first. Use `--` to pass them to the tool. For example,
 `socket pip -- --help` shows pip’s help.
 
@@ -71,7 +79,7 @@ See the [Command reference](docs/commands/README.md) for usage guides.
 
 - `socket fix` - Fix CVEs in dependencies
 
-- `socket organization dependencies` (alias: `socket org deps`) - List dependencies recorded for your organization
+- `socket deps` - List dependencies recorded for your organization
 
 - `socket cdxgen [command]` - Run [cdxgen](https://cyclonedx.github.io/cdxgen/#/?id=getting-started) for SBOM generation
 
@@ -279,9 +287,11 @@ Every RGBA byte must match at both sizes. On failure, the check reports the
 first changed pixel and the BlazeDiff count. Termless applies this check to
 each checkpoint before building an animation.
 
-The terminal header uses three aligned PNGs in `scripts/refresh/header`.
-Run `pnpm run snapshots:header-gleam` after changing one to regenerate the
-startup wipe and shimmer in `src/utils/terminal/header/sprites.generated.json`.
+Run `pnpm run snapshots:header-gleam` after changing the header design.
+It builds the PNGs in `scripts/refresh/header` and one 120 FPS sprite sheet
+with lighting masks in `src/utils/terminal/header/sprites.generated.json`.
+The CLI and Help preview skip frames on slower displays. The gleam and
+particle loop keep their own timing.
 
 Header sprites and PNG snapshots must keep every pixel. Other PNGs can use
 Slimdeer if each color channel and alpha score at least 0.99 on SSIM and

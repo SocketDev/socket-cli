@@ -29,6 +29,13 @@ describe('package identifier helpers', () => {
   it('converts Socket command paths to requirements keys', () => {
     expect(getRequirementsKey('socket:scan --json')).toBe('scan:--json')
     expect(getRequirementsKey('socket fix --all')).toBe('fix:--all')
+    expect(getRequirementsKey('socket deps')).toBe('organization:dependencies')
+    expect(getRequirementsKey('socket org:deps')).toBe(
+      'organization:dependencies',
+    )
+    expect(getRequirementsKey('socket org policy:license')).toBe(
+      'organization:policy:license',
+    )
   })
 
   it('loads and reuses the requirements configuration', async () => {

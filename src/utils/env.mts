@@ -2,6 +2,18 @@ const NumberCtor = Number
 const { isFinite: NumberIsFinite, parseInt: NumberParseInt } = NumberCtor
 const StringCtor = String
 
+// Copy only the requested keys. Presence matters for flags like NO_COLOR.
+export function snapshotEnv(keys: readonly string[], env = process.env) {
+  const values: NodeJS.ProcessEnv = Object.create(null)
+  for (const key of keys) {
+    const value = env[key]
+    if (value !== undefined) {
+      values[key] = value
+    }
+  }
+  return Object.freeze(values)
+}
+
 /**
  * Convert an environment variable value to a boolean.
  * @param value The value to convert.

@@ -30,7 +30,7 @@ describe('socket yarn', async () => {
           Note: Everything after "yarn" is passed to the yarn command.
                 Only the \`--dry-run\` and \`--help\` flags are caught here.
 
-          Use \`socket wrapper on\` to alias this command as \`yarn\`.
+          Use Socket Firewall (sfw) to protect package installs.
 
           Examples
             $ socket yarn

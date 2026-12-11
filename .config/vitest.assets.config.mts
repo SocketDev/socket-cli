@@ -7,7 +7,7 @@ export default {
   test: {
     include: [
       'test/unit/scripts/assets/*.test.mts',
-      'test/unit/scripts/refresh/header/gleam.test.mts',
+      'test/unit/scripts/refresh/header/*.test.mts',
     ],
   },
 } satisfies UserConfig

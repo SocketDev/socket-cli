@@ -3,7 +3,11 @@ import path from 'node:path'
 import { resolveCompanionPaths } from './companion-artifacts.mts'
 import { handleDiffScan } from './handle-diff-scan.mts'
 import constants, { FLAG_JSON, FLAG_MARKDOWN } from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -82,7 +86,7 @@ async function run(
         type: 'number',
         default: 2,
         description:
-          'Max depth of JSON to display before truncating, use zero for no limit (without --json/--file)',
+          'Limit JSON depth. Use 0 for no limit. Ignored with --json or --file.',
       },
       file: {
         type: 'string',
@@ -94,8 +98,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',
@@ -116,7 +119,7 @@ async function run(
       jsonFormat: {
         type: 'string',
         description:
-          'Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.',
+          'Use python-v1 to enable --json. Cannot use with --markdown.',
       },
     },
     help: (command, config) => `
@@ -126,13 +129,8 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    This command displays the package changes between two scans. The full output
-    can be pretty large depending on the size of your repo and time range. It is
-    best stored to disk (with --json) to be further analyzed by other tools.
-
-    Note: While it will work in any order, the first Scan ID is assumed to be the
-          older ID, even if it is a newer Scan. This is only relevant for the
-          added/removed list (similar to diffing two files with git).
+    Compare packages in two scans. Put the older scan first so added
+    and removed packages read correctly. Use --json to save large results.
 
     Options
       ${getFlagListOutput(config.flags)}

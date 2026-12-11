@@ -23,27 +23,19 @@ describe('socket manifest dotnet', async () => {
 
           Options
             --bin               Location of the dotnet binary to use, default: dotnet on PATH
-            --dotnet-opts       Additional options to pass on to \`dotnet restore\`, e.g. \`-p:Configuration=Release --configfile nuget.config\`. MSBuild properties among them also apply to project evaluation
-            --exclude-configs   Comma-separated glob patterns; target frameworks matching any pattern are skipped (applied after --include-configs)
-            --exclude-paths     List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (\`--cwd\` if set): \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.
-            --ignore-unresolved  Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)
-            --include-configs   Comma-separated glob patterns matched against target frameworks (case-sensitive; \`*\`, \`?\`, and \`[...]\` wildcards). Only target frameworks matching at least one pattern are read, e.g. \`net8.0\`. A runtime-specific target (\`net8.0/win-x64\`) also matches its framework. Default: every target framework
-            --skip-tooling      Leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
+            --dotnet-opts       Pass options to dotnet restore. MSBuild properties also apply to project evaluation.
+            --exclude-configs   Skip frameworks by comma-separated glob after --include-configs.
+            --exclude-paths     Skip paths under --cwd. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.
+            --ignore-unresolved  Warn and omit unresolved dependencies instead of failing.
+            --include-configs   Match frameworks by case-sensitive glob, separated by commas. net8.0 includes net8.0/win-x64. Default: all.
+            --skip-tooling      Skip build tools such as plugins and SDKs.
             --verbose           Print debug messages
 
-          Emits a \`<file>.socket.facts.json\` per solution or project describing its
-          resolved NuGet dependency graph. Given a directory, it builds every
-          solution (.sln, .slnx) and project (.csproj, .fsproj, .vbproj) at its top
-          level, solutions first, skipping projects a solution already covers; given
-          a file, just that one (a .slnf solution filter too).
-
-          Dependencies come from your own \`dotnet restore\` (same SDK, global.json,
-          nuget.config and credential providers), so a build that restores for you
-          restores here. PackageReference projects (central package management and
-          lock files included) and packages.config projects are supported. An
-          unresolved dependency is a fatal error unless --ignore-unresolved.
-
-          Support is beta. Please report issues or give us feedback on what's missing.
+          Run dotnet restore with your settings (beta). Save NuGet dependencies
+          in <file>.socket.facts.json for each solution or project.
+          Pass a file (including .slnf) or a folder. Only top-level files count.
+          Solutions run first. Projects they cover are skipped.
+          Use --ignore-unresolved to warn on missing dependencies.
 
           Examples
 

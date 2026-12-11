@@ -23,14 +23,13 @@ describe('socket config get', async () => {
           Usage
             $ socket config get [options] KEY
 
-          Retrieve the value for given KEY at this time. If you have overridden the
-          config then the value will come from that override.
+          Show the current value of KEY, including any override.
 
           Options
             --json              Output as JSON
             --markdown          Output as Markdown
 
-          KEY is an enum. Valid keys:
+          Keys:
 
            - apiBaseUrl -- Base URL of the Socket API endpoint
            - apiProxy -- A proxy through which to access the Socket API

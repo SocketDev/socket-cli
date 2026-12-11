@@ -1,9 +1,9 @@
 import {
-  copyFileSync,
   mkdtempSync,
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -45,7 +45,8 @@ describe('resolveBazelBinary', () => {
       cwd,
       `${name}${process.platform === 'win32' ? '.exe' : ''}`,
     )
-    copyFileSync(process.execPath, bin)
+    // The resolver only checks the path, permissions and shebang.
+    writeFileSync(bin, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
     return bin
   }
 

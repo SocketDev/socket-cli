@@ -1,0 +1,37 @@
+<div class="panel-content shape-options">
+  <label class="shape-style">
+    <span>Style</span>
+    <span class="layout-picker"><select id="PART-style" aria-label="NAME style"><option value="solid">Solid</option><option value="dotted">Dotted</option><option value="rim">Dotted rim</option></select></span>
+  </label>
+  <div class="shape-effects" role="group" aria-label="NAME preview effects">
+    <label class="effect-toggle"><input id="original-PART" type="checkbox" aria-label="NAME underlay"/>Underlay</label>
+    <label class="effect-toggle"><input id="guide-PART" type="checkbox" aria-label="NAME guides"/>Guides</label>
+    <div>
+      <label class="effect-toggle"><input id="gleam-PART" aria-controls="gleam-speed-PART" type="checkbox" aria-label="NAME gleam"/>Gleam</label>
+      <div class="effect-settings" id="gleam-speed-PART" inert>
+        <div class="sliders">
+          <label for="gleam-rate-PART">
+            <span>Speed</span>
+            <output id="gleam-rate-value-PART" for="gleam-rate-PART">65%</output>
+            <input type="range" id="gleam-rate-PART" min="25" max="150" step="5" value="65" aria-label="NAME gleam speed"/>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div>
+      <label class="effect-toggle"><input id="PART-outline-toggle" aria-controls="PART-outline-settings" type="checkbox" aria-label="NAME outline"/>Outline</label>
+      <div class="effect-settings" id="PART-outline-settings" inert>
+        <div>
+          <div class="sliders">
+            <label for="PART-outline-width">
+              <span>Thickness</span>
+              <output id="PART-outline-width-value" for="PART-outline-width"></output>
+              <input type="range" id="PART-outline-width" aria-label="NAME outline thickness"/>
+            </label>
+          </div>
+          <div class="outline-tools">OUTLINE_CONTROLS</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

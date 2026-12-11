@@ -39,18 +39,17 @@ const config: CliCommandConfig = {
     includeConfigs: {
       type: 'string',
       description:
-        'Comma-separated glob patterns matched against Maven dependency scopes (case-sensitive; `*`, `?`, and `[...]` wildcards). Only scopes matching at least one pattern are resolved. e.g. `compile,runtime`. Default: every scope',
+        'Match Maven scopes by case-sensitive glob, e.g. compile,runtime. Default: all.',
     },
     excludeConfigs: {
       type: 'string',
       description:
-        'Comma-separated glob patterns; Maven scopes matching any pattern are skipped (applied after --include-configs)',
+        'Skip Maven scopes by comma-separated glob after --include-configs.',
     },
     ...excludePathsFlag,
     ignoreUnresolved: {
       type: 'boolean',
-      description:
-        'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
+      description: 'Warn and omit unresolved dependencies instead of failing.',
     },
     skipTooling: skipToolingFlag(),
     mavenOpts: {
@@ -70,19 +69,9 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    Emits a single \`pom.xml.socket.facts.json\` (named after the POM Maven
-    runs on) describing the resolved dependency graph of your Maven project, using maven (\`mvn\` on PATH by default). It
-    reads dependency metadata only and never downloads artifacts; an unresolved
-    dependency is a fatal error. You can pass --include-configs /
-    --exclude-configs (comma-separated glob patterns) to control which Maven
-    scopes are resolved (e.g. --include-configs=\`compile,runtime\`), and
-    --ignore-unresolved to warn on unresolved dependencies instead of failing.
-
-    You can specify --bin to override the path to the \`mvn\` binary to invoke
-    (e.g. a project \`./mvnw\` wrapper), and --maven-opts to pass extra options
-    through to maven (e.g. \`-P <profile> -s <settings.xml>\`).
-
-    Support is beta. Please report issues or give us feedback on what's missing.
+    Save Maven dependencies in pom.xml.socket.facts.json (beta).
+    Read metadata only. Use --ignore-unresolved to warn on missing dependencies.
+    Use --bin ./mvnw for a wrapper or --maven-opts for extra Maven flags.
 
     Examples
 

@@ -22,12 +22,8 @@ describe('socket raw-npm', async () => {
           Usage
             $ socket raw-npm ...
 
-          Execute \`npm\` without gating installs through the Socket API.
-          Useful when  \`socket wrapper on\` is enabled and you want to bypass
-          the Socket wrapper. Use at your own risk.
-
-          Note: Everything after "raw-npm" is passed to the npm command.
-                Only the \`--dry-run\` and \`--help\` flags are caught here.
+          Pass all args except --help and --dry-run to npm.
+          This skips Socket\\u2019s safety checks.
 
           Examples
             $ socket raw-npm install -g cowsay"

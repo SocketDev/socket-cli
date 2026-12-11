@@ -11,12 +11,12 @@ export const workspaceScanFlags = {
     type: 'string',
     isMultiple: true,
     description:
-      'Scan this directory under the scan root. Repeat to combine directories in one scan. Requires --workspace-name.',
+      'Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.',
   },
   workspaceName: {
     type: 'string',
     description:
-      'Append this name to the repository slug for a separate scan history. Requires --sub-path.',
+      'Add a suffix to the repo slug for a separate history. Needs --sub-path.',
   },
 } satisfies MeowFlags
 

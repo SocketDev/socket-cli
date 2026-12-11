@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Designer 🢒 Header</title>
+  HEADER_FAVICONS
+  <script>THEME_INIT</script>
+  <script>document.documentElement.setAttribute("data-initializing", "")</script>
+  <style>
+    html[data-initializing] body { opacity: 0; }
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      scrollbar-gutter: stable;
+      --control-gap: 8px;
+      --control-row-gap: 12px;
+      --panel-border: 1px solid light-dark(#d9d9dd, #38383e);
+      --panel: light-dark(#fcfcfb, #1b1b20);
+      --field: light-dark(#f3f3f4, #26232b);
+      --field-border: light-dark(#b9bac1, #59565f);
+      --ink: light-dark(#242428, #f7f3ef);
+      --control-hover-border: var(--console-shortcut);
+      --secondary: light-dark(#43434b, #d9d7df);
+      --hint: light-dark(#606069, #b4b3bd);
+      --panel-padding: clamp(14px, 3vw, 28px);
+      --gap-fill: var(--console-shortcut);
+      --gap-small: #fff;
+      --gap-edge: #191820;
+      --gap-open: #ffda70;
+      background: light-dark(#efefee, #151519);
+      color: var(--ink);
+    }
+    body {
+      -webkit-user-select: none;
+      user-select: none;
+      max-width: 1550px;
+      margin: auto;
+      padding: 44px clamp(12px, 1.6vw, 22px) 22px;
+      font: 15px/1.45 system-ui, sans-serif;
+    }
+    .panel-tip, #rebuild-command, input[type="text"] {
+      -webkit-user-select: text;
+      user-select: text;
+      cursor: text;
+    }
+    p {
+      color: var(--hint);
+      margin: 0.35em 0 1.3em;
+    }
+    a {
+      color: var(--control-accent);
+    }
+    .preview-panel, .guide-panel {
+      min-inline-size: 0;
+      margin: 0;
+      padding: var(--panel-padding);
+      background: var(--panel);
+      border: var(--panel-border);
+      border-radius: var(--panel-radius);
+    }
+    .preview-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--control-row-gap);
+    }
+    .preview-choice { display: grid; gap: 4px; width: min(100%, 10rem); }
+    .preview-choice:has(#columns) { width: min(100%, 6rem); }
+    .preview-panel > .preview-options { margin-block-start: var(--control-gap); }
+    .preview-panel { container-type: inline-size; }
+    .console-content {
+      container-type: inline-size;
+      padding: 0 var(--panel-padding) var(--panel-padding);
+    }
+    .layout-picker {
+      position: relative;
+      display: grid;
+    }
+    .layout-picker::after {
+      content: '';
+      pointer-events: none;
+      position: absolute;
+      top: 50%;
+      right: 11px;
+      width: 6px;
+      height: 6px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: translateY(-70%) rotate(45deg);
+    }
+    .layout-picker select {
+      appearance: none;
+      align-items: center;
+      width: 100%;
+      min-width: 0;
+      min-height: 32px;
+      padding: 4px 26px 4px 9px;
+      border: 1px solid var(--field-border);
+      border-radius: var(--panel-radius);
+      background: var(--field);
+      font: 550 14px/1.4 system-ui, sans-serif;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    @supports (appearance: base-select) {
+      .layout-picker select, .layout-picker select::picker(select) { appearance: base-select; }
+      .layout-picker select::picker-icon { display: none; }
+      .layout-picker select::picker(select) {
+        margin-block: 4px;
+        padding: 4px;
+        border: 1px solid var(--field-border);
+        border-radius: var(--panel-radius);
+        background: var(--field);
+        color: var(--ink);
+        box-shadow: 0 8px 24px light-dark(#0002, #0005);
+      }
+      .layout-picker select option {
+        padding: 8px 10px;
+        border-radius: 5px;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+    }
+    :focus-visible {
+      outline: 2px solid var(--control-accent);
+      outline-offset: -2px;
+    }
+    input[type="range"] { border-radius: 999px; }
+    input[type="range"]:enabled:hover { background-color: var(--control-hover); }
+    input[type="range"]:enabled:active {
+      --thumb: var(--console-accent);
+      accent-color: var(--console-accent);
+      background-color: var(--selected-fill);
+    }
+    @media (forced-colors: none) {
+      :where(:root[data-theme="light"]) input[type="range"] {
+        --track: #dfe2e6;
+        --thumb: var(--console-shortcut);
+        appearance: none;
+        background: transparent;
+        height: 16px;
+        overflow: hidden;
+      }
+      :where(:root[data-theme="light"]) input[type="range"]:disabled { --thumb: var(--field-border); }
+      :where(:root[data-theme="light"]) input[type="range"]::-webkit-slider-runnable-track {
+        background: var(--track);
+        border-radius: inherit;
+        height: 6px;
+      }
+      :where(:root[data-theme="light"]) input[type="range"]::-webkit-slider-thumb {
+        appearance: none;
+        width: 16px;
+        height: 16px;
+        margin-top: -5px;
+        background: var(--thumb);
+        border-radius: 50%;
+        /* Extend the fill from the moving thumb back to the start of the track. */
+        border-image: linear-gradient(var(--thumb) 0 0) 0 0 0 1 / 5px 0 5px 100vw / 0 0 0 100vw;
+      }
+      :where(:root[data-theme="light"]) input[type="range"]::-moz-range-track {
+        background: var(--track);
+        height: 6px;
+        border-radius: inherit;
+      }
+      :where(:root[data-theme="light"]) input[type="range"]::-moz-range-progress {
+        background: var(--thumb);
+        height: 6px;
+        border-radius: inherit;
+      }
+      :where(:root[data-theme="light"]) input[type="range"]::-moz-range-thumb {
+        background: var(--thumb);
+        width: 16px;
+        height: 16px;
+        border: none;
+      }
+    }
+    label {
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    input {
+      accent-color: var(--console-shortcut);
+    }
+    input:is([type="checkbox"], [type="radio"]):checked {
+      accent-color: var(--selected-ink);
+    }
+    .drawing {
+      display: block;
+      width: 100%;
+      max-width: 610px;
+      height: auto;
+      margin: 0 auto;
+    }
+    .trace {
+      stroke: var(--control-accent);
+      stroke-width: 0.17;
+      fill: none;
+      opacity: 0.85;
+    }
+    body:not(.show-guide-shield) .trace-shield,
+    body:not(.show-guide-word) .trace-word {
+      visibility: hidden;
+    }
+    .guides {
+      fill: none;
+      stroke: var(--control-accent);
+      stroke-width: 0.16;
+    }
+    .pixel-unit {
+      width: .96em;
+      height: .7em;
+      margin-inline-start: .06em;
+      vertical-align: .02em;
+    }
+    .measure {
+      color: var(--control-accent);
+      fill: currentColor;
+      font: 1.85px system-ui, sans-serif;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      row-gap: var(--control-row-gap);
+      margin-block: var(--control-gap) 0;
+      margin-inline: calc(0px - var(--panel-padding));
+      padding: var(--control-row-gap) var(--panel-padding);
+      border-top: var(--panel-border);
+    }
+    .design-actions { padding-top: var(--control-row-gap); }
+    .stats dt, .rates thead th {
+      color: var(--secondary);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: .02em;
+    }
+    .stats dd {
+      margin: 3px 0 0;
+      font: 15px var(--mono);
+    }
+
+    .rebuild-panel {
+      --legend-height: 1.4rem;
+      min-inline-size: 0;
+      margin: 0;
+      padding: 0;
+      border: var(--panel-border);
+      border-radius: var(--panel-radius);
+      background: var(--panel);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      :is(.rail-tab, .rail-heading, summary) {
+        transition: color 140ms ease;
+      }
+      .rebuild-panel, #save {
+        transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+      }
+    }
+    .rebuild-panel > legend { margin-inline-start: var(--panel-padding); line-height: var(--legend-height); }
+    .copy-command {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: var(--control-gap);
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .rebuild-panel:has(.copy-command:focus-visible) {
+      border-color: currentColor;
+      box-shadow: 0 0 0 1px currentColor;
+      color: var(--control-accent);
+    }
+    .rebuild-panel .copy-command:focus-visible { outline: none; }
+    .copy-command code {
+      color: var(--secondary);
+      font: 14px/1.5 var(--mono);
+      padding-block: var(--control-row-gap);
+      padding-inline-start: var(--panel-padding);
+      overflow-wrap: anywhere;
+    }
+    :root[data-theme="light"] .copy-command:hover:not([data-copied], :active) code {
+      color: inherit;
+    }
+    .copy-action {
+      display: grid;
+      /* Reserve the confirmation width so saved paths don't rewrap on copy. */
+      min-inline-size: 7ch;
+      place-items: center end;
+      margin-block-start: var(--control-gap);
+      margin-inline-end: calc(var(--control-gap) + var(--legend-height) / 2);
+      color: inherit;
+    }
+    .copy-action > * { grid-area: 1 / 1; }
+    .copy-action:has(.copy-status:not(:empty)) svg { visibility: hidden; }
+    @media (max-width: 690px) {
+      .stats {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+    .sliders, .sliders fieldset {
+      display: grid;
+      gap: var(--control-row-gap);
+      min-inline-size: 0;
+    }
+    .sliders fieldset { margin: 0; padding: 0; border: 0; }
+    .sliders legend { font-weight: 650; padding: 0; margin: 0 0 var(--control-gap); }
+    .sliders label {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 6px;
+    }
+    .sliders input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 0; }
+    :is(.gap-settings, .sliders) output { font-size: 13px; color: var(--secondary); }
+    .measure, .dimensions .stats dd, :is(.gap-settings, .sliders) output {
+      font-family: system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .size-controls fieldset:disabled, .size-controls label:has(input:disabled) { display: none; }
+    .particle-controls fieldset:disabled,
+    .particle-controls fieldset:enabled label:has(input[type="range"]:disabled) { opacity: .5; }
+    .particle-controls label:has(input:disabled) { cursor: default; }
+    .particle-controls .particle-toggle { display: flex; gap: 7px; }
+    .particle-controls .particle-toggle input { width: 16px; height: 16px; margin: 0; }
+    .actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+    }
+    .actions button {
+      color: inherit;
+      background: var(--field);
+      border: 1px solid var(--field-border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    #save { font-weight: 650; }
+    #save:where(:enabled):hover {
+      background: color-mix(in srgb, var(--control-hover), var(--console-shortcut) 20%);
+    }
+    #save:focus-visible { outline-offset: 2px; }
+    .shape-reset { justify-content: flex-end; }
+    .shape-reset button { min-height: 28px; padding: 4px 9px; font-size: 13px; font-weight: 600; }
+    .actions button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .shape-options { display: grid; gap: var(--control-gap); }
+    .shape-options .shape-style {
+      display: grid;
+      align-items: center;
+      grid-template-columns: auto minmax(0, 8rem);
+      justify-content: start;
+    }
+    .shape-style select { font-size: 13px; }
+    .shape-options label { gap: 6px; font-size: 13px; }
+    .shape-effects {
+      container-type: inline-size;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: var(--control-gap);
+    }
+    .effect-toggle {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 28px;
+      padding: 4px;
+      border: 1px solid var(--field-border);
+      border-radius: 5px;
+      color: var(--secondary);
+      font-size: 11px;
+      line-height: 1.2;
+      text-align: center;
+    }
+    .effect-toggle:has(:disabled) { opacity: .55; cursor: default; }
+    .effect-toggle:has(:focus-visible) {
+      outline: 2px solid var(--control-accent);
+      outline-offset: 2px;
+    }
+    .effect-settings {
+      display: grid;
+      grid-template-rows: 0fr;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .editor-ready .effect-settings { transition: grid-template-rows 160ms ease-out; }
+    }
+    .effect-toggle:has(:checked) + .effect-settings { grid-template-rows: 1fr; }
+    .effect-settings .sliders { grid-template-columns: minmax(0, 1fr); }
+    .effect-settings > div {
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: clip;
+    }
+    .outline-tools {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      align-items: center;
+      gap: var(--control-gap) 4px;
+      margin-top: var(--control-gap);
+      font-size: 12px;
+    }
+    .outline-color-row {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      column-gap: inherit;
+    }
+    .outline-color-row .outline-swatch,
+    .outline-color-picker .outline-chip {
+      display: block;
+      width: 32px;
+      height: 20px;
+      padding: 0;
+      border: var(--panel-border);
+      border-radius: 5px;
+      background: var(--outline-swatch-display, var(--outline-swatch));
+    }
+    .outline-color-picker .outline-chip { width: 20px; height: 16px; border-radius: 3px; }
+    :is(.outline-swatch, .outline-chip)[data-gradient] {
+      --outline-swatch-display: linear-gradient(90deg, #ff00aa, #8c50ff);
+    }
+    .outline-color-row .outline-swatch:enabled:is(:hover, :focus-visible, :active, :has(+ :popover-open)),
+    .outline-color-entry:is(:hover, :focus-within) {
+      border-color: var(--control-hover-border);
+    }
+    .outline-color-picker {
+      position-area: bottom span-left;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      inset: auto;
+      margin: 4px 0;
+      padding: 4px;
+      color: var(--ink);
+      background: var(--field);
+      border: var(--panel-border);
+      border-radius: var(--panel-radius);
+      box-shadow: 0 12px 30px light-dark(#0002, #0006);
+    }
+    .outline-color-picker:not(:popover-open) { display: none; }
+    .outline-color-picker:popover-open {
+      display: grid;
+      gap: var(--control-gap);
+      padding: var(--control-gap);
+    }
+    .color-actions {
+      display: grid;
+      grid-template-columns: auto auto;
+      justify-content: space-between;
+      gap: var(--control-gap) 4px;
+    }
+    .color-wheel {
+      position: relative;
+      margin: 4px auto;
+      width: 132px;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      cursor: crosshair;
+      touch-action: none;
+      background:
+        linear-gradient(rgb(0 0 0 / var(--shade)) 0 0),
+        radial-gradient(circle closest-side, white, transparent),
+        conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+    }
+    .color-wheel::after {
+      content: "";
+      position: absolute;
+      left: var(--x);
+      top: var(--y);
+      translate: -50% -50%;
+      width: 8px;
+      height: 8px;
+      border: 2px solid white;
+      outline: 1px solid #0009;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .color-brightness { width: 100%; margin: 0; }
+    .outline-chip input[type="color"] {
+      opacity: 0;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    .color-brightness-label { justify-content: space-between; font-size: 12px; }
+    .actions .outline-default {
+      grid-column: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px;
+      font-size: 12px;
+    }
+    .outline-color-entry {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 4px;
+      border: var(--panel-border);
+      border-radius: 5px;
+    }
+    .outline-color-entry input[type="text"] {
+      width: 7ch;
+      height: 23px;
+      padding: 0;
+      border: 0;
+      color: inherit;
+      background: transparent;
+      font: 12px var(--mono);
+    }
+    .outline-color-entry input:focus-visible { outline: none; }
+    .outline-color-picker .outline-picker-button {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 25px;
+      padding: 0;
+    }
+    .outline-color-picker .outline-picker-button[hidden] { display: none; }
+    .outline-picker-button svg {
+      width: 15px;
+      height: 15px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .effect-settings .sliders > label {
+      gap: 2px 4px;
+      margin-block-start: var(--control-gap);
+      font-size: 12px;
+    }
+    .outline-alignment {
+      display: grid;
+      border: 0;
+      margin: 0;
+      padding: 0;
+      min-inline-size: 0;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      inline-size: min(100%, 72px);
+      gap: 0;
+    }
+    .outline-alignment .effect-toggle {
+      grid-template-columns: 1fr;
+      min-height: 24px;
+      padding: 0;
+      border-radius: 0;
+      background: var(--field);
+    }
+    .outline-alignment .effect-toggle:first-of-type { border-radius: 5px 0 0 5px; }
+    .outline-alignment .effect-toggle:last-of-type { border-radius: 0 5px 5px 0; }
+    .outline-alignment .effect-toggle + .effect-toggle { margin-inline-start: -1px; }
+    .outline-alignment .effect-toggle:is(:hover, :has(:checked)) { z-index: 1; }
+    .outline-alignment .effect-toggle:has(:focus-visible) { outline-offset: -2px; }
+    .outline-alignment svg { width: min(16px, 100%); fill: currentColor; }
+    .outline-alignment path { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+    @container (max-width: 190px) {
+      .outline-tools > span { display: none; }
+      .outline-alignment { grid-column: 1 / -1; }
+    }
+    .effect-settings output { font-size: 12px; white-space: nowrap; }
+    @container (max-width: 224px) {
+      .effect-settings .sliders > label { grid-template-columns: 1fr; }
+    }
+    .effect-toggle input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+    #save:is(:active, [data-saved]),
+    .rebuild-panel:has(.copy-command:is(:active, [data-copied])),
+    .effect-toggle:has(:enabled):active,
+    .actions button:enabled:active:where(:not(.outline-swatch)),
+    .effect-toggle:has(:enabled:checked),
+    .actions button[aria-pressed="true"]:enabled,
+    .layout-picker option:checked {
+      color: var(--selected-ink);
+      background: var(--selected-fill);
+      border-color: var(--selected-border);
+    }
+    #save,
+    .effect-toggle:has(:enabled:not(:checked)):hover:where(:not(:active)),
+    .actions button:enabled:not([aria-pressed="true"], :active, .outline-swatch):hover,
+    .layout-picker select:enabled:is(:hover, :open),
+    .layout-picker option:enabled:not(:checked):is(:hover, :focus-visible),
+    .rebuild-panel:has(.copy-command:hover:not([data-copied], :active)) {
+      color: var(--control-accent);
+      background: var(--control-hover);
+      border-color: var(--control-hover-border);
+    }
+    .actions.shape-reset button:enabled:not([data-cancel]) {
+      --salmon: light-dark(#cb3949, #ff9198);
+      background: transparent;
+      color: var(--salmon);
+      border-color: currentColor;
+      &:is(:hover, :focus-visible, :active) {
+        background: color-mix(in srgb, currentColor 10%, transparent);
+      }
+    }
+    .layout-picker:has(select:enabled:hover)::after,
+    :is(.rail-tab, .rail-heading, summary):not([aria-disabled="true"]):hover {
+      color: var(--control-accent);
+    }
+    :root[data-theme="light"] .settings-group { border: var(--panel-border); }
+    .settings-group {
+      min-inline-size: 0;
+      margin: 0;
+      padding: var(--panel-padding);
+      border: var(--console-group-border);
+      border-radius: var(--panel-radius);
+    }
+    .editor-layout {
+      --rail-width: clamp(186px, 18vw, 260px);
+      --shield-width: var(--rail-width);
+      --letters-width: var(--rail-width);
+      display: grid;
+      grid-template-columns: var(--shield-width) minmax(0, 1fr) var(--letters-width);
+      align-items: start;
+      gap: var(--control-row-gap);
+      margin-block-start: var(--control-row-gap);
+    }
+    .editor-main {
+      --panel-padding: clamp(12px, 1.2vw, 18px);
+      display: grid;
+      gap: var(--control-gap);
+      min-inline-size: 0;
+    }
+    .shape-rail {
+      --control-gap: 6px;
+      --control-row-gap: 9px;
+      --heading-height: 36px;
+      position: relative;
+      min-inline-size: 0;
+      min-block-size: 96px;
+    }
+    #shield-panel { --closed-rail-shift: 100%; }
+    #letters-panel { --closed-rail-shift: -100%; }
+    .rail-window {
+      position: absolute;
+      inset-block-start: 0;
+      inline-size: var(--rail-width);
+      overflow: clip;
+      overflow-clip-margin: 12px;
+      clip-path: inset(-12px 0 -12px -12px);
+      visibility: hidden;
+    }
+    #shield-panel .rail-window { inset-inline-start: 0; }
+    #letters-panel .rail-window {
+      inset-inline-end: 0;
+      clip-path: inset(-12px -12px -12px 0);
+    }
+    .shape-rail[data-open] .rail-window { visibility: visible; }
+    .rail-flyout {
+      color: inherit;
+      background: var(--panel);
+      border: var(--panel-border);
+      border-radius: var(--panel-radius);
+      translate: var(--closed-rail-shift) 0;
+    }
+    .shape-rail[data-open] .rail-flyout { translate: 0 0; }
+    .shape-rail:not([data-open]) .rail-flyout { pointer-events: none; }
+    .rail-tab, .rail-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--control-row-gap);
+      inline-size: 100%;
+      min-height: var(--heading-height, 42px);
+      padding: var(--control-gap) var(--control-row-gap);
+      border-radius: var(--panel-radius);
+      font: 650 16px/1.45 system-ui, sans-serif;
+      text-align: start;
+      cursor: pointer;
+    }
+    .rail-tab {
+      background: var(--panel);
+      border: var(--panel-border);
+    }
+    .rail-heading {
+      background: transparent;
+      border: 0;
+    }
+    .layout-picker select,
+    :is(.rail-tab, .rail-heading, summary) {
+      color: var(--ink);
+    }
+    :is(.rail-tab, .rail-heading):focus-visible { outline-offset: -3px; }
+    :is(.rail-tab, .rail-heading)::after {
+      content: '';
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+    }
+    #shield-panel :is(.rail-tab, .rail-heading) { justify-content: flex-start; }
+    #shield-panel :is(.rail-tab, .rail-heading)::after { order: -1; }
+    #letters-panel :is(.rail-tab, .rail-heading) { justify-content: flex-end; }
+    #shield-panel .rail-tab::after,
+    #letters-panel .rail-heading::after { transform: rotate(135deg); }
+    #letters-panel .rail-tab::after,
+    #shield-panel .rail-heading::after { transform: rotate(-45deg); }
+    @media (min-width: 1000px) {
+      .editor-layout:has(#shield-panel:not([data-open])) { --shield-width: 42px; }
+      .editor-layout:has(#letters-panel:not([data-open])) { --letters-width: 42px; }
+      .console-content {
+        margin-inline: calc(var(--rail-width) - var(--shield-width))
+          calc(var(--rail-width) - var(--letters-width));
+      }
+      .shape-rail[data-open] > .rail-tab { visibility: hidden; }
+      :is(#shield-panel, #letters-panel) .rail-tab {
+        position: relative;
+        writing-mode: vertical-rl;
+        width: 100%;
+        height: var(--rail-flyout-height, 96px);
+        justify-content: center;
+        padding: var(--control-gap);
+      }
+      .rail-tab::after {
+        position: absolute;
+        top: 9px;
+      }
+      #shield-panel .rail-tab > span { transform: rotate(180deg); }
+      #shield-panel .rail-tab::after { left: 7px; }
+      #letters-panel .rail-tab::after { right: 7px; }
+    }
+    .shape-content {
+      display: grid;
+      gap: var(--control-gap);
+      padding: 0 var(--control-gap) var(--control-gap);
+    }
+    .shape-section { padding: 0; background: var(--panel); }
+    .shape-section > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--control-gap);
+      min-height: var(--heading-height, 42px);
+      padding: var(--control-gap) var(--control-row-gap);
+      border-radius: var(--panel-radius);
+      font-weight: 650;
+      cursor: pointer;
+      list-style: none;
+    }
+    .shape-section > summary::-webkit-details-marker { display: none; }
+    .shape-section > summary[aria-disabled="true"] {
+      opacity: .55;
+      cursor: default;
+    }
+    .shape-section[open] > summary {
+      border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+    }
+    .shape-section > summary:focus-visible {
+      position: relative;
+      outline: none;
+    }
+    .shape-section > summary:focus-visible::before {
+      content: "";
+      display: block;
+      position: absolute;
+      inset: -1px;
+      border: 2px solid var(--control-accent);
+      border-radius: inherit;
+      pointer-events: none;
+    }
+    .shape-section > summary::after {
+      content: '';
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: rotate(-45deg);
+      margin-inline-end: 2px;
+    }
+    .shape-section[open] > summary::after { transform: rotate(45deg); }
+    .panel-content { padding: 0 var(--control-row-gap) var(--control-row-gap); }
+    .guide-panel { position: relative; padding: 0; overflow: clip; }
+    .playback { position: absolute; inset: auto 10px 10px auto; color: var(--ink); }
+    @container (max-width: 530px) {
+      .playback span { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+    }
+    #preview-playback:not([hidden]) {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 28px;
+      padding: 3px 8px;
+      font: 550 12px system-ui, sans-serif;
+    }
+    #preview-playback:disabled {
+      color: var(--secondary);
+      opacity: 1;
+      background: transparent;
+      border-color: transparent;
+    }
+    #preview-playback svg { width: 12px; fill: currentColor; }
+    #preview-playback:disabled .play,
+    body:not(.preview-paused) #preview-playback .play,
+    .preview-paused #preview-playback:enabled .pause { display: none; }
+    .shape-section[data-paused] > summary::after, .motion-lock { display: none; }
+    .shape-section[data-paused] .motion-lock {
+      display: block;
+      flex: none;
+      width: 14px;
+      height: 14px;
+    }
+    .guide-panel > details { border-radius: inherit; background: transparent; }
+    .guide-content {
+      position: relative;
+      container-type: inline-size;
+      color-scheme: dark;
+      background: var(--console-bg);
+      padding: var(--control-row-gap) var(--panel-padding);
+    }
+    .logo-details { border-top: var(--panel-border); }
+    .guide-panel > .logo-details { border-radius: 0; }
+    .cycle-content {
+      display: grid;
+      gap: var(--control-gap);
+      padding: 0 var(--control-row-gap) var(--control-row-gap);
+    }
+    .cycle-content > details {
+      min-width: 0;
+      border: var(--panel-border);
+      border-radius: var(--panel-radius);
+    }
+    .cycle-content .stats { border: 0; margin: 0; padding: var(--control-gap) 0 0; }
+    .dimensions .stats { padding-top: 0; }
+    .animation-details .panel-tip { margin-bottom: calc(2 * var(--control-gap)); }
+    .animation-details .panel-content > details + details { margin-top: var(--control-row-gap); }
+    .animation-details .panel-content summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+    .rates table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      margin-top: var(--control-gap);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .rates th, .rates td { text-align: left; padding: 5px 0; }
+    .rates tbody tr { border-top: var(--panel-border); }
+    .cycle-content dd { font-size: 14px; }
+    .guide-panel .design-actions { padding: var(--control-row-gap) var(--panel-padding); border-top: var(--panel-border); }
+    .gap-brush-content { display: grid; gap: var(--control-row-gap); }
+    .gap-settings { display: grid; gap: var(--control-gap); min-width: 0; }
+    .gap-settings label { display: grid; gap: 0; grid-template-columns: 1fr auto; }
+    .gap-settings label:has(input:disabled) { opacity: .48; cursor: default; }
+    .gap-settings input {
+      grid-column: 1 / -1;
+      width: 100%;
+      min-width: 0;
+      margin: 0;
+      height: 18px;
+    }
+    .brush-tools { gap: 4px; }
+    .brush-tools button { width: 30px; height: 30px; }
+    .brush-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    :is(.settings-group, .rebuild-panel) > legend { padding-inline: var(--control-gap); font-weight: 650; }
+    @media (max-width: 999px) {
+      .editor-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #shield-panel { grid-area: 1 / 1; }
+      #letters-panel { grid-area: 1 / 2; }
+      .editor-main { grid-area: 2 / 1 / auto / -1; }
+      .shape-rail {
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+        z-index: 2;
+      }
+      .shape-rail[data-open] { z-index: 3; }
+      .rail-window {
+        position: relative;
+        inline-size: min(320px, calc(100vw - 2 * var(--control-row-gap)));
+        margin-block-start: var(--control-gap);
+      }
+      #letters-panel .rail-window { align-self: flex-end; }
+      .shape-rail:not([data-open]) .rail-window { display: none; }
+      .rail-flyout { box-shadow: 0 12px 30px light-dark(#0002, #0006); }
+    }
+
+    .brush-history { margin-inline-start: auto; justify-content: end; gap: var(--control-gap); }
+    .brush-history button { padding: 4px 9px; font-size: 13px; min-height: 28px; }
+    .panel-tip { margin: 0; color: var(--hint); font: 13px/1.45 system-ui, sans-serif; }
+    .logo-outline { pointer-events: none; }
+    body:not(.show-shield-outline) .shield-outline,
+    body:not(.show-word-outline) .word-outline { display: none; }
+    .gap-guide { pointer-events: none; }
+    .gap-indicator { vector-effect: non-scaling-stroke; stroke-width: 1px; }
+    .gap-open { fill: var(--gap-edge); stroke: var(--gap-open); }
+    .gap-filled { fill: var(--gap-fill); stroke: var(--gap-edge); }
+    .gap-small, .gap-edge { fill: none; stroke: var(--gap-small); stroke-linecap: round; stroke-width: 1.25px; }
+    .gap-edge { stroke: var(--gap-edge); stroke-width: 2.5px; }
+    .gap-legend { display: flex; flex-wrap: wrap; gap: var(--control-gap); font-size: 12px; }
+    .gap-legend[hidden] { display: none; }
+    .gap-legend span { display: flex; align-items: center; gap: 4px; }
+    .gap-legend :is(.open-key, .filled-key)::before {
+      content: '';
+      /* The center matches a full-size guide dot. Keep the border outside. */
+      box-sizing: content-box;
+      width: 7px;
+      aspect-ratio: 1;
+      border: 1px solid;
+      border-radius: 50%;
+    }
+    .gap-legend .filled-key::before { background: var(--gap-fill); border-color: var(--gap-edge); }
+    .gap-legend .open-key::before { background: var(--gap-edge); border-color: var(--gap-open); }
+    .gap-key { width: 11px; height: 11px; vertical-align: -.05em; }
+    #gap-cross .gap-small { stroke-width: 1.75; }
+    #gap-cross .gap-edge { stroke-width: 3.5; }
+    .drawing.brushing { cursor: crosshair; touch-action: none; }
+    .brush-sample { fill: var(--control-accent); stroke: none; }
+    .brush-ring { pointer-events: none; fill: color-mix(in srgb, var(--control-accent) 13%, transparent); stroke: var(--control-accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+    HELP_STYLES
+    :where(:root[data-theme="light"]) .help-preview #view { border-color: var(--console-focus); }
+    /* Tint only the border belonging to the hovered heading. */
+    .rail-tab:hover,
+    .rail-flyout:has(> .rail-heading:hover),
+    .guide-panel:has(> details > summary:hover),
+    .shape-section:has(> summary:hover:not([aria-disabled="true"])):not(.logo-details),
+    .help-preview #view:has(> summary:hover) {
+      border-color: var(--control-hover-border);
+    }
+    .animation-details .panel-content summary:hover:not(:focus-visible) {
+      outline: 1px solid var(--control-hover-border);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
+    .help-preview #view > summary { background: transparent; }
+    .help-preview #view > summary:focus-visible { color: var(--control-accent); outline: 2px solid currentColor; }
+    .logo-slot {
+      flex: none;
+      display: grid;
+      place-items: center;
+      max-inline-size: min(33%, 250px);
+    }
+    #header-logo { aspect-ratio: auto; }
+    .help-preview .head { gap: clamp(10px, 2cqi, 24px); }
+    @container (max-width: 720px) {
+      .help-preview .meta { flex: 1; min-inline-size: 0; white-space: normal; }
+    }
+    @container (max-width: 420px) {
+      .help-preview .head { flex-direction: column; align-items: flex-start; }
+      .logo-slot { max-inline-size: 100%; }
+    }
+    body:not(.show-original-shield) .original-shield,
+    body:not(.show-original-word) .original-word,
+    body:not(.show-original-shield.show-shield-particles) .original-shield-overlap,
+    body:not(.show-word-particles) .word-particles { display: none; }
+    body.show-original-shield .shield-art,
+    body.show-original-word .letters-art { visibility: hidden; }
+    body.show-word-particles .letters-art,
+    .word-particles {
+      mask: url(#word-particle-surface);
+    }
+    body:not(.show-word-rim-motion) .word-particles.rim-particles {
+      mask: url(#word-rim-particle-surface);
+    }
+    body.show-word-rim-motion .word-particles {
+      mask: none;
+    }
+  </style>
+  </head>
+  <body>
+    <div class="preview-tools">THEME_BUTTON</div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <symbol id="motion-lock" viewBox="0 0 16 16" fill="currentColor">
+          <path fill-rule="evenodd" d="M4 6V4.5a4 4 0 0 1 8 0V6h.5A1.5 1.5 0 0 1 14 7.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 13.5v-6A1.5 1.5 0 0 1 3.5 6Zm1.75 0h4.5V4.5a2.25 2.25 0 0 0-4.5 0ZM8 8.4a1.35 1.35 0 0 0-.7 2.5v1.7h1.4v-1.7A1.35 1.35 0 0 0 8 8.4"/>
+        </symbol>
+        <symbol id="gap-cross" viewBox="0 0 10 10">
+          <path class="gap-edge" d="M2 2l6 6M8 2 2 8"/>
+          <path class="gap-small" d="M2 2l6 6M8 2 2 8"/>
+        </symbol>
+        <symbol id="pixel-unit" viewBox="0 0 15 11" fill="currentColor">
+          <path fill-rule="evenodd" d="M.4.6h1.25v1.1C2.1.91 2.93.45 4 .45c1.9 0 3.1 1.44 3.1 3.62S5.9 7.7 4 7.7c-1 0-1.82-.42-2.3-1.2v3.3H.4zM1.68 4.07c0 1.53.79 2.52 2.05 2.52s2.04-.99 2.04-2.52-.78-2.51-2.04-2.51-2.05.98-2.05 2.51Z"/>
+          <path d="M8.1.6h1.53l1.75 2.53L13.12.6h1.48l-2.49 3.4 2.6 3.55h-1.54l-1.84-2.66-1.84 2.66H8L10.58 4Z"/>
+        </symbol>
+        SHIELD_DEFINITION
+        <g id="animated-shield-dots"></g>
+        <g id="shield-circles"></g><g id="shield-circles-larger"></g>
+        <g id="original-particle-border"></g>
+        <mask id="original-particle-cutout" maskUnits="userSpaceOnUse" x="-2" y="0" width="24" height="36">
+          <rect x="-2" width="24" height="36" fill="white"/>
+          <use href="#ref-bolt" fill="black"/>
+        </mask>
+        <g id="original-shield-overlap" mask="url(#original-particle-cutout)">
+          <use href="#original-particle-border" fill="url(#original-particle-color)"/>
+          <use href="#original-particle-border" fill="url(#particle-shield-gleam)"/>
+        </g>
+        <g id="mixed-shield"></g><g id="mixed-shield-larger"></g>
+        <g id="rim-shield-marks"></g><g id="rim-shield-marks-larger"></g>
+        LOGO_REFERENCE
+        <mask id="word-particle-surface" fill="white">
+          <use href="#ref-word"/>
+          <!-- Inset the mask to keep antialiased edges within the original artwork. -->
+          <use href="#ref-word" fill="none" stroke="black" stroke-width=".16" stroke-linejoin="round"/>
+        </mask>
+        <mask id="word-rim-particle-surface" fill="white">
+          <use href="#ref-word" stroke="white" stroke-width="WORD_RIM_STROKE" stroke-linejoin="round"/>
+        </mask>
+        <linearGradient id="original-gleam" gradientUnits="userSpaceOnUse" x1="-110" x2="-100">
+          <stop stop-color="#8653ef" stop-opacity="0"/><stop offset=".32" stop-color="#8653ef" stop-opacity=".65"/>
+          <stop offset=".5" stop-color="#fffaff"/><stop offset=".68" stop-color="#8653ef" stop-opacity=".65"/>
+          <stop offset="1" stop-color="#8653ef" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="word-gleam" href="#original-gleam"/>
+        <linearGradient id="original-word-gleam" href="#original-gleam"/>
+        LOGO_GRADIENTS
+        LOGO_OUTLINES
+        BOLT_LIGHT_DEFINITIONS
+        <linearGradient id="original-particle-color" href="#particle-shield-color">
+          <stop stop-color="#ff1fb4"/><stop offset="1" stop-color="#9a65ff"/>
+        </linearGradient>
+        <linearGradient id="original-shield-gleam" gradientUnits="userSpaceOnUse" x1="-110" x2="-100"><stop stop-color="white" stop-opacity="0"/><stop offset=".5" stop-color="white" stop-opacity=".85"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+        <linearGradient id="particle-shield-gleam" href="#original-shield-gleam"/>
+        ORIGINAL_ART
+        <g id="shield-dots">
+          <use id="shield-grid" href="#shield-circles"/>
+          <g id="bolt-circles"></g><use id="shield-marks" href="#placed-shield"/><g id="placed-bolt"></g>
+        </g>
+        <g id="shield-dots-larger">
+          <use id="shield-grid-larger" href="#shield-circles-larger"/>
+          <g id="bolt-circles-larger"></g><use id="shield-marks-larger" href="#placed-shield-larger"/><g id="placed-bolt-larger"></g>
+        </g>
+        <g id="placed-shield"></g><g id="placed-shield-larger"></g>
+        <g id="vector-word"></g>
+        <g id="word-circles"></g><g id="placed-word"></g>
+        <g id="word-particles"></g>
+      </defs>
+    </svg>
+    <div class="editor-layout">
+      <aside class="shape-rail" id="shield-panel" data-panel="shield" data-open aria-label="Shield">
+        <button class="rail-tab" type="button" aria-controls="shield-flyout" title="Open Shield panel" aria-label="Open Shield panel" aria-expanded="true"><span>Shield</span></button>
+        <div class="rail-window">
+          <div class="rail-flyout" id="shield-flyout">
+            <button class="rail-heading" type="button" aria-controls="shield-flyout" title="Close Shield panel" aria-label="Close Shield panel" aria-expanded="true">Shield</button>
+            <div class="shape-content">
+              <details class="settings-group shape-section" data-panel="shield-appearance" open>
+                <summary>Appearance</summary>
+                SHIELD_APPEARANCE
+              </details>
+              <details class="settings-group shape-section" data-panel="shield-size-taper" data-legacy-panel="size-taper" open>
+                <summary>Size &amp; Taper</summary>
+                <div class="panel-content sliders size-controls" id="shield-controls">
+                  <p class="panel-tip">Taper shrinks edge dots.</p>
+                </div>
+              </details>
+              <details class="settings-group shape-section" id="gap-brush" data-panel="shield-gap-fill">
+                <summary>Gap Fill</summary>
+                <div class="panel-content" data-brush-panel="shield"></div>
+              </details>
+              <details class="settings-group shape-section" data-panel="shield-particles" data-legacy-panel="particles" open>
+                <summary>Particle Motion<svg class="motion-lock" aria-hidden="true"><use href="#motion-lock"/></svg></summary>
+                <div class="panel-content sliders particle-controls">
+                  <p class="panel-tip">Agitation spreads dots out. Gravity pulls them in.</p>
+                  <fieldset id="particle-shield-settings" data-label="Shield">
+                    <label class="particle-toggle"><input id="animate-shield" type="checkbox" aria-label="Enable motion for Shield"/>Enable motion</label>
+                  </fieldset>
+                </div>
+              </details>
+              <div class="actions shape-reset">
+                <button id="reset-shield" type="button" aria-label="Reset Shield" disabled>Reset</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <main class="editor-main">
+        <article class="preview-panel" aria-label="Console demo">
+          <div class="help-preview">HELP_PREVIEW</div>
+          <details class="settings-group shape-section preview-options" data-panel="layout-columns">
+            <summary>Layout &amp; Columns</summary>
+            <div class="panel-content preview-toolbar">
+              <label class="preview-choice">
+                <span>Layout</span>
+                <span class="layout-picker"><select id="layout" aria-label="Layout"></select></span>
+              </label>
+              <label class="preview-choice">
+                <span>Columns</span>
+                <span class="layout-picker"><select id="columns" aria-label="Columns"></select></span>
+              </label>
+            </div>
+          </details>
+        </article>
+        <section class="guide-panel" aria-labelledby="guides-title">
+          <details class="shape-section" data-panel="guides" open>
+            <summary id="guides-title">Guides</summary>
+            <div class="guide-content">
+              <svg
+                class="drawing"
+                role="img"
+                aria-label="Enlarged logo with measurements"
+                viewBox="-7 -1 113 42.5"
+              ></svg>
+              <div class="actions playback">
+                <button type="button" id="preview-playback" hidden>
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path class="pause" d="M2 1h3v10H2zm5 0h3v10H7z"/>
+                    <path class="play" d="M2 1v10l9-5z"/>
+                  </svg>
+                  <span aria-live="polite">Pause</span>
+                </button>
+              </div>
+            </div>
+          </details>
+          <details class="shape-section logo-details" data-panel="details">
+            <summary>Details</summary>
+            <div class="cycle-content">
+              <details class="shape-section dimensions" data-panel="dimensions">
+                <summary>Dimensions</summary>
+                <div class="panel-content"><dl class="stats"></dl></div>
+              </details>
+              <details class="shape-section animation-details" data-panel="animation">
+                <summary>Animation</summary>
+                <div class="panel-content">
+                  <p class="panel-tip" id="cycle-summary"></p>
+                  <details class="durations" data-panel="durations">
+                    <summary>Durations</summary>
+                    <dl class="stats">
+                      <div><dt>Shield gleam</dt><dd id="shield-time"></dd></div>
+                      <div><dt>Letters gleam</dt><dd id="word-time"></dd></div>
+                      <div><dt>Shield loop</dt><dd id="shield-loop"></dd></div>
+                      <div><dt>Letters loop</dt><dd id="word-loop"></dd></div>
+                    </dl>
+                  </details>
+                  <details class="rates" id="playback-rates" data-panel="playback-rates">
+                    <summary>Frame counts</summary>
+                    <table>
+                      <thead><tr><th scope="col">Playback</th><th scope="col">Opening</th><th scope="col">Loop</th><th scope="col">Total</th></tr></thead>
+                      <tbody id="sprite-counts"></tbody>
+                    </table>
+                  </details>
+                </div>
+              </details>
+            </div>
+          </details>
+          <div class="actions design-actions">
+            <button id="save" title="Save header design" disabled>Save design</button>
+            <span id="save-status" role="status"></span>
+          </div>
+        </section>
+        <footer class="foot">
+          <fieldset class="rebuild-panel">
+            <legend>Command</legend>
+            <button type="button" class="copy-command" title="Copy to clipboard" aria-label="Copy to clipboard" aria-describedby="rebuild-command">
+              <code id="rebuild-command">pnpm run snapshots:header-gleam --config path/to/design.json</code>
+              <span class="copy-action">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="8" y="8" width="12" height="13" rx="2"/>
+                  <path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>
+                </svg>
+                <span class="copy-status" role="status"></span>
+              </span>
+            </button>
+          </fieldset>
+        </footer>
+      </main>
+      <aside class="shape-rail" id="letters-panel" data-panel="letters" data-legacy-panel="lettermark" data-open aria-label="Letters">
+        <button class="rail-tab" type="button" aria-controls="letters-flyout" title="Open Letters panel" aria-label="Open Letters panel" aria-expanded="true">Letters</button>
+        <div class="rail-window">
+          <div class="rail-flyout" id="letters-flyout">
+            <button class="rail-heading" type="button" aria-controls="letters-flyout" title="Close Letters panel" aria-label="Close Letters panel" aria-expanded="true">Letters</button>
+            <div class="shape-content">
+              <details class="settings-group shape-section" data-panel="word-appearance" open>
+                <summary>Appearance</summary>
+                WORD_APPEARANCE
+              </details>
+              <details class="settings-group shape-section" data-panel="word-size-taper" data-legacy-panel="size-taper" open>
+                <summary>Size &amp; Taper</summary>
+                <div class="panel-content sliders size-controls" id="word-controls">
+                  <p class="panel-tip">Taper shrinks edge dots.</p>
+                </div>
+              </details>
+              <details class="settings-group shape-section" id="letters-gap-brush" data-panel="word-gap-fill">
+                <summary>Gap Fill</summary>
+                <div class="panel-content" data-brush-panel="word"></div>
+              </details>
+              <details class="settings-group shape-section" data-panel="word-particles" data-legacy-panel="particles" open>
+                <summary>Particle Motion<svg class="motion-lock" aria-hidden="true"><use href="#motion-lock"/></svg></summary>
+                <div class="panel-content sliders particle-controls">
+                  <p class="panel-tip">Agitation spreads dots out. Gravity pulls them in.</p>
+                  <fieldset id="particle-word-settings" data-label="Letters">
+                    <label class="particle-toggle"><input id="animate-word" type="checkbox" aria-label="Enable motion for Letters"/>Enable motion</label>
+                  </fieldset>
+                </div>
+              </details>
+              <div class="actions shape-reset">
+                <button id="reset-word" type="button" aria-label="Reset Letters" disabled>Reset</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <template id="brush-controls">
+      <div class="gap-brush-content">
+        <p class="panel-tip">The brush ring shows your reach. Lower Fill size to fit gaps marked <svg class="gap-key" role="img" aria-label="with a cross"><use href="#gap-cross"/></svg>.</p>
+        <span class="actions brush-tools" role="group" aria-label="Gap fill tools">
+          <button type="button" data-brush="cursor" aria-label="Cursor" title="Cursor" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2v17l4.5-4.5 3.3 7.5 3.4-1.5-3.3-7.4H19z"/></svg>
+          </button>
+          <button type="button" data-brush="paint" aria-label="Paint" title="Paint" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10.6 12.4 8.8-9a1.6 1.6 0 0 1 2.2 2.2l-9 9"/><path d="M12.7 14.6c1 2.6-.7 5.5-3.7 6.1-2 .5-4.4.3-6.2-.5 2.4-.7 2.4-2.2 2.8-4.1.6-3.4 4.8-4.9 7.1-1.5"/></svg>
+          </button>
+          <button type="button" data-brush="erase" aria-label="Erase" title="Erase" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 13.6 9.7-9.7a1.7 1.7 0 0 1 2.4 0l4.5 4.5a1.7 1.7 0 0 1 0 2.4L11 20H8.8l-5.3-4a1.6 1.6 0 0 1 0-2.4Z"/><path d="m8.2 8.9 7 7M10.5 20H21"/></svg>
+          </button>
+          <button type="button" data-brush="show-gaps" aria-label="Show gaps" title="Show gaps" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </button>
+        </span>
+        <div class="gap-settings">
+          <label>Brush size<output data-brush="diameter"></output><input aria-label="Brush size" title="Brush diameter in guide pixels" data-brush="size" type="range" min="0.5" max="6" step="0.25" value="2"/></label>
+          <label>Fill size<output data-brush="value">100%</output><input data-brush="fill" aria-label="Fill size" title="Dot diameter as a percentage of the regular dot size" type="range" min="0" max="100" value="100"/></label>
+        </div>
+        <div class="gap-legend" hidden>
+          <span class="open-key">Open</span>
+          <span class="filled-key">Filled</span>
+          <span title="The dot is too large for this gap. Lower Fill size.">
+            <svg class="gap-key" aria-hidden="true"><use href="#gap-cross"/></svg>Won’t fit
+          </span>
+        </div>
+        <div class="actions brush-history">
+          <button data-brush="undo" type="button" title="Undo the last brush stroke" disabled>Undo</button>
+          <button data-brush="clear" type="button" title="Clear this shape’s brush marks and undo history" disabled>Clear</button>
+        </div>
+      </div>
+    </template>
+    <script type="module">
+      HEADER_COPY
+      EDITOR_CLIENT
+      try { mountHeaderEditor({ saved: EDITOR_SETTINGS, encoded: EDITOR_FIELDS, frameBoxes: FRAME_VIEW_BOXES, feedbackMs: copyFeedbackMs }) } finally { document.documentElement.removeAttribute("data-initializing") }
+    </script>
+  </body>
+</html>

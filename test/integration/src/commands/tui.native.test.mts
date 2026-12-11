@@ -1,12 +1,19 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
 import { expect, it, vi } from 'vitest'
 
 import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
 import { REDACTED } from '../../../../src/constants/redaction.mts'
+import { createSystemAppearanceReader } from '../../../../src/utils/terminal/appearance.mts'
 import { headerRows } from '../../../../src/utils/terminal/header/art.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
+import { compareHelpScreens } from '../../../lib/termless/help-preview.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 import { describeTuiSnapshots } from '../../../lib/termless/tui-snapshots.mts'
 
+const helpBackground = { r: 24, g: 24, b: 27 }
+const scrollShortcut = process.platform === 'darwin' ? 'fn+↑↓' : 'PgUp/PgDn'
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 if (!binary) {
   throw new Error('Use pnpm test:sea to run native CLI tests')
@@ -14,6 +21,104 @@ if (!binary) {
 
 describeTuiSnapshots('sea', [binary], rows =>
   createNativeTerminalFixture(rows, process.env, 120),
+)
+
+it('prints full help and exits in an agent TTY', async () => {
+  const { cwd, terminal } = await createNativeTerminalFixture(
+    150,
+    process.env,
+    140,
+  )
+  try {
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('NO_COLOR', undefined)
+    await terminal.spawn([binary, '--help'], {
+      cwd,
+      env: {
+        ...openTuiTerminalEnv,
+        CODEX_THREAD_ID: 'test-thread',
+        TERM_PROGRAM: 'iTerm.app',
+        TERM_PROGRAM_VERSION: '3.7.10',
+        SOCKET_CLI_NO_API_TOKEN: '1',
+        SOCKET_CLI_CONFIG: '{}',
+        NO_UPDATE_NOTIFIER: '1',
+      },
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  await expect.poll(() => terminal.exitInfo, { timeout: 10_000 }).toBe('exit=0')
+  const text = terminal.screen.getText()
+  expect(text).toContain(`socket · v${REDACTED} · no org · token disabled`)
+  expect(terminal.output.getText()).not.toContain('\x1b_G')
+  expect(text).toContain('Environment variables')
+  expect(text).toContain('Debug settings')
+  expect(terminal.output.getText()).not.toContain('\x1b[?1049h')
+}, 15_000)
+
+it.each([
+  ['flag', ['--no-interactive'], {}],
+  ['short flag', ['-n'], {}],
+  ['CI', [], { CI: '1' }],
+  ['agent', [], { AI_AGENT: '1' }],
+] as const)(
+  'skips login prompts in a TTY for %s',
+  async (_, args, env) => {
+    const { cwd, terminal } = await createNativeTerminalFixture(
+      32,
+      process.env,
+      140,
+    )
+    try {
+      vi.stubEnv('CI', undefined)
+      await terminal.spawn([binary, 'login', '--api-token', ...args], {
+        cwd,
+        env: { ...openTuiTerminalEnv, SOCKET_CLI_CONFIG: '{}', ...env },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    await expect.poll(() => terminal.exitInfo, { timeout: 10000 }).toBeTruthy()
+    expect(terminal.screen.getText()).toContain('Set SOCKET_CLI_API_TOKEN')
+    expect(terminal.output.getText()).not.toContain('\x1b[?1049h')
+  },
+  15000,
+)
+
+it.each([
+  ['no color', { NO_COLOR: '1' }, 100],
+  ...(process.platform === 'win32'
+    ? []
+    : [['Linux console', {}, 100] as const]),
+  ['narrow screen', {}, 60],
+] as const)(
+  'prints help without a browser for %s',
+  async (mode, env, width) => {
+    const { cwd, terminal } = await createNativeTerminalFixture(
+      100,
+      process.env,
+      width,
+    )
+    try {
+      vi.stubEnv('CI', undefined)
+      vi.stubEnv('NO_COLOR', undefined)
+      // The PTY sets TERM on launch. Override it inside the terminal.
+      const prefix =
+        mode === 'Linux console' ? ['/usr/bin/env', 'TERM=linux'] : []
+      await terminal.spawn([...prefix, binary, '--help'], {
+        cwd,
+        env: { ...openTuiTerminalEnv, SOCKET_CLI_NO_API_TOKEN: '1', ...env },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    await expect
+      .poll(() => terminal.exitInfo, { timeout: 10000 })
+      .toBe('exit=0')
+    expect(terminal.output.getText()).toContain('--help-text')
+    expect(terminal.output.getText()).not.toContain('\x1b[?1049h')
+  },
+  15000,
 )
 
 it('prints the compact header in CI even in a graphics-capable terminal', async () => {
@@ -44,7 +149,7 @@ it('prints the compact header in CI even in a graphics-capable terminal', async 
   // ConPTY may position text with cursor controls instead of newlines.
   const [header] = terminal.screen.getLines()
   expect(header?.trimEnd()).toBe(
-    `CLI: ${REDACTED} | cmd: socket config | org: (not set) | token: (disabled)`,
+    `socket config · v${REDACTED} · no org · token disabled`,
   )
 })
 
@@ -90,6 +195,8 @@ it('shimmers while the audit request is pending and stops when the table opens',
     await expect
       .poll(() => terminal.screen.getText(), { timeout: 6000 })
       .toContain('Requesting audit log')
+    expect(terminal.screen.getText()).toContain('(env)')
+    expect(terminal.screen.getText()).toContain('│ override: SOCKET_CLI_CONFIG')
     const topRow = headerRows[0]
     const header = terminal.findText(topRow)
     expect(header).toBeTruthy()
@@ -133,12 +240,654 @@ it('shimmers while the audit request is pending and stops when the table opens',
     release()
     await terminal.waitFor('fixture@example.invalid', 10_000)
     await terminal.waitForStable(300)
-    terminal.press('q')
-    await expect
-      .poll(() => terminal.exitInfo, { timeout: 10_000 })
-      .toBe('exit=0')
+    await quitTerminal(terminal)
   } finally {
     release()
     await api.close()
   }
 }, 30_000)
+
+async function openGraphicHelp(height = 30, theme?: 'light' | 'dark') {
+  const { cwd, terminal } = await createNativeTerminalFixture(
+    height,
+    process.env,
+    160,
+  )
+  try {
+    for (const key of ['CI', 'NO_COLOR', 'NO_MOTION', 'TMUX', 'STY']) {
+      vi.stubEnv(key, undefined)
+    }
+    await terminal.spawn([binary, '--help', '--config', '{}'], {
+      cwd,
+      env: {
+        ...openTuiTerminalEnv,
+        FORCE_COLOR: '3',
+        VITEST: '',
+        SOCKET_CLI_CONFIG: '{}',
+        NO_UPDATE_NOTIFIER: '1',
+        SOCKET_CLI_NO_API_TOKEN: '1',
+        TERM_PROGRAM: 'iTerm.app',
+        TERM_PROGRAM_VERSION: '3.7.9',
+        // With no local appearance override, the console can report either theme.
+        ...(theme && { SSH_TTY: '/dev/pts/1' }),
+      },
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  await terminal.waitFor('▼ Scan project', 10_000)
+  await terminal.waitFor('Optimize deps')
+  if (theme) {
+    terminal.type(theme === 'light' ? '\x1b[?997;2n' : '\x1b[?997;1n')
+    const heading = terminal.findText('▼ Scan project')!
+    await expect
+      .poll(() => terminal.cell(heading.row, heading.col).fg)
+      .toMatchObject(
+        theme === 'light'
+          ? { r: 127, g: 180, b: 223 }
+          : { r: 227, g: 193, b: 255 },
+      )
+  }
+  return terminal
+}
+
+it.skipIf(process.platform !== 'darwin')(
+  'switches hover halfway through a shared padding cell in iTerm',
+  async () => {
+    const terminal = await openGraphicHelp()
+    const scan = terminal.findText('▶ socket scan')!
+    const ci = terminal.findText('▶ socket ci')!
+    terminal.type('\x1b]1337;ReportCellSize=20;10;2\x1b\\')
+    await expect
+      .poll(() => terminal.output.getText().includes('\x1b[?1016h'))
+      .toBe(true)
+    const mint = { r: 146, g: 219, b: 210 }
+    // Stay far to the right of both labels. Only the sub-cell Y changes.
+    const move = (offset: number) =>
+      terminal.type(`\x1b[<35;1401;${(ci.row - 1) * 20 + offset + 1}M`)
+    move(9)
+    await expect
+      .poll(() => terminal.cell(scan.row, scan.col).fg)
+      .toMatchObject(mint)
+    move(10)
+    await expect
+      .poll(() => terminal.cell(ci.row, ci.col).fg)
+      .toMatchObject(mint)
+    move(9)
+    await expect
+      .poll(() => terminal.cell(scan.row, scan.col).fg)
+      .toMatchObject(mint)
+    const click = `\x1b[<0;1401;${(ci.row - 1) * 20 + 11}`
+    terminal.type(click + 'M' + click + 'm')
+    await terminal.waitFor('▼ socket ci')
+    await quitTerminal(terminal)
+    expect(terminal.output.getText()).toContain('\x1b[?1016l')
+  },
+  15_000,
+)
+
+it.skipIf(process.platform !== 'darwin')(
+  'shows help while OpenTUI animates the graphic logo',
+  async () => {
+    const terminal = await openGraphicHelp()
+    const light = (await createSystemAppearanceReader()?.()) === 'light'
+    const rows = terminal.screen.getText().split('\n')
+    expect(rows.filter(line => line.includes('╭'))).toHaveLength(1)
+    expect(rows[0]).toContain(' Help ')
+    expect(rows.join('\n')).toContain(' · token disabled · no org')
+    expect(rows.join('\n')).not.toContain('SOCKET_CLI_NO_API_TOKEN')
+    expect(terminal.findText('socket --help')).toMatchObject({ col: 36 })
+    const first = terminal.findText('Scan project')!
+    const second = terminal.findText('Fix vulns')!
+    const third = terminal.findText('Optimize deps')!
+    const scan = terminal.findText('▶ socket scan')!
+    const ci = terminal.findText('▶ socket ci')!
+    expect(scan.col - terminal.findText('▼ Scan project')!.col).toBe(2)
+    expect(scan.row - first.row).toBe(2)
+    expect(ci.row - scan.row).toBe(2)
+    expect(second.row - ci.row).toBe(2)
+    expect(second.col).toBe(first.col)
+    expect(third.row - second.row).toBe(2)
+    // Only the middle row has a cell background. The transparent graphic
+    // fills the inner halves of the adjacent rows up to the rounded edge.
+    const fill = light ? { r: 35, g: 46, b: 57 } : { r: 41, g: 32, b: 46 }
+    expect(terminal.cell(first.row, first.col).bg).toMatchObject(fill)
+    expect(terminal.cell(first.row - 1, first.col).bg).toMatchObject(
+      helpBackground,
+    )
+    expect(terminal.cell(first.row + 1, first.col).bg).toMatchObject(
+      helpBackground,
+    )
+    await expect
+      .poll(() => terminal.output.getText().includes(',r=3,z=-1,C=1,'))
+      .toBe(true)
+    for (const [text, r, g, b] of [
+      ['no org', 153, 152, 159],
+      ['disabled', 255, 113, 107],
+      ['cwd:', 153, 152, 159],
+      [scrollShortcut, 146, 219, 210],
+      ['Move', 187, 179, 190],
+    ] as const) {
+      const match = terminal.findText(text)
+      expect(match, text).toBeTruthy()
+      expect(terminal.cell(match!.row, match!.col).fg).toMatchObject({
+        r,
+        g,
+        b,
+      })
+    }
+    expect(terminal.screen.getText()).toContain('socket --help · cwd:')
+    await expect
+      .poll(
+        () => {
+          const output = terminal.output.getText()
+          const afterHelp = output.slice(output.indexOf('Scan project'))
+          return afterHelp.split('\x1b_Ga=p,').length - 1
+        },
+        { timeout: 5000 },
+      )
+      .toBeGreaterThan(2)
+    terminal.press('ArrowRight')
+    // Approach through the shared edge, well past the description.
+    const move = (row: number, col = 140) =>
+      terminal.type(`\x1b[<35;${col + 1};${row + 1}M`)
+    const mint = { r: 146, g: 219, b: 210 }
+    move(scan.row)
+    move(ci.row - 1)
+    await expect
+      .poll(() => terminal.cell(ci.row, ci.col).fg)
+      .toMatchObject(mint)
+    move(ci.row)
+    move(second.row - 1)
+    await expect
+      .poll(() => terminal.cell(second.row, second.col).fg)
+      .toMatchObject(mint)
+    move(second.row)
+    move(ci.row + 1, ci.col - 1)
+    await expect
+      .poll(() => terminal.cell(ci.row, ci.col).fg)
+      .toMatchObject({
+        r: 146,
+        g: 219,
+        b: 210,
+      })
+    // Only the text line gets a cell fill. Graphics round the edges above and below.
+    expect(terminal.cell(ci.row + 1, ci.col).bg).toMatchObject(helpBackground)
+    expect(terminal.cell(ci.row - 1, ci.col).bg).toMatchObject(helpBackground)
+    await quitTerminal(terminal)
+    const output = terminal.output.getText()
+    const helpAt = output.indexOf('Scan project')
+    expect(helpAt).toBeGreaterThan(-1)
+    const graphicCommands = output
+      .slice(helpAt)
+      .split('\x1b_G')
+      .filter(command => /^a=[Ttp],/u.test(command))
+    expect(graphicCommands.length).toBeGreaterThan(2)
+    const preview = output.indexOf('\x1b_Ga=T,f=100,')
+    expect(preview).toBeGreaterThan(-1)
+    expect(preview).toBeLessThan(output.indexOf('\x1b_Ga=t,f=100,'))
+    const exit = output.lastIndexOf('\x1b[?1049l')
+    expect(exit).toBeGreaterThan(helpAt)
+    expect(output.slice(exit)).not.toContain('\x1b_Ga=T,')
+    expect(terminal.screen.getText()).not.toContain('socket --help · cwd:')
+    expect(output).not.toContain(headerRows[0])
+  },
+  30_000,
+)
+
+it.skipIf(process.platform !== 'darwin').each(['light', 'dark'] as const)(
+  'matches the %s help mockup pixels and keeps its scrollbar clear of rows',
+  async theme => {
+    const terminal = await openGraphicHelp(24, theme)
+    await terminal.waitFor('↑↓')
+    const arrows = terminal.findText('↑↓')!
+    terminal.press('ArrowDown')
+    await terminal.waitFor('▶ socket patch')
+    await expect
+      .poll(() => terminal.cell(arrows.row, arrows.col + 1).fg)
+      .toMatchObject({ r: 146, g: 219, b: 210 })
+    await compareHelpScreens(terminal, theme, 'category')
+    terminal.press('ArrowRight')
+    await terminal.waitForStable(100)
+    await compareHelpScreens(terminal, theme, 'focus')
+    const patch = terminal.findText('▶ socket patch')!
+    terminal.type(`\x1b[<35;${patch.col + 1};${patch.row + 1}M`)
+    await terminal.waitForStable(100)
+    await compareHelpScreens(terminal, theme, 'hover')
+    terminal.press('Enter')
+    await terminal.waitFor('▼ socket fix')
+    await terminal.waitForStable(100)
+    await compareHelpScreens(terminal, theme, 'expanded')
+    await quitTerminal(terminal)
+  },
+  30_000,
+)
+
+it.skipIf(process.platform !== 'darwin')(
+  'switches both ways while local help stays open',
+  async () => {
+    const terminal = await openGraphicHelp()
+    const heading = terminal.findText('▼ Scan project')!
+    const color = () => terminal.cell(heading.row, heading.col).fg
+    terminal.type('\x1b[?997;1n')
+    await expect.poll(color).toMatchObject({ r: 227, g: 193, b: 255 })
+    terminal.type('\x1b[?997;2n')
+    await expect.poll(color).toMatchObject({ r: 127, g: 180, b: 223 })
+    expect(terminal.findText('▼ Scan project')).toEqual(heading)
+    await quitTerminal(terminal)
+  },
+  10_000,
+)
+
+async function openInteractiveHelp(height = 18) {
+  const { cwd, terminal } = await createNativeTerminalFixture(
+    height,
+    process.env,
+    100,
+    {
+      normalize: false,
+    },
+  )
+  try {
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('NO_COLOR', undefined)
+    await terminal.spawn([binary, '--help'], {
+      cwd,
+      env: {
+        ...openTuiTerminalEnv,
+        SSH_TTY: '/dev/pts/1',
+        SOCKET_CLI_NO_API_TOKEN: '1',
+      },
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  await terminal.waitFor('socket ci', 10_000)
+  expect(terminal.screen.getText()).not.toContain('socket patch')
+  await terminal.waitFor(scrollShortcut)
+  return terminal
+}
+
+type HelpTerminal = Awaited<ReturnType<typeof openInteractiveHelp>>
+
+async function quitTerminal(terminal: HelpTerminal) {
+  terminal.press('q')
+  // ConPTY can report the process exit after the last frame is drawn.
+  await expect.poll(() => terminal.exitInfo, { timeout: 10_000 }).toBe('exit=0')
+}
+
+async function checkHelpHover(terminal: HelpTerminal) {
+  const active = terminal.findText('Scan project')!
+  const target = terminal.findText('Fix vulns')!
+  const selectedColor = () => terminal.cell(active.row, active.col).bg
+  const selected = { r: 41, g: 32, b: 46 }
+  const hoverFill = { r: 52, g: 52, b: 56 }
+  const rowColors = () => ({
+    text: terminal.cell(target.row, target.col).bg,
+    padding: terminal.cell(target.row, target.col + 30).bg,
+  })
+  const inactive = { text: helpBackground, padding: helpBackground }
+  expect(rowColors()).toEqual(inactive)
+  expect(selectedColor()).toMatchObject(selected)
+  // Termless mouseMove sends a drag (32). SGR 35 moves with no button held.
+  const hover = ({ col, row }: { col: number; row: number }) =>
+    terminal.type(`\x1b[<35;${col + 1};${row + 1}M`)
+  hover(target)
+  await expect.poll(rowColors).toEqual({ text: hoverFill, padding: hoverFill })
+  expect(selectedColor()).toMatchObject(selected)
+  expect(terminal.cell(target.row, target.col).fg).toMatchObject({
+    r: 146,
+    g: 219,
+    b: 210,
+  })
+  hover(active)
+  await expect.poll(rowColors).toEqual(inactive)
+}
+
+it('copies the help command only with the platform modifier and keeps row hover working', async () => {
+  const terminal = await openInteractiveHelp()
+  const command = terminal.findText('socket --help')!
+  const mac = process.platform === 'darwin'
+  // iTerm encodes Command as SGR Meta (8). Other platforms use Control (16).
+  const modifier = mac ? 8 : 16
+  const copy = (column: number) => {
+    const press = `\x1b[<${modifier};${column + 1};${command.row + 1}`
+    terminal.type(press + 'M' + press + 'm')
+  }
+  const commandCell = () => terminal.cell(command.row, command.col)
+  const idle = commandCell().underline
+  terminal.type(`\x1b[<35;${command.col + 1};${command.row + 1}M`)
+  terminal.click(command.col, command.row)
+  await terminal.waitForStable(100)
+  expect(commandCell().underline).toBe(idle)
+  expect(terminal.clipboardWrites).toEqual([])
+  // Terminals with modifier reporting can update a stationary pointer.
+  terminal.type(mac ? '\x1b[57444;9:1u' : '\x1b[57442;5:1u')
+  await expect.poll(() => commandCell().underline).toBe('dotted')
+  terminal.type(mac ? '\x1b[57444;1:3u' : '\x1b[57442;1:3u')
+  await expect.poll(() => commandCell().underline).toBe(idle)
+  const other = mac ? 16 : 8
+  terminal.type(`\x1b[<${35 + other};${command.col + 1};${command.row + 1}M`)
+  terminal.click(command.col, command.row, mac ? { ctrl: true } : { alt: true })
+  await terminal.waitForStable(100)
+  expect(commandCell().underline).toBe(idle)
+  expect(terminal.clipboardWrites).toEqual([])
+  terminal.type(`\x1b[<${35 + modifier};${command.col + 1};${command.row + 1}M`)
+  await expect.poll(() => commandCell().underline).toBe('dotted')
+  expect(terminal.cell(command.row, command.col - 1).underline).toBe(idle)
+  expect(
+    terminal.cell(command.row, command.col + 'socket --help'.length).underline,
+  ).toBe(idle)
+  terminal.type(`\x1b[<35;${command.col + 1};${command.row + 1}M`)
+  await expect.poll(() => commandCell().underline).toBe(idle)
+  // Keep the modifier held and pointer stationary through the confirmation.
+  terminal.type(`\x1b[<${35 + modifier};${command.col + 1};${command.row + 1}M`)
+  await expect.poll(() => commandCell().underline).toBe('dotted')
+  copy(command.col)
+  await terminal.waitFor('Copied!')
+  for (let i = 0; i < 'socket --help'.length; i++) {
+    expect(
+      terminal.cell(command.row, command.col + i).underline,
+      `cell ${i}`,
+    ).toBe(idle)
+  }
+  expect(terminal.clipboardWrites).toEqual(['socket --help'])
+  copy(command.col + 2)
+  await expect
+    .poll(() => terminal.clipboardWrites)
+    .toEqual(['socket --help', 'socket --help'])
+  await checkHelpHover(terminal)
+  await quitTerminal(terminal)
+})
+
+it('browses command flags with the keyboard and mouse without running the command', async () => {
+  const terminal = await openInteractiveHelp(24)
+  await terminal.waitFor('⇄ Expand')
+  const enter = process.platform === 'darwin' ? '↵' : 'Enter'
+  await terminal.waitFor(enter + ' Details')
+  for (let i = 0; i < 3; i++) {
+    terminal.press('ArrowDown')
+  }
+  await terminal.waitFor('▶ socket deps')
+  terminal.press('ArrowRight')
+  const mint = { r: 146, g: 219, b: 210 }
+  const focusEdge = () => {
+    const label = terminal.findText('▶ socket package')!
+    return terminal.cell(label.row - 1, label.col).fg
+  }
+  await expect.poll(focusEdge).toMatchObject(mint)
+  const next = terminal.findText('▶ socket deps')!
+  expect(next.row - terminal.findText('▶ socket package')!.row).toBe(3)
+  terminal.type(`\x1b[<35;${next.col + 1};${next.row + 1}M`)
+  await expect
+    .poll(() => terminal.cell(next.row, next.col).bg)
+    .toMatchObject({ r: 52, g: 52, b: 56 })
+  expect(terminal.cell(next.row, next.col).fg).toMatchObject(mint)
+  expect(focusEdge()).toMatchObject(mint)
+  terminal.press('ArrowDown')
+  terminal.press('Enter')
+  await terminal.waitFor('▼ socket deps')
+  await terminal.waitFor('--purls')
+  expect(terminal.screen.getText()).toContain('--markdown')
+  terminal.press('ArrowLeft')
+  await terminal.waitFor('▶ socket deps')
+  expect(terminal.screen.getText()).not.toContain('--purls')
+  const row = terminal.findText('socket deps')!
+  terminal.click(row.col + 2, row.row)
+  await terminal.waitFor('--purls')
+  terminal.press('Escape')
+  await terminal.waitFor('▶ socket deps')
+  terminal.press('ArrowLeft')
+  terminal.press('ArrowUp')
+  await terminal.waitFor('▼ Optimize deps')
+  await quitTerminal(terminal)
+})
+
+it.skipIf(process.platform !== 'darwin')(
+  'restores help text, logo and selection in one update after resizing',
+  async () => {
+    const terminal = await openGraphicHelp(36, 'dark')
+    terminal.press('ArrowRight')
+    terminal.press('Enter')
+    await terminal.waitFor('Run a scan and report')
+    // A still preview can also use a=p. Wait for the animated sheet's
+    // second crop before testing reuse across a resize.
+    await expect
+      .poll(() => terminal.output.getText().includes(',p=2,x='))
+      .toBe(true)
+    const start = terminal.output.getText().length
+    const column = () => terminal.findText('Run a scan and report')?.col
+    const before = column()!
+    terminal.resize(120, 36)
+    terminal.resize(100, 36)
+    terminal.resize(136, 36)
+    await expect.poll(column).toBe(before - 24)
+    expect(terminal.screen.getLines()[0]).toMatch(/^╭.{134}╮$/u)
+    const restored = () => terminal.output.getText().slice(start)
+    // An expanded command can scroll to the top of the viewport. Its
+    // selection then loses the top 16 pixels, leaving two visible rows.
+    const selection = /,(?:y=16,h=32,c=\d+,r=2|c=\d+,r=3),z=-1,C=1,/u
+    await expect.poll(() => selection.test(restored())).toBe(true)
+    const output = restored()
+    const clear = output.indexOf('\x1b[2K')
+    expect(clear).toBeGreaterThanOrEqual(0)
+    expect(output).not.toContain('\x1b[2J')
+    const upload = '\x1b_Ga=t,f=100,'
+    expect(output).not.toContain(upload)
+    const text = output.indexOf('Run a scan and report', clear)
+    const begin = output.lastIndexOf('\x1b[?2026h', text)
+    const end = output.indexOf('\x1b[?2026l', begin)
+    expect(begin).toBeGreaterThan(clear)
+    expect(end).toBeGreaterThan(text)
+    const frame = output.slice(begin, end)
+    expect(selection.test(frame)).toBe(true)
+    const id = /a=p,i=(\d+),p=1,[^;]*q=1;/u.exec(frame)?.[1]
+    expect(id).toBeDefined()
+    // Simulate iTerm evicting the sheet. Duplicate replies must not loop.
+    const missing = '\x1b_Gi=' + id + ',p=1;ENOENT:Image not found\x1b\\'
+    terminal.type(missing + missing)
+    await expect.poll(() => restored().includes(upload)).toBe(true)
+    await expect
+      .poll(() => restored().split(upload).at(-1)!.includes('\x1b_Ga=p,'))
+      .toBe(true)
+    expect(restored().split(upload)).toHaveLength(2)
+    terminal.resize(24, 36)
+    // The old wide frame also contains the command. Wait for its stacked row.
+    await terminal.waitFor('Run scans and vie')
+    expect(terminal.screen.getText()).toContain('▼ socket scan')
+    expect(terminal.screen.getLines()[0]).toBe('╭─ Help ' + '─'.repeat(16))
+    terminal.resize(136, 36)
+    await expect.poll(column).toBe(before - 24)
+    await quitTerminal(terminal)
+  },
+  15_000,
+)
+
+it('reflows open flag descriptions and leaders when the terminal resizes', async () => {
+  const terminal = await openInteractiveHelp(45)
+  terminal.resize(82, 45)
+  terminal.press('ArrowDown')
+  terminal.press('ArrowRight')
+  terminal.press('Enter')
+  const flag = '--dynamic-sbom-inference-continue-on-resolution-errors'
+  const description = 'Skip failed and blocked build roots'
+  await terminal.waitFor(flag)
+  await terminal.waitFor(description)
+  await terminal.waitForStable(150)
+  const longFlagIsInline = () => {
+    const label = terminal.findText(flag)
+    const text = terminal.findText(description)
+    return label && text ? label.row === text.row : undefined
+  }
+  const shortDescriptionColumn = () =>
+    terminal.findText('Override parent ranges')?.col ?? 0
+  expect(longFlagIsInline()).toBe(false)
+  const narrowColumn = shortDescriptionColumn()
+  expect(narrowColumn).toBeGreaterThan(0)
+  const starts = terminal.findText('Fix all local findings.')!
+  const ends = terminal.findText('--id.')!
+  expect(ends.row).toBeGreaterThan(starts.row)
+  expect(
+    terminal.screen.getText().split('\n')[ends.row]!.slice(narrowColumn),
+  ).toMatch(/^\S/u)
+  terminal.resize(140, 45)
+  await expect.poll(longFlagIsInline).toBe(true)
+  expect(
+    terminal.findText('Fix all local findings. Conflicts with --id.'),
+  ).toBeTruthy()
+  expect(shortDescriptionColumn()).toBeGreaterThan(narrowColumn)
+  expect(terminal.findText(description)!.col).toBe(shortDescriptionColumn())
+  const label = terminal.findText(flag)!
+  const text = terminal.findText(description)!
+  expect(terminal.cell(label.row, text.col - 2).char).toBe('·')
+  terminal.resize(82, 45)
+  await expect.poll(longFlagIsInline).toBe(false)
+  await expect.poll(shortDescriptionColumn).toBe(narrowColumn)
+  await quitTerminal(terminal)
+}, 15_000)
+
+it('highlights only the last help shortcut and restores mint after half a second', async () => {
+  const terminal = await openInteractiveHelp()
+  const arrows = terminal.findText('↑↓')!
+  const pages = terminal.findText(scrollShortcut)!
+  const arrow = (offset: number) =>
+    terminal.cell(arrows.row, arrows.col + offset).fg
+  const page = (offset: number) =>
+    terminal.cell(pages.row, pages.col + offset).fg
+  const mint = { r: 146, g: 219, b: 210 }
+  const purple = { r: 227, g: 193, b: 255 }
+  const blue = { r: 127, g: 180, b: 223 }
+  terminal.press('ArrowDown')
+  await expect.poll(() => arrow(1)).toMatchObject(purple)
+  expect(arrow(0)).toMatchObject(mint)
+  terminal.press('ArrowUp')
+  await expect.poll(() => arrow(0)).toMatchObject(purple)
+  expect(arrow(1)).toMatchObject(mint)
+  terminal.type('\x1b[?997;2n')
+  await expect.poll(() => arrow(0)).toMatchObject(blue)
+  const down = process.platform === 'darwin' ? 4 : 5
+  const up = process.platform === 'darwin' ? 3 : 0
+  terminal.press('PageDown')
+  await expect.poll(() => page(down)).toMatchObject(blue)
+  expect(page(scrollShortcut.length - 1)).toMatchObject(blue)
+  expect(page(up)).toMatchObject(mint)
+  expect(arrow(0)).toMatchObject(mint)
+  terminal.press('PageUp')
+  await expect.poll(() => page(up)).toMatchObject(blue)
+  expect(page(down)).toMatchObject(mint)
+  await expect.poll(() => page(up), { timeout: 3000 }).toMatchObject(mint)
+  const commandArrows = terminal.findText('⇄')!
+  const commandColor = (offset: number) =>
+    terminal.cell(commandArrows.row, commandArrows.col + offset).fg
+  const returnKey = terminal.findText(
+    process.platform === 'darwin' ? '↵' : 'Enter',
+  )!
+  terminal.press('ArrowRight')
+  await expect.poll(() => commandColor(0)).toMatchObject(blue)
+  terminal.press('Enter')
+  await expect
+    .poll(() => terminal.cell(returnKey.row, returnKey.col).fg)
+    .toMatchObject(blue)
+  expect(commandColor(0)).toMatchObject(mint)
+  terminal.press('ArrowLeft')
+  await expect.poll(() => commandColor(0)).toMatchObject(blue)
+  await quitTerminal(terminal)
+})
+
+it('keeps exactly one help category open during mouse and keyboard navigation', async () => {
+  const terminal = await openInteractiveHelp()
+  const active = terminal.findText('Scan project')!
+  await checkHelpHover(terminal)
+  const selectedColor = () => terminal.cell(active.row, active.col).bg
+  const shortcut = terminal.findText(scrollShortcut)!
+  const shortcutColor = () => terminal.cell(shortcut.row, shortcut.col).fg
+  const mint = { r: 146, g: 219, b: 210 }
+  expect(shortcutColor()).toMatchObject(mint)
+  // Use the explicit scheme report on ConPTY, which may consume OSC 11.
+  // Also exercise background inference on PTYs that pass the reply through.
+  const expectLightTheme = async (report: string) => {
+    terminal.type(report)
+    await expect.poll(selectedColor).toMatchObject({ r: 35, g: 46, b: 57 })
+    expect(terminal.cell(active.row, active.col).fg).toMatchObject({
+      r: 127,
+      g: 180,
+      b: 223,
+    })
+    expect(shortcutColor()).toMatchObject(mint)
+  }
+  const lightReport = '\x1b[?997;2n'
+  await expectLightTheme(
+    process.platform === 'win32'
+      ? lightReport
+      : '\x1b]11;rgb:ffff/ffff/ffff\x1b\\',
+  )
+  terminal.type('\x1b[?997;1n')
+  await expect.poll(selectedColor).toMatchObject({ r: 41, g: 32, b: 46 })
+  expect(shortcutColor()).toMatchObject(mint)
+  await expectLightTheme(lightReport)
+  terminal.press('ArrowDown')
+  await terminal.waitFor('│ ▼ Fix vulns')
+  await terminal.waitFor('socket patch')
+  expect(terminal.screen.getText()).not.toContain('socket ci')
+  terminal.press('ArrowDown')
+  await terminal.waitFor('│ ▼ Optimize deps')
+  await terminal.waitFor('socket optimize')
+  // Fix vulns moved under the stationary pointer as the accordion reflowed.
+  const previous = terminal.findText('Fix vulns')!
+  expect(terminal.cell(previous.row, previous.col).bg).toMatchObject(
+    helpBackground,
+  )
+  expect(terminal.screen.getText()).not.toContain('socket patch')
+  terminal.press('ArrowUp')
+  await terminal.waitFor('socket patch')
+  expect(terminal.screen.getText()).not.toContain('socket optimize')
+  terminal.press('ArrowDown')
+  await terminal.waitFor('socket optimize')
+  terminal.press('Enter')
+  await terminal.waitForStable(150)
+  expect(terminal.screen.getText()).toContain('│ ▼ Optimize deps')
+  expect(terminal.screen.getText()).toContain('socket optimize')
+  const heading = terminal.findText('Optimize deps')!
+  const background = terminal.cell(heading.row, heading.col).bg
+  terminal.mouseDown(heading.col, heading.row)
+  await terminal.waitFor('socket optimize')
+  terminal.mouseMove(heading.col + 7, heading.row + 1)
+  terminal.mouseUp(heading.col + 7, heading.row + 1)
+  await terminal.waitForStable(150)
+  const body = terminal.findText('socket optimize')!
+  expect(terminal.cell(heading.row, heading.col + 1).bg).toEqual(background)
+  expect(terminal.cell(body.row, body.col).bg).not.toEqual(background)
+  await quitTerminal(terminal)
+})
+
+it('prints the full list of commands when help is piped', async () => {
+  const env = {
+    ...process.env,
+    ...openTuiTerminalEnv,
+    SOCKET_CLI_NO_API_TOKEN: '1',
+  }
+  Reflect.deleteProperty(env, 'CI')
+  const { stdout } = await promisify(execFile)(binary, ['--help'], {
+    env,
+    timeout: 10_000,
+  })
+  expect(stdout).toContain('Scan project')
+  expect(stdout).toContain('socket ci')
+  expect(stdout).toContain('socket sfw')
+  const sections = stdout.split(/\r?\n\r?\n/u)
+  const firewall = sections.find(section =>
+    section.startsWith('  Socket Firewall'),
+  )
+  const deprecated = sections.find(section =>
+    section.startsWith('  Deprecated'),
+  )
+  for (const command of ['npm', 'npx', 'pnpm', 'yarn']) {
+    expect(firewall).toContain(`socket ${command} `)
+    expect(deprecated).not.toContain(`socket ${command} `)
+  }
+  for (const command of ['wrapper', 'raw-npm', 'raw-npx']) {
+    expect(deprecated).toContain(`socket ${command} `)
+  }
+  expect(stdout).not.toContain('SOCKET_CLI_GITHUB_TOKEN')
+  expect(stdout).not.toContain('↑↓ Move')
+})

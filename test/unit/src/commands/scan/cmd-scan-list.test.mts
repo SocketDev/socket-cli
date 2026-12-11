@@ -18,7 +18,7 @@ describe('socket scan list', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "List the scans for an organization
+        "List scans for an org
 
           Usage
             $ socket scan list [options] [REPO [BRANCH]]
@@ -27,16 +27,13 @@ describe('socket scan list', async () => {
             - Quota: 1 unit
             - Permissions: full-scans:list
 
-          Optionally filter by REPO. If you specify a repo, you can also specify a
-          branch to filter by. (Note: If you don't specify a repo then you must use
-          \`--branch\` to filter by branch across all repos).
+          Filter by repo and branch. Use --branch alone to search all repos.
 
           Options
             --branch            Filter to show only scans with this branch name
             --direction         Direction option (\`desc\` or \`asc\`) - Default is \`desc\`
             --from-time         From time - as a unix timestamp
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config

@@ -613,8 +613,7 @@ async function askForEnabled(
       {
         name: 'Disable',
         value: false,
-        description:
-          'Do not generate manifest files for this language when detected, unless explicitly asking for it',
+        description: 'Skip this language unless you request it.',
       },
       {
         name: 'Cancel',
@@ -738,8 +737,7 @@ async function askForFactsFlag(
       {
         name: 'Socket facts (default)',
         value: 'yes',
-        description:
-          'Generate a Socket facts file (*.socket.facts.json) describing the resolved dependency graph',
+        description: 'Write the resolved graph to *.socket.facts.json.',
       },
       {
         name: 'pom.xml',
@@ -795,7 +793,7 @@ async function askForSkipToolingFlag(
         name: 'no',
         value: 'no',
         description:
-          'Also resolve the build tooling; tooling that cannot be resolved counts as an unresolved dependency',
+          'Include build tools. Missing tools count as unresolved dependencies.',
       },
       {
         name: 'yes',

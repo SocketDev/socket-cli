@@ -32,6 +32,7 @@ import {
 import { findLockedPackageIntegrity } from './pnpm-lock.mts'
 import { updateSeaReadmeVersion } from './readme-version.mts'
 import { validateNativeBinary } from './stage/native-binary.mts'
+import { stageSfw } from './stage/sfw.mts'
 import { stageSynp } from './stage/synp.mts'
 import { stageUv } from './stage/uv.mts'
 import { SEA_VERSION } from './version.mts'
@@ -879,6 +880,7 @@ type MainOptions = {
   acquireLock?: typeof acquireBuildLock
   stageCdxgenApi?: typeof stageCdxgenApi
   stageSynp?: typeof stageSynp
+  stageSfw?: typeof stageSfw
   stageUv?: typeof stageUv
   stageSocketPatch?: typeof stageSocketPatch
   stageNodeRuntime?: typeof stageNodeRuntime
@@ -1029,6 +1031,13 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         node,
       ),
       (mainOptions.stageUv ?? stageUv)(stage, target[0], target[1]),
+      (mainOptions.stageSfw ?? stageSfw)(stage, target[0], target[1], 'sfw'),
+      (mainOptions.stageSfw ?? stageSfw)(
+        stage,
+        target[0],
+        target[1],
+        'sfw-free',
+      ),
       // Rollup writes dist while native payloads are staged.
       (mainOptions.run ?? run)(
         'pnpm',
@@ -1059,6 +1068,8 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       'cdxgen and synp payloads',
       'Node runtime',
       'uv payload',
+      'sfw payload',
+      'sfw-free payload',
       'CLI bundle',
     ] as const
     const prepResults = await Promise.allSettled(prepTasks)
@@ -1090,6 +1101,11 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         synpPayload: Awaited<ReturnType<typeof stageSynp>>
       }>
     ).value
+    type FirewallResult = PromiseFulfilledResult<
+      Awaited<ReturnType<typeof stageSfw>>
+    >
+    const sfwPayload = (prepResults[4] as FirewallResult).value
+    const freePayload = (prepResults[5] as FirewallResult).value
     const uvPayload = (
       prepResults[3] as PromiseFulfilledResult<
         Awaited<ReturnType<typeof stageUv>>
@@ -1217,6 +1233,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         SEA_SMOKE_TEST: JSON.stringify({
           digest: (mainOptions.digestVfs ?? digestVfs)(stage, archivePaths),
           nodeVersion: NODE_VERSION,
+          sfwVersion: sfwPayload.version,
           uvVersion: uvPayload?.version,
         }),
       },
@@ -1385,6 +1402,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       entrypoint: 'tools/synp/bin/synp.js',
       sha256: synpPayload.integrity,
     })
+    payloads.push(sfwPayload, freePayload)
     payloads.push({
       id: 'uv',
       package: uvPayload.packageName,

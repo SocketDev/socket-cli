@@ -1,0 +1,21 @@
+{
+  "version": "1.16.1",
+  "assets": {
+    "sfw-linux-arm64": "15883dc6a9b49db9c478014c5a507e71603fb616f03242db1764f78b1c124dc7",
+    "sfw-linux-x86_64": "2edbf26d4812f7bd22f198e5ff0ac9fd685af739124939d80d45e5090e95300e",
+    "sfw-macos-arm64": "fd5e8189448a579ee1fc87540d3b396096af57fc1307ace96cf274430c8eb854",
+    "sfw-macos-x86_64": "dee1720aaf9bb6f38231ea95d53a8b1cba4b41e18d61e83f2cbba3caf6204cd7",
+    "sfw-musl-linux-arm64": "415360b2e042aecca64d67750ad817bf5cbeacbed2f3c7f433d3d791489cb1ca",
+    "sfw-musl-linux-x86_64": "7049b1693f649b990c28ece37bfee1110e8a9c171b843a9b55a23a1421cd8785",
+    "sfw-windows-arm64.exe": "a4791b33171cf6b4922c4dadf89db163c59066b954f97c1b5dca59fbb2735974",
+    "sfw-windows-x86_64.exe": "6e4db7adb0d6813b7fe3f11b7c30cdab56a9b9fbbd059e1c354362dcb927fc9f",
+    "sfw-free-linux-arm64": "2e49fcb3246093983bb3468abf392d74f6883de6c40658842d84f4ffc8d42a4e",
+    "sfw-free-linux-x86_64": "302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d",
+    "sfw-free-macos-arm64": "13df606a3eb5ca277f4bd7edd59f68f030c401d305c35e7ebf4a49df9c46bd57",
+    "sfw-free-macos-x86_64": "e3de70acf897947c34003b6bad2cb99096251a6d2b2be3c5b705d542f73e8c21",
+    "sfw-free-musl-linux-arm64": "ccaef73f43d293ce8463a6722c370f92bf42439c16c00e6d1269fd7b2ef96262",
+    "sfw-free-musl-linux-x86_64": "a4301266801ee82f3f4b063d0fd736277623480370990a6484d7e9b63f3d9cb5",
+    "sfw-free-windows-arm64.exe": "a36e568b68ca29d72cb4dc12938501a5464923159aa13256ed49fc55ac18e6cd",
+    "sfw-free-windows-x86_64.exe": "7dae7d5deea08c9324c6be447cf5ee308aeb2029cbde264b1aaa6db27a592251"
+  }
+}

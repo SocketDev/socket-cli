@@ -203,8 +203,7 @@ async function configureScan(
       {
         name: 'yes',
         value: 'yes',
-        description:
-          'Locally generate manifest files for languages like gradle, sbt, and conda (see `socket manifest auto`), before creating a scan',
+        description: 'Run `socket manifest auto` before the scan.',
       },
       {
         name: '(leave default)',
@@ -241,8 +240,7 @@ async function configureScan(
       {
         name: 'yes',
         value: 'yes',
-        description:
-          'After submitting a Scan request, wait for scan to complete, then show a report (like --report would)',
+        description: 'Wait for the scan and show its report.',
       },
       {
         name: '(leave default)',

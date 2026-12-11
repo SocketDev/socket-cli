@@ -29,15 +29,14 @@ describe('socket scan view', async () => {
             - Quota: 1 unit
             - Permissions: full-scans:list
 
-          When no output path is given the contents is sent to stdout.
+          Print to stdout or save to OUTPUT_PATH.
 
           Options
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
-            --stream            Only valid with --json. Streams the response as "ndjson" (chunks of valid json blobs).
+            --stream            With --json, stream one JSON value per line.
 
           Examples
             $ socket scan view 000aaaa1-0000-0a0a-00a0-00a0000000a0

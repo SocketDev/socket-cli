@@ -91,6 +91,9 @@ export function filterFlags(
   for (const [flagName, flag] of Object.entries(flagsToFilter)) {
     const longFlag = `--${camelToKebab(flagName)}`
     // Special case for negated booleans.
+    if (flagName === 'header') {
+      flagsToFilterSet.add('--no-header')
+    }
     if (flagName === 'spinner' || flagName === 'banner') {
       flagsToFilterSet.add(`--no-${flagName}`)
     } else {

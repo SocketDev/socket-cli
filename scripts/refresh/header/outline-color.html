@@ -1,0 +1,21 @@
+<div class="actions outline-color-row">
+  <span class="outline-color-label">Color</span>
+  <button type="button" class="outline-swatch" id="PART-outline-color-swatch" popovertarget="PART-outline-color-picker" aria-label="Choose NAME outline color" title="Choose NAME outline color"></button>
+  <div class="outline-color-picker" id="PART-outline-color-picker" aria-label="NAME outline color picker" popover>
+    <div class="color-wheel" role="slider" tabindex="0" aria-label="NAME hue and saturation" aria-valuemin="0" aria-valuemax="359" title="Drag to choose a color. Use ← and → for hue, ↑ and ↓ for saturation."></div>
+    <label class="color-brightness-label" for="PART-brightness">Brightness<output for="PART-brightness"></output></label>
+    <input id="PART-brightness" class="color-brightness" type="range" min="0" max="100" step="1" aria-label="NAME brightness" title="Brightness"/>
+    <div class="actions color-actions">
+      <div class="outline-color-entry">
+        <label class="outline-chip" id="PART-outline-color-current" title="Open system color picker">
+          <input type="color" aria-label="NAME system color picker"/>
+        </label>
+        <input type="text" id="PART-outline-color" maxlength="7" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="NAME outline hex color"/>
+      </div>
+      <button type="button" class="outline-picker-button" id="PART-outline-color-sample" aria-label="Sample color from screen" title="Sample color from screen" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6 5 5m-6-3-7.4 7.4a2 2 0 0 0-.6 1.4V20h3.2a2 2 0 0 0 1.4-.6L16 12m-3-6 2.5-2.5a2.1 2.1 0 0 1 3 0l2 2a2.1 2.1 0 0 1 0 3L18 11m-6-3-1.5-1.5M16 12l1.5 1.5"/></svg>
+      </button>
+      <button type="button" class="outline-default" id="PART-outline-color-default" title="Restore default color" aria-pressed="true"><span class="outline-chip" data-gradient aria-hidden="true"></span>Default</button>
+    </div>
+  </div>
+</div>

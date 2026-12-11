@@ -7,7 +7,7 @@ import constants, {
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
-describe('socket organization dependencies', async () => {
+describe('socket org deps', async () => {
   const { binCliPath } = constants
 
   cmdit(
@@ -17,10 +17,10 @@ describe('socket organization dependencies', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Search for any dependency that is being used in your organization
+        "Find dependencies in your org
 
           Usage
-            socket organization dependencies [options]
+            socket org deps [options]
 
           API Token Requirements
             - Quota: 1 unit
@@ -33,9 +33,9 @@ describe('socket organization dependencies', async () => {
             --purls             Search by PURL; pkg: is optional. Comma-separate values or repeat this flag
 
           Examples
-            socket organization dependencies
-            socket organization dependencies --limit 20 --offset 10
-            socket organization dependencies --purls 'npm/minimist@0.0.4,pkg:pypi/requests'"
+            socket org deps
+            socket org deps --limit 20 --offset 10
+            socket org deps --purls 'npm/minimist@0.0.4,pkg:pypi/requests'"
       `,
       )
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
@@ -43,12 +43,12 @@ describe('socket organization dependencies', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization dependencies\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org deps\`, cwd: <redacted>"
       `)
 
       expect(code, 'explicit help should exit with code 0').toBe(0)
       expect(stderr, 'banner includes base command').toContain(
-        '`socket organization dependencies`',
+        '`socket org deps`',
       )
     },
   )
@@ -70,7 +70,7 @@ describe('socket organization dependencies', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization dependencies\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org deps\`, cwd: <redacted>"
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)

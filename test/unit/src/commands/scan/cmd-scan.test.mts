@@ -28,11 +28,11 @@ describe('socket scan', async () => {
             create                      Create a new Socket scan and report
             del                         Delete a scan
             diff                        See what changed between two Scans
-            list                        List the scans for an organization
+            list                        List scans for an org
             metadata                    Get a scan's metadata
             reach                       Compute full application reachability
             reach-sarif                 Export reachability facts as SARIF
-            report                      Check whether a scan result passes the organizational policies (security, license)
+            report                      Check a scan against security and license rules
             setup                       Set scan defaults in socket.json
             view                        View the raw results of a scan
 

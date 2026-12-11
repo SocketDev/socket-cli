@@ -91,6 +91,7 @@ export async function createNativeTerminalFixture(
   rows = 30,
   env: NodeJS.ProcessEnv = process.env,
   cols = 100,
+  { normalize = true }: { normalize?: boolean } = {},
 ): Promise<NativeTerminalFixture> {
   const { appVersion, nodeVersion, stage } = readNativeTestEnvironment(env)
   const cwd = path.join(stage, 'f')
@@ -103,13 +104,19 @@ export async function createNativeTerminalFixture(
   await mkdir(cwd, { recursive: true })
   const backend = createXtermBackend()
   const actualCwd = await realpath(cwd)
-  const normalizer = normalizeBackendOutput(backend, [
+  const replacements = [
     ...nativeFixturePathReplacements(cwd, actualCwd),
     ...cliVersionRedactions(appVersion),
     { search: `v${nodeVersion}`, replacement: 'v<NODE_VERSION>' },
     { search: nodeVersion, replacement: '<NODE_VERSION>' },
     { search: 'socket-patch.exe', replacement: 'socket-patch' },
-  ])
+  ]
+  // ConPTY may wrap at the last column instead of sending a newline.
+  // Shortening a path before layout shifts the hit targets on following rows.
+  const normalizer = normalizeBackendOutput(
+    backend,
+    normalize ? replacements : [],
+  )
   const terminal = createTerminal({ cols, rows, backend })
   onTestFinished(async () => {
     await terminal.close()

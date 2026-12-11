@@ -37,14 +37,8 @@ describe('socket config get', async () => {
             --json              Output as JSON
             --markdown          Output as Markdown
 
-          This is a crude way of updating the local configuration for this CLI tool.
-
-          Note that updating a value here is nothing more than updating a key/value
-          store entry. No validation is happening. The server may reject your values
-          in some cases. Use at your own risk.
-
-          Note: use \`socket config unset\` to restore to defaults. Setting a key
-          to \`undefined\` will not allow default values to be set on it.
+          Values are saved as is. The server may reject them.
+          Use socket config unset to restore a default. Do not set undefined.
 
           Keys:
 

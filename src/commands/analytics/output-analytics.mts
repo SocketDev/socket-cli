@@ -9,6 +9,7 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTableStringNumber } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { canUseNativeUi } from '../../utils/terminal/session.mts'
 import { fileLink } from '../../utils/terminal-link.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
@@ -123,7 +124,7 @@ export async function outputAnalytics(
       logger.log(serialized)
     }
   } else if (isSeaBuild()) {
-    if (process.stdout.isTTY && process.stdin.isTTY) {
+    if (canUseNativeUi()) {
       await withNativeUi(ui =>
         ui.showAnalyticsDashboard(
           analyticsSeries(fdata).map(([, values, title, heading]) => ({

@@ -172,7 +172,7 @@ describe('native CLI harness utilities', () => {
     },
   )
 
-  it('supports wider captures for native help output', async () => {
+  it('preserves pointer coordinates when ConPTY wraps a full row after a path', async () => {
     const stage = await makeStage()
     const fixture = await createNativeTerminalFixture(
       20,
@@ -183,8 +183,15 @@ describe('native CLI harness utilities', () => {
         SOCKET_CLI_NATIVE_TEST_VERSION: '2.1.1-rc.10',
       },
       140,
+      { normalize: false },
     )
     expect(fixture.terminal.cols).toBe(140)
     expect(fixture.terminal.rows).toBe(20)
+    const line = fixture.cwd.padEnd(fixture.terminal.cols)
+    fixture.terminal.backend.feed(Buffer.from(line + '      Fix vulns'))
+    expect(fixture.terminal.findText('Fix vulns')).toMatchObject({
+      col: 6,
+      row: 1,
+    })
   })
 })

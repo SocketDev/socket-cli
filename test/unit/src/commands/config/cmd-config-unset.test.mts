@@ -28,8 +28,7 @@ describe('socket config unset', async () => {
             --json              Output as JSON
             --markdown          Output as Markdown
 
-          Removes a value from a config key, allowing the default value to be used
-          for it instead.
+          Remove a setting to restore its default.
 
           Keys:
 

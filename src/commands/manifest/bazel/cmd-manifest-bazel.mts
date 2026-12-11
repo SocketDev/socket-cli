@@ -26,8 +26,7 @@ import type {
 
 const config: CliCommandConfig = {
   commandName: 'bazel',
-  description:
-    '[beta] Bazel SBOM support — generate manifest files for a Bazel project (Maven, PyPI)',
+  description: '[beta] Build Maven and PyPI manifests for Bazel',
   hidden: false,
   flags: {
     ...commonFlags,
@@ -57,7 +56,7 @@ const config: CliCommandConfig = {
     },
     out: {
       type: 'string',
-      description: `Output directory for generated manifests; default: ${DEFAULT_BAZEL_MANIFEST_OUTPUT_DISPLAY_PATH}`,
+      description: `Output folder (default ${DEFAULT_BAZEL_MANIFEST_OUTPUT_DISPLAY_PATH}).`,
     },
     perRepoTimeout: {
       type: 'number',
@@ -67,7 +66,7 @@ const config: CliCommandConfig = {
     trustSocketJson: {
       type: 'boolean',
       default: false,
-      description: `Run Bazel settings declared in ${SOCKET_JSON}. Off by default because the scanned repository controls that file.`,
+      description: `Run Bazel settings from ${SOCKET_JSON}. Off by default. Only use with trusted repos.`,
     },
     verbose: {
       type: 'boolean',

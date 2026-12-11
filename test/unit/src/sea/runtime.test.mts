@@ -148,6 +148,25 @@ describe('standalone SEA runtime adapters', () => {
     expect(() => assertEmbeddedToolAvailable('synp')).toThrow('missing package')
   })
 
+  it('reuses verified Firewall bytes and replaces a corrupt cache', async () => {
+    vi.spyOn(os, 'homedir').mockReturnValue(root)
+    const paths = seaNativeToolPaths('sfw', process.platform)
+    const bytes = 'firewall'
+    await writeFixture(paths.binary, bytes)
+    await writeFixture(
+      paths.digest,
+      createHash('sha256').update(bytes).digest('hex'),
+    )
+    const file = await getBundledTool('sfw')
+    await cleanupBundledTool(file)
+    await fs.unlink(path.join(root, paths.binary))
+    expect(await getBundledTool('sfw')).toBe(file)
+    await writeFixture(paths.binary, bytes)
+    await fs.writeFile(file, 'bad')
+    expect(await getBundledTool('sfw')).toBe(file)
+    expect(await fs.readFile(file, 'utf8')).toBe(bytes)
+  })
+
   it('materializes only a digest-verified native tool and removes it on cleanup', async () => {
     const binary = Buffer.from('verified native payload')
     await stageNodePayload(binary)

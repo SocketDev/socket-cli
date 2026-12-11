@@ -27,7 +27,7 @@ The CLI already runs on Node. SEA keeps that runtime and uses Node's VFS to embe
 pnpm build:sea
 ```
 
-The builder uses Node <!-- socket-sea-node-version:start -->`v27.0.0-alpha.0.2.0`<!-- socket-sea-node-version:end -->. It verifies the Node archive against the release `SHASUMS256.txt`. Node 27 is a prerelease, so these builds are experimental.
+The builder uses Node <!-- socket-sea-node-version:start -->`v27.0.0-alpha.0.3.0`<!-- socket-sea-node-version:end -->. It verifies the Node archive against the release `SHASUMS256.txt`. Node 27 is a prerelease, so these builds are experimental.
 
 Release and native-build jobs use this same Node version. They install the pnpm and npm versions pinned in `.config/release-tools.json`. pnpm packs the tarballs, installs them in a clean consumer for smoke testing, and stages them for release. The native smoke test installs the launcher and its matching platform tarball offline.
 
@@ -40,6 +40,11 @@ The builder stages independent payloads in parallel. It waits for all staging jo
 The builder caches downloads in `~/.cache/socket-sea/downloads` and checks each cache hit against its pinned digest. It fetches Node's `SHASUMS256.txt` on every build.
 
 ## Embedded tools
+
+See [what ships in each build](../../dev/README.md#what-ships).
+The SEA includes both Socket Firewall editions. The builder checks each
+file against its pinned SHA-256, checks the OS and CPU, then runs each
+copy with `--version` in the smoke test.
 
 The build embeds `socket-patch` and `uv` when a verified payload exists for the target. The scan command uses `SOCKET_CLI_UV_PATH` when set. Otherwise, it extracts embedded `uv` to a temporary directory when needed.
 
@@ -59,13 +64,16 @@ Use the executable's `--version` output and the adjacent manifest's recorded Soc
 
 ## Native terminal tests
 
+See [native command help](../../dev/README.md) for the preview, animation,
+resize behavior and terminal checks.
+
 Use the Node version in `src/sea/.node-version` and build the prototype on the host OS before running its native tests:
 
 Run `pnpm snapshots` to verify the terminal screenshots and print the HTML report path. Use `pnpm snapshots:termless:refresh` to refresh the images, `pnpm snapshots:vite:refresh` for Vitest unit snapshots, or `pnpm snapshots:refresh` for both.
 
 ```sh
 pnpm build:sea
-SOCKET_CLI_NATIVE_TEST_ARTIFACTS=build/native-test-artifacts/run-1 pnpm test:sea test/native/commands/cli.native.test.mts test/native/commands/cli-behavior.native.test.mts
+SOCKET_CLI_NATIVE_TEST_ARTIFACTS=build/native-test-artifacts/run-1 pnpm test:sea test/integration/src/commands/cli.native.test.mts test/integration/src/commands/cli-behavior.native.test.mts
 node scripts/test/terminal-report.mts --artifacts build/native-test-artifacts/run-1 --output build/native-test-artifacts/run-1/index.html
 ```
 

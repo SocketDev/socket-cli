@@ -18,8 +18,7 @@ import type { CliCommandContext } from '../../utils/meow-with-subcommands.mts'
 
 export const CMD_NAME = 'patch'
 
-const description =
-  'Apply, manage, and rollback Socket security patches for vulnerable dependencies'
+const description = 'Apply, manage or undo security patches'
 
 const hidden = false
 

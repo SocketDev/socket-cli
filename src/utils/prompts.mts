@@ -5,6 +5,7 @@ import selectPrompt, { Separator as InquirerSeparator } from '@inquirer/select'
 
 import spinner from './spinner.mts'
 import { isSeaBuild } from '../build-target.mts'
+import { nonInteractive } from './terminal/session.mts'
 import { withNativeUi } from '../sea/native-ui.mts'
 import { isSea } from '../sea/runtime.mts'
 
@@ -89,6 +90,10 @@ function wrapPrompt<Result>(
     config: PromptOptions,
     context?: PromptContext,
   ): Promise<Result | undefined> => {
+    // Treat unattended prompts as canceled. Never infer consent from a default.
+    if (nonInteractive) {
+      return undefined
+    }
     const { spinner: activeSpinner = spinner, ...contextWithoutSpinner } =
       context ?? {}
     const promptContext = {

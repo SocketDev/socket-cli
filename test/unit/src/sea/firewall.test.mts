@@ -79,7 +79,7 @@ function mockChild(
 }
 
 function run(name: string, args: string[]) {
-  return commands[name]!.run(['--no-banner', ...args], import.meta, context)
+  return commands[name]!.run(['--no-header', ...args], import.meta, context)
 }
 
 describe.each([
@@ -132,7 +132,19 @@ describe.each([
 })
 
 it('keeps Socket flags separate from package manager flags', () => {
-  const socket = ['--no-spinner', '--no-banner']
+  const socket = ['--no-spinner', '--no-header']
+  for (const args of [
+    ['-n'],
+    ['--no-interactive'],
+    ['--header=full'],
+    ['--header', 'compact'],
+  ]) {
+    const forwarded = ['install', '-n', '--header=none']
+    expect(splitFirewallArgs([...args, ...forwarded])).toEqual({
+      socket: args,
+      forwarded,
+    })
+  }
   expect(splitFirewallArgs([...socket, '--', '--help'])).toEqual({
     socket,
     forwarded: ['--help'],

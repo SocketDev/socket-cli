@@ -17,7 +17,7 @@ describe('socket config auto', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Automatically discover and set the correct value config item
+        "Find and save a setting
 
           Usage
             $ socket config auto [options] KEY
@@ -26,7 +26,7 @@ describe('socket config auto', async () => {
             --json              Output as JSON
             --markdown          Output as Markdown
 
-          Attempt to automatically discover the correct value for a given config KEY.
+          Find the value for KEY.
 
           Examples
             $ socket config auto defaultOrg

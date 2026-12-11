@@ -22,7 +22,7 @@ vi.mock(
   '../../../../../../src/commands/scan/notifications/slack-webhook.mts',
   () => ({
     getSlackNotificationConfig: () => ({}),
-    isSlackWebhookConfigured: () => true,
+    getAllowedSlackActions: () => new Set(['warn']),
     sendSlackWebhookNotifications,
   }),
 )
@@ -72,9 +72,11 @@ afterEach(() => {
 describe('scan notification dispatch', () => {
   it('sends the same report to Jira and both Slack transports despite a provider failure', async () => {
     vi.stubEnv('SOCKET_SLACK_BOT_TOKEN', 'xoxb-test-token')
-    sendJiraTaskNotification.mockRejectedValueOnce(
-      new Error('Jira unavailable'),
-    )
+    vi.stubEnv('SOCKET_SLACK_CONFIG_JSON', '{}')
+    sendJiraTaskNotification.mockImplementationOnce(async () => {
+      vi.stubEnv('SOCKET_SLACK_BOT_TOKEN', undefined)
+      throw new Error('Jira unavailable')
+    })
     sendSlackWebhookNotifications.mockRejectedValueOnce(
       new Error('Slack webhook unavailable'),
     )
@@ -82,7 +84,19 @@ describe('scan notification dispatch', () => {
     await expect(dispatchScanNotifications(report)).resolves.toBeUndefined()
 
     expect(sendJiraTaskNotification).toHaveBeenCalledWith(report)
-    expect(sendSlackWebhookNotifications).toHaveBeenCalledWith(report, {})
-    expect(sendSlackBotNotifications).toHaveBeenCalledWith(report, {})
+    expect(sendSlackWebhookNotifications).toHaveBeenCalledWith(
+      report,
+      {},
+      new Set(['warn']),
+    )
+    expect(sendSlackBotNotifications).toHaveBeenCalledWith(
+      report,
+      {},
+      {
+        token: 'xoxb-test-token',
+        configured: true,
+        allowedActions: new Set(['warn']),
+      },
+    )
   })
 })

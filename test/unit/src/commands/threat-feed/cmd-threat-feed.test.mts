@@ -118,8 +118,7 @@ describe('socket threat-feed', async () => {
             --direction         Order asc or desc by the createdAt attribute
             --eco               Only show threats for a particular ecosystem
             --filter            Filter what type of threats to return
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
@@ -156,14 +155,9 @@ describe('socket threat-feed', async () => {
                 doubt, look at the threat-feed and see the names in the name/version
                 column. That's what you want to search for.
 
-          You can put filters as args instead, we'll try to match the strings with the
-          correct filter type but since this would not allow you to search for a package
-          called "mal", you can also specify the filters through flags.
-
-          First arg that matches a typo, eco, or version enum is used as such. First arg
-          that matches none of them becomes the package name filter. Rest is ignored.
-
-          Note: The version filter is a prefix search, pkg name is a substring search.
+          The first match sets each type, ecosystem or version filter.
+          The first unmatched word filters package names. Extra words are ignored.
+          Use flags for names like mal. Match any part of a name or the start of a version.
 
           Examples
             $ socket threat-feed

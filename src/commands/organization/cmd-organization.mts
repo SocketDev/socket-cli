@@ -17,10 +17,10 @@ export const cmdOrganization: CliSubcommand = {
     await meowWithSubcommands(
       {
         argv,
-        name: `${parentName} organization`,
+        name: `${parentName} org`,
         importMeta,
         subcommands: {
-          dependencies: cmdOrganizationDependencies,
+          deps: cmdOrganizationDependencies,
           list: cmdOrganizationList,
           quota: cmdOrganizationQuota,
           policy: cmdOrganizationPolicy,
@@ -28,10 +28,10 @@ export const cmdOrganization: CliSubcommand = {
       },
       {
         aliases: {
-          deps: {
+          dependencies: {
             description: cmdOrganizationDependencies.description,
             hidden: true,
-            argv: ['dependencies'],
+            argv: ['deps'],
           },
           license: {
             description: cmdOrganizationPolicyLicense.description,

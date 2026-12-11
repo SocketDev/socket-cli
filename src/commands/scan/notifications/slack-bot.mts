@@ -72,8 +72,13 @@ export async function sendSlackBotNotifications(
     | Record<string, unknown>
     | null
     | undefined = getSlackNotificationConfig(),
+  settings = {
+    token: process.env['SOCKET_SLACK_BOT_TOKEN'],
+    configured: Boolean(process.env['SOCKET_SLACK_CONFIG_JSON']),
+    allowedActions: getAllowedSlackActions(),
+  },
 ): Promise<void> {
-  const token = process.env['SOCKET_SLACK_BOT_TOKEN']
+  const { allowedActions, configured, token } = settings
   if (!token) {
     return
   }
@@ -84,7 +89,7 @@ export async function sendSlackBotNotifications(
     return
   }
   if (!config) {
-    if (!process.env['SOCKET_SLACK_CONFIG_JSON']) {
+    if (!configured) {
       logger.warn('Slack bot delivery requires SOCKET_SLACK_CONFIG_JSON.')
     }
     return
@@ -96,7 +101,6 @@ export async function sendSlackBotNotifications(
     )
     return
   }
-  const allowedActions = getAllowedSlackActions()
   for (const destination of destinations) {
     const findings = [
       ...filterSlackFindings(report, destination.filter ?? {}, allowedActions),

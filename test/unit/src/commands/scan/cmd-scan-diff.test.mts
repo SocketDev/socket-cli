@@ -50,22 +50,16 @@ describe('socket scan diff', async () => {
           API Token Requirements
             - Permissions: diff-scans:create, diff-scans:list, and full-scans:list
 
-          This command displays the package changes between two scans. The full output
-          can be pretty large depending on the size of your repo and time range. It is
-          best stored to disk (with --json) to be further analyzed by other tools.
-
-          Note: While it will work in any order, the first Scan ID is assumed to be the
-                older ID, even if it is a newer Scan. This is only relevant for the
-                added/removed list (similar to diffing two files with git).
+          Compare packages in two scans. Put the older scan first so added
+          and removed packages read correctly. Use --json to save large results.
 
           Options
-            --depth             Max depth of JSON to display before truncating, use zero for no limit (without --json/--file)
+            --depth             Limit JSON depth. Use 0 for no limit. Ignored with --json or --file.
             --file              Path to a local file where the output should be saved. Use \`-\` to force stdout.
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --json-file         Save the Python-compatible diff JSON to this file
-            --json-format       Select a versioned JSON payload; python-v1 implies --json and cannot be combined with --markdown.
+            --json-format       Use python-v1 to enable --json. Cannot use with --markdown.
             --legal             Save the Socket legal bundle, including the package license inventory
             --legal-format      Choose the legal export format: socket or fossa
             --license-file      Save the Socket license inventory to this file

@@ -132,12 +132,15 @@ export function assertSamePngPixels(
   if (before.width !== after.width || before.height !== after.height) {
     throw new PngQualityError('PNG dimensions changed.')
   }
-  if (!Buffer.from(before.data).equals(after.data)) {
+  if (Buffer.compare(before.data, after.data) !== 0) {
     throw new PngQualityError('PNG pixel data changed.')
   }
 }
 
-export async function optimizeLosslessPng(png: Uint8Array): Promise<Buffer> {
+export async function optimizeLosslessPng(
+  png: Uint8Array,
+  level: 4 | 6 | 'zopfli' = 4,
+): Promise<Buffer> {
   const original = Buffer.from(png)
   // Our RGBA8 verifier checks a single frame. Preserve files whose animation,
   // color depth, or other metadata it cannot validate.
@@ -148,9 +151,11 @@ export async function optimizeLosslessPng(png: Uint8Array): Promise<Buffer> {
     executable = undefined
     throw error
   })
+  const options =
+    level === 'zopfli' ? ['-o', '6', '-z', '--zi', '15'] : ['-o', String(level)]
   const candidate = execFileSync(
     await executable,
-    ['-o', '4', '--quiet', '--stdout', '-'],
+    [...options, '--quiet', '--stdout', '-'],
     {
       input: original,
       maxBuffer: original.length + 1024 * 1024,

@@ -19,13 +19,12 @@ describe('socket json', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Display the \`socket.json\` that would be applied for target folder
+        "Display the \`socket.json\` for this folder
 
           Usage
             $ socket json [options] [CWD=.]
 
-          Display the \`socket.json\` file that would apply when running relevant commands
-          in the target directory.
+          Show which socket.json applies to this folder.
 
           Examples
             $ socket json"

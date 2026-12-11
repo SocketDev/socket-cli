@@ -18,10 +18,9 @@ import type {
   CliCommandContext,
 } from '../../utils/meow-with-subcommands.mts'
 
-export const CMD_NAME = 'dependencies'
+export const CMD_NAME = 'deps'
 
-const description =
-  'Search for any dependency that is being used in your organization'
+const description = 'Find dependencies in your org'
 
 const hidden = false
 

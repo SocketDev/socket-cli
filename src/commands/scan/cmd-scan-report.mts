@@ -1,6 +1,10 @@
 import { handleScanReport } from './handle-scan-report.mts'
 import constants from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -21,8 +25,7 @@ import type {
 
 export const CMD_NAME = 'report'
 
-const description =
-  'Check whether a scan result passes the organizational policies (security, license)'
+const description = 'Check a scan against security and license rules'
 
 const hidden = false
 
@@ -47,7 +50,7 @@ async function run(
       fold: {
         type: 'string',
         default: constants.FOLD_SETTING_NONE,
-        description: `Fold reported alerts to some degree (default '${constants.FOLD_SETTING_NONE}')`,
+        description: `Group alerts (default '${constants.FOLD_SETTING_NONE}')`,
       },
       enableGitlabSecurity: {
         type: 'boolean',
@@ -62,8 +65,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',
@@ -73,7 +75,7 @@ async function run(
       reportLevel: {
         type: 'string',
         default: constants.REPORT_LEVEL_WARN,
-        description: `Which policy level alerts should be reported (default '${constants.REPORT_LEVEL_WARN}')`,
+        description: `Report alerts at this policy level (default ${constants.REPORT_LEVEL_WARN}).`,
       },
       short: {
         type: 'boolean',
@@ -96,25 +98,12 @@ async function run(
     Options
       ${getFlagListOutput(config.flags)}
 
-    When no output path is given the contents is sent to stdout.
-
-    By default the result is a nested object that looks like this:
-      \`{
-        [ecosystem]: {
-          [pkgName]: {
-            [version]: {
-              [file]: {
-                [line:col]: alert
-      }}}}\`
-    So one alert for each occurrence in every file, version, etc, a huge response.
-
-    You can --fold these up to given level: 'pkg', 'version', 'file', and 'none'.
-    For example: \`socket scan report --fold=version\` will dedupe alerts to only
-    show one alert of a particular kind, no matter how often it was found in a
-    file or in how many files it was found. At most one per version that has it.
-
-    By default only the warn and error policy level alerts are reported. You can
-    override this and request more ('defer' < 'ignore' < 'monitor' < 'warn' < 'error')
+    Print alerts to stdout or save them to OUTPUT_PATH.
+    Each match lists the ecosystem, package, version, file and location.
+    Use --fold=version to show each alert once per version.
+    Choose pkg, version, file or none.
+    Levels from low to high are defer, ignore, monitor, warn and error.
+    By default, show warn and error.
 
     Short responses look like this:
       --json:     \`{healthy:bool}\`

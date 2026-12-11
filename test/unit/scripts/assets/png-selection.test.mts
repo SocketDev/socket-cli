@@ -66,3 +66,15 @@ it('reports a tool error even when the other encoder has a usable result', async
   slimdeer.mockRejectedValue(failure)
   await expect(select()).rejects.toBe(failure)
 })
+
+it('keeps each pixel in the help reference strips', async () => {
+  lossless.mockResolvedValue(source)
+  slimdeer.mockResolvedValue(Buffer.alloc(1))
+  const result = await optimizeAsset(
+    'test/fixtures/help/light.png',
+    source,
+    false,
+  )
+  expect(result).toBe(source)
+  expect(slimdeer).not.toHaveBeenCalled()
+})

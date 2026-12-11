@@ -20,7 +20,7 @@ vi.mock('../../../../src/constants.mts', async importOriginal => {
   return {
     ...actual,
     default: {
-      ...actual.default,
+      __proto__: actual.default,
       ENV: { ...actual.default.ENV },
     },
   }
@@ -41,6 +41,7 @@ vi.mock('../../../../src/utils/sdk.mts', () => ({
 
 import constants from '../../../../src/constants.mts'
 import {
+  getHeaderStyle,
   getLastSeenCommand,
   meowOrExit,
   meowWithSubcommands,
@@ -79,6 +80,54 @@ beforeEach(() => {
   constants.ENV.VITEST = true
   setParsedFlags()
 })
+
+function publicCommands(native: boolean) {
+  const publicNames = [
+    ...(native
+      ? [
+          'pnpm',
+          'yarn',
+          'pip',
+          'uv',
+          'cargo',
+          'go',
+          'gem',
+          'bundle',
+          'bundler',
+          'nuget',
+        ]
+      : []),
+    'analytics',
+    'audit-log',
+    'ci',
+    'cdxgen',
+    'config',
+    'deps',
+    'fix',
+    'install',
+    'license',
+    'login',
+    'logout',
+    'manifest',
+    'npm',
+    'npx',
+    'optimize',
+    'org',
+    'package',
+    'patch',
+    'raw-npm',
+    'raw-npx',
+    'repository',
+    'scan',
+    'sfw',
+    'threat-feed',
+    'uninstall',
+    'wrapper',
+  ]
+  return Object.fromEntries(
+    publicNames.map(name => [name, { description: name, run: vi.fn() }]),
+  )
+}
 
 describe('subcommand dispatch', () => {
   it('forwards aliases to their target command with trailing arguments', async () => {
@@ -166,36 +215,7 @@ describe('subcommand dispatch', () => {
       },
       showHelp,
     })
-    const publicNames = [
-      'analytics',
-      'audit-log',
-      'ci',
-      'cdxgen',
-      'config',
-      'dependencies',
-      'fix',
-      'install',
-      'license',
-      'login',
-      'logout',
-      'manifest',
-      'npm',
-      'npx',
-      'optimize',
-      'organization',
-      'package',
-      'patch',
-      'raw-npm',
-      'raw-npx',
-      'repository',
-      'scan',
-      'threat-feed',
-      'uninstall',
-      'wrapper',
-    ]
-    const subcommands = Object.fromEntries(
-      publicNames.map(name => [name, { description: name, run: vi.fn() }]),
-    )
+    const subcommands = publicCommands(false)
 
     await meowWithSubcommands({
       name: 'socket',
@@ -305,18 +325,18 @@ describe('subcommand dispatch', () => {
   })
 
   it.each([false, true])(
-    'documents environment variables for the selected build (native=%s)',
+    'documents full help for the selected build (native=%s)',
     async native => {
       vi.stubEnv('SOCKET_SEA_BUILD', String(native))
       onTestFinished(() => vi.unstubAllEnvs())
       const showHelp = vi.fn()
-      setParsedFlags({ help: true })
+      setParsedFlags({ help: false })
       mockMeow.mockReturnValue({
         flags: {
           compactHeader: false,
           config: undefined,
           dryRun: false,
-          help: true,
+          help: false,
           json: false,
           markdown: false,
           org: undefined,
@@ -326,49 +346,25 @@ describe('subcommand dispatch', () => {
         },
         showHelp,
       })
-      const publicNames = [
-        'analytics',
-        'audit-log',
-        'ci',
-        'cdxgen',
-        'config',
-        'dependencies',
-        'fix',
-        'install',
-        'license',
-        'login',
-        'logout',
-        'manifest',
-        'npm',
-        'npx',
-        'optimize',
-        'organization',
-        'package',
-        'patch',
-        'raw-npm',
-        'raw-npx',
-        'repository',
-        'scan',
-        'threat-feed',
-        'uninstall',
-        'wrapper',
-      ]
-      const subcommands = Object.fromEntries(
-        publicNames.map(name => [name, { description: name, run: vi.fn() }]),
-      )
+      const subcommands = publicCommands(native)
 
       await meowWithSubcommands({
         name: 'socket',
-        argv: ['--help-full'],
+        argv: [native ? '--help-text' : '--help-full'],
         importMeta,
         subcommands,
       })
 
       const help = mockMeow.mock.calls.at(-1)?.[0].help as string
-      expect(help).toContain('Environment variables for development')
-      expect(help).toContain('SOCKET_CLI_GITHUB_TOKEN')
+      expect(help).toContain(native ? '--help-text' : '--help-full')
+      expect(help).not.toContain(native ? '--help-full' : '--help-text')
+      expect(help).toContain('Flags')
+      expect(help).toContain('Debug settings')
+      expect(help.includes('socket pip')).toBe(native)
+      expect(help.includes('Use sfw npm.')).toBe(!native)
       expect(help.includes('SOCKET_CLI_ACCEPT_RISKS')).toBe(!native)
       expect(help.includes('SOCKET_CLI_VIEW_ALL_RISKS')).toBe(!native)
+      expect(help).toContain('SOCKET_CLI_GITHUB_TOKEN')
       expect(showHelp).toHaveBeenCalledWith(0)
     },
   )
@@ -406,43 +402,31 @@ describe('subcommand dispatch', () => {
     expect(showHelp).not.toHaveBeenCalled()
   })
 
-  it('prints a compact diagnostic header with an environment token and configured organization', async () => {
-    constants.ENV.VITEST = false
-    constants.ENV.SOCKET_CLI_API_TOKEN = 'environment-token'
-    mockGetConfigValueOrUndef.mockImplementation(key =>
-      key === 'defaultOrg' ? 'configured-org' : undefined,
-    )
-    setParsedFlags({ compactHeader: true })
-    mockMeow.mockReturnValue({
-      flags: {
-        compactHeader: true,
-        config: undefined,
-        dryRun: false,
-        help: false,
-        json: false,
-        markdown: false,
-        org: undefined,
-        silence: false,
-        spinner: true,
-        version: false,
-      },
-      showHelp: vi.fn(),
-    })
-
-    await meowWithSubcommands({
-      name: 'tool',
-      argv: [],
-      importMeta,
-      subcommands: {},
-    })
-
-    expect(mockLogger.error).toHaveBeenCalledWith(
-      expect.stringContaining('token: sk-test*** (env)'),
-    )
-    expect(mockLogger.error).toHaveBeenCalledWith(
-      expect.stringContaining('org: configured-org'),
-    )
-  })
+  it.each([false, true])(
+    'masks the token in the compact header (native=%s)',
+    async native => {
+      vi.stubEnv('SOCKET_SEA_BUILD', String(native))
+      onTestFinished(() => vi.unstubAllEnvs())
+      constants.ENV.VITEST = false
+      constants.ENV.SOCKET_CLI_API_TOKEN = 'environment-token'
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'defaultOrg' ? 'configured-org' : undefined,
+      )
+      setParsedFlags(native ? { header: 'compact' } : { compactHeader: true })
+      await meowWithSubcommands({
+        name: 'socket scan',
+        argv: [],
+        importMeta,
+        subcommands: {},
+      })
+      const version = 'v' + constants.ENV.INLINED_SOCKET_CLI_VERSION
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        native
+          ? `socket scan · ${version} · org: configured-org · token sk-test*** (env)`
+          : `CLI: ${version} | cmd: socket scan | org: configured-org | token: sk-test*** (env)`,
+      )
+    },
+  )
 
   it('shows the disabled-token state and marks config-sourced credentials', async () => {
     constants.ENV.VITEST = false
@@ -530,8 +514,8 @@ describe('subcommand dispatch', () => {
     })
 
     expect(mockLogger.fail).toHaveBeenCalledWith(
-      'Found commands in the list that were not marked as public or not defined at all:',
-      expect.stringContaining("'analytics'"),
+      'Help lists a missing or hidden command:',
+      'analytics',
     )
   })
 
@@ -570,6 +554,61 @@ describe('subcommand dispatch', () => {
     expect(showHelp).toHaveBeenCalledWith(0)
     expect(getLastSeenCommand()).toBe('socket items list')
   })
+
+  it.each([
+    { fromFlag: false, envToken: false, fileLabels: 2 },
+    { fromFlag: false, envToken: true, fileLabels: 1 },
+    { fromFlag: true, envToken: false, fileLabels: 0 },
+  ])(
+    'labels the source without exposing the token (flag: $fromFlag, env token: $envToken)',
+    async ({ envToken, fileLabels, fromFlag }) => {
+      constants.ENV.VITEST = false
+      constants.ENV.SOCKET_CLI_API_TOKEN = envToken ? 'private-value' : ''
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'defaultOrg'
+          ? 'fixture-org'
+          : key === 'apiToken'
+            ? 'private-value'
+            : undefined,
+      )
+      mockIsConfigFromFlag.mockReturnValue(fromFlag)
+      if (fromFlag) {
+        setParsedFlags({ config: '{"defaultOrg":"fixture-org"}' })
+      }
+      const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+        Object.create(process.stderr, {
+          isTTY: { value: true },
+          hasColors: { value: () => true },
+        }),
+      )
+      vi.stubEnv('TERM', 'xterm-256color')
+      vi.stubEnv('TERM_PROGRAM', 'xterm')
+      vi.stubEnv('NO_COLOR', undefined)
+      try {
+        await meowWithSubcommands({
+          name: 'tool',
+          argv: [],
+          importMeta,
+          subcommands: {},
+        })
+        const header = String(mockLogger.error.mock.calls[0]?.[0])
+        expect(
+          header.split('\x1b[38;2;153;152;159m(config.json)\x1b[39m'),
+        ).toHaveLength(fileLabels + 1)
+        expect(header.includes('(env)')).toBe(envToken)
+        expect(
+          header.split('override: \x1b[38;2;255;163;92m--config\x1b[39m'),
+        ).toHaveLength(fromFlag ? 2 : 1)
+        expect(header).not.toContain('private-value')
+        expect(header).not.toContain('settings read-only')
+      } finally {
+        mockIsConfigFromFlag.mockReturnValue(false)
+        stderr.mockRestore()
+        mockGetConfigValueOrUndef.mockReset()
+        vi.unstubAllEnvs()
+      }
+    },
+  )
 
   it.each([
     ['true', true, false, true],
@@ -616,7 +655,12 @@ describe('subcommand dispatch', () => {
         })
         const header = String(mockLogger.error.mock.calls[0]?.[0])
         expect(header).toContain('\x1b[38;2;115;215;250mfixture-org\x1b[39m')
-        expect(header).toContain('\x1b[38;2;229;192;123m(not set)\x1b[39m')
+        const missing = help ? 'no token' : 'none'
+        expect(header).toContain(`\x1b[38;2;153;152;159m${missing}\x1b[39m`)
+        if (help) {
+          expect(header).toContain('\x1b[38;2;153;152;159m·\x1b[39m')
+          expect(header.split('\n')).toHaveLength(3)
+        }
         expect(header).toMatch(/[\u2801-\u28ff]/u)
         expect(Boolean(constants.spinner.workingHeader?.visible())).toBe(
           tracksHeader,
@@ -755,5 +799,27 @@ describe('meow command parsing', () => {
     })
 
     expect(getLastSeenCommand()).toBe('socket items list')
+  })
+})
+
+describe('native header style', () => {
+  beforeEach(() => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    onTestFinished(() => vi.unstubAllEnvs())
+  })
+
+  it('respects explicit styles and keeps data output clean', () => {
+    expect(getHeaderStyle({})).toBe('full')
+    expect(getHeaderStyle({ header: 'compact' })).toBe('compact')
+    constants.ENV.CI = true
+    expect(getHeaderStyle({})).toBe('compact')
+    expect(getHeaderStyle({ header: 'full' })).toBe('full')
+    for (const key of ['json', 'markdown', 'silence']) {
+      expect(getHeaderStyle({ header: 'full', [key]: true })).toBe('none')
+    }
+  })
+
+  it('explains how to fix an invalid style', () => {
+    expect(() => getHeaderStyle({ header: 'large' })).toThrow('--header=full')
   })
 })

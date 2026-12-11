@@ -17,9 +17,19 @@
 <tspan x="230.4 240" fill="#e9e4e6"> ⣀</tspan>
 <tspan x="249.6" fill="#f7f3ef">⣶</tspan>
 <tspan x="259.2" fill="#e9e4e6">⣀</tspan>
-<tspan x="268.8 278.4 288 297.6 307.2 316.8"> CLI: </tspan>
-<tspan x="326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2" font-weight="bold">&lt;version&gt;</tspan>
-<tspan x="412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6">                                       </tspan>
+<tspan x="268.8"> </tspan>
+<tspan x="278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2" font-weight="bold">&lt;version&gt;</tspan>
+<tspan x="364.8"> </tspan>
+<tspan x="374.4" fill="#99989f">·</tspan>
+<tspan x="384"> </tspan>
+<tspan x="393.6 403.2 412.8 422.4 432 441.6 451.2 460.8" fill="#99989f">no token</tspan>
+<tspan x="470.4"> </tspan>
+<tspan x="480" fill="#99989f">·</tspan>
+<tspan x="489.6 499.2 508.8 518.4 528 537.6"> org: </tspan>
+<tspan x="547.2 556.8 566.4 576" fill="#73d7fa">acme</tspan>
+<tspan x="585.6"> </tspan>
+<tspan x="595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4" fill="#99989f">(config.json)</tspan>
+<tspan x="720 729.6 739.2 748.8 758.4 768 777.6">       </tspan>
 </text><text x="0" y="34" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">
 <tspan x="0" fill="#f0a">⣿</tspan>
 <tspan x="9.6 19.2" fill="#fff">⢼⠗</tspan>
@@ -36,11 +46,13 @@
 <tspan x="240" fill="#e9e4e6">⠉</tspan>
 <tspan x="249.6" fill="#f7f3ef">⣿</tspan>
 <tspan x="259.2" fill="#e9e4e6">⠉</tspan>
-<tspan x="268.8 278.4 288 297.6 307.2 316.8 326.4 336"> token: </tspan>
-<tspan x="345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4" fill="#e5c07b">(not set)</tspan>
-<tspan x="432 441.6 451.2 460.8 470.4 480 489.6">, org: </tspan>
-<tspan x="499.2 508.8 518.4 528" fill="#73d7fa">acme</tspan>
-<tspan x="537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6"> (config)                 </tspan>
+<tspan x="268.8"> </tspan>
+<tspan x="278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6" font-weight="bold">socket scan create</tspan>
+<tspan x="451.2"> </tspan>
+<tspan x="460.8" fill="#99989f">·</tspan>
+<tspan x="470.4"> </tspan>
+<tspan x="480 489.6 499.2 508.8" fill="#99989f">cwd:</tspan>
+<tspan x="518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6"> ~/src/app                  </tspan>
 </text><text x="0" y="54" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">
 <tspan x="0" fill="#f0a">⠈</tspan>
 <tspan x="9.6" fill="#fff">⠘</tspan>
@@ -62,9 +74,7 @@
 <tspan x="211.2 220.8" fill="#e9e4e6">⠶⠶</tspan>
 <tspan x="230.4" fill="#bfb5c9">⠂</tspan>
 <tspan x="240 249.6 259.2" fill="#e9e4e6"> ⠻⠶</tspan>
-<tspan x="268.8 278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2"> Command: </tspan>
-<tspan x="364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528" font-weight="bold">socket scan create</tspan>
-<tspan x="537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6">, cwd: ~/src/app          </tspan>
+<tspan x="268.8 278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6">                                                      </tspan>
 </text><text x="0" y="74" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">
 <tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6">                                                                                  </tspan>
 </text><text x="0" y="94" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">

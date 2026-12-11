@@ -83,7 +83,7 @@ export function describeTuiSnapshots(
         )
         const requestStart = api.requests.length
         const env: NodeJS.ProcessEnv = {
-          CI: '1',
+          CI: variant === 'sea' ? '' : '1',
           ...(variant === 'sea' ? openTuiTerminalEnv : {}),
           // Connect directly to the loopback fixture even under a CI proxy.
           HTTP_PROXY: '',
@@ -113,7 +113,14 @@ export function describeTuiSnapshots(
           )
           env['TERMINFO'] = terminfo
         }
-        await terminal.spawn([...command, ...args], { cwd, env })
+        await terminal.spawn(
+          [
+            ...command,
+            ...args,
+            ...(variant === 'sea' ? ['--header=compact'] : []),
+          ],
+          { cwd, env },
+        )
         for (const text of flow === 'analytics' && variant === 'sea'
           ? ['Top alert types', 'Critical alerts']
           : visible) {

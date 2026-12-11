@@ -29,13 +29,12 @@ const config: CliCommandConfig = {
     Usage
       $ ${command} [options] KEY
 
-    Retrieve the value for given KEY at this time. If you have overridden the
-    config then the value will come from that override.
+    Show the current value of KEY, including any override.
 
     Options
       ${getFlagListOutput(config.flags)}
 
-    KEY is an enum. Valid keys:
+    Keys:
 
 ${getSupportedConfigEntries()
   .map(({ 0: key, 1: description }) => `     - ${key} -- ${description}`)

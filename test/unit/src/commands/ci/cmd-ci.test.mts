@@ -31,37 +31,31 @@ describe('socket ci', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Alias for \`socket scan create --report\` (creates report and exits with error if unhealthy)
+        "Run \`socket scan create --report\`. Fail on an unhealthy scan.
 
           Usage
             $ socket ci [options]
 
           Options
-            --auto-manifest     Auto generate manifest files where detected? See autoManifest flag in \`socket scan create\`
-            --disable-blocking  Return success for findings and infrastructure failures, but keep usage errors non-zero.
+            --auto-manifest     Run \`socket manifest auto\` before the scan.
+            --disable-blocking  Exit 0 for findings and system errors. Usage errors still fail.
             --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
-            --excluded-ecosystems  Skip manifest families, including explicit files. Pass a JSON array, comma-separated names or repeat the flag. Cannot be used with --uv-members or --bazel.
+            --excluded-ecosystems  Skip manifest types, even named files. Use a JSON array, commas or repeated flags. Conflicts with --uv-members and --bazel.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
-            --include-dirs      Scan normally skipped directory names at any depth under each target. Pass comma-separated names or repeat the flag. Project ignores and --exclude-paths still apply.
-            --include-module-folders  Search node_modules, bower_components and jspm_packages for manifests. Project and path exclusions still apply.
-            --json-format       Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).
+            --include-dirs      Scan skipped folder names at any depth. Repeat or use commas. Ignore rules and --exclude-paths still apply.
+            --include-module-folders  Search node_modules, bower_components and jspm_packages. Exclusions still apply.
+            --json-format       Use python-v1 JSON for pull request comparisons only.
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
-            --sub-path          Scan this directory under the scan root. Repeat to combine directories in one scan. Requires --workspace-name.
-            --workspace-name    Append this name to the repository slug for a separate scan history. Requires --sub-path.
+            --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
+            --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
 
-          This command is intended to use in CI runs to allow automated systems to
-          accept or reject a current build. It will use the default org of the
-          Socket API token. Exit codes are 0 for success, 1 for blocking findings, 2
-          for usage errors, 3 for infrastructure errors, and 130 for interruption.
-          --disable-blocking returns 0 for findings and runtime failures, but not
-          usage errors. --strict-blocking also fails for blocking alerts on unchanged
-          dependencies. --exit-code-on-api-error changes the API failure code.
-
-          The --auto-manifest flag does the same as the one from \`socket scan create\`
-          but is not enabled by default since the CI is less likely to be set up with
-          all the necessary dev tooling. Enable it if you want the scan to include
-          locally generated manifests like for gradle and sbt.
+          Check the build with the default org for your API token.
+          Exit codes: 0 pass, 1 blocked, 2 bad input, 3 system error, 130 stopped.
+          --disable-blocking returns 0 for findings and runtime errors only.
+          --strict-blocking also checks unchanged packages for blocking alerts.
+          --exit-code-on-api-error sets the code for API errors.
+          --auto-manifest needs local build tools such as Gradle or sbt.
 
           Examples
             $ socket ci

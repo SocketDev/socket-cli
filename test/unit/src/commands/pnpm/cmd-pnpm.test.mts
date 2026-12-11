@@ -40,7 +40,7 @@ describe('socket pnpm', async () => {
           Note: Everything after "pnpm" is passed to the pnpm command.
                 Only the \`--dry-run\` and \`--help\` flags are caught here.
 
-          Use \`socket wrapper on\` to alias this command as \`pnpm\`.
+          Use Socket Firewall (sfw) to protect package installs.
 
           Examples
             $ socket pnpm

@@ -96,39 +96,36 @@ describe('socket fix', () => {
 
           Options
             --all               Process all discovered vulnerabilities in local mode. Cannot be used with --id.
-            --allow-overrides   When the only fix for a vulnerability is blocked by a parent package's declared version range, write an override or resolution that forces the fixed version under that parent. This can install a version outside the range the parent declares, so test the parent afterwards. Works for npm, pnpm, Yarn and Rush projects.
+            --allow-overrides   Force a fix outside the parent\\u2019s version range when needed. Test the parent after the change. Supports npm, pnpm, Yarn and Rush.
             --autopilot         Enable auto-merge for pull requests that Socket opens.
                                 See GitHub documentation (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository) for managing auto-merge for pull requests in your repository.
             --debug             Enable debug logging in the Coana-based Socket Fix CLI invocation.
             --disable-external-tool-checks  Disable external tool checks during fix analysis.
-            --dynamic-sbom-inference  For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root. Fixes are then attributed to the projects/modules that actually resolve each vulnerable dependency. The generated files are removed afterwards.
-            --dynamic-sbom-inference-build-timeout  With --dynamic-sbom-inference: set the timeout for each build root's build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 on a reachability scan of a root whose socket.json sets reachability.build to "compile".
-            --dynamic-sbom-inference-continue-on-resolution-errors  With --dynamic-sbom-inference: leave out a build root whose own build fails, and the build roots it holds back, instead of aborting; they get no Socket facts. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still aborts.
-            --dynamic-sbom-inference-ecosystems  With --dynamic-sbom-inference: generate Socket facts only for these ecosystems, as either a comma separated value or as multiple flags; the others keep their manifest files as they are. Supported: maven (Gradle, Maven, and sbt) and nuget (.NET). Defaults to all of them.
-            --dynamic-sbom-inference-ignore-unresolved  With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting. A build that cannot be loaded, for example over a missing imported Maven BOM, still fails.
-            --dynamic-sbom-inference-skip-tooling  With --dynamic-sbom-inference: leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies; overrides each build's socket.json setting. Tooling that cannot be resolved counts as an unresolved dependency.
-            --ecosystems        Limit fix analysis to specific ecosystems. Accepts space- or comma-separated values and is case-insensitive. Defaults to all ecosystems.
-            --exclude-paths     Skip matching paths from the scan entirely: manifests under these paths are not uploaded, and fixes are not applied to workspaces under them. Patterns are anchored micromatch globs matched relative to the target directory (CWD); \`data/postgres/pgdata\` matches that exact path, \`**/pgdata\` matches at any depth. Use this to skip directories the current user cannot read so they do not abort manifest collection. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags.
-            --fix-version       Override the version of @coana-tech/cli used for fix analysis. Default: <coana-version>.
-            --id                Provide a list of vulnerability identifiers to compute fixes for:
+            --dynamic-sbom-inference  Build a Socket facts SBOM per Gradle, sbt, Maven or .NET root. Match fixes to affected projects, then remove generated files.
+            --dynamic-sbom-inference-build-timeout  With --dynamic-sbom-inference: set a time limit per build root (90s, 10m or 1h). Use 0 for no limit. Default: 600s, or 1200s for reach with reachability.build set to "compile".
+            --dynamic-sbom-inference-continue-on-resolution-errors  With --dynamic-sbom-inference, skip failed builds and builds they block. Coana and CLI errors still stop the run.
+            --dynamic-sbom-inference-ecosystems  With --dynamic-sbom-inference, build facts only for these ecosystems. Repeat or use commas. Others keep their manifests. Default: all (maven (Gradle, Maven, and sbt) and nuget (.NET)).
+            --dynamic-sbom-inference-ignore-unresolved  With --dynamic-sbom-inference, warn and omit unresolved dependencies. Overrides socket.json. Builds that fail to load still stop the scan.
+            --dynamic-sbom-inference-skip-tooling  With --dynamic-sbom-inference: Skip build tools such as plugins and SDKs. Overrides socket.json.
+            --ecosystems        Limit fixes to these ecosystems. Use spaces or commas. Case does not matter. Default: all.
+            --exclude-paths     Skip uploads and fixes for matching paths. Use pgdata at the root or **/pgdata at any depth. Repeat or use commas. No ! patterns.
+            --fix-version       Use this @coana-tech/cli version (default <coana-version>).
+            --id                Pick fixes by ID:
                                     - GHSA IDs (https://docs.github.com/en/code-security/security-advisories/working-with-global-security-advisories-from-the-github-advisory-database/about-the-github-advisory-database#about-ghsa-ids) (e.g., GHSA-xxxx-xxxx-xxxx)
-                                    - CVE IDs (https://cve.mitre.org/cve/identifiers/) (e.g., CVE-2026-1234) - automatically converted to GHSA
-                                    - PURLs (https://github.com/package-url/purl-spec) (e.g., pkg:npm/package@1.0.0) - automatically converted to GHSA
-                                    Can be provided as comma separated values or as multiple flags. Cannot be used with --all.
-            --include           Include workspaces matching these glob patterns. Can be provided as comma separated values or as multiple flags
+                                    - CVE IDs (https://cve.mitre.org/cve/identifiers/) (e.g., CVE-2026-1234) \\u2192 GHSA
+                                    - PURLs (https://github.com/package-url/purl-spec) (e.g., pkg:npm/package@1.0.0) \\u2192 GHSA
+                                    Repeat --id or use commas. Cannot pair with --all.
+            --include           Include workspaces by glob. Repeat or use commas.
             --json              Output as JSON
             --markdown          Output as Markdown
-            --minimum-release-age  Set a minimum age requirement for suggested upgrade versions (e.g., 1h, 2d, 3w). A higher age requirement reduces the risk of upgrading to malicious versions. For example, setting the value to 1 week (1w) gives ecosystem maintainers one week to remove potentially malicious versions.
-            --no-apply-fixes    Compute fixes only, do not apply them. Logs what upgrades would be applied. If combined with --output-file, the output file will contain the upgrades that would be applied.
-            --no-major-updates  Do not suggest or apply fixes that require major version updates of direct or transitive dependencies
-            --output-file       Path to store upgrades as a JSON file at this path.
-            --package-managers  Limit fix analysis to specific package managers within an ecosystem (e.g. NPM, PNPM, YARN, MAVEN, POETRY). Accepts space- or comma-separated values and is case-insensitive. When combined with --ecosystems, an artifact must satisfy both filters.
-            --pr-limit          Maximum number of pull requests to create in CI mode (default 10). Has no effect in local mode.
-            --range-style       Define how dependency version ranges are updated in package.json (default 'preserve').
-                                Available styles:
-                                  * pin - Use the exact version (e.g. 1.2.3)
-                                  * preserve - Retain the existing version range style as-is
-            --show-affected-direct-dependencies  List the direct dependencies responsible for introducing transitive vulnerabilities and list the updates required to resolve the vulnerabilities
+            --minimum-release-age  Set the minimum age of upgrades, e.g. 1h, 2d or 3w.
+            --no-apply-fixes    Show upgrades without applying them. Use --output-file to save the list.
+            --no-major-updates  Skip major upgrades for direct and indirect dependencies.
+            --output-file       Save upgrades as JSON.
+            --package-managers  Filter by package manager, e.g. NPM, YARN or MAVEN. Use spaces or commas. Case does not matter. Both this and --ecosystems must match.
+            --pr-limit          Limit PRs in CI (default 10). Ignored locally.
+            --range-style       Keep the range style (preserve, default) or use an exact version (pin).
+            --show-affected-direct-dependencies  Show which direct dependencies bring in vulnerable packages and how to update them.
             --silence           Silence all output except the final result
 
           Environment Variables (for CI/PR mode)

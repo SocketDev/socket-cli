@@ -35,7 +35,11 @@ import {
   workspaceScanFlags,
 } from './workspace-scan.mts'
 import constants, { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { isSocketFactsFile } from '../../utils/coana.mts'
@@ -60,7 +64,6 @@ import {
   readOrDefaultSocketJsonUp,
   readSocketJsonChain,
 } from '../../utils/socket-json.mts'
-import { socketDashboardLink } from '../../utils/terminal-link.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { EXCLUDE_PATHS_HINTS } from '../manifest/run-manifest-facts.mts'
 
@@ -102,14 +105,13 @@ const generalFlags: MeowFlags = {
   ...workspaceScanFlags,
   autoManifest: {
     type: 'boolean',
-    description:
-      'Run `socket manifest auto` before collecting manifest files, which generates them for ecosystems that need their build tool to resolve dependencies, such as Scala, Gradle, and Kotlin. See `socket manifest auto --help`. For Gradle, sbt, Maven and .NET, --dynamic-sbom-inference generates a Socket facts SBOM per build root instead.',
+    description: 'Run `socket manifest auto` before the scan.',
   },
   bazel: {
     type: 'boolean',
     hidden: true,
     description:
-      "Scan only the Bazel targets the patterns after `--` name, as `bazel build` takes them, from the workspace root TARGET, for example `socket scan create . --bazel -- //app/... -//app/legacy/...`. Replaces manifest discovery. Scans the workspace's own JVM, Python, JavaScript, Rust and Go targets, with reachability for JVM, Python and JavaScript targets. Other matched targets, such as a `genrule`, a checked-in jar or a target of another repository, are left out, and the scan fails only if none is left.",
+      'Scan local Bazel targets after -- in one workspace root. Supports JVM, Python, JavaScript, Rust and Go. Reach covers the first three. Fails if none qualify. Example: socket scan create . --bazel -- //app/... -//app/legacy/...',
   },
   branch: {
     type: 'string',
@@ -138,25 +140,23 @@ const generalFlags: MeowFlags = {
   cwd: {
     type: 'string',
     default: '',
-    description: 'working directory, defaults to process.cwd()',
+    description: 'Set the scan root. Defaults to the current folder.',
   },
   defaultBranch: {
     type: 'boolean',
     default: false,
-    description:
-      'Set the default branch of the repository to the branch of this full-scan. Should only need to be done once, for example for the "main" or "master" branch.',
+    description: 'Mark --branch as the default branch for this repo.',
   },
   dynamicSbomInference: {
     type: 'boolean',
     default: false,
-    description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} Combine with --reach to split the reachability analysis per project/module.`,
+    description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} With --reach, check each project separately.`,
   },
   ...dynamicSbomInferenceFlags,
   interactive: {
     type: 'boolean',
     default: true,
-    description:
-      'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+    description: interactiveDescription,
   },
   pullRequest: {
     type: 'number',
@@ -167,8 +167,7 @@ const generalFlags: MeowFlags = {
   org: {
     type: 'string',
     default: '',
-    description:
-      'Force override the organization slug, overrides the default org from config',
+    description: 'Use this org slug instead of the saved one.',
   },
   reach: {
     type: 'boolean',
@@ -178,8 +177,7 @@ const generalFlags: MeowFlags = {
   readOnly: {
     type: 'boolean',
     default: false,
-    description:
-      'Similar to --dry-run except it can read from remote, stops before it would create an actual report',
+    description: 'Allow remote reads but stop before creating a report.',
   },
   repo: {
     type: 'string',
@@ -189,24 +187,21 @@ const generalFlags: MeowFlags = {
   workspace: {
     type: 'string',
     default: '',
-    description:
-      'The workspace in the Socket Organization that the repository is in to associate with the full scan.',
+    description: 'Set the Socket workspace for this repo.',
   },
   report: {
     type: 'boolean',
-    description:
-      'Wait for the scan creation to complete, then basically run `socket scan report` on it',
+    description: 'Wait for the scan and show its report.',
   },
   reportLevel: {
     type: 'string',
     default: constants.REPORT_LEVEL_ERROR,
-    description: `Which policy level alerts should be reported (default '${constants.REPORT_LEVEL_ERROR}')`,
+    description: `Report alerts at this policy level (default ${constants.REPORT_LEVEL_ERROR}).`,
   },
   setAsAlertsPage: {
     type: 'boolean',
     default: true,
-    description:
-      'When true and if this is the "default branch" then this Scan will be the one reflected on your alerts page. See help for details. Defaults to true.',
+    description: 'Update Alerts on the default branch (default true).',
     aliases: ['pendingHead'],
   },
   saveSubmittedFilesList: {
@@ -230,7 +225,7 @@ const generalFlags: MeowFlags = {
     type: 'boolean',
     default: false,
     description:
-      'Scan each TARGET directory as a uv project, using the versions pinned in its uv.lock or its workspace root uv.lock. Uploads a CycloneDX dependency graph per TARGET in place of manifest discovery, including all extras and dependency groups. Requires uv on PATH; standalone builds use SOCKET_CLI_UV_PATH.',
+      'Skip manifest discovery. Use uv.lock for each target with all extras and groups. npm builds need uv on PATH.',
   },
 }
 
@@ -292,35 +287,17 @@ async function run(
     Reachability Options (when --reach is used)
       ${getFlagListOutput(reachabilityFlags)}
 
-    Uploads the specified dependency manifest files for Go, Gradle, JavaScript,
-    Kotlin, Python, and Scala. Files like "package.json" and "${REQUIREMENTS_TXT}".
-    If any folder is specified, the ones found in there recursively are uploaded.
+    Targets
+      Scan the current folder or pass files, folders or globs.
+      Socket finds manifests like package.json and ${REQUIREMENTS_TXT} in
+      nested folders. Socket honors .gitignore and its built-in rules.
+      Use --cwd to scan outside the current folder.
 
-    Details on TARGET:
+    Alerts
+      Only scans on the default branch update the Alerts page.
+      Use --no-set-as-alerts-page or --tmp to skip the update.
 
-    - Defaults to the current dir (cwd) if none given
-    - Multiple targets can be specified
-    - If a target is a file, only that file is checked
-    - If it is a dir, the dir is scanned for any supported manifest files
-    - Dirs MUST be within the current dir (cwd), you can use --cwd to change it
-    - Supports globbing such as "**/package.json", "**/${REQUIREMENTS_TXT}", etc.
-    - Ignores any file specified in your project's ".gitignore"
-    - Also a sensible set of default ignores from the "ignore-by-default" module
-
-    The --repo and --branch flags tell Socket to associate this Scan with that
-    repo/branch. The names will show up on your dashboard on the Socket website.
-
-    Note: for a first run you probably want to set --default-branch to indicate
-          the default branch name, like "main" or "master".
-
-    The ${socketDashboardLink('/org/YOURORG/alerts', '"alerts page"')} will show
-    the results from the last scan designated as the "pending head" on the branch
-    configured on Socket to be the "default branch". When creating a scan the
-    --set-as-alerts-page flag will default to true to update this. You can prevent
-    this by using --no-set-as-alerts-page. This flag is ignored for any branch that
-    is not designated as the "default branch". It is disabled when using --tmp.
-
-    You can use \`socket scan setup\` to configure certain repo flag defaults.
+    Run \`socket scan setup\` to save repo defaults.
 
     Examples
       $ ${command}

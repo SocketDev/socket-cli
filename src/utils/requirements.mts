@@ -36,5 +36,10 @@ export function getRequirements() {
  * Convert command path to requirements key.
  */
 export function getRequirementsKey(cmdPath: string): string {
-  return cmdPath.replace(/^socket[: ]/, '').replace(/ +/g, ':')
+  const key = cmdPath.replace(/^socket[: ]/, '').replace(/ +/g, ':')
+  // Both entry points share the organization dependency quota.
+  if (key === 'deps' || key === 'org:deps') {
+    return 'organization:dependencies'
+  }
+  return key.replace(/^org:/, 'organization:')
 }

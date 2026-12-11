@@ -11,7 +11,7 @@ export const excludePathsFlag: MeowFlags = {
     type: 'string',
     isMultiple: true,
     description:
-      'List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (`--cwd` if set): `tests` matches only `<cwd>/tests`; use `**/tests` to match at any depth. Negation patterns (`!path`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.',
+      'Skip paths under --cwd. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.',
   },
 }
 
@@ -40,6 +40,11 @@ export function skipToolingFlag({
 } = {}): MeowFlag {
   return {
     type: 'boolean',
-    description: `${scope ? `${scope}: l` : 'L'}eave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies${overridesSocketJson ? "; overrides each build's socket.json setting" : ''}. Tooling that cannot be resolved counts as an unresolved dependency.`,
+    description: `${scope ? scope + ': ' : ''}Skip build tools such as plugins and SDKs${overridesSocketJson ? '. Overrides socket.json' : ''}.`,
   }
 }
+
+export const gradleHelp = `Save Gradle dependencies in gradle.socket.facts.json (beta).
+    Use the local gradlew and build settings when available.
+    Missing dependencies stop the build unless you use --ignore-unresolved.
+    Use --pom for one pom.xml per task. Some Gradle features may be lost.`

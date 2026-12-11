@@ -1,6 +1,10 @@
 import { handleThreatFeed } from './handle-threat-feed.mts'
 import constants, { NPM } from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { joinAnd } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
@@ -77,8 +81,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',
@@ -149,14 +152,9 @@ async function run(
           doubt, look at the threat-feed and see the names in the name/version
           column. That's what you want to search for.
 
-    You can put filters as args instead, we'll try to match the strings with the
-    correct filter type but since this would not allow you to search for a package
-    called "mal", you can also specify the filters through flags.
-
-    First arg that matches a typo, eco, or version enum is used as such. First arg
-    that matches none of them becomes the package name filter. Rest is ignored.
-
-    Note: The version filter is a prefix search, pkg name is a substring search.
+    The first match sets each type, ecosystem or version filter.
+    The first unmatched word filters package names. Extra words are ignored.
+    Use flags for names like mal. Match any part of a name or the start of a version.
 
     Examples
       $ ${command}

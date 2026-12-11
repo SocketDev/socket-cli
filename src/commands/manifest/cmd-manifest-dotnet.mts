@@ -40,23 +40,22 @@ const config: CliCommandConfig = {
     dotnetOpts: {
       type: 'string',
       description:
-        'Additional options to pass on to `dotnet restore`, e.g. `-p:Configuration=Release --configfile nuget.config`. MSBuild properties among them also apply to project evaluation',
+        'Pass options to dotnet restore. MSBuild properties also apply to project evaluation.',
     },
     includeConfigs: {
       type: 'string',
       description:
-        'Comma-separated glob patterns matched against target frameworks (case-sensitive; `*`, `?`, and `[...]` wildcards). Only target frameworks matching at least one pattern are read, e.g. `net8.0`. A runtime-specific target (`net8.0/win-x64`) also matches its framework. Default: every target framework',
+        'Match frameworks by case-sensitive glob, separated by commas. net8.0 includes net8.0/win-x64. Default: all.',
     },
     excludeConfigs: {
       type: 'string',
       description:
-        'Comma-separated glob patterns; target frameworks matching any pattern are skipped (applied after --include-configs)',
+        'Skip frameworks by comma-separated glob after --include-configs.',
     },
     ...excludePathsFlag,
     ignoreUnresolved: {
       type: 'boolean',
-      description:
-        'Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
+      description: 'Warn and omit unresolved dependencies instead of failing.',
     },
     skipTooling: skipToolingFlag(),
     verbose: {
@@ -71,19 +70,11 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    Emits a \`<file>.socket.facts.json\` per solution or project describing its
-    resolved NuGet dependency graph. Given a directory, it builds every
-    solution (.sln, .slnx) and project (.csproj, .fsproj, .vbproj) at its top
-    level, solutions first, skipping projects a solution already covers; given
-    a file, just that one (a .slnf solution filter too).
-
-    Dependencies come from your own \`dotnet restore\` (same SDK, global.json,
-    nuget.config and credential providers), so a build that restores for you
-    restores here. PackageReference projects (central package management and
-    lock files included) and packages.config projects are supported. An
-    unresolved dependency is a fatal error unless --ignore-unresolved.
-
-    Support is beta. Please report issues or give us feedback on what's missing.
+    Run dotnet restore with your settings (beta). Save NuGet dependencies
+    in <file>.socket.facts.json for each solution or project.
+    Pass a file (including .slnf) or a folder. Only top-level files count.
+    Solutions run first. Projects they cover are skipped.
+    Use --ignore-unresolved to warn on missing dependencies.
 
     Examples
 

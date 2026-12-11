@@ -19,8 +19,7 @@ import type {
 
 export const CMD_NAME = 'score'
 
-const description =
-  'Look up score for one package which reflects all of its transitive dependencies as well'
+const description = 'Score a package and its dependencies'
 
 const hidden = false
 
@@ -53,24 +52,11 @@ async function run(
     Options
       ${getFlagListOutput(config.flags)}
 
-    Show deep scoring details for one package. The score will reflect the package
-    itself, any of its dependencies, and any of its transitive dependencies.
-
-    When you want to know whether to trust a package, this is the command to run.
-
-    See also the \`socket package shallow\` command, which returns the shallow
-    score for any number of packages. That will not reflect the dependency scores.
-
-    Only a few ecosystems are supported like npm, pypi, nuget, gem, golang, and maven.
-
-    A "purl" is a standard package name formatting: \`pkg:eco/name@version\`
-    This command will automatically prepend "pkg:" when not present.
-
-    The version is optional but when given should be a direct match. The \`pkg:\`
-    prefix is optional.
-
-    Note: if a package cannot be found it may be too old or perhaps was removed
-          before we had the opportunity to process it.
+    Score one package and all its dependencies.
+    Use socket package shallow to skip dependencies.
+    Supports npm, pypi, nuget, gem, golang and maven.
+    Use pkg:eco/name@version. The pkg: prefix and version are optional.
+    If you give a version, use an exact match.
 
     Examples
       $ ${command} npm babel-cli

@@ -10,6 +10,7 @@ import {
   getFlagApiRequirementsOutput,
   getFlagListOutput,
 } from '../../utils/output-formatting.mts'
+import { nonInteractive } from '../../utils/terminal/session.mts'
 
 import type {
   CliCommandConfig,
@@ -91,7 +92,7 @@ async function run(
   }
 
   const apiTokenMode = !!cli.flags['apiToken']
-  if (!isInteractive()) {
+  if (nonInteractive || !isInteractive()) {
     throw new InputError(
       'Login requires an interactive terminal. Set SOCKET_CLI_API_TOKEN for automation.',
     )

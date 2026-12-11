@@ -18,8 +18,7 @@ import type {
 
 export const CMD_NAME = 'shallow'
 
-const description =
-  'Look up info regarding one or more packages but not their transitives'
+const description = 'Score packages without their dependencies'
 
 const hidden = false
 
@@ -59,20 +58,12 @@ async function run(
     Options
       ${getFlagListOutput(config.flags)}
 
-    Show scoring details for one or more packages purely based on their own package.
-    This means that any dependency scores are not reflected by the score. You can
-    use the \`socket package score <pkg>\` command to get its full transitive score.
-
-    Only a few ecosystems are supported like npm, pypi, nuget, gem, golang, and maven.
-
-    A "purl" is a standard package name formatting: \`pkg:eco/name@version\`
-    This command will automatically prepend "pkg:" when not present.
-
-    If the first arg is an ecosystem, remaining args that are not a purl are
-    assumed to be scoped to that ecosystem. The \`pkg:\` prefix is optional.
-
-    Note: if a package cannot be found, it may be too old or perhaps was removed
-          before we had the opportunity to process it.
+    Score packages without their dependencies.
+    Use socket package score to include dependencies.
+    The first ecosystem applies to all plain package names.
+    Supports npm, pypi, nuget, gem, golang and maven.
+    Use pkg:eco/name@version. The pkg: prefix and version are optional.
+    If you give a version, use an exact match.
 
     Examples
       $ ${command} npm webtorrent

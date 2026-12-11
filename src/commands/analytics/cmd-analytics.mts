@@ -59,11 +59,8 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    The scope is either org or repo level, defaults to org.
-
-    When scope is repo, a repo slug must be given as well.
-
-    The TIME argument must be number 7, 30, or 90 and defaults to 30.
+    Choose org (default) or repo. For repo, give the repo slug.
+    Choose 7, 30 or 90 days. The default is 30.
 
     Options
       ${getFlagListOutput(flags)}

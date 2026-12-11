@@ -26,7 +26,7 @@ import type { BuildTimeout } from '../manifest/run-manifest-facts.mts'
 // differs: reachability is optional on `scan create` and always on for
 // `scan reach`.
 export const DYNAMIC_SBOM_INFERENCE_DESCRIPTION =
-  'For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root.'
+  'Build a Socket facts SBOM per Gradle, sbt, Maven or .NET root.'
 
 export const DSI_BUILD_TIMEOUT_KEY = 'dynamicSbomInferenceBuildTimeout'
 
@@ -71,7 +71,7 @@ function parseTimeoutSeconds(flag: string, value: string): number {
 
 // The flag, under its meow key, that sets each build root's build timeout.
 export function buildTimeoutFlags(key: string, scope = ''): MeowFlags {
-  const description = `set the timeout for each build root's build tool runs, taken together, as ${TIMEOUT_FORMAT}. A root that runs past it fails, and 0 means no timeout. Defaults to ${DEFAULT_BUILD_TIMEOUT_SECONDS}, or ${DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS} on a reachability scan of a root whose socket.json sets reachability.build to "compile".`
+  const description = `set a time limit per build root (90s, 10m or 1h). Use 0 for no limit. Default: ${DEFAULT_BUILD_TIMEOUT_SECONDS}s, or ${DEFAULT_COMPILE_BUILD_TIMEOUT_SECONDS}s for reach with reachability.build set to "compile".`
   return {
     [key]: {
       type: 'string',
@@ -101,17 +101,17 @@ export const dynamicSbomInferenceFlags: MeowFlags = {
   dynamicSbomInferenceContinueOnResolutionErrors: {
     type: 'boolean',
     description:
-      'With --dynamic-sbom-inference: leave out a build root whose own build fails, and the build roots it holds back, instead of aborting; they get no Socket facts. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still aborts.',
+      'With --dynamic-sbom-inference, skip failed builds and builds they block. Coana and CLI errors still stop the run.',
   },
   dynamicSbomInferenceEcosystems: {
     type: 'string',
     isMultiple: true,
-    description: `With --dynamic-sbom-inference: generate Socket facts only for these ecosystems, as either a comma separated value or as multiple flags; the others keep their manifest files as they are. Supported: ${joinAnd(FACTS_PURL_TYPES.map(t => `${t} (${joinAnd(buildToolLabelsFor([t]))})`))}. Defaults to all of them.`,
+    description: `With --dynamic-sbom-inference, build facts only for these ecosystems. Repeat or use commas. Others keep their manifests. Default: all (${joinAnd(FACTS_PURL_TYPES.map(t => `${t} (${joinAnd(buildToolLabelsFor([t]))})`))}).`,
   },
   dynamicSbomInferenceIgnoreUnresolved: {
     type: 'boolean',
     description:
-      "With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting. A build that cannot be loaded, for example over a missing imported Maven BOM, still fails.",
+      'With --dynamic-sbom-inference, warn and omit unresolved dependencies. Overrides socket.json. Builds that fail to load still stop the scan.',
   },
   dynamicSbomInferenceSkipTooling: skipToolingFlag({
     overridesSocketJson: true,
@@ -190,55 +190,54 @@ export function parseReachMinSeverity(
 export const reachabilityFlags: MeowFlags = {
   reachVersion: {
     type: 'string',
-    description: `Override the version of @coana-tech/cli used for reachability analysis. Default: ${COANA_CLI_VERSION}.`,
+    description: `Use this @coana-tech/cli version (default ${COANA_CLI_VERSION}).`,
   },
   reachAdvisories: {
     type: 'string',
     isMultiple: true,
     description:
-      'List of advisories to run reachability analysis for, as GHSA or CVE IDs, either as a comma separated value or as multiple flags. CVE IDs are converted to GHSA IDs through the GitHub API. Vulnerabilities from other advisories get unknown reachability. Defaults to all advisories.',
+      'Check GHSA or CVE IDs. Repeat or use commas. GitHub maps CVEs to GHSAs. Other IDs get unknown status. Default: all.',
   },
   reachAnalysisMemoryLimit: {
     type: 'string',
     default: '8192',
-    description:
-      'The maximum memory for the reachability analysis as a whole number optionally followed by MB or GB (e.g. 512MB, 8GB). The default is 8GB.',
+    description: 'Memory per run, e.g. 512MB or 8GB (default 8GB).',
   },
   reachAnalysisTimeout: {
     type: 'string',
     default: '',
     description:
-      'Set the timeout for the reachability analysis as a whole number optionally followed by s, m or h (e.g. 90s, 10m, 1h). Defaults to 10m. Split analysis runs may cause the total scan time to exceed this timeout significantly.',
+      'Time per run, e.g. 90s, 10m or 1h (default 10m). Split scans can take longer.',
   },
   reachConcurrency: {
     type: 'number',
     default: 1,
     description:
-      'Set the maximum number of concurrent reachability analysis runs. It is recommended to choose a concurrency level that ensures each analysis run has at least the --reach-analysis-memory-limit amount of memory available.',
+      'Limit parallel runs. Allow --reach-analysis-memory-limit for each run.',
   },
   reachContinueOnAnalysisErrors: {
     type: 'boolean',
     default: false,
     description:
-      'Continue reachability analysis when errors occur (timeouts, OOM, parse errors, etc.), falling back to precomputed reachability results. By default, the CLI halts on analysis errors. With --reach-incomplete-analysis-as-error, an unreachable verdict from an analysis that stopped early is an error too.',
+      'Use saved results on analysis errors instead of stopping. Includes early stops flagged by --reach-incomplete-analysis-as-error.',
   },
   reachContinueOnInstallErrors: {
     type: 'boolean',
     default: false,
     description:
-      'Continue reachability analysis when package installation fails, falling back to precomputed reachability results. By default, the CLI halts on installation errors.',
+      'Use saved results if package installation fails instead of stopping.',
   },
   reachContinueOnMissingLockFiles: {
     type: 'boolean',
     default: false,
     description:
-      'Continue reachability analysis when a Gradle or SBT project is missing its lock file (or version catalog / pre-generated SBOM). By default, the CLI halts.',
+      'Continue if Gradle or sbt lacks a lockfile, version catalog or SBOM.',
   },
   reachContinueOnNoSourceFiles: {
     type: 'boolean',
     default: false,
     description:
-      'Continue reachability analysis when a workspace contains no source files for its ecosystem. By default, the CLI halts.',
+      'Continue if a workspace has no source files for its ecosystem.',
   },
   reachDisableExternalToolChecks: {
     type: 'boolean',
@@ -248,20 +247,17 @@ export const reachabilityFlags: MeowFlags = {
   reachDebug: {
     type: 'boolean',
     default: false,
-    description:
-      'Enable debug mode for reachability analysis. Provides verbose logging from the reachability CLI.',
+    description: 'Show detailed reachability logs.',
   },
   reachDetailedAnalysisLogFile: {
     type: 'boolean',
     default: false,
-    description:
-      'A log file with detailed analysis logs is written to root of each analyzed workspace.',
+    description: 'Write a detailed log in each workspace root.',
   },
   reachDisableAnalytics: {
     type: 'boolean',
     default: false,
-    description:
-      'Disable reachability analytics sharing with Socket. Also disables caching-based optimizations.',
+    description: 'Turn off reachability analytics and caching.',
   },
   reachDisableAnalysisSplitting: {
     type: 'boolean',
@@ -274,7 +270,7 @@ export const reachabilityFlags: MeowFlags = {
     type: 'boolean',
     default: false,
     description:
-      "Only analyze dependencies that are already installed (e.g. in the project's .venv, vendor directory or module cache). Missing dependencies count as installation failures.",
+      'Use installed dependencies only. Missing packages count as install failures.',
   },
   reachEnableAnalysisSplitting: {
     type: 'boolean',
@@ -286,26 +282,25 @@ export const reachabilityFlags: MeowFlags = {
   reachEcosystems: {
     type: 'string',
     isMultiple: true,
-    description: `List of ecosystems to conduct reachability analysis on, as either a comma separated value or as multiple flags. Supported: ${getReachabilityEcosystemChoices().join(', ')}. Defaults to all supported ecosystems.`,
+    description: `Check these ecosystems. Repeat or use commas. Default: all (${getReachabilityEcosystemChoices().join(', ')}).`,
   },
   reachExcludePaths: {
     type: 'string',
     isMultiple: true,
     hidden: true,
-    description:
-      'Deprecated: use --exclude-paths instead. List of paths to exclude from reachability analysis, as either a comma separated value or as multiple flags.',
+    description: 'Deprecated. Use --exclude-paths. Repeat or use commas.',
   },
   reachFallbackToRegularScan: {
     type: 'boolean',
     default: false,
     description:
-      'If reachability analysis fails, continue with a regular SCA scan (without reachability results) instead of halting. By default, the CLI halts on reachability errors.',
+      'Run a regular scan if reachability fails. By default, the scan stops.',
   },
   reachIncompleteAnalysisAsError: {
     type: 'boolean',
     default: false,
     description:
-      'An analysis that stops early (e.g. at --reach-analysis-timeout or --reach-analysis-memory-limit) can report a vulnerability unreachable because it found no path before it stopped. Report such a vulnerability as an analysis error instead. Analysis errors halt the scan unless --reach-continue-on-analysis-errors is set.',
+      'Treat unreachable results from a partial run as errors. Use --reach-continue-on-analysis-errors to keep going.',
   },
   reachLazyMode: {
     type: 'boolean',
@@ -316,25 +311,23 @@ export const reachabilityFlags: MeowFlags = {
   },
   reachMinSeverity: {
     type: 'string',
-    description: `Check reachability for vulnerabilities at or above this level: ${REACH_SEVERITIES.join(', ')}. Defaults to all levels. Vulnerabilities with no severity still qualify.`,
+    description: `Minimum severity: ${REACH_SEVERITIES.join(', ')}. Default: all. Unrated issues always qualify.`,
   },
   reachRetainFactsFile: {
     type: 'boolean',
     default: false,
     description:
-      'Keep the `.socket.facts.json` reachability report that the analysis writes to the scan directory instead of deleting it after a successful scan. Delete it once inspected: later reachability scans ignore it, but a scan without --reach uploads it as an SBOM carrying stale reachability results.',
+      'Keep .socket.facts.json after success. Delete it after review. Scans without --reach can upload stale results.',
   },
   reachSkipCache: {
     type: 'boolean',
     default: false,
-    description:
-      'Skip caching-based optimizations. By default, the reachability analysis will use cached configurations from previous runs to speed up the analysis.',
+    description: 'Skip cached settings from past runs.',
   },
   reachUseOnlyPregeneratedSboms: {
     type: 'boolean',
     default: false,
-    description:
-      'When using this option, the scan is created based only on pre-generated CDX and SPDX files in your project.',
+    description: 'Scan only existing CycloneDX and SPDX files.',
   },
 }
 
@@ -343,6 +336,6 @@ export const excludePathsFlag: MeowFlags = {
     type: 'string',
     isMultiple: true,
     description:
-      'List of glob patterns to exclude from the scan, including SCA/SBOM manifest discovery and (when --reach is enabled) full application reachability analysis. Patterns are anchored micromatch globs matched relative to the Socket scan root, which is the command working directory (`--cwd` if set), not the reachability target: `tests` matches only `<cwd>/tests`; use `**/tests` to match at any depth. Negation patterns (`!path`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside the scan root cannot be excluded.',
+      'Skip matches in manifest and reach scans. Globs start at --cwd, not the reach target. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.',
   },
 }

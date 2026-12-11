@@ -34,7 +34,9 @@ const { mockApiFetch, postSlack } = vi.hoisted(() => {
   return { mockApiFetch: apiFetch, postSlack: apiFetch }
 })
 vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../../../../src/utils/api.mts')>()),
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/api.mts')
+  >()),
   apiFetch: postSlack,
 }))
 

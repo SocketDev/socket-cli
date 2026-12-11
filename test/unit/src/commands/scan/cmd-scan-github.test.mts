@@ -41,15 +41,13 @@ describe('socket scan github', async () => {
           Options
             --all               Apply for all known repositories reported by the Socket API. Supersedes \`repos\`.
             --github-api-url    Base URL of the GitHub API (default: https://api.github.com)
-            --github-token      Required GitHub token for authentication.
-                                May set environment variable GITHUB_TOKEN or SOCKET_CLI_GITHUB_TOKEN instead.
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --github-token      GitHub token. You can also set GITHUB_TOKEN or SOCKET_CLI_GITHUB_TOKEN.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
             --org-github        Alternate GitHub Org if the name is different than the Socket Org
-            --repos             List of repos to target in a comma-separated format (e.g., repo1,repo2). If not specified, the script will pull the list from Socket and ask you to pick one. Use --all to use them all.
+            --repos             List repos with commas, pick from a prompt or use --all.
 
           Examples
             $ socket scan github
