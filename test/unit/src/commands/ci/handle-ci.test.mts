@@ -232,8 +232,9 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
         fetchSupportedScanFileNames: async () => ({ ok: true, data: {} }),
       }),
     )
+    const discover = vi.fn(async () => ['package.json'])
     vi.doMock('../../../../../src/utils/path-resolve.mts', () => ({
-      getPackageFilesForScan: async () => ['package.json'],
+      getPackageFilesForScan: discover,
     }))
     const upload = vi.fn(async () => ({ ok: true, data: { id: 'test-scan' } }))
     vi.doMock(
@@ -244,7 +245,16 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
       '../../../../../src/commands/ci/handle-ci.mts'
     )
     process.exitCode = 0
-    await handleCi(false)
+    const manifestDiscovery = {
+      includeDirs: ['coverage'],
+      excludedEcosystems: ['pypi'],
+    }
+    await handleCi(false, false, false, { manifestDiscovery })
+    expect(discover).toHaveBeenCalledWith(
+      ['.'],
+      expect.anything(),
+      expect.objectContaining(manifestDiscovery),
+    )
     expect(process.exitCode).toBe(0)
     await handleCi(false, false, true)
     expect(process.exitCode).toBe(1)

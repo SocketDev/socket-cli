@@ -38,14 +38,16 @@ import {
   createUnsupportedPythonDiffJson,
 } from '../scan/python-diff-json.mts'
 
-import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
 import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
+import type { ManifestDiscoveryOptions } from '../scan/manifest-discovery-flags.mts'
+import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
 
 export async function handleCi(
   autoManifest: boolean,
   pythonJsonFormat = false,
   strictBlocking = false,
-  ignoreSettings: {
+  options: {
+    manifestDiscovery?: ManifestDiscoveryOptions | undefined
     authorization?: IgnoreAuthorization | undefined
     disabled?: boolean | undefined
   } = {},
@@ -129,7 +131,17 @@ export async function handleCi(
   // Only skip when a clean checkout and an authoritative supported-file list
   // prove this PR has no dependency manifest changes. Auto-manifest generation
   // can derive dependencies from source/build inputs, so it always scans.
-  if (pullRequestContext.number && !autoManifest && !strictBlocking) {
+  // A previous scan may have used a different selection. Git cannot prove
+  // that it contains the inputs selected for this run.
+  const { manifestDiscovery } = options
+  const hasDiscoveryFilters =
+    manifestDiscovery && Object.keys(manifestDiscovery).length > 0
+  if (
+    pullRequestContext.number &&
+    !autoManifest &&
+    !strictBlocking &&
+    !hasDiscoveryFilters
+  ) {
     const supportedFilesCResult = await fetchSupportedScanFileNames({
       orgSlug,
       silence: true,
@@ -193,8 +205,9 @@ export async function handleCi(
       pullRequestContext,
       pythonJsonContext,
       pythonJsonFormat,
-      ignoreAuthorization: ignoreSettings.authorization ?? 'enforce',
-      disableIgnore: ignoreSettings.disabled ?? false,
+      manifestDiscovery,
+      ignoreAuthorization: options.authorization ?? 'enforce',
+      disableIgnore: options.disabled ?? false,
       repoName,
     })
   })
@@ -206,6 +219,7 @@ async function runCiScan({
   cwd,
   disableIgnore,
   ignoreAuthorization,
+  manifestDiscovery,
   onDiffOutcome,
   orgSlug,
   pullRequestContext,
@@ -224,6 +238,7 @@ async function runCiScan({
     reportUrl: string | null
   }) => void
   orgSlug: string
+  manifestDiscovery?: ManifestDiscoveryOptions | undefined
   pullRequestContext: Awaited<ReturnType<typeof detectCiPullRequestContext>>
   pythonJsonContext: PythonDiffJsonContext
   pythonJsonFormat: boolean
@@ -309,6 +324,7 @@ async function runCiScan({
     : []
   await handleCreateNewScan({
     autoManifest,
+    manifestDiscovery,
     branchName,
     commitMessage: '',
     commitHash,

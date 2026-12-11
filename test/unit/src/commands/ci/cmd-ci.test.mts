@@ -26,8 +26,11 @@ describe('socket ci', async () => {
             --auto-manifest     Auto generate manifest files where detected? See autoManifest flag in \`socket scan create\`
             --disable-blocking  Return success for findings and infrastructure failures, but keep usage errors non-zero.
             --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
+            --excluded-ecosystems  Skip manifest families, including explicit files. Pass a JSON array, comma-separated names or repeat the flag. Cannot be used with --uv-members or --bazel.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
+            --include-dirs      Scan normally skipped directory names at any depth under each target. Pass comma-separated names or repeat the flag. Project ignores and --exclude-paths still apply.
+            --include-module-folders  Search node_modules, bower_components and jspm_packages for manifests. Project and path exclusions still apply.
             --json-format       Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
 
@@ -82,6 +85,16 @@ describe('socket ci', async () => {
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
+    },
+  )
+
+  cmdit(
+    ['ci', '--include-dirs', '../outside', FLAG_DRY_RUN],
+    'rejects invalid discovery settings before CI starts',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stderr).toContain('--include-dirs takes directory names')
     },
   )
 

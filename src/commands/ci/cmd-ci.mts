@@ -8,6 +8,10 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagListOutput } from '../../utils/output-formatting.mts'
+import {
+  manifestDiscoveryFlags,
+  parseManifestDiscoveryFlags,
+} from '../scan/manifest-discovery-flags.mts'
 
 import type {
   CliCommandConfig,
@@ -21,6 +25,7 @@ const config: CliCommandConfig = {
   hidden: false,
   flags: {
     ...commonFlags,
+    ...manifestDiscoveryFlags,
     autoManifest: {
       type: 'boolean',
       // Dev tools in CI environments are not likely to be set up, so this is safer.
@@ -115,11 +120,6 @@ async function run(
 
   const dryRun = !!cli.flags['dryRun']
 
-  if (dryRun) {
-    logger.log(constants.DRY_RUN_BAILING_NOW)
-    return
-  }
-
   const exitCodeOnApiError = Number(cli.flags['exitCodeOnApiError'])
   setCiExitCodePolicy({
     disableBlocking: Boolean(cli.flags['disableBlocking']),
@@ -133,6 +133,12 @@ async function run(
   ) {
     logger.fail('--exit-code-on-api-error must be an integer from 0 to 255.')
     setCiExitCode('usage')
+    return
+  }
+
+  const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
+  if (dryRun) {
+    logger.log(constants.DRY_RUN_BAILING_NOW)
     return
   }
 
@@ -159,6 +165,7 @@ async function run(
     {
       authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
       disabled: Boolean(cli.flags['disableIgnore']),
+      manifestDiscovery,
     },
   )
 }
