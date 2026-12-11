@@ -111,6 +111,10 @@ scope. Git and project ignore rules, `--exclude-paths`, and Python virtual
 environment markers still apply. Including `node_modules` skips symlinked files
 and directories across the scan, even when a linked file is an explicit target.
 
+Use `--include-module-folders` to scan installed JavaScript dependencies in
+`node_modules`, `bower_components`, and `jspm_packages`. Socket CLI already
+searches `jspm_packages` by default. The same ignore rules apply to all three.
+
 ### Scanning uv workspace members
 
 Use `--uv-members` to scan selected directories of a uv workspace with the

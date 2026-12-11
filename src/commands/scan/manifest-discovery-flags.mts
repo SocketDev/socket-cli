@@ -10,6 +10,11 @@ export const manifestDiscoveryFlags: MeowFlags = {
     description:
       'Scan normally skipped directory names at any depth under each target. Pass comma-separated names or repeat the flag. Project ignores and --exclude-paths still apply.',
   },
+  includeModuleFolders: {
+    type: 'boolean',
+    description:
+      'Search node_modules, bower_components and jspm_packages for manifests. Project and path exclusions still apply.',
+  },
   excludedEcosystems: {
     type: 'string',
     isMultiple: true,
@@ -56,9 +61,12 @@ export function parseManifestDiscoveryFlags(
     }
   }
   const includeDirs = [
-    ...new Set(
-      cmdFlagValueToArray(flags['includeDirs']).map(name => name.trim()),
-    ),
+    ...new Set([
+      ...cmdFlagValueToArray(flags['includeDirs']).map(name => name.trim()),
+      ...(flags['includeModuleFolders']
+        ? ['node_modules', 'bower_components', 'jspm_packages']
+        : []),
+    ]),
   ]
   for (let i = 0; i < includeDirs.length; i += 1) {
     const dir = includeDirs[i]!

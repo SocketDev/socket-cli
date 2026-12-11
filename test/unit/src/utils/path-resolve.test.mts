@@ -10,6 +10,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { parseManifestDiscoveryFlags } from '../../../../src/commands/scan/manifest-discovery-flags.mts'
 import {
   PACKAGE_JSON,
   PACKAGE_LOCK_JSON,
@@ -187,6 +188,44 @@ describe('Path Resolve', () => {
         `${mockFixturePath}/app/coverage/coverage/package.json`,
         `${mockFixturePath}/app/coverage/package.json`,
         `${mockFixturePath}/app/normal/package.json`,
+      ])
+    })
+
+    it('adds module folders while respecting path and ecosystem exclusions', async () => {
+      const cwd = mockFixturePath
+      const files = [
+        'bower_components/a/package.json',
+        'bower_components/a/requirements.txt',
+        'coverage/package.json',
+        'jspm_packages/b/package.json',
+        'node_modules/c/node_modules/d/package.json',
+        'node_modules/skip/package.json',
+        'package.json',
+      ]
+      mockTestFs(
+        Object.fromEntries(files.map(file => [path.join(cwd, file), ''])),
+      )
+      const find = async (includeModuleFolders: boolean) => {
+        const found = await getPackageFilesForScan(['.'], globPatterns, {
+          ...parseManifestDiscoveryFlags({
+            includeModuleFolders,
+            excludedEcosystems: 'pypi',
+          }),
+          cwd,
+          additionalIgnores: ['node_modules/skip/**'],
+        })
+        return found.map(file => normalizePath(path.relative(cwd, file))).sort()
+      }
+      // Socket CLI already scans jspm_packages by default.
+      expect(await find(false)).toEqual([
+        'jspm_packages/b/package.json',
+        'package.json',
+      ])
+      expect(await find(true)).toEqual([
+        'bower_components/a/package.json',
+        'jspm_packages/b/package.json',
+        'node_modules/c/node_modules/d/package.json',
+        'package.json',
       ])
     })
 
