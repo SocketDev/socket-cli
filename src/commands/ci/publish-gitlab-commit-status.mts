@@ -15,6 +15,7 @@ export async function publishGitLabCommitStatus({
   reportUrl,
   sourceBranch,
   state,
+  workspaceName,
 }: {
   commitSha: string
   description: string
@@ -22,13 +23,16 @@ export async function publishGitLabCommitStatus({
   reportUrl: string | null
   sourceBranch?: string | undefined
   state: 'failed' | 'success'
+  workspaceName?: string | undefined
 }): Promise<void> {
   await gitLabApiRequest({
     path: `projects/${encodeURIComponent(projectId)}/statuses/${encodeURIComponent(commitSha)}`,
     method: 'POST',
     body: {
       state,
-      context: 'socket-security-commit-status',
+      context: workspaceName
+        ? `socket-security-commit-status:${workspaceName}`
+        : 'socket-security-commit-status',
       description,
       ...(sourceBranch ? { ref: sourceBranch } : {}),
       ...(reportUrl ? { target_url: reportUrl } : {}),
@@ -68,6 +72,7 @@ export async function withGitLabCommitStatus(
       reportUrl: string | null
     }) => void,
   ) => Promise<void>,
+  workspaceName?: string,
 ): Promise<void> {
   const statusEnabled = isGitLabCommitStatusEnabled(context, process.env)
   const mergeCheckEnabled = isGitLabMergePipelineCheckEnabled(
@@ -139,6 +144,7 @@ export async function withGitLabCommitStatus(
           reportUrl: status.reportUrl,
           ...(target.sourceBranch ? { sourceBranch: target.sourceBranch } : {}),
           state: status.state,
+          workspaceName,
         })
       } catch (error) {
         console.error(
@@ -153,6 +159,7 @@ export async function withGitLabCommitStatus(
 export async function reportGitLabCommitStatusFailure(
   context: CiPullRequestContext,
   description: string,
+  workspaceName?: string,
 ): Promise<void> {
   if (!isGitLabCommitStatusEnabled(context, process.env)) {
     return
@@ -172,6 +179,7 @@ export async function reportGitLabCommitStatusFailure(
       reportUrl: null,
       ...(target.sourceBranch ? { sourceBranch: target.sourceBranch } : {}),
       state: 'failed',
+      workspaceName,
     })
   } catch (error) {
     console.error(

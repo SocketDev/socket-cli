@@ -1,13 +1,14 @@
+import { getScanCommentMarkers } from './comment-markers.mts'
 import { fetchRenderedPullRequestComments } from './publish-pr-comments.mts'
 import { getGitLabServerUrl, gitLabApiRequest } from '../../utils/gitlab.mts'
 import { filterPrAlertComment } from './pr-ignore-commands.mts'
 
 import type { PrIgnoreCommand } from './pr-ignore-commands.mts'
 
-export const GITLAB_OVERVIEW_NOTE_MARKER =
-  '<!-- socket-overview-comment-actions -->'
-export const GITLAB_SECURITY_NOTE_MARKER =
-  '<!-- socket-security-comment-actions -->'
+export const {
+  overview: GITLAB_OVERVIEW_NOTE_MARKER,
+  security: GITLAB_SECURITY_NOTE_MARKER,
+} = getScanCommentMarkers()
 
 type GitLabNote = { id: number; body: string; author: { id: number } }
 type GitLabUser = { id: number }
@@ -39,6 +40,7 @@ export async function publishGitLabMergeRequestNotes({
   projectId,
   projectUrl,
   serverUrl,
+  workspaceName,
 }: {
   diffScanId: string
   disableIgnore?: boolean | undefined
@@ -50,10 +52,12 @@ export async function publishGitLabMergeRequestNotes({
   projectId: string
   projectUrl: string
   serverUrl: string
+  workspaceName?: string | undefined
 }): Promise<void> {
   if (disableOverview && disableSecurity) {
     return
   }
+  const markers = getScanCommentMarkers(workspaceName)
   const gitLabServerUrl = getGitLabServerUrl()
   const configuredServerUrl = new URL(serverUrl)
   if (configuredServerUrl.origin !== gitLabServerUrl.origin) {
@@ -110,8 +114,7 @@ export async function publishGitLabMergeRequestNotes({
     disableIgnore ? [] : ignoreCommands,
   )
   await Promise.all([
-    disableOverview ||
-      upsertNote(GITLAB_OVERVIEW_NOTE_MARKER, comments.overview),
+    disableOverview || upsertNote(markers.overview, comments.overview),
     disableSecurity ||
     !(
       alerts.trim() ||
@@ -119,10 +122,10 @@ export async function publishGitLabMergeRequestNotes({
       notes.some(
         note =>
           note.author?.id === actor.id &&
-          note.body.startsWith(GITLAB_SECURITY_NOTE_MARKER),
+          note.body.startsWith(markers.security),
       )
     )
       ? Promise.resolve()
-      : upsertNote(GITLAB_SECURITY_NOTE_MARKER, alerts),
+      : upsertNote(markers.security, alerts),
   ])
 }

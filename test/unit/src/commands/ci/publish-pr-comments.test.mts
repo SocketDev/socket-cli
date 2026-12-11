@@ -82,6 +82,28 @@ describe('publishPullRequestComments', () => {
     },
   )
 
+  it('keeps stable, separate comments for each workspace and unscoped scans', async () => {
+    const markers = async (workspaceName?: string) => {
+      vi.mocked(upsertPullRequestComment).mockClear()
+      await publishPullRequestComments({ ...config, workspaceName })
+      return vi
+        .mocked(upsertPullRequestComment)
+        .mock.calls.map(([{ body, marker }]) => {
+          expect(body.startsWith(marker)).toBe(true)
+          return marker
+        })
+    }
+    const root = await markers()
+    expect(root).toEqual([
+      '<!-- socket-overview-comment-actions -->',
+      '<!-- socket-security-comment-actions -->',
+    ])
+    const api = await markers('api')
+    const web = await markers('web')
+    expect(new Set([...root, ...api, ...web]).size).toBe(6)
+    expect(await markers('api')).toEqual(api)
+  })
+
   it('suppresses each comment type independently', async () => {
     await publishPullRequestComments({
       ...config,

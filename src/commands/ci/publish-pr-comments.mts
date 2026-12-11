@@ -1,13 +1,14 @@
+import { getScanCommentMarkers } from './comment-markers.mts'
 import { queryApiSafeJson } from '../../utils/api.mts'
 import { upsertPullRequestComment } from '../../utils/github.mts'
 import { filterPrAlertComment } from './pr-ignore-commands.mts'
 
 import type { PrIgnoreCommand } from './pr-ignore-commands.mts'
 
-export const PR_OVERVIEW_COMMENT_MARKER =
-  '<!-- socket-overview-comment-actions -->'
-export const PR_SECURITY_COMMENT_MARKER =
-  '<!-- socket-security-comment-actions -->'
+export const {
+  overview: PR_OVERVIEW_COMMENT_MARKER,
+  security: PR_SECURITY_COMMENT_MARKER,
+} = getScanCommentMarkers()
 
 export async function fetchRenderedPullRequestComments({
   diffScanId,
@@ -55,6 +56,7 @@ export async function publishPullRequestComments({
   pullRequest,
   repo,
   serverUrl,
+  workspaceName,
 }: {
   diffScanId: string
   disableIgnore?: boolean | undefined
@@ -66,10 +68,12 @@ export async function publishPullRequestComments({
   pullRequest: number
   repo: string
   serverUrl: string
+  workspaceName?: string | undefined
 }): Promise<void> {
   if (disableOverview && disableSecurity) {
     return
   }
+  const markers = getScanCommentMarkers(workspaceName)
   const pullRequestUrl = new URL(
     `/${owner}/${repo}/pull/${pullRequest}`,
     serverUrl,
@@ -88,8 +92,8 @@ export async function publishPullRequestComments({
 
   if (!disableOverview && comments.overview.trim()) {
     await upsertPullRequestComment({
-      body: `${PR_OVERVIEW_COMMENT_MARKER}\n${comments.overview}`,
-      marker: PR_OVERVIEW_COMMENT_MARKER,
+      body: `${markers.overview}\n${comments.overview}`,
+      marker: markers.overview,
       owner,
       pullRequest,
       repo,
@@ -101,8 +105,8 @@ export async function publishPullRequestComments({
     (alerts.trim() || (!disableIgnore && ignoreCommands.length > 0))
   ) {
     await upsertPullRequestComment({
-      body: `${PR_SECURITY_COMMENT_MARKER}${alerts ? `\n${alerts}` : ''}`,
-      marker: PR_SECURITY_COMMENT_MARKER,
+      body: `${markers.security}${alerts ? `\n${alerts}` : ''}`,
+      marker: markers.security,
       owner,
       pullRequest,
       repo,
