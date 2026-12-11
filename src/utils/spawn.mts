@@ -243,7 +243,7 @@ const abortController = new AbortController()
 const abortSignal = abortController.signal
 for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
   const handler = () => {
-    abortController.abort()
+    abortController.abort(signal)
     process.removeListener(signal, handler)
     process.kill(process.pid, signal)
   }

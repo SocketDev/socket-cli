@@ -7,6 +7,8 @@ import { pipeline } from 'node:stream/promises'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
+import { nativeTargets, releaseBuildTarget, RELEASE_PACKAGES } from '../../scripts/release/packages.mts'
+
 const execute = promisify(execFile)
 const maxBytes = 512 * 1024 * 1024
 // The PowerShell runner has Windows libarchive tar, while release jobs use unzip.
@@ -116,14 +118,12 @@ async function download(name: string, receipt: unknown, expected: string[], scra
 }
 
 const version = required('VERSION')
-if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version)) {
-  throw new Error('Invalid release version.')
-}
-const packages = version.includes('-') ? ['socket'] : ['socket', 'socketsecurity-cli', 'socketsecurity-cli-with-sentry']
+const native = releaseBuildTarget(version) === 'sea'
+const packages = native ? ['socket'] : RELEASE_PACKAGES.map(name => name.replace('@', '').replace('/', '-'))
 const releases = [{ name: process.env['ROOT_ARTIFACT'] ?? 'npm-release-tarballs', receipt: required('ROOT_RECEIPT'), files: process.env['ROOT_ARTIFACT'] === 'release-bump' ? ['release.patch'] : packages.map(pkg => `${pkg}-${version}.tgz`) }]
 if (process.env['NATIVE_RECEIPTS'] !== undefined) {
   const receipts = JSON.parse(process.env['NATIVE_RECEIPTS'])
-  const targets = version.includes('-') ? ['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'] : []
+  const targets = native ? nativeTargets : []
   if (!receipts || typeof receipts !== 'object' || Array.isArray(receipts) ||
     Object.keys(receipts).length !== targets.length || !targets.every(target => Object.hasOwn(receipts, target))) {
     throw new Error('Platform upload receipts do not match the release track.')

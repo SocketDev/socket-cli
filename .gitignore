@@ -135,6 +135,11 @@
 !/src/sea/
 !/src/sea/opentui.mts
 !/src/sea/native-ui.mts
+!/src/sea/firewall-tools.mts
+!/src/sea/firewall.mts
+!/src/sea/update-notice.mts
+!/test/unit/src/sea/firewall.test.mts
+!/test/unit/src/sea/update-notice.test.mts
 !/src/sea/analytics-chart.mts
 !/src/sea/adapters/
 !/src/sea/build/
@@ -393,6 +398,7 @@
 !/shadow-bin/pnpm
 !/shadow-bin/yarn
 !/socket.yml
+!/src/build-target.mts
 !/src/cli.mts
 !/src/commands.mts
 !/src/commands/analytics/analytics-fixture.json

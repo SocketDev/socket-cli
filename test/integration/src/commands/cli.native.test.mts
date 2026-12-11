@@ -24,6 +24,7 @@ import {
   assertCdxgenFixtureOutput,
   writeCdxgenFixture,
 } from '../../../../src/sea/build/cdxgen-fixture.mts'
+import { additionalFirewallCommands } from '../../../../src/sea/firewall.mts'
 import { discoverNativeCommandPaths } from '../../../lib/native/command-inventory.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 
@@ -32,6 +33,17 @@ const { binary, nodeVersion } = readNativeTestEnvironment()
 const screenshotPaths = terminalSnapshotPaths()
 
 const commandPaths = [
+  'pip',
+  'uv',
+  'cargo',
+  'go',
+  'gem',
+  'bundle',
+  'bundler',
+  'nuget',
+  'mvn',
+  'gradle',
+  'poetry',
   'analytics',
   'audit-log',
   'ci',
@@ -108,7 +120,10 @@ const commandPaths = [
 
 it('keeps the native help matrix aligned with registered commands', async () => {
   expect([...commandPaths].sort()).toEqual(
-    (await discoverNativeCommandPaths()).sort(),
+    [
+      ...(await discoverNativeCommandPaths()),
+      ...Object.keys(additionalFirewallCommands()),
+    ].sort(),
   )
 })
 
@@ -326,6 +341,9 @@ describe('native Socket CLI', () => {
     )
     terminal.press('Escape')
     await terminal.waitFor('Canceled by user')
+    await expect
+      .poll(() => terminal.exitInfo, { timeout: 10_000 })
+      .toBe('exit=0')
   }, 60_000)
 
   it('lets scan setup users replace and edit suggested text', async () => {

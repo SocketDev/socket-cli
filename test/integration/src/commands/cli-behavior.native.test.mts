@@ -1,5 +1,10 @@
-import { writeFile } from 'node:fs/promises'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 
+import cmdShim from 'cmd-shim'
 import { describe, expect, it } from 'vitest'
 
 import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
@@ -17,6 +22,128 @@ import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 
 describe('native CLI behavior', () => {
+  it('forwards package manager arguments and exit codes through sfw', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-firewall-'))
+    try {
+      const script = path.join(cwd, 'fixture.cjs')
+      await writeFile(
+        script,
+        '#!/usr/bin/env node\nif (process.argv[3] === "signal-fixture") process.kill(process.pid, "SIGTERM")\nif (process.argv[3] === "wait-for-parent") { console.log("ready"); setInterval(() => {}, 1000) } else console.log(JSON.stringify(process.argv.slice(2)))\nprocess.exitCode = 37\n',
+      )
+      await cmdShim(script, path.join(cwd, 'sfw'))
+      const env = {
+        ...process.env,
+        PATH: cwd + path.delimiter + process.env['PATH'],
+        SOCKET_CLI_CONFIG: '{}',
+      }
+      for (const manager of [
+        'npm',
+        'npx',
+        'pnpm',
+        'yarn',
+        'pip',
+        'uv',
+        'cargo',
+        'go',
+        'gem',
+        'bundle',
+        'bundler',
+        'nuget',
+      ]) {
+        const args = [
+          'run',
+          'a b',
+          '--',
+          '--config',
+          'package-manager-value',
+          '--help',
+          '--json',
+        ]
+        const result = spawnSync(binary!, [manager, '--no-banner', ...args], {
+          cwd,
+          env,
+          encoding: 'utf8',
+          timeout: 10_000,
+        })
+        if (manager === 'go' && process.platform !== 'linux') {
+          expect(result.status).not.toBe(0)
+          expect(result.stderr).toContain('Go Wrapper Mode requires Linux')
+          continue
+        }
+        expect(result.status, result.stderr).toBe(37)
+        expect(JSON.parse(result.stdout)).toEqual([manager, ...args])
+      }
+      const cargo = spawnSync(
+        binary!,
+        ['cargo', '--no-banner', '--config', 'net.offline=true', 'build'],
+        { cwd, env, encoding: 'utf8' },
+      )
+      expect(cargo.status).toBe(37)
+      expect(JSON.parse(cargo.stdout)).toEqual([
+        'cargo',
+        '--config',
+        'net.offline=true',
+        'build',
+      ])
+      if (process.platform !== 'win32') {
+        const interrupted = spawnSync(
+          binary!,
+          ['pip', '--no-banner', 'signal-fixture'],
+          { cwd, env },
+        )
+        expect(interrupted.status).toBe(143)
+        const parent = spawn(
+          binary!,
+          ['pip', '--no-banner', 'wait-for-parent'],
+          { cwd, env, timeout: 8000 },
+        )
+        let ready = false
+        parent.stdout.on('data', chunk => {
+          if (String(chunk).includes('ready')) {
+            ready = true
+            parent.kill('SIGINT')
+          }
+        })
+        expect((await once(parent, 'close'))[0]).toBe(130)
+        expect(ready).toBe(true)
+      }
+      const dryRun = spawnSync(binary!, ['npm', '--dry-run', 'ci'], {
+        cwd,
+        env,
+        encoding: 'utf8',
+      })
+      expect(dryRun.status, dryRun.stderr).toBe(0)
+      expect(dryRun.stdout).toContain('[DryRun] sfw npm ci')
+      for (const manager of ['mvn', 'gradle', 'poetry']) {
+        for (const flags of [[], ['--dry-run']]) {
+          const result = spawnSync(binary!, [manager, ...flags, 'install'], {
+            cwd,
+            env,
+            encoding: 'utf8',
+          })
+          expect(result.status).toBe(1)
+          expect(result.stderr).toContain(
+            `Socket Firewall cannot wrap ${manager} on`,
+          )
+          expect(result.stdout).not.toContain('[DryRun]')
+        }
+      }
+      const missing = spawnSync(
+        binary!,
+        ['npm', '--no-banner', 'ls', '--json'],
+        {
+          env: { ...env, PATH: path.join(cwd, 'empty') },
+          encoding: 'utf8',
+        },
+      )
+      expect(missing.status).not.toBe(0)
+      expect(missing.stdout).toBe('')
+      expect(missing.stderr).toContain('Install Socket Firewall')
+    } finally {
+      await rm(cwd, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it('reads an explicit config value', async () => {
     await captureFlow({
       flow: 'config-get',

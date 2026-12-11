@@ -4,6 +4,7 @@ import passwordPrompt from '@inquirer/password'
 import selectPrompt, { Separator as InquirerSeparator } from '@inquirer/select'
 
 import spinner from './spinner.mts'
+import { isSeaBuild } from '../build-target.mts'
 import { withNativeUi } from '../sea/native-ui.mts'
 import { isSea } from '../sea/runtime.mts'
 
@@ -100,7 +101,11 @@ function wrapPrompt<Result>(
     let usedNativeUi = false
     try {
       const view =
-        native && isSea() && process.stdin.isTTY && process.stdout.isTTY
+        isSeaBuild() &&
+        native &&
+        isSea() &&
+        process.stdin.isTTY &&
+        process.stdout.isTTY
           ? native(config)
           : undefined
       if (view) {

@@ -28,7 +28,7 @@ describe('socket wrapper', async () => {
 
     try {
       await fs.mkdir(configDirectory)
-      await fs.writeFile(profilePath, '')
+      await fs.writeFile(profilePath, '# Shell settings')
 
       const enabled = await spawnSocketCli(
         binCliPath,
@@ -42,9 +42,12 @@ describe('socket wrapper', async () => {
       expect(`${enabled.stdout}\n${enabled.stderr}`).not.toContain(
         '`socket wrapper --disable`',
       )
-      expect(await fs.readFile(profilePath, 'utf8')).toContain(
+      expect((await fs.readFile(profilePath, 'utf8')).split('\n')).toEqual([
+        '# Shell settings',
         'alias npm="socket npm"',
-      )
+        'alias npx="socket npx"',
+        '',
+      ])
 
       const disabled = await spawnSocketCli(
         binCliPath,
