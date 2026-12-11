@@ -112,6 +112,8 @@ const COANA_LOG_LOCATIONS = [
 const COMPONENT = 'cli'
 // Bounds a stalled download without capping a slow one that still progresses.
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
+// Kernels stamp mtimes from a coarse clock that can trail Date.now() by a tick.
+const MTIME_CLOCK_SLACK_MS = 1_000
 const NOT_CACHED_EXIT_CODE = 4
 const SHA256_REGEXP = /^[0-9a-f]{64}$/
 const TOKEN_VARIABLES: ReadonlySet<string> = new Set([
@@ -286,7 +288,7 @@ async function findCoanaLog(sinceMs: number): Promise<string | undefined> {
     logPaths.map(logPath => fs.stat(logPath).catch(() => undefined)),
   )
   let newest: string | undefined
-  let newestMtimeMs = sinceMs
+  let newestMtimeMs = sinceMs - MTIME_CLOCK_SLACK_MS
   for (let i = 0; i < logPaths.length; i += 1) {
     const mtimeMs = stats[i]?.mtimeMs
     if (mtimeMs !== undefined && mtimeMs >= newestMtimeMs) {

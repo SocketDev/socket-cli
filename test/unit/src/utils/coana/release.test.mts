@@ -154,6 +154,9 @@ describe('spawnCoana local executable', () => {
       spawn.mockImplementation(async () => {
         await fs.mkdir(path.dirname(freshLog))
         await fs.writeFile(freshLog, 'this run')
+        // A coarse kernel clock can stamp the log slightly before the spawn.
+        const lagging = new Date(Date.now() - 100)
+        await fs.utimes(freshLog, lagging, lagging)
         throw Object.assign(new Error('command failed'), {
           code: 1,
           signal: null,
