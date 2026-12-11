@@ -17,6 +17,16 @@ describe('socket scan reach', async () => {
   const { binCliPath } = constants
 
   cmdit(
+    ['scan', 'reach', '--reach-min-severity', 'unknown', FLAG_CONFIG, '{}'],
+    'rejects an unknown minimum severity before scan setup',
+    async cmd => {
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).not.toBe(0)
+      expect(stdout + stderr).toContain('Invalid --reach-min-severity')
+    },
+  )
+
+  cmdit(
     ['scan', 'reach', FLAG_HELP, FLAG_CONFIG, '{}'],
     `should support ${FLAG_HELP}`,
     async cmd => {
@@ -61,6 +71,7 @@ describe('socket scan reach', async () => {
             --reach-disable-external-tool-checks  Disable external tool checks during reachability analysis.
             --reach-ecosystems  List of ecosystems to conduct reachability analysis on, as either a comma separated value or as multiple flags. Supported: cargo, composer, gem, golang, maven, npm, nuget, pypi. Defaults to all supported ecosystems.
             --reach-incomplete-analysis-as-error  An analysis that stops early (e.g. at --reach-analysis-timeout or --reach-analysis-memory-limit) can report a vulnerability unreachable because it found no path before it stopped. Report such a vulnerability as an analysis error instead. Analysis errors halt the scan unless --reach-continue-on-analysis-errors is set.
+            --reach-min-severity  Check reachability for vulnerabilities at or above this level: info, low, moderate, high, critical. Defaults to all levels. Vulnerabilities with no severity still qualify.
             --reach-retain-facts-file  Keep the \`.socket.facts.json\` reachability report that the analysis writes to the scan directory instead of deleting it after a successful scan. Delete it once inspected: later reachability scans ignore it, but a scan without --reach uploads it as an SBOM carrying stale reachability results.
             --reach-skip-cache  Skip caching-based optimizations. By default, the reachability analysis will use cached configurations from previous runs to speed up the analysis.
             --reach-use-only-pregenerated-sboms  When using this option, the scan is created based only on pre-generated CDX and SPDX files in your project.

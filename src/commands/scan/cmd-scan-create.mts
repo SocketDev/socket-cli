@@ -18,6 +18,7 @@ import {
   dynamicSbomInferenceFlags,
   excludePathsFlag,
   parseDynamicSbomInferenceFlags,
+  parseReachMinSeverity,
   reachabilityFlags,
 } from './reachability-flags.mts'
 import {
@@ -421,6 +422,11 @@ async function run(
   const reachEcosystems = parseReachEcosystems(
     cmdFlagValueToArray(cli.flags['reachEcosystems']),
   )
+
+  const reachMinSeverity = parseReachMinSeverity(cli.flags['reachMinSeverity'])
+  if (reachMinSeverity && !reach) {
+    throw new InputError('--reach-min-severity requires --reach')
+  }
 
   const dynamicSbomInference = parseDynamicSbomInferenceFlags(cli.flags)
 
@@ -867,6 +873,7 @@ async function run(
       reachExcludePaths,
       reachFallbackToRegularScan: Boolean(reachFallbackToRegularScan),
       reachIncompleteAnalysisAsError: Boolean(reachIncompleteAnalysisAsError),
+      reachMinSeverity,
       reachRetainFactsFile: Boolean(reachRetainFactsFile),
       reachSkipCache: Boolean(reachSkipCache),
       reachUseOnlyPregeneratedSboms: Boolean(reachUseOnlyPregeneratedSboms),

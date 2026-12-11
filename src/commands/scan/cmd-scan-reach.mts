@@ -8,6 +8,7 @@ import {
   dynamicSbomInferenceFlags,
   excludePathsFlag,
   parseDynamicSbomInferenceFlags,
+  parseReachMinSeverity,
   reachabilityFlags,
 } from './reachability-flags.mts'
 import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
@@ -210,6 +211,7 @@ async function run(
 
   // Validate ecosystem values against the reachability-supported set.
   const reachEcosystems = parseReachEcosystems(reachEcosystemsRaw)
+  const reachMinSeverity = parseReachMinSeverity(cli.flags['reachMinSeverity'])
   const dynamicSbomInference = parseDynamicSbomInferenceFlags(cli.flags)
 
   const processCwd = process.cwd()
@@ -322,6 +324,7 @@ async function run(
       reachEcosystems,
       reachExcludePaths,
       reachIncompleteAnalysisAsError: Boolean(reachIncompleteAnalysisAsError),
+      reachMinSeverity,
       reachRetainFactsFile: Boolean(reachRetainFactsFile),
       reachSkipCache: Boolean(reachSkipCache),
       reachUseOnlyPregeneratedSboms: Boolean(reachUseOnlyPregeneratedSboms),
