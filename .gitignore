@@ -35,6 +35,9 @@
 !/docs/commands/
 !/docs/commands/**
 !/docs/dynamic-sbom-inference-settings.md
+!/docs/migration/
+!/docs/migration/python-cli/
+!/docs/migration/python-cli/*.md
 !/workflows/
 !/workflows/azure-pipelines.yml
 !/patches/
