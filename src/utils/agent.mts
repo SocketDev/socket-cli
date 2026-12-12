@@ -1,8 +1,8 @@
 /** Run detected package manager install commands with Socket's safe defaults. */
 
 import { spawn } from './spawn.mts'
+import { isSeaBuild } from '../build-target.mts'
 import constants, { NPM, PNPM } from '../constants.mts'
-import { isSea } from '../sea/runtime.mts'
 import { shadowNpmInstall } from '../shadow/npm/install.mts'
 
 import type { EnvDetails } from './package-environment.mts'
@@ -50,7 +50,7 @@ export function runAgentInstall(
   const { agent, agentExecPath, pkgPath } = pkgEnvDetails
   const { args = [], spinner, ...spawnOptions } = options
   const isNpm = agent === NPM
-  if (isNpm && !isSea()) {
+  if (isNpm && !isSeaBuild()) {
     return shadowNpmInstall({
       agentExecPath,
       cwd: pkgPath,
@@ -79,7 +79,11 @@ export function runAgentInstall(
   ]
     .filter(Boolean)
     .join(' ')
-  return spawn(agentExecPath, installArgs, {
+  const command = isSeaBuild() ? 'sfw' : agentExecPath
+  const commandArgs = isSeaBuild()
+    ? [agentExecPath, ...installArgs]
+    : installArgs
+  return spawn(command, commandArgs, {
     cwd: pkgPath,
     shell: constants.WIN32,
     spinner,

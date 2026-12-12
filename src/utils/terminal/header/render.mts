@@ -2,7 +2,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
-import constants from '../../../constants.mts'
 import {
   gleamDuration,
   gleamInterval,
@@ -11,6 +10,8 @@ import {
   headerRows,
 } from './art.mts'
 import sprites from './sprites.generated.json' with { type: 'json' }
+import { isSeaBuild } from '../../../build-target.mts'
+import constants from '../../../constants.mts'
 
 const headerHeight = headerRows.length
 const restingFrame = -1
@@ -63,6 +64,7 @@ function formatDottedHeader(
 
 export function renderTerminalHeader(
   details: [string, string, string],
+  animate = true,
 ): string {
   const { env, stderr } = process
   const color = supportsHeaderColor()
@@ -90,7 +92,11 @@ export function renderTerminalHeader(
 
   const padding = ' '.repeat(inlineDetailColumn)
   const text = details.map(detail => padding + detail).join('\n')
-  const frame = !env['NO_MOTION'] && claimIntro() ? 0 : restingFrame
+  // Only the SEA spinner advances the intro. npm always displays the still image.
+  const frame =
+    isSeaBuild() && animate && !env['NO_MOTION'] && claimIntro()
+      ? 0
+      : restingFrame
   return text + repaintInlineImage(frame, headerHeight - 1)
 }
 

@@ -1,11 +1,8 @@
 import updateNotifier from 'tiny-updater'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { isSea } from '../../../src/sea/runtime.mts'
-import {
-  formatUpdateNotice,
-  runSelfUpdateCheck,
-} from '../../../src/utils/self-update.mts'
+import { nativeUpdateNotice } from '../../../src/sea/update-notice.mts'
+import { runSelfUpdateCheck } from '../../../src/utils/self-update.mts'
 
 const { loggerLog } = vi.hoisted(() => ({ loggerLog: vi.fn() }))
 
@@ -13,39 +10,24 @@ vi.mock('tiny-updater', () => ({
   default: vi.fn(async () => false),
 }))
 
-vi.mock('../../../src/sea/runtime.mts', () => ({
-  isSea: vi.fn(() => false),
-}))
-
 vi.mock('../../../src/utils/logger.mts', () => ({
-  logger: { log: loggerLog },
+  logger: { log: loggerLog, error: loggerLog },
 }))
 
-describe('formatUpdateNotice', () => {
-  it('uses package manager guidance for npm installations', () => {
-    vi.mocked(isSea).mockReturnValue(false)
-    expect(formatUpdateNotice('1.0.0', '1.1.0')).toBe(
-      'Socket 1.0.0 → 1.1.0. Update with your favorite package manager.',
-    )
-  })
-
-  it('uses the Socket update command for standalone SEA builds', () => {
-    vi.mocked(isSea).mockReturnValue(true)
-    expect(formatUpdateNotice('1.0.0', '1.1.0')).toBe(
-      'Socket 1.0.0 → 1.1.0. Run: socket update',
-    )
-  })
-})
+vi.mock('../../../src/sea/update-notice.mts', () => ({
+  nativeUpdateNotice: vi.fn(),
+}))
 
 describe('runSelfUpdateCheck', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
+    vi.restoreAllMocks()
   })
 
   it('checks the public npm registry', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '')
-    vi.mocked(isSea).mockReturnValue(false)
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
     await runSelfUpdateCheck()
 
     expect(updateNotifier).toHaveBeenCalledTimes(1)
@@ -59,19 +41,28 @@ describe('runSelfUpdateCheck', () => {
     )
   })
 
-  it('skips the npm registry check in a standalone SEA build', async () => {
+  it('reports a native binary update without checking npm', async () => {
+    for (const stream of ['stdout', 'stderr'] as const) {
+      vi.spyOn(process, stream, 'get').mockReturnValue(
+        Object.create(process[stream], { isTTY: { value: true } }),
+      )
+    }
+    vi.stubEnv('CI', undefined)
+    vi.mocked(nativeUpdateNotice).mockResolvedValueOnce('New native binary')
+
     vi.stubEnv('NO_UPDATE_NOTIFIER', '')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '1')
     vi.mocked(updateNotifier).mockClear()
-    vi.mocked(isSea).mockReturnValue(true)
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
     await runSelfUpdateCheck()
     expect(updateNotifier).not.toHaveBeenCalled()
+    expect(loggerLog).toHaveBeenCalledWith('New native binary')
   })
 
   it('bypasses the notifier cache when forced', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '1')
-    vi.mocked(isSea).mockReturnValue(false)
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
     vi.mocked(updateNotifier).mockClear()
 
     await runSelfUpdateCheck()
@@ -83,7 +74,7 @@ describe('runSelfUpdateCheck', () => {
   it('suppresses the update check when NO_UPDATE_NOTIFIER is set', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '1')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '1')
-    vi.mocked(isSea).mockReturnValue(false)
+    vi.stubEnv('SOCKET_SEA_BUILD', undefined)
     vi.mocked(updateNotifier).mockClear()
     vi.mocked(loggerLog).mockClear()
 

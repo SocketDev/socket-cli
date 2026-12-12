@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
+import { nativeTargets, releaseBuildTarget, releasePackagesForVersion } from '../../scripts/release/packages.mts'
+
 const [command, ...args] = process.argv.slice(2)
 
 function required(name: string): string {
@@ -64,7 +66,7 @@ switch (command) {
       throw new Error(`Release versions do not match release-lane: ${lane}.`)
     }
     if (VERSION) {
-      if (!/^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(VERSION)) {
+      if (releaseBuildTarget(VERSION) !== 'npm') {
         throw new Error(`Invalid stable v1.x release version: ${VERSION}.`)
       }
       if (NPM_DIST_TAG !== 'latest') {
@@ -74,12 +76,10 @@ switch (command) {
       }
     }
     if (NATIVE_VERSION) {
-      const prerelease =
-        /^(\d+\.\d+\.\d+)-([A-Za-z][A-Za-z0-9-]*)\.(?:0|[1-9]\d*)$/u.exec(NATIVE_VERSION)
-      if (!prerelease) {
+      if (releaseBuildTarget(NATIVE_VERSION) !== 'sea') {
         throw new Error(`Invalid native prerelease version: ${NATIVE_VERSION}.`)
       }
-      const expected = `${prerelease[2]}-${prerelease[1]}`
+      const expected = `rc-${NATIVE_VERSION.split('-')[0]}`
       if (NATIVE_DIST_TAG !== expected) {
         throw new Error(
           `Native prerelease ${NATIVE_VERSION} requires the explicit npm dist-tag ${expected}.`,
@@ -89,7 +89,7 @@ switch (command) {
     break
   }
   case 'tarball-count': {
-    const expected = required('VERSION').includes('-') ? 6 : 3
+    const expected = releasePackagesForVersion(required('VERSION')).length
     if (Number(args[0]) !== expected) {
       throw new Error(
         `Expected ${expected} verified tarballs, found ${args[0]}.`,
@@ -100,13 +100,7 @@ switch (command) {
   }
   case 'first-release': {
     const missing = []
-    for (const target of [
-      'darwin-arm64',
-      'linux-arm64',
-      'linux-x64',
-      'win32-arm64',
-      'win32-x64',
-    ]) {
+    for (const target of nativeTargets) {
       const name = `@socketsecurity/socket-cli-${target}`
       const status = execFileSync(
         'curl',

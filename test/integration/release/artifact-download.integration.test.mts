@@ -75,9 +75,18 @@ function downloadFixture(names = filenames, artifact = 'npm-release-tarballs') {
     path.join(bin, 'fake-gh.cjs'),
     `const fs = require('node:fs')
 const endpoint = process.argv[3]
-const id = endpoint.match(/artifacts\\/(\\d+)/)[1]
-const fixture = JSON.parse(process.env.ARTIFACT_FIXTURES)[id]
-process.stdout.write(fs.readFileSync(endpoint.endsWith('/zip') ? fixture.archive : fixture.metadata))
+if (endpoint.includes('/contents/')) {
+  const url = new URL(endpoint, 'https://api.github.com/')
+  if (url.searchParams.get('ref') !== process.env.GITHUB_WORKFLOW_SHA) {
+    throw new Error('Expected scripts from the workflow revision')
+  }
+  const filename = url.pathname.split('/contents/')[1]
+  process.stdout.write(fs.readFileSync(require('node:path').join(process.env.FIXTURE_REPO, filename)))
+} else {
+  const id = endpoint.match(/artifacts\\/(\\d+)/)[1]
+  const fixture = JSON.parse(process.env.ARTIFACT_FIXTURES)[id]
+  process.stdout.write(fs.readFileSync(endpoint.endsWith('/zip') ? fixture.archive : fixture.metadata))
+}
 `,
   )
   writeFileSync(
@@ -96,6 +105,8 @@ process.stdout.write(fs.readFileSync(endpoint.endsWith('/zip') ? fixture.archive
     GITHUB_RUN_ID: '123',
     RUNNER_TEMP: root,
     VERSION: '1.2.3',
+    FIXTURE_REPO: path.resolve(import.meta.dirname, '../../..'),
+    GITHUB_WORKFLOW_SHA: 'a'.repeat(40),
   }
   return { destination, env, metadata, archive }
 }
@@ -120,15 +131,6 @@ describe('verified release artifact download', () => {
     expect(
       readFileSync(path.join(fixture.destination, 'release.patch'), 'utf8'),
     ).toBe('verified package bytes')
-  })
-
-  it('rehearses the same checkout-free artifact collection used for staging', () => {
-    expect(collect(workflow.jobs.rehearse.steps)).toEqual(
-      collect(workflow.jobs.publish.steps),
-    )
-    expect(collect(workflow.jobs.publish.steps)?.run).toContain(
-      '.github/scripts/download-release-artifacts.mts',
-    )
   })
 
   it(
@@ -195,19 +197,25 @@ describe('verified release artifact download', () => {
     },
   )
 
-  it('downloads and extracts the three verified tarballs', () => {
+  it('collects the stable tarballs without a checkout in rehearsal and staging', () => {
     const fixture = downloadFixture()
-    const result = spawnSync('bash', ['-c', download], {
-      env: fixture.env,
+    const step = collect(workflow.jobs.publish.steps)!
+    expect(collect(workflow.jobs.rehearse.steps)).toEqual(step)
+    const result = spawnSync('bash', ['-c', step.run!], {
+      cwd: fixture.env.RUNNER_TEMP,
+      env: {
+        ...fixture.env,
+        ARTIFACT_RUN: fixture.env.GITHUB_RUN_ID,
+        NATIVE_VERSION: '',
+      },
       encoding: 'utf8',
     })
     expect(result.status, result.stderr).toBe(0)
-    expect(readdirSync(fixture.destination).sort()).toEqual(
-      [...filenames].sort(),
+    const stable = path.join(fixture.destination, 'stable')
+    expect(readdirSync(stable).sort()).toEqual([...filenames].sort())
+    expect(readFileSync(path.join(stable, filenames[0]!), 'utf8')).toBe(
+      'verified package bytes',
     )
-    expect(
-      readFileSync(path.join(fixture.destination, filenames[0]!), 'utf8'),
-    ).toBe('verified package bytes')
   })
 
   it('refuses altered archive bytes', () => {

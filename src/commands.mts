@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { isSeaBuild } from './build-target.mts'
 import { cmdAnalytics } from './commands/analytics/cmd-analytics.mts'
 import { cmdAuditLog } from './commands/audit-log/cmd-audit-log.mts'
 import { cmdCI } from './commands/ci/cmd-ci.mts'
@@ -30,6 +31,7 @@ import { cmdThreatFeed } from './commands/threat-feed/cmd-threat-feed.mts'
 import { cmdUninstall } from './commands/uninstall/cmd-uninstall.mts'
 import { cmdWrapper } from './commands/wrapper/cmd-wrapper.mts'
 import { cmdYarn } from './commands/yarn/cmd-yarn.mts'
+import { additionalFirewallCommands } from './sea/firewall.mts'
 
 export const rootCommands = {
   analytics: cmdAnalytics,
@@ -62,6 +64,12 @@ export const rootCommands = {
   uninstall: cmdUninstall,
   wrapper: cmdWrapper,
   yarn: cmdYarn,
+}
+
+export function commandsForBuild() {
+  return isSeaBuild()
+    ? { ...rootCommands, ...additionalFirewallCommands() }
+    : rootCommands
 }
 
 export const rootAliases = {

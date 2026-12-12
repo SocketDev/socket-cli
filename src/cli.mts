@@ -5,14 +5,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import meow from 'meow'
 import { messageWithCauses, stackWithCauses } from 'pony-cause'
 
-import { rootAliases, rootCommands } from './commands.mts'
+import { isSeaBuild } from './build-target.mts'
+import { commandsForBuild, rootAliases } from './commands.mts'
 import constants from './constants.mts'
+import {
+  nativeUpdateCheckArg,
+  refreshNativeUpdate,
+} from './sea/update-notice.mts'
 import { hasCiExitCodePolicy, setCiExitCode } from './utils/ci-exit-code.mts'
 import { debugDir, debugFn } from './utils/debug.mts'
 import { AuthError, InputError, captureException } from './utils/errors.mts'
 import { failMsgWithBadge } from './utils/fail-msg-with-badge.mts'
 import { logger } from './utils/logger.mts'
-import { meowWithSubcommands } from './utils/meow-with-subcommands.mts'
+import {
+  meowWithSubcommands,
+  socketCommandArgs,
+} from './utils/meow-with-subcommands.mts'
 import { runSelfUpdateCheck } from './utils/self-update.mts'
 import { serializeResultJson } from './utils/serialize-result-json.mts'
 import {
@@ -28,22 +36,34 @@ const __filename = fileURLToPath(import.meta.url)
 // Capture CLI start time at module level for global error handlers.
 const cliStartTime = Date.now()
 
-// Set up telemetry exit handlers early to catch all exit scenarios.
-setupTelemetryExitHandlers()
-
 void (async () => {
+  if (
+    isSeaBuild() &&
+    process.argv.length === 3 &&
+    process.argv[2] === nativeUpdateCheckArg
+  ) {
+    await refreshNativeUpdate(
+      constants.ENV.INLINED_SOCKET_CLI_VERSION,
+      constants.socketAppDataPath,
+    )
+    return
+  }
+
+  setupTelemetryExitHandlers()
   // Track CLI start for telemetry.
   await trackCliStart(process.argv)
 
   await runSelfUpdateCheck()
 
+  const argv = process.argv.slice(2)
+  const subcommands = commandsForBuild()
   try {
     await meowWithSubcommands(
       {
         name: constants.SOCKET_CLI_BIN_NAME,
-        argv: process.argv.slice(2),
+        argv,
         importMeta: { url: `${pathToFileURL(__filename)}` } as ImportMeta,
-        subcommands: rootCommands,
+        subcommands,
       },
       { aliases: rootAliases },
     )
@@ -89,7 +109,7 @@ void (async () => {
     // Try to parse the flags, find out if --json is set.
     const isJson = (() => {
       const cli = meow({
-        argv: process.argv.slice(2),
+        argv: socketCommandArgs(subcommands, argv),
         // Prevent meow from potentially exiting early.
         autoHelp: false,
         autoVersion: false,

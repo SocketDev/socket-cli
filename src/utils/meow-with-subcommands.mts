@@ -2,6 +2,7 @@ import meow from 'meow'
 import terminalLink from 'terminal-link'
 import colors from 'yoctocolors-cjs'
 
+import { isSeaBuild } from '../build-target.mts'
 import { joinAnd } from './arrays.mts'
 import {
   getConfigValueOrUndef,
@@ -58,8 +59,11 @@ export type CliSubcommandRun = (
 ) => Promise<void> | void
 
 export interface CliSubcommand {
+  group?: 'firewall'
   description: string
   hidden?: boolean | undefined
+  // Commands that forward arguments can restrict which flags Socket parses.
+  socketArgs?: (argv: readonly string[]) => string[]
   run: CliSubcommandRun
 }
 
@@ -84,6 +88,14 @@ export interface MeowConfig {
   argv: string[] | readonly string[]
   importMeta: ImportMeta
   subcommands: Record<string, CliSubcommand>
+}
+
+// Use the same flag boundary for initial parsing and top-level errors.
+export function socketCommandArgs(
+  subcommands: MeowConfig['subcommands'],
+  argv: MeowConfig['argv'],
+) {
+  return subcommands[argv[0] ?? '']?.socketArgs?.(argv.slice(1)) ?? argv
 }
 
 export interface MeowOptions extends Omit<Options<any>, 'argv' | 'importMeta'> {
@@ -156,6 +168,7 @@ function getAsciiHeader(
   command: string,
   orgFlag: string | undefined,
   compactMode: boolean = false,
+  animate = false,
 ) {
   // Note: In tests we return <redacted> because otherwise snapshots will fail.
   const { REDACTED } = constants
@@ -226,11 +239,14 @@ function getAsciiHeader(
     process.env['TERM'] !== 'dumb' &&
     process.env['TERM'] !== 'linux'
   ) {
-    return renderTerminalHeader([
-      `CLI: ${colors.bold(cliVersion)}`,
-      `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}${isConfigFromFlag() ? ' [--config]' : ''}`,
-      `Command: ${colors.bold(command)}, cwd: ${relCwd}`,
-    ])
+    return renderTerminalHeader(
+      [
+        `CLI: ${colors.bold(cliVersion)}`,
+        `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}${isConfigFromFlag() ? ' [--config]' : ''}`,
+        `Command: ${colors.bold(command)}, cwd: ${relCwd}`,
+      ],
+      animate,
+    )
   }
 
   // Note: We could draw these with ascii box art instead but I worry about
@@ -293,6 +309,7 @@ export function emitBanner(
   name: string,
   orgFlag: string | undefined,
   compactMode: boolean = false,
+  animate = false,
 ) {
   // Print a banner at the top of each command.
   // This helps with brand recognition and marketing.
@@ -302,7 +319,7 @@ export function emitBanner(
   //       and pipe the result to other tools. By emitting the banner over stderr
   //       you can do something like `socket scan view xyz | jq | process`.
   //       The spinner also emits over stderr for example.
-  const header = getAsciiHeader(name, orgFlag, compactMode)
+  const header = getAsciiHeader(name, orgFlag, compactMode, animate)
   logger.error(header)
   return header
 }
@@ -446,7 +463,7 @@ export async function meowWithSubcommands(
   // This is basically a dry-run parse of cli args and flags. We use this to
   // determine config overrides and expected output mode.
   const cli1 = meow({
-    argv,
+    argv: socketCommandArgs(subcommands, argv),
     importMeta,
     ...additionalOptions,
     flags,
@@ -555,6 +572,10 @@ export async function meowWithSubcommands(
   }
   lines.push('')
   if (isRootCommand) {
+    const firewallTools = Object.entries(subcommands)
+      .filter(([, command]) => command.group === 'firewall' && !command.hidden)
+      .map(([tool]) => tool)
+      .sort()
     // "Bucket" some commands for easier usage.
     const commands = new Set([
       'analytics',
@@ -576,7 +597,7 @@ export async function meowWithSubcommands(
       'organization',
       'package',
       'patch',
-      // PNPM,
+      ...firewallTools,
       'raw-npm',
       'raw-npx',
       'repository',
@@ -632,12 +653,24 @@ export async function meowWithSubcommands(
       ``,
       'Local tools',
       `  manifest                    ${description(subcommands['manifest'])}`,
-      `  npm                         ${description(subcommands[NPM])}`,
-      `  npx                         ${description(subcommands[NPX])}`,
+      ...(firewallTools.length
+        ? []
+        : [
+            `  npm                         ${description(subcommands[NPM])}`,
+            `  npx                         ${description(subcommands[NPX])}`,
+          ]),
       `  patch                       ${description(subcommands['patch'])}`,
       `  raw-npm                     ${description(subcommands['raw-npm'])}`,
       `  raw-npx                     ${description(subcommands['raw-npx'])}`,
       '',
+      ...(firewallTools.length
+        ? [
+            'Socket Firewall',
+            '  socket <tool> [args...]',
+            '  ' + firewallTools.join(', '),
+            '',
+          ]
+        : []),
       'CLI configuration',
       `  config                      ${description(subcommands['config'])}`,
       `  install                     ${description(subcommands['install'])}`,
@@ -724,9 +757,13 @@ export async function meowWithSubcommands(
         '  SOCKET_CLI_SOCKET_PATCH_PATH  Executable socket-patch path for standalone builds',
         '  SOCKET_CLI_ORG_SLUG         Specify the Socket organization slug',
         '',
-        '  SOCKET_CLI_ACCEPT_RISKS     Accept risks of a Socket wrapped npm/npx run',
-        '  SOCKET_CLI_VIEW_ALL_RISKS   View all risks of a Socket wrapped npm/npx run',
-        '',
+        ...(isSeaBuild()
+          ? []
+          : [
+              '  SOCKET_CLI_ACCEPT_RISKS     Accept risks of a Socket wrapped npm/npx run',
+              '  SOCKET_CLI_VIEW_ALL_RISKS   View all risks of a Socket wrapped npm/npx run',
+              '',
+            ]),
         'Environment variables for development',
         '  SOCKET_CLI_API_BASE_URL     Change the base URL for Socket API calls',
         `                              ${colors.italic('Defaults:')} The "apiBaseUrl" value of socket/settings local app data`,
@@ -879,15 +916,12 @@ export function meowOrExit(
   }
 
   if (!shouldSuppressBanner(cli.flags)) {
-    const header = emitBanner(command, orgFlag, compactMode)
+    const animate = isSeaBuild() && !noSpinner && !compactMode && !helpFlag
+    const header = emitBanner(command, orgFlag, compactMode, animate)
     // Add newline in stderr.
     // Meow help adds a newline too so we do it here.
     logger.error('')
-    if (
-      process.env['SOCKET_SEA_BUILD'] === 'true' &&
-      !noSpinner &&
-      !compactMode
-    ) {
+    if (animate) {
       constants.spinner.workingHeader = trackWorkingHeader(header)
     }
   }

@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants, {
   FLAG_JSON,
   OUTPUT_JSON,
@@ -48,7 +49,7 @@ export async function outputAuditLog(
         perPage,
       }),
     )
-    if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+    if (isSeaBuild()) {
       return
     }
   }
@@ -60,8 +61,7 @@ export async function outputAuditLog(
 
   if (
     outputKind === OUTPUT_MARKDOWN ||
-    (process.env['SOCKET_SEA_BUILD'] === 'true' &&
-      (!process.stdin.isTTY || !process.stdout.isTTY))
+    (isSeaBuild() && (!process.stdin.isTTY || !process.stdout.isTTY))
   ) {
     logger.log(
       await outputAsMarkdown(result.data, {
@@ -74,7 +74,7 @@ export async function outputAuditLog(
     return
   }
 
-  if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+  if (isSeaBuild()) {
     const { results } = result.data
     const index = await withNativeUi(ui =>
       ui.showNativeTable(

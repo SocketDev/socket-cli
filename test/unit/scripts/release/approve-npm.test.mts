@@ -127,6 +127,23 @@ describe('npm stage approval', () => {
     ).toThrow('Tag v1.18.0 does not contain socket@1.18.0')
   })
 
+  it('does not approve an RC using the npm version of a paired manifest', () => {
+    const stage = { name: 'socket', version: '2.1.0-rc.2' }
+    const manifest = {
+      name: 'socket',
+      version: '0.0.0',
+      socket: {
+        publish: {
+          npm: { version: stage.version },
+          sea: { version: '2.1.0-rc.1' },
+        },
+      },
+    }
+    expect(() => verifyTaggedReleaseManifest(manifest, stage)).toThrow(
+      'Tag v2.1.0-rc.2 does not contain socket@2.1.0-rc.2',
+    )
+  })
+
   it('maps npm states to safe retry, approval, finalization, and burn actions', () => {
     expect(stageActionForStatus('validating')).toBe('wait')
     expect(stageActionForStatus('staged')).toBe('approve')
