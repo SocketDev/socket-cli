@@ -58,6 +58,7 @@ const commandPaths = [
   'repository',
   'scan',
   'security',
+  'sfw',
   'threat-feed',
   'uninstall',
   'wrapper',
@@ -264,31 +265,19 @@ describe('native Socket CLI', () => {
     })
   }, 60_000)
 
-  it('confirms wrapper setup before changing the shell configuration', async () => {
+  it('points users to firewall setup without changing their shell profile', async () => {
     const { cwd, terminal } = await createNativeTerminalFixture(18)
+    const profile = path.join(cwd, '.bashrc')
+    await fs.writeFile(profile, '# existing profile\n')
     await terminal.spawn([binary!, 'wrapper', '--postinstall'], {
       cwd,
       env: { ...openTuiTerminalEnv, HOME: cwd, USERPROFILE: cwd, CI: '1' },
     })
-    await terminal.waitFor('Enter Select')
-    await terminal.waitForStable(150, 10_000)
-    await expectTerminalAnimation(
-      createRecording([await captureCheckpoint(terminal, 'confirm')]),
-      {
-        flow: 'socket-wrapper-confirm',
-        ...screenshotPaths,
-        expectedSequence: ['confirm'],
-      },
-    )
-    terminal.press('ArrowDown')
-    await terminal.waitFor('▶ No', 10_000)
-    terminal.press('Enter')
+    await terminal.waitFor('socket sfw on')
     await expect
       .poll(() => terminal.exitInfo, { timeout: 10_000 })
       .toBe('exit=0')
-    await expect(fs.stat(path.join(cwd, '.bashrc'))).rejects.toMatchObject({
-      code: 'ENOENT',
-    })
+    expect(await fs.readFile(profile, 'utf8')).toBe('# existing profile\n')
   }, 60_000)
 
   it('masks an API token while editing and canceling login', async () => {

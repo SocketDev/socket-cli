@@ -1,6 +1,6 @@
 # `socket npx`
 
-Run npx through Socket's package security checks.
+This command is deprecated. Use `sfw npx` with Socket Firewall.
 
 ```sh
 socket npx cowsay
@@ -12,6 +12,5 @@ socket npx cowsay@1.6.0 hello
 The wrapper can use Socket's default public API token. A custom token needs
 the `packages:list` permission.
 
-Run `socket wrapper on` to add both `npm` and `npx` aliases to a supported Bash
-or Zsh startup file. Open a new terminal or run the `source` command printed
-by Socket to activate the aliases in your current shell.
+With `sfw` on your PATH, run `socket sfw on` to set up npm and npx aliases.
+Open a new Bash or Zsh session to use them. Run `socket sfw off` to remove them.

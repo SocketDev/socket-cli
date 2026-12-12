@@ -53,7 +53,7 @@ function setSuccessfulCommandOutput(): void {
   run.mockImplementation(
     async (_executable: string, args: string[], options: { cwd: string }) => {
       if (args[0] === '--help') {
-        return { stdout: '$ socket <command>' }
+        return { stdout: 'socket ci' }
       }
       if (args[0] === '--version') {
         return { stdout: '2.1.0\n' }

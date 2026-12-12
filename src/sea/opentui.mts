@@ -1,8 +1,15 @@
 import { stripVTControlCharacters } from 'node:util'
 
 import {
+  BoxRenderable,
+  ImageRenderable,
   InputRenderableEvents,
+  NativeImage,
+  RGBA,
   SelectRenderableEvents,
+  StyledText,
+  TextAttributes,
+  TextRenderable,
   createCliRenderer,
   resolveRenderLib,
   setRenderLibPath,
@@ -11,12 +18,14 @@ import { createElement, insertNode, render, setProp } from '@opentui/solid'
 
 import { formatAnalyticsTrend } from './analytics-chart.mts'
 
+import type { getHelpLogo } from '../utils/terminal/header/render.mts'
 import type {
   CliRenderer,
   InputRenderable,
   MouseEvent,
   ScrollBoxRenderable,
   SelectRenderable,
+  TextChunk,
 } from '@opentui/core'
 import type { JSX } from '@opentui/solid'
 
@@ -113,6 +122,93 @@ async function showScreen<Result>(
   })
 }
 
+// Translate the foreground and bold styles emitted by the CLI header.
+function styledHeader(header: string): StyledText {
+  // eslint-disable-next-line no-control-regex -- Split SGR styles from their text.
+  const spans = header.split(/\x1b\[([0-9;]*)m/u)
+  const chunks: TextChunk[] = []
+  let fg: RGBA | undefined
+  let attributes = 0
+  for (let i = 0; i < spans.length; i += 2) {
+    const text = stripVTControlCharacters(spans[i]!)
+    if (text) {
+      chunks.push({ __isChunk: true, text, attributes, ...(fg && { fg }) })
+    }
+    const style = spans[i + 1]
+    if (!style) {
+      continue
+    }
+    if (style.startsWith('38;2;')) {
+      const [, , r, g, b] = style.split(';').map(Number)
+      fg = RGBA.fromInts(r!, g!, b!)
+    } else if (style === '39') {
+      fg = undefined
+    } else if (style === '1' || style === '22') {
+      attributes = style === '1' ? TextAttributes.BOLD : 0
+    } else if (style === '0') {
+      attributes = 0
+      fg = undefined
+    } else if (/^3[0-7]$/u.test(style)) {
+      fg = RGBA.fromIndex(Number(style) - 30)
+    }
+  }
+  return new StyledText(chunks)
+}
+
+function addHelpLogo(
+  renderer: CliRenderer,
+  panel: BoxRenderable,
+  details: string,
+  graphics: ReturnType<typeof getHelpLogo>,
+  animate: boolean,
+) {
+  const { columns, crop, frames, interval, rows } = graphics
+  const context = renderer.root.ctx
+  const header = new BoxRenderable(context, {
+    width: '100%',
+    height: rows,
+    flexDirection: 'row',
+    flexShrink: 0,
+    gap: 2,
+  })
+  const source = NativeImage.decode(Buffer.from(graphics.sheet, 'base64'))
+  void renderer.closed.then(() => source.dispose())
+  // The last intro frame contains the unlit, resting logo.
+  const resting = { ...crop, top: crop.top - crop.height }
+  const logo = new ImageRenderable(context, {
+    width: columns,
+    height: rows,
+    fit: 'fit',
+    protocol: 'kitty',
+    source,
+    crop: animate ? crop : resting,
+  })
+  header.add(logo)
+  header.add(
+    new TextRenderable(context, {
+      content: styledHeader(details),
+      height: rows,
+      flexGrow: 1,
+    }),
+  )
+  panel.add(header)
+  if (animate) {
+    let frame = 0
+    // Advance on rendered frames so a slow terminal sees the sweep after the
+    // initial sprite upload. Navigation stays live while the image loads.
+    const stop = renderer.onAnimationTick(1000 / interval, () => {
+      frame += 1
+      if (frame >= frames) {
+        logo.crop = resting
+        stop()
+      } else {
+        logo.crop = { ...crop, top: crop.top + frame * crop.height }
+      }
+    })
+    renderer.once('destroy', stop)
+  }
+}
+
 function addText(
   parent: Parameters<typeof insertNode>[0],
   content: string,
@@ -168,6 +264,112 @@ function createSelect() {
   setProp(list, 'selectedBackgroundColor', '#164870')
   setProp(list, 'showScrollIndicator', true)
   return list
+}
+
+export async function browseHelp(
+  sections: ReadonlyArray<{ title: string; lines: string[] }>,
+  header: string | undefined,
+  graphics: ReturnType<typeof getHelpLogo> | undefined,
+  animate: boolean,
+  initialOpenCount: number,
+): Promise<boolean> {
+  await showScreen(
+    renderer => {
+      const panel = createPanel(' Socket CLI help ') as BoxRenderable
+      setProp(panel, 'height', '100%')
+      setProp(panel, 'paddingX', 1)
+      if (header && renderer.height >= 10) {
+        if (graphics) {
+          addHelpLogo(renderer, panel, header, graphics, animate)
+        } else {
+          panel.add(
+            new TextRenderable(renderer.root.ctx, {
+              content: styledHeader(header),
+              flexShrink: 0,
+            }),
+          )
+        }
+      }
+      const scroll = createElement('scrollbox') as ScrollBoxRenderable
+      setProp(scroll, 'flexGrow', 1)
+      setProp(scroll, 'minHeight', 0)
+      insertNode(panel, scroll)
+
+      let selected = 0
+      const items = sections.map(({ lines, title }, index) => {
+        const heading = addText(scroll, '')
+        const body = addText(scroll, lines.join('\n').trimEnd())
+        const expanded = index < initialOpenCount
+        setProp(body, 'visible', expanded)
+        setProp(heading, 'onMouseDown', (event: MouseEvent) => {
+          if (event.button === 0) {
+            select(index)
+            toggle()
+          }
+        })
+        return { body, expanded, heading, title }
+      })
+      function update(index: number) {
+        const { expanded, heading, title } = items[index]!
+        const marker = index === selected ? '›' : ' '
+        setProp(
+          heading,
+          'content',
+          `${marker} ${expanded ? '▾' : '▸'} ${title}`,
+        )
+        setProp(heading, 'fg', index === selected ? '#57c5ff' : '#f2f7ff')
+      }
+      function select(index: number) {
+        const previous = selected
+        selected = Math.max(0, Math.min(index, items.length - 1))
+        update(previous)
+        update(selected)
+        scroll.scrollChildIntoView(items[selected]!.heading.id)
+      }
+      function toggle() {
+        const item = items[selected]!
+        item.expanded = !item.expanded
+        setProp(item.body, 'visible', item.expanded)
+        update(selected)
+        scroll.scrollChildIntoView(item.heading.id)
+      }
+      items.forEach((_item, index) => update(index))
+      renderer.keyInput.on('keypress', key => {
+        switch (key.name) {
+          case 'up':
+          case 'down':
+            select(selected + (key.name === 'up' ? -1 : 1))
+            break
+          case 'right':
+          case 'left':
+            if (items[selected]!.expanded === (key.name === 'right')) {
+              break
+            }
+            toggle()
+            break
+          case 'return':
+          case 'space':
+            toggle()
+            break
+          case 'pageup':
+          case 'pagedown':
+            scroll.scrollBy(key.name === 'pageup' ? -1 : 1, 'viewport')
+            break
+          default:
+            return
+        }
+        key.preventDefault()
+      })
+      addText(
+        panel,
+        '↑/↓ Choose   Enter Expand/collapse   PgUp/PgDn Scroll   q Quit',
+        '#a6bcd0',
+      )
+      return panel as unknown as JSX.Element
+    },
+    { quitKey: 'q' },
+  )
+  return true
 }
 
 export async function showNativePrompt(

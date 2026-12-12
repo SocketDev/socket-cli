@@ -31,7 +31,7 @@ describe('socket npx', async () => {
           Note: Everything after "npx" is passed to the npx command.
                 Only the \`--dry-run\` and \`--help\` flags are caught here.
 
-          Use \`socket wrapper on\` to alias this command as \`npx\`.
+          Use Socket Firewall (sfw) to protect package installs.
 
           Examples
             $ socket npx cowsay

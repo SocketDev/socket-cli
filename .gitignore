@@ -776,12 +776,10 @@
 !/src/commands/uninstall/handle-uninstall-completion.mts
 !/src/commands/uninstall/output-uninstall-completion.mts
 !/src/commands/uninstall/teardown-tab-completion.mts
-!/src/commands/wrapper/add-socket-wrapper.mts
-!/src/commands/wrapper/check-socket-wrapper-setup.mts
 !/src/commands/wrapper/cmd-wrapper.mts
 !/src/commands/wrapper/cmd-wrapper.test.mts
 !/src/commands/wrapper/postinstall-wrapper.mts
-!/src/commands/wrapper/remove-socket-wrapper.mts
+!/src/commands/wrapper/profile.mts
 !/src/commands/yarn/cmd-yarn-malware.test.mts
 !/src/commands/yarn/cmd-yarn.mts
 !/src/commands/yarn/cmd-yarn.test.mts
@@ -985,6 +983,8 @@
 !/src/utils/terminal/header/
 !/src/utils/terminal/header/*.mts
 !/src/utils/terminal/header/sprites.generated.json
+!/src/utils/terminal/help/
+!/src/utils/terminal/help/catalog.mts
 !/src/utils/terminal-link.mts
 !/src/utils/tildify.mts
 !/src/utils/translations.mts

@@ -49,61 +49,49 @@ describe('socket root command', async () => {
       expect(stdout).toMatchInlineSnapshot(`
         "CLI for Socket.dev
 
-          Usage
-            $ socket <command>
-            $ socket scan create --json
-            $ socket package score npm lodash --markdown
+          Scan project
+            socket ci             Check dependencies in CI. Fail on blocking alerts.
+            socket scan           Create scans and view their reports.
 
-          Note: All commands have their own --help
+          Fix vulns
+            socket fix            Find upgrades that fix known vulnerabilities.
+            socket patch          Apply or roll back Socket security patches.
 
-          Main commands
-            socket login                Sign in to Socket and configure the CLI
-            socket scan create          Create a new Socket scan and report
-            socket npm/lodash@4.17.21   Request the Socket score of a package
-            socket fix                  Fix CVEs in dependencies
-            socket optimize             Optimize dependencies with @socketregistry overrides
-            socket cdxgen               Run cdxgen for SBOM generation
-            socket ci                   Alias for \`socket scan create --report\` (creates report and exits with error if unhealthy)
+          Optimize deps
+            socket optimize       Apply Socket Registry overrides.
 
-          Socket API
-            analytics                   Look up analytics data
-            audit-log                   Look up the audit log for an organization
-            organization                Manage Socket organization account details
-            package                     Look up published package details
-            repository                  Manage registered repositories
-            scan                        Manage Socket scans
-            threat-feed                 [Beta] View the threat-feed
+          Inspect packages
+            socket package        Look up a package and its Socket score.
+            socket dependencies   Find packages used by your organization.
 
-          Local tools
-            manifest                    Generate a dependency manifest for certain ecosystems
-            npm                         Wraps npm with Socket security scanning
-            npx                         Wraps npx with Socket security scanning
-            patch                       Apply, manage, and rollback Socket security patches for vulnerable dependencies
-            raw-npm                     Run npm without the Socket wrapper
-            raw-npx                     Run npx without the Socket wrapper
+          Create SBOM
+            socket manifest       Generate a dependency manifest.
+            socket cdxgen         Generate a CycloneDX SBOM.
 
-          CLI configuration
-            config                      Manage Socket CLI configuration
-            install                     Install Socket CLI tab completion
-            login                       Socket API login and CLI setup
-            logout                      Socket API logout
-            uninstall                   Uninstall Socket CLI tab completion
-            wrapper                     Enable or disable the Socket npm/npx wrapper
+          Manage org
+            socket organization   View organization settings and policies.
+            socket repository     Manage registered repositories.
+            socket license        View your license policy.
 
-          Options
-            Note: All commands have these flags even when not displayed in their help
+          View security activity
+            socket threat-feed    View newly reported package threats (beta).
+            socket analytics      View security trends.
+            socket audit-log      View activity in your organization.
 
-            --compact-header            Show a one-line plain-text header (default in CI)
-            --config                    Override the local config with this JSON
-            --dry-run                   Run without uploading
-            --help                      Show help
-            --help-full                 Show full help including environment variables
-            --no-banner                 Hide the Socket banner
-            --no-spinner                Hide the console spinner
-            --version                   Print the app version
+          Customize CLI
+            socket sfw            Set up Socket Firewall for npm and npx.
+            socket login          Sign in to Socket.
+            socket logout         Sign out of Socket.
+            socket config         View or change CLI settings.
+            socket install        Install shell tab completion.
+            socket uninstall      Remove shell tab completion.
 
-          Environment variables [more...]
-            Use --help-full to view all environment variables"
+          Deprecated
+            socket npm            Use sfw npm.
+            socket npx            Use sfw npx.
+            socket wrapper        Use socket sfw on or off.
+            socket raw-npm        Run npm without Socket checks.
+            socket raw-npx        Run npx without Socket checks."
       `)
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
         "

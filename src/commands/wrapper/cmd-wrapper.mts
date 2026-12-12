@@ -1,11 +1,10 @@
 import { existsSync } from 'node:fs'
 
-import { addSocketWrapper } from './add-socket-wrapper.mts'
-import { checkSocketWrapperSetup } from './check-socket-wrapper-setup.mts'
 import { postinstallWrapper } from './postinstall-wrapper.mts'
-import { removeSocketWrapper } from './remove-socket-wrapper.mts'
+import { setFirewallAliases } from './profile.mts'
 import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
+import { whichBinSync } from '../../utils/bin.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
@@ -19,7 +18,7 @@ import type {
 
 const config: CliCommandConfig = {
   commandName: 'wrapper',
-  description: 'Enable or disable the Socket npm/npx wrapper',
+  description: 'Set up Socket Firewall for npm and npx',
   hidden: false,
   flags: {
     ...commonFlags,
@@ -31,14 +30,23 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    While enabled, the wrapper makes it so that when you call npm/npx on your
-    machine, it will automatically actually run \`socket npm\` / \`socket npx\`
-    instead.
+    Install Socket Firewall (sfw), then use on to route npm and npx through it.
+    Use off to remove the aliases. Open a new Bash or Zsh session after either change.
 
     Examples
       $ ${command} on
       $ ${command} off
   `,
+}
+
+export const cmdSfw = {
+  description: config.description,
+  hidden: false,
+  run: (
+    argv: readonly string[],
+    importMeta: ImportMeta,
+    context: CliCommandContext,
+  ) => run(argv, importMeta, context, 'sfw'),
 }
 
 export const cmdWrapper = {
@@ -51,6 +59,7 @@ async function run(
   argv: readonly string[],
   importMeta: ImportMeta,
   { parentName }: CliCommandContext,
+  commandName = 'wrapper',
 ): Promise<void> {
   // I don't think meow would mess with this but ...
   if (argv[0] === '--postinstall') {
@@ -60,7 +69,7 @@ async function run(
 
   const cli = meowOrExit({
     argv,
-    config,
+    config: { ...config, commandName },
     importMeta,
     parentName,
   })
@@ -106,23 +115,29 @@ async function run(
     return
   }
 
-  const { bashRcPath, zshRcPath } = constants
-  if (enable) {
-    if (existsSync(bashRcPath) && !checkSocketWrapperSetup(bashRcPath)) {
-      addSocketWrapper(bashRcPath)
-    }
-    if (existsSync(zshRcPath) && !checkSocketWrapperSetup(zshRcPath)) {
-      addSocketWrapper(zshRcPath)
-    }
-  } else {
-    if (existsSync(bashRcPath)) {
-      removeSocketWrapper(bashRcPath)
-    }
-    if (existsSync(zshRcPath)) {
-      removeSocketWrapper(zshRcPath)
-    }
+  if (enable && !whichBinSync('sfw', { nothrow: true })) {
+    logger.fail(
+      'Install Socket Firewall and put sfw on your PATH, then run socket sfw on.',
+    )
+    process.exitCode = 1
+    return
   }
-  if (!existsSync(bashRcPath) && !existsSync(zshRcPath)) {
-    logger.fail('There was an issue setting up the alias in your bash profile')
+  const profiles = [constants.bashRcPath, constants.zshRcPath].filter(file =>
+    existsSync(file),
+  )
+  if (!profiles.length) {
+    logger.fail(
+      'No Bash or Zsh profile found. Create ~/.bashrc or ~/.zshrc, then try again.',
+    )
+    process.exitCode = 1
+    return
   }
+  for (const file of profiles) {
+    setFirewallAliases(file, enable)
+  }
+  logger.success(
+    enable
+      ? 'Open a new shell to use Socket Firewall. Run `socket sfw off` to remove the aliases.'
+      : 'Socket Firewall aliases removed. Open a new shell.',
+  )
 }

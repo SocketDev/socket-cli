@@ -2,7 +2,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
-import constants from '../../../constants.mts'
 import {
   gleamDuration,
   gleamInterval,
@@ -11,6 +10,7 @@ import {
   headerRows,
 } from './art.mts'
 import sprites from './sprites.generated.json' with { type: 'json' }
+import constants from '../../../constants.mts'
 
 const headerHeight = headerRows.length
 const restingFrame = -1
@@ -61,37 +61,62 @@ function formatDottedHeader(
     .join('\n')
 }
 
-export function renderTerminalHeader(
-  details: [string, string, string],
-): string {
+export type HeaderMode = 'animated' | 'help' | 'static'
+
+export type HeaderDetails = [string, string, string]
+
+export function getHelpLogo() {
+  const { gleamFrames, height, introFrames, sheet, width } = sprites
+  return {
+    sheet,
+    crop: { left: 0, top: introFrames * height, width, height },
+    frames: gleamFrames,
+    interval: gleamFrameMs,
+    columns: imageColumns,
+    rows: headerHeight,
+  }
+}
+
+export function supportsInlineHeader(details: HeaderDetails): boolean {
   const { env, stderr } = process
-  const color = supportsHeaderColor()
-  // The inline placement uses three physical rows. Wrapped or wide text makes
-  // cursor offsets ambiguous, so those headers use the ordinary dotted mark.
   const [major = 0, minor = 0] = (env['TERM_PROGRAM_VERSION'] ?? '')
     .split('.')
     .map(Number)
-  if (
-    env['TERM_PROGRAM'] !== 'iTerm.app' ||
-    !(major > 3 || (major === 3 && minor >= 7)) ||
-    !color ||
-    env['TMUX'] ||
-    env['STY'] ||
-    details.some(detail => {
+  return (
+    env['TERM_PROGRAM'] === 'iTerm.app' &&
+    (major > 3 || (major === 3 && minor >= 7)) &&
+    supportsHeaderColor() &&
+    !env['TMUX'] &&
+    !env['STY'] &&
+    details.every(detail => {
       const plain = stripVTControlCharacters(detail)
       return (
-        /[^ -~]/u.test(plain) ||
-        plain.length + inlineDetailColumn >= stderr.columns
+        /^[ -~]+$/u.test(plain) &&
+        plain.length + inlineDetailColumn < stderr.columns
       )
     })
-  ) {
-    return formatDottedHeader(details, color)
+  )
+}
+
+export function renderTerminalHeader(
+  details: HeaderDetails,
+  mode: HeaderMode = 'static',
+): string {
+  const { env, stderr } = process
+  if (mode === 'help' || !supportsInlineHeader(details)) {
+    return formatDottedHeader(details, supportsHeaderColor())
   }
 
   const padding = ' '.repeat(inlineDetailColumn)
   const text = details.map(detail => padding + detail).join('\n')
-  const frame = !env['NO_MOTION'] && claimIntro() ? 0 : restingFrame
-  return text + repaintInlineImage(frame, headerHeight - 1)
+  const playIntro =
+    mode === 'animated' &&
+    process.stdout.isTTY &&
+    stderr.rows >= headerHeight + 2 &&
+    !env['NO_MOTION'] &&
+    claimIntro()
+  const frame = playIntro ? 0 : restingFrame
+  return text + repaintInlineImage(frame, headerHeight - 1, true)
 }
 
 function deleteInlineImage(id: number, free: boolean): string {
@@ -131,8 +156,12 @@ function uploadInlineImage(id: number, placement = ''): string {
   return result
 }
 
-function repaintInlineImage(frame: number, rowsUp?: number): string {
-  const reset = rowsUp === undefined ? '' : releaseInlineImages()
+function repaintInlineImage(
+  frame: number,
+  rowsUp?: number,
+  initial = false,
+): string {
+  const reset = initial ? releaseInlineImages() : ''
   const id = frame === restingFrame ? stillId : sheetId
   const crop =
     frame === restingFrame
@@ -165,9 +194,13 @@ function dottedMark(position?: number) {
     .join('\x1b[1B\r')
 }
 
-// Called immediately after the banner and its blank line. Repaint only while
-// the cursor is still on our status line and all three logo rows fit above it.
-export function trackWorkingHeader(header: string) {
+// A spinner adds a blank status line below the banner. Help animates in place
+// before printing any text below it.
+export function trackWorkingHeader(
+  header: string,
+  help?: { text: string; rows: number },
+) {
+  const once = help !== undefined
   const { stderr, stdout } = process
   const { columns, rows } = stderr
   const graphic = header.includes(graphicsStart)
@@ -192,7 +225,11 @@ export function trackWorkingHeader(header: string) {
     return undefined
   }
   const intro = graphic && header.includes(`i=${sheetId},${frameSize},`)
-  const delay = intro ? introDuration + gleamInterval : 600
+  const delay = once ? 0 : intro ? introDuration + gleamInterval : 600
+  const rowsUp = headerHeight + (help?.rows ?? 1)
+  if (help) {
+    stdout.write(help.text)
+  }
   const stdoutBytes = stdout.bytesWritten
   let stderrBytes = stderr.bytesWritten
   let lastFrame = intro ? 0 : restingFrame
@@ -217,7 +254,7 @@ export function trackWorkingHeader(header: string) {
         return false
       }
       let output = ''
-      if (text !== lastText) {
+      if (!once && text !== lastText) {
         output = `\r\x1b[K${text}`
         lastText = text
       }
@@ -243,14 +280,14 @@ export function trackWorkingHeader(header: string) {
             Math.min(sprites.gleamFrames - 1, Math.floor(phase / gleamFrameMs))
         }
         if (frame !== lastFrame) {
-          output += repaintInlineImage(frame)
+          output += repaintInlineImage(frame, rowsUp)
           lastFrame = frame
         }
       } else if (time >= 0) {
         const phase = time % gleamInterval
         const frame = textFrameIndex(phase)
         if (frame !== lastFrame) {
-          output += repaintMark(dottedMark(gleamPosition(phase)))
+          output += repaintMark(dottedMark(gleamPosition(phase)), rowsUp)
           lastFrame = frame
         }
       }
@@ -263,8 +300,8 @@ export function trackWorkingHeader(header: string) {
       if (lastFrame !== restingFrame && visible()) {
         write(
           graphic
-            ? repaintInlineImage(restingFrame)
-            : repaintMark(dottedMark()),
+            ? repaintInlineImage(restingFrame, rowsUp)
+            : repaintMark(dottedMark(), rowsUp),
         )
       }
       if (graphic) {
@@ -277,4 +314,57 @@ export function trackWorkingHeader(header: string) {
       lastText = undefined
     },
   }
+}
+
+export function getHelpPreview(help: string) {
+  const { columns, rows } = process.stderr
+  const lines = help.split('\n')
+  const maxRows = Math.min(lines.length, rows - headerHeight - 1)
+  // Keep the header on screen while help starts printing. Leave any remaining
+  // lines for after the repaint so they can scroll normally.
+  let count = 0
+  while (count < maxRows) {
+    const line = stripVTControlCharacters(lines[count]!)
+    if (line.length >= columns || /[^ -~]/u.test(line)) {
+      break
+    }
+    count += 1
+  }
+  if (!count || !lines.slice(0, count).some(line => line.trim())) {
+    return undefined
+  }
+  return {
+    text: lines.slice(0, count).join('\n') + '\n',
+    rows: count,
+    rest: count < lines.length ? lines.slice(count).join('\n') + '\n' : '',
+  }
+}
+
+export async function animateHelpHeader(
+  banner: string,
+  help: string,
+): Promise<boolean> {
+  const preview = getHelpPreview(help)
+  if (!preview) {
+    return false
+  }
+  const header = trackWorkingHeader(banner, preview)
+  if (!header) {
+    return false
+  }
+  const started = performance.now()
+  try {
+    let elapsed = 0
+    while (elapsed < gleamDuration && header.render('', elapsed)) {
+      // eslint-disable-next-line no-await-in-loop -- Show each frame in order.
+      await new Promise<void>(resolve => setTimeout(resolve, 65))
+      elapsed = performance.now() - started
+    }
+  } finally {
+    header.stop()
+  }
+  if (preview.rest) {
+    process.stdout.write(preview.rest)
+  }
+  return true
 }

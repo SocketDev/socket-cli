@@ -51,7 +51,7 @@ async function run(
     Note: Everything after "${NPX}" is passed to the ${NPX} command.
           Only the \`${FLAG_DRY_RUN}\` and \`${FLAG_HELP}\` flags are caught here.
 
-    Use \`socket wrapper on\` to alias this command as \`${NPX}\`.
+    Use Socket Firewall (sfw) to protect package installs.
 
     Examples
       $ ${command} cowsay
