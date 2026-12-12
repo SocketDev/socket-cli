@@ -256,6 +256,7 @@
     "rollup": "4.68.6",
     "semver": "7.7.2",
     "sharp": "0.35.6",
+    "smol-toml": "1.9.1",
     "solid-js": "1.9.20",
     "supports-color": "7.2.0",
     "svgo": "4.1.0",
