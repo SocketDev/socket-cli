@@ -1,0 +1,69 @@
+{
+  "name": "@socketregistry/deep-equal",
+  "version": "1.0.23",
+  "description": "Socket.dev optimized package override for deep-equal",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/deep-equal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/deep-equal"
+  },
+  "files": [
+    "*.d.cts",
+    "*.d.ts",
+    "*.cjs",
+    "**/*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./index.d.cts",
+        "default": "./index.cjs"
+      },
+      "default": {
+        "types": "./index.d.ts",
+        "default": "./package/index.js"
+      }
+    },
+    "./index.cjs": {
+      "types": "./index.d.cts",
+      "default": "./index.cjs"
+    },
+    "./package.json": "./package.json",
+    "./index.js": {
+      "types": "./index.d.cts",
+      "default": "./index.cjs"
+    },
+    "./index": {
+      "types": "./index.d.cts",
+      "default": "./index.cjs"
+    },
+    "./package": "./package.json",
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

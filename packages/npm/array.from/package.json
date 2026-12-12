@@ -1,0 +1,72 @@
+{
+  "name": "@socketregistry/array.from",
+  "version": "1.0.9",
+  "description": "Socket.dev optimized package override for array.from",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/array.from",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/array.from"
+  },
+  "files": [
+    "*.d.ts",
+    "*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./auto": {
+      "types": "./auto.d.ts",
+      "default": "./auto.js"
+    },
+    "./implementation": {
+      "types": "./implementation.d.ts",
+      "default": "./implementation.js"
+    },
+    "./polyfill": {
+      "types": "./polyfill.d.ts",
+      "default": "./polyfill.js"
+    },
+    "./shim": {
+      "types": "./shim.d.ts",
+      "default": "./shim.js"
+    },
+    "./package.json": "./package.json",
+    "./array-from.js": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./array-from": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

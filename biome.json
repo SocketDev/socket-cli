@@ -16,6 +16,7 @@
       "!**/.vscode",
       "!.claude/worktrees",
       "!**/coverage",
+      "!packages/npm",
       "!**/package.json",
       "!**/package-lock.json"
     ],

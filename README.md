@@ -20,6 +20,9 @@ The `-g` flag installs Socket globally. Node version managers such as
 is missing after switching versions, run `npm install -g socket` with that Node
 version active.
 
+Use Node.js 18.0.0 or later to run the CLI. To run `socket optimize` in an npm
+project, use npm 10.8.2 or later. On Node.js 18, you need at least 18.17.0 for npm 10.8.2.
+
 ### Native release candidate
 
 The native release candidate runs without Node.js. The installer requires

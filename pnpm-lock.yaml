@@ -273,21 +273,6 @@ importers:
 
   .:
     dependencies:
-      '@inquirer/confirm':
-        specifier: 5.1.16
-        version: 5.1.16(@types/node@24.3.1)
-      '@inquirer/input':
-        specifier: 4.2.2
-        version: 4.2.2(@types/node@24.3.1)
-      '@inquirer/password':
-        specifier: 4.0.18
-        version: 4.0.18(@types/node@24.3.1)
-      '@inquirer/select':
-        specifier: 4.3.2
-        version: 4.3.2(@types/node@24.3.1)
-      '@socketregistry/packageurl-js':
-        specifier: 1.7.1
-        version: 1.7.1
       '@socketsecurity/socket-patch':
         specifier: 5.1.0
         version: 5.1.0
@@ -340,6 +325,18 @@ importers:
       '@eslint/js':
         specifier: 9.35.0
         version: 9.35.0
+      '@inquirer/confirm':
+        specifier: 5.1.16
+        version: 5.1.16(@types/node@24.3.1)
+      '@inquirer/input':
+        specifier: 4.2.2
+        version: 4.2.2(@types/node@24.3.1)
+      '@inquirer/password':
+        specifier: 4.0.18
+        version: 4.0.18(@types/node@24.3.1)
+      '@inquirer/select':
+        specifier: 4.3.2
+        version: 4.3.2(@types/node@24.3.1)
       '@npmcli/arborist':
         specifier: 10.0.5
         version: 10.0.5(supports-color@7.2.0)
@@ -409,6 +406,9 @@ importers:
       '@socketregistry/is-interactive':
         specifier: 1.0.6
         version: 1.0.6
+      '@socketregistry/packageurl-js':
+        specifier: 1.7.1
+        version: 1.7.1
       '@socketsecurity/config':
         specifier: 3.0.1
         version: 3.0.1

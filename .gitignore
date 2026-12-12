@@ -1032,3 +1032,18 @@
 !/test/unit/scripts/release/
 !/test/unit/scripts/release/coana/
 !/test/unit/scripts/release/coana/*.test.mts
+
+# Socket Registry package sources and their compatibility suites.
+!/packages/
+!/packages/npm/
+!/packages/npm/**
+!/test/unit/packages/
+!/test/unit/packages/npm/
+!/test/unit/packages/npm/*.test.mts
+!/test/utils/assertions.mts
+!/test/utils/npm-fallback.mts
+!/test/utils/npm-package.mts
+!/test/utils/type-checker.mts
+!/test/fixtures/registry/
+!/test/fixtures/registry/bun.lockb
+!/test/fixtures/registry/yarn.lock

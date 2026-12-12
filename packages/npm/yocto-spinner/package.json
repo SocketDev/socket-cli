@@ -1,0 +1,73 @@
+{
+  "name": "@socketregistry/yocto-spinner",
+  "version": "1.0.26",
+  "description": "Socket.dev optimized package override for yocto-spinner",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/yocto-spinner",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/yocto-spinner"
+  },
+  "files": [
+    "*.d.cts",
+    "*.d.mts",
+    "*.cjs",
+    "*.js"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "node": {
+        "require": {
+          "types": "./index.d.cts",
+          "default": "./index.cjs"
+        },
+        "module-sync": {
+          "types": "./index.d.mts",
+          "default": "./index.js"
+        },
+        "default": {
+          "types": "./index.d.cts",
+          "default": "./index.cjs"
+        }
+      },
+      "default": {
+        "types": "./index.d.mts",
+        "default": "./index.js"
+      }
+    },
+    "./index.cjs": {
+      "types": "./index.d.cts",
+      "default": "./index.cjs"
+    },
+    "./index.d.cts": "./index.d.cts",
+    "./index.d.mts": "./index.d.mts",
+    "./package.json": "./package.json",
+    "./*.js": {
+      "types": "./*.d.mts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.mts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}
