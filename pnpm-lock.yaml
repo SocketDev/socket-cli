@@ -413,8 +413,8 @@ importers:
         specifier: 3.0.1
         version: 3.0.1
       '@socketsecurity/sdk':
-        specifier: 4.4.0
-        version: 4.4.0
+        specifier: 4.5.0
+        version: 4.5.0
       '@termless/core':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400)(node-pty@1.2.0-beta.18)
@@ -2850,9 +2850,9 @@ packages:
     resolution: {integrity: sha512-kLKdSqi4W7SDSm5z+wYnfVRnZCVhxzbzuKcdOZSrcHoEGOT4Gl844uzoaML+f5eiQMxY+nISiETwRph/aXrIaQ==}
     engines: {node: 18.20.7 || ^20.18.3 || >=22.14.0}
 
-  '@socketsecurity/sdk@4.4.0':
-    resolution: {integrity: sha512-aDSfTNnKn1OSyq8sVnvcn38td4I4jX2PK7xxiVOlVyuclzbE0Lqzv9w7pRbgcQTMiMNlm1bWEQ/oa5xtXqN1tg==}
-    engines: {node: '>=18.20.8', npm: '>=12.2.0', pnpm: '>=12.12.0'}
+  '@socketsecurity/sdk@4.5.0':
+    resolution: {integrity: sha512-LQdNBXCEntfmx2qSJPldJzSaro27NfEuJPI2nkpx2mQzElLnFIicmrAJ75vWsIP3oZgYvthfMQdIP9zWcWxkag==}
+    engines: {node: '>=18.20.8', npm: '>=10.8.2', pnpm: '>=12.23.0'}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
     resolution: {integrity: sha512-tbPpTxtc1vhd733DmChU1g5nCwceECUbWXHQdQDILsGPIql1Ci8MInE42kX5iXoYFTfNu0pwmmivW5AiShYAbQ==}
@@ -8563,7 +8563,7 @@ snapshots:
       pony-cause: 2.1.11
       yaml: 2.8.1
 
-  '@socketsecurity/sdk@4.4.0': {}
+  '@socketsecurity/sdk@4.5.0': {}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
     optional: true
