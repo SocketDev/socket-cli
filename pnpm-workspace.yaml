@@ -10,7 +10,7 @@ allowBuilds:
 enableGlobalVirtualStore: true
 minimumReleaseAgeExclude:
   - "@socketregistry/packageurl-js@1.7.1"
-  - "@socketsecurity/sdk@4.4.0"
+  - "@socketsecurity/sdk@4.5.0"
   - "@vitest/coverage-v8@5.1.1"
   - "@vitest/mocker@5.1.1"
   - "@vitest/spy@5.1.1"
