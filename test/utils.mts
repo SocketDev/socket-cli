@@ -307,6 +307,11 @@ export async function spawnSocketCli(
     timeoutHandle?.unref()
     let command = constants.execPath
     let commandArgs = [entryPath, ...args]
+    // Nock only intercepts requests in the process that loaded it.
+    if (!nativeBinary && process.env['SOCKET_TEST_OFFLINE'] === '1') {
+      const offline = new URL('./utils/offline.mts', import.meta.url)
+      commandArgs.unshift('--import', offline.href)
+    }
     if (nativeBinary) {
       command = nativeBinary
       commandArgs = args

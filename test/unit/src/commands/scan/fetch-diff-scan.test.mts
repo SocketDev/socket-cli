@@ -27,12 +27,10 @@ const DIFF_SCAN = {
 describe('fetchDiffScan', () => {
   beforeEach(() => {
     nock.cleanAll()
-    nock.disableNetConnect()
   })
 
   afterEach(() => {
     nock.cleanAll()
-    nock.enableNetConnect()
   })
 
   it.each(['create', 'poll'])(

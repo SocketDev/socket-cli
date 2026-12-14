@@ -15,7 +15,6 @@ vi.mock('../../../../../src/utils/logger.mts', () => ({
 describe('Socket fix --id functionality', () => {
   beforeEach(() => {
     nock.cleanAll()
-    nock.disableNetConnect()
     vi.clearAllMocks()
 
     // Set up environment for GitHub API.

@@ -21,12 +21,10 @@ const NDJSON =
 describe('fetchScan', () => {
   beforeEach(() => {
     nock.cleanAll()
-    nock.disableNetConnect()
   })
 
   afterEach(() => {
     nock.cleanAll()
-    nock.enableNetConnect()
   })
 
   it('returns cached artifacts on a 200 cache hit', async () => {

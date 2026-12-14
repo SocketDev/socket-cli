@@ -10,12 +10,14 @@ import constants, {
   FLAG_MARKDOWN,
   FLAG_ORG,
 } from '../../../../../src/constants.mts'
+import { useInvalidTokenApi } from '../../../../utils/invalid-token.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
 
 const fixtureBaseDir = path.join(testPath, 'fixtures/commands/scan/create')
 
 describe('socket scan create', async () => {
   const { binCliPath } = constants
+  const runWithInvalidToken = useInvalidTokenApi(binCliPath)
 
   const uvFixture = path.join(testPath, 'fixtures/commands/scan/uv-workspace')
   const uvBaseArgs = [
@@ -1040,7 +1042,7 @@ describe('socket scan create', async () => {
     ],
     'should show helpful error message for directories with no manifest files',
     async cmd => {
-      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+      const { code, stderr, stdout } = await runWithInvalidToken(cmd)
       const output = stdout + stderr
       // With SDK v4 the supported-manifest-files lookup is org-scoped, so an
       // invalid token now fails at authentication before the glob runs; a valid

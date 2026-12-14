@@ -11,6 +11,8 @@ export default {
   },
   test: {
     resolveSnapshotPath,
+    setupFiles: ['./test/setup-offline.mts'],
+    env: { NOCK_OFF: 'false', SOCKET_TEST_OFFLINE: '1' },
     // Keep the package unit lane scoped to this CLI. The checkout also contains
     // ignored upstream repositories and fleet tooling with independent deps and
     // Vitest configs; those are exercised by their own workflows.
