@@ -23,6 +23,7 @@ import type {
   CliCommandConfig,
   CliCommandContext,
 } from '../../utils/meow-with-subcommands.mts'
+import type { ManifestPathSource } from '../../utils/socket-json-paths.mts'
 
 const config: CliCommandConfig = {
   commandName: 'conda',
@@ -42,8 +43,9 @@ const config: CliCommandConfig = {
     },
     out: {
       type: 'string',
+      shortFlag: 'o',
       default: '',
-      description: 'Output path (relative to cwd)',
+      description: 'Output path relative to cwd. Short form: -o.',
     },
     stdout: {
       type: 'boolean',
@@ -122,49 +124,44 @@ async function run(
     verbose: boolean | undefined
   }
 
-  // Set defaults for any flag/arg that is not given. Check socket.json first.
-  if (
-    stdin === undefined &&
-    sockJson.defaults?.manifest?.conda?.stdin !== undefined
-  ) {
-    stdin = sockJson.defaults?.manifest?.conda?.stdin
+  const condaConfig = sockJson.defaults?.manifest?.conda
+  let filenameSource: ManifestPathSource = filename ? 'cli' : 'default'
+  let outSource: ManifestPathSource = out ? 'cli' : 'default'
+
+  // A stream default only applies when the caller left its path unset.
+  if (stdin === undefined && !filename && condaConfig?.stdin !== undefined) {
+    stdin = condaConfig.stdin
     logger.info(`Using default --stdin from ${SOCKET_JSON}:`, stdin)
   }
   if (stdin) {
     filename = '-'
   } else if (!filename) {
-    if (sockJson.defaults?.manifest?.conda?.infile) {
-      filename = sockJson.defaults?.manifest?.conda?.infile
+    if (typeof condaConfig?.infile === 'string' && condaConfig.infile) {
+      filename = condaConfig.infile
+      filenameSource = 'socket.json'
       logger.info(`Using default --file from ${SOCKET_JSON}:`, filename)
     } else {
       filename = findCondaFile(cwd) || ENVIRONMENT_YML
     }
   }
-  if (
-    stdout === undefined &&
-    sockJson.defaults?.manifest?.conda?.stdout !== undefined
-  ) {
-    stdout = sockJson.defaults?.manifest?.conda?.stdout
+  if (stdout === undefined && !out && condaConfig?.stdout !== undefined) {
+    stdout = condaConfig.stdout
     logger.info(`Using default --stdout from ${SOCKET_JSON}:`, stdout)
   }
   if (stdout) {
     out = '-'
   } else if (!out) {
-    if (sockJson.defaults?.manifest?.conda?.outfile) {
-      out = sockJson.defaults?.manifest?.conda?.outfile
+    if (typeof condaConfig?.outfile === 'string' && condaConfig.outfile) {
+      out = condaConfig.outfile
+      outSource = 'socket.json'
       logger.info(`Using default --out from ${SOCKET_JSON}:`, out)
     } else {
       out = REQUIREMENTS_TXT
     }
   }
-  if (
-    verbose === undefined &&
-    sockJson.defaults?.manifest?.conda?.verbose !== undefined
-  ) {
-    verbose = envAsBoolean(sockJson.defaults?.manifest?.conda?.verbose)
+  if (verbose === undefined && condaConfig?.verbose !== undefined) {
+    verbose = envAsBoolean(condaConfig.verbose)
     logger.info(`Using default --verbose from ${SOCKET_JSON}:`, verbose)
-  } else if (verbose === undefined) {
-    verbose = false
   }
 
   if (verbose) {
@@ -209,8 +206,10 @@ async function run(
   await handleManifestConda({
     cwd,
     filename,
+    filenameSource,
     out,
+    outSource,
     outputKind,
-    verbose,
+    verbose: Boolean(verbose),
   })
 }

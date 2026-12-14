@@ -35,12 +35,15 @@ import {
 } from './workspace-detect.mts'
 import { findWorkspaceRoots } from './workspace-walk.mts'
 import { errorMessage } from '../../../utils/errors.mts'
+import { replaceFileAtomically } from '../../../utils/fs.mts'
 import { IGNORED_DIRS } from '../../../utils/glob.mts'
 import { logger } from '../../../utils/logger.mts'
+import { checkSocketJsonPathInside } from '../../../utils/socket-json-paths.mts'
 
 import type { CqueryRepoResult, ExtractedArtifact } from './cquery.mts'
 import type { BazelQueryOptions } from './query-runner.mts'
 import type { WorkspaceMode } from './workspace-detect.mts'
+import type { ManifestPathSource } from '../../../utils/socket-json-paths.mts'
 import type { Dirent } from 'node:fs'
 
 export type ExtractBazelOptions = {
@@ -63,6 +66,7 @@ export type ExtractBazelOptions = {
   out: string
   // Use the auto-manifest sibling directory instead of writing directly to `out`.
   outLayout?: 'flat'
+  outSource?: ManifestPathSource | undefined
   // Per-repo cquery timeout in milliseconds. When the caller leaves this
   // unset the orchestrator falls back to DEFAULT_PER_REPO_TIMEOUT_MS (the
   // auto-manifest default, kept short so the wider scan is not stalled). The
@@ -388,6 +392,27 @@ function committedLockfileCovers(args: {
   return undefined
 }
 
+async function writeBazelManifest(
+  filePath: string,
+  data: unknown,
+  validateOutput: ((output: string) => void) | undefined,
+): Promise<void> {
+  validateOutput?.(filePath)
+  mkdirSync(path.dirname(filePath), { recursive: true })
+  const contents = JSON.stringify(data, null, 2)
+  if (!validateOutput) {
+    await fs.writeFile(filePath, contents, 'utf8')
+    return
+  }
+  validateOutput(filePath)
+  await replaceFileAtomically(filePath, staged =>
+    fs.writeFile(staged, contents, {
+      encoding: 'utf8',
+      flag: 'wx',
+    }),
+  )
+}
+
 // Emit the machine-readable completeness summary next to the manifests. This
 // is the CLI's honest "is this SBOM complete?" signal in the emitted output;
 // it carries the run status plus the per-workspace / per-hub breakdown so a
@@ -400,6 +425,7 @@ async function writeCompletenessSummary(args: {
   manifestDir: string
   manifestPaths: string[]
   status: ExtractBazelStatus
+  validateOutput: ((output: string) => void) | undefined
   verbose: boolean
   workspaceOutcomes: WorkspaceOutcome[]
 }): Promise<void> {
@@ -409,6 +435,7 @@ async function writeCompletenessSummary(args: {
     manifestDir,
     manifestPaths,
     status,
+    validateOutput,
     verbose,
     workspaceOutcomes,
   } = args
@@ -421,11 +448,10 @@ async function writeCompletenessSummary(args: {
     workspaces: workspaceOutcomes,
   }
   try {
-    mkdirSync(manifestDir, { recursive: true })
-    await fs.writeFile(
+    await writeBazelManifest(
       path.join(manifestDir, COMPLETENESS_SUMMARY_FILE_NAME),
-      JSON.stringify(summary, null, 2),
-      'utf8',
+      summary,
+      validateOutput,
     )
   } catch (e) {
     if (verbose) {
@@ -457,9 +483,10 @@ async function writeHubManifest(args: {
   manifestDir: string
   relPath: string
   repoName: string
+  validateOutput: ((output: string) => void) | undefined
   verbose: boolean
 }): Promise<WriteHubManifestResult> {
-  const { artifacts, manifestDir, relPath, repoName } = args
+  const { artifacts, manifestDir, relPath, repoName, validateOutput } = args
   const deduped = dedupArtifactsByCoord(artifacts)
   const { droppedArtifacts, json, prunedEdges } =
     normalizeToMavenInstallJson(deduped)
@@ -474,9 +501,8 @@ async function writeHubManifest(args: {
   }
   const fileName = hubManifestFileName(repoName)
   const hubDir = relPath ? path.join(manifestDir, relPath) : manifestDir
-  mkdirSync(hubDir, { recursive: true })
   const manifestPath = path.join(hubDir, fileName)
-  await fs.writeFile(manifestPath, JSON.stringify(json, null, 2), 'utf8')
+  await writeBazelManifest(manifestPath, json, validateOutput)
   return { artifactCount, droppedArtifacts, manifestPath, prunedEdges }
 }
 
@@ -657,12 +683,37 @@ export async function extractBazelToMaven(
 
   const perRepoTimeoutMs = opts.perRepoTimeoutMs ?? DEFAULT_PER_REPO_TIMEOUT_MS
 
+  const layout = opts.outLayout ?? 'standalone'
+  const manifestDir =
+    layout === 'flat'
+      ? getBazelAutoManifestDirectory(path.resolve(cwd, out))
+      : out
+  const outSource = opts.outSource ?? (layout === 'flat' ? 'default' : 'cli')
+  const validateOutput =
+    outSource !== 'cli'
+      ? (resolved: string): void => {
+          const checked = checkSocketJsonPathInside({
+            cwd,
+            resolved,
+            setting:
+              outSource === 'socket.json'
+                ? 'defaults.manifest.bazel.out'
+                : undefined,
+            value: out,
+          })
+          if (!checked.ok) {
+            throw new Error(checked.cause ?? checked.message)
+          }
+        }
+      : undefined
+
   // Validate config + ensure toolchains BEFORE we mint a tempdir.
   let bin: string
   let baseEnv = getBazelEnvironment(opts.env)
   let pythonShimDir: string | undefined
   let outputUserRoot: string
   try {
+    validateOutput?.(manifestDir)
     if (opts.bazelOutputBase) {
       validateOutputBase(opts.bazelOutputBase, opts.cwd)
     }
@@ -703,9 +754,6 @@ export async function extractBazelToMaven(
     )
   }
 
-  const layout = opts.outLayout ?? 'standalone'
-  const manifestDir =
-    layout === 'flat' ? getBazelAutoManifestDirectory(out) : out
   // One manifest per (workspace, hub), written best-effort: a single wedged
   // hub must not discard the manifests every other hub produced.
   const manifestPaths: string[] = []
@@ -953,6 +1001,7 @@ export async function extractBazelToMaven(
             manifestDir,
             relPath,
             repoName,
+            validateOutput,
             verbose,
           })
         } catch (e) {
@@ -1056,6 +1105,7 @@ export async function extractBazelToMaven(
           manifestDir,
           manifestPaths: [],
           status: 'complete',
+          validateOutput,
           verbose,
           workspaceOutcomes,
         })
@@ -1099,6 +1149,7 @@ export async function extractBazelToMaven(
         manifestDir,
         manifestPaths: [],
         status: 'hardFailure',
+        validateOutput,
         verbose,
         workspaceOutcomes,
       })
@@ -1151,6 +1202,7 @@ export async function extractBazelToMaven(
       manifestDir,
       manifestPaths,
       status,
+      validateOutput,
       verbose,
       workspaceOutcomes,
     })

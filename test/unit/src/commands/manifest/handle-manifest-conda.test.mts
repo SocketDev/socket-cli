@@ -18,19 +18,24 @@ vi.mock('../../../../../src/commands/manifest/output-requirements.mts', () => ({
 
 describe('writing a converted Conda manifest', () => {
   it('converts the selected file and resolves a relative output from the project cwd', async () => {
-    const requirements = { pip: 'requests==2.0' }
-    vi.mocked(convertCondaToRequirements).mockResolvedValue(requirements as any)
+    const requirements = {
+      ok: true,
+      data: { content: '', pip: 'requests==2.0' },
+    } as const
+    vi.mocked(convertCondaToRequirements).mockResolvedValue(requirements)
 
     await handleManifestConda({
       cwd: '/project',
       filename: 'environment.yml',
+      filenameSource: 'cli',
       out: 'generated/requirements.txt',
-      outputKind: 'json' as any,
+      outSource: 'cli',
+      outputKind: 'json',
       verbose: true,
     })
 
     expect(convertCondaToRequirements).toHaveBeenCalledWith(
-      'environment.yml',
+      path.resolve('/project', 'environment.yml'),
       '/project',
       true,
     )
@@ -38,33 +43,44 @@ describe('writing a converted Conda manifest', () => {
       requirements,
       'json',
       path.resolve('/project', 'generated', 'requirements.txt'),
+      false,
     )
   })
 
   it('keeps stdout and absolute output paths unchanged', async () => {
-    vi.mocked(convertCondaToRequirements).mockResolvedValue({} as any)
+    const result = { ok: true, data: { content: '', pip: '' } } as const
+    vi.mocked(convertCondaToRequirements).mockResolvedValue(result)
 
     await handleManifestConda({
       cwd: '/project',
       filename: '-',
       out: '-',
-      outputKind: 'text' as any,
+      outputKind: 'text',
       verbose: false,
     })
     await handleManifestConda({
       cwd: '/project',
       filename: 'environment.yml',
+      filenameSource: 'cli',
       out: '/tmp/requirements.txt',
-      outputKind: 'text' as any,
+      outSource: 'cli',
+      outputKind: 'text',
       verbose: false,
     })
 
-    expect(outputRequirements).toHaveBeenNthCalledWith(1, {}, 'text', '-')
+    expect(outputRequirements).toHaveBeenNthCalledWith(
+      1,
+      result,
+      'text',
+      '-',
+      true,
+    )
     expect(outputRequirements).toHaveBeenNthCalledWith(
       2,
-      {},
+      result,
       'text',
       path.resolve('/tmp/requirements.txt'),
+      false,
     )
   })
 })

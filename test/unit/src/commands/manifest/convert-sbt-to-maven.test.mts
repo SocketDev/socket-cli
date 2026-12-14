@@ -36,16 +36,19 @@ vi.mock('../../../../../src/sea/runtime.mts', () => ({ isSea: mockIsSea }))
 vi.mock('../../../../../src/utils/errors.mts', () => ({
   errorMessage: (error: unknown) => String(error),
 }))
-vi.mock('../../../../../src/utils/fs.mts', () => ({
+vi.mock('../../../../../src/utils/fs.mts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../src/utils/fs.mts')>()),
   safeReadFile: mockSafeReadFile,
 }))
 vi.mock('../../../../../src/utils/logger.mts', () => ({ logger: mockLogger }))
 vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn: mockSpawn }))
 vi.mock('../../../../../src/constants.mts', () => ({
+  SOCKET_JSON: 'socket.json',
   default: { spinner: mockSpinner },
 }))
 
 import { convertSbtToMaven } from '../../../../../src/commands/manifest/convert_sbt_to_maven.mts'
+import * as socketJsonPaths from '../../../../../src/utils/socket-json-paths.mts'
 
 const tempDirs: string[] = []
 let originalExitCode: number | undefined
@@ -56,10 +59,10 @@ function makeTempDir(): string {
   return directory
 }
 
-function setupSuccess(poms: string[]): void {
+function setupSuccess(poms: string[], newline = '\n'): void {
   mockResolveBuildToolBin.mockReturnValue('/tools/sbt')
   mockSpawn.mockResolvedValue({
-    stdout: poms.map(pom => `Wrote ${pom}\n`).join(''),
+    stdout: poms.map(pom => `Wrote ${pom}${newline}`).join(''),
     stderr: '',
   })
 }
@@ -134,7 +137,7 @@ describe('convertSbtToMaven', () => {
     await fs.mkdir(path.dirname(second), { recursive: true })
     writeFileSync(first, '<project>a</project>')
     writeFileSync(second, '<project>b</project>')
-    setupSuccess([first, second])
+    setupSuccess([first, second], '\r\n')
 
     await run(cwd)
 
@@ -160,6 +163,21 @@ describe('convertSbtToMaven', () => {
     expect(mockSafeReadFile).toHaveBeenCalledWith(pom)
     expect(mockLogger.log).toHaveBeenCalledWith('<project/>')
     expect(mockLogger.success).toHaveBeenCalledWith('OK')
+  })
+
+  it('fails when the POM selected for stdout cannot be read', async () => {
+    const cwd = makeTempDir()
+    const pom = path.join(cwd, 'target/pom.pom')
+    setupSuccess([pom])
+    mockSafeReadFile.mockResolvedValue(undefined)
+
+    await expect(run(cwd, '-')).resolves.toBe(false)
+
+    expect(mockLogger.fail).toHaveBeenCalledWith(
+      `Could not read generated POM at ${pom}`,
+    )
+    expect(mockLogger.success).not.toHaveBeenCalled()
+    expect(process.exitCode).toBe(1)
   })
 
   it('fails when stdout was requested but SBT generated multiple POMs', async () => {
@@ -268,12 +286,14 @@ describe('convertSbtToMaven', () => {
     writeFileSync(pom, '<project/>')
     setupSuccess([pom])
 
-    await run(cwd)
+    await expect(run(cwd)).resolves.toBe(false)
 
     expect(mockLogger.warn).toHaveBeenCalledWith(
       `Could not locate \`target/\` ancestor for \`${pom}\`, leaving in place`,
     )
-    expect(mockLogger.success).toHaveBeenCalledWith('Generated 0 pom files')
+    expect(mockLogger.success).not.toHaveBeenCalled()
+    expect(mockLogger.fail).toHaveBeenCalledWith('Copied 0 of 1 generated POMs')
+    expect(process.exitCode).toBe(1)
   })
 
   it('continues reporting when copying one generated POM fails', async () => {
@@ -284,11 +304,79 @@ describe('convertSbtToMaven', () => {
     setupSuccess([pom])
     vi.spyOn(fs, 'copyFile').mockRejectedValueOnce(new Error('disk full'))
 
-    await run(cwd)
+    await expect(run(cwd)).resolves.toBe(false)
 
     expect(mockLogger.warn).toHaveBeenCalledWith(
       `Failed to copy \`${pom}\` to \`${path.join(cwd, 'service/pom.xml')}\`: Error: disk full`,
     )
-    expect(mockLogger.success).toHaveBeenCalledWith('Generated 0 pom files')
+    expect(mockLogger.success).not.toHaveBeenCalled()
+    expect(mockLogger.fail).toHaveBeenCalledWith('Copied 0 of 1 generated POMs')
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('refuses an outfile outside the project before running sbt', async () => {
+    const cwd = makeTempDir()
+    setupSuccess([path.join(cwd, 'target', 'demo.pom')])
+
+    await convertSbtToMaven({
+      bin: 'sbt',
+      cwd,
+      out: '../outside/pom.xml',
+      outSource: 'socket.json',
+      sbtOpts: [],
+      verbose: false,
+    })
+
+    expect(process.exitCode).toBe(1)
+    expect(mockSpawn).not.toHaveBeenCalled()
+    expect(mockLogger.fail).toHaveBeenCalledWith(
+      expect.stringContaining('defaults.manifest.sbt.outfile'),
+    )
+    expect(mockLogger.fail).toHaveBeenCalledWith(
+      expect.stringContaining('Pass a trusted path with --pom --out'),
+    )
+  })
+
+  it('checks every planned POM destination before copying any', async () => {
+    const cwd = makeTempDir()
+    const poms = ['first', 'second'].map(name =>
+      path.join(cwd, name, 'target', 'demo.pom'),
+    )
+    await Promise.all(
+      poms.map(async pom => {
+        await fs.mkdir(path.dirname(pom), { recursive: true })
+        writeFileSync(pom, '<project/>')
+      }),
+    )
+    setupSuccess(poms)
+    const firstOutput = path.join(cwd, 'first', 'pom.xml')
+    const secondOutput = path.join(cwd, 'second', 'pom.xml')
+    const original = socketJsonPaths.checkSocketJsonPathInside
+    const check = vi.spyOn(socketJsonPaths, 'checkSocketJsonPathInside')
+    check.mockImplementation(options =>
+      options.resolved === secondOutput
+        ? { ok: false, message: 'Cannot verify destination' }
+        : original(options),
+    )
+    try {
+      await expect(
+        convertSbtToMaven({
+          bin: 'sbt',
+          cwd,
+          out: 'pom.xml',
+          outSource: 'socket.json',
+          sbtOpts: [],
+          verbose: false,
+        }),
+      ).resolves.toBe(false)
+      expect(check).toHaveBeenCalledWith(
+        expect.objectContaining({ resolved: secondOutput }),
+      )
+      await expect(fs.stat(firstOutput)).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+    } finally {
+      check.mockRestore()
+    }
   })
 })

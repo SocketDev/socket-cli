@@ -23,6 +23,7 @@ import type {
   CliCommandConfig,
   CliCommandContext,
 } from '../../utils/meow-with-subcommands.mts'
+import type { ManifestPathSource } from '../../utils/socket-json-paths.mts'
 
 const config: CliCommandConfig = {
   commandName: 'scala',
@@ -65,8 +66,9 @@ const config: CliCommandConfig = {
     }),
     out: {
       type: 'string',
+      shortFlag: 'o',
       description:
-        'With --pom, set the pom.xml path. Facts always go in the project root.',
+        'With --pom, set the POM path. Short form: -o. Facts go in the project root.',
     },
     stdout: {
       type: 'boolean',
@@ -100,7 +102,7 @@ const config: CliCommandConfig = {
 
       $ ${command}
       $ ${command} --pom .
-      $ ${command} ./proj --bin=/usr/bin/sbt --file=boot.sbt
+      $ ${command} ./proj --pom --out=scan-pom.xml
   `,
 }
 
@@ -242,16 +244,20 @@ async function run(
   }
   if (
     stdout === undefined &&
+    !out &&
     sockJson.defaults?.manifest?.sbt?.stdout !== undefined
   ) {
     stdout = sockJson.defaults?.manifest?.sbt?.stdout
     logger.info(`Using default --stdout from ${SOCKET_JSON}:`, stdout)
   }
+  let outSource: ManifestPathSource = out ? 'cli' : 'default'
   if (stdout) {
     out = '-'
   } else if (!out) {
-    if (sockJson.defaults?.manifest?.sbt?.outfile) {
-      out = sockJson.defaults?.manifest?.sbt?.outfile
+    const configuredOut = sockJson.defaults?.manifest?.sbt?.outfile
+    if (typeof configuredOut === 'string' && configuredOut) {
+      out = configuredOut
+      outSource = 'socket.json'
       logger.info(`Using default --out from ${SOCKET_JSON}:`, out)
     } else {
       out = './pom.xml'
@@ -375,6 +381,7 @@ async function run(
     bin: String(bin),
     cwd,
     out: String(out),
+    outSource,
     sbtOpts: parsedSbtOpts,
     verbose: Boolean(verbose),
   })

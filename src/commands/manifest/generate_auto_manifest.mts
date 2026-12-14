@@ -34,6 +34,12 @@ export type GenerateAutoManifestResult = {
   generatedFiles: string[]
 }
 
+function autoManifestError(ecosystem: string): Error {
+  return new Error(
+    `Auto-manifest generation failed for the ${ecosystem} project; aborting (see the errors above).`,
+  )
+}
+
 // A failed generator aborts --auto-manifest: a partial SBOM silently
 // under-reports dependencies. Facts generators return null on failure; the
 // others only change the exit code.
@@ -42,9 +48,7 @@ function abortFactsRunIfFailed(
   outcome: RunManifestFactsOutcome,
 ): void {
   if (outcome === null) {
-    throw new Error(
-      `Auto-manifest generation failed for the ${ecosystem} project; aborting (see the errors above).`,
-    )
+    throw autoManifestError(ecosystem)
   }
 }
 
@@ -53,9 +57,7 @@ function abortManifestRunIfFailed(
   beforeExitCode: string | number | undefined,
 ): void {
   if (process.exitCode && process.exitCode !== beforeExitCode) {
-    throw new Error(
-      `Auto-manifest generation failed for the ${ecosystem} project; aborting (see the errors above).`,
-    )
+    throw autoManifestError(ecosystem)
   }
 }
 
@@ -117,15 +119,20 @@ export async function generateAutoManifest({
       await generateFacts('sbt', config)
     } else {
       logger.log('Detected a Scala sbt build, generating pom files with sbt...')
-      const beforeExitCode = process.exitCode
-      await convertSbtToMaven({
+      const configuredOut = sockJson.defaults?.manifest?.sbt?.outfile
+      const out = typeof configuredOut === 'string' && configuredOut
+      const ok = await convertSbtToMaven({
+        auto: true,
         bin: config.bin,
         cwd,
-        out: sockJson.defaults?.manifest?.sbt?.outfile ?? './pom.xml',
+        out: out || './pom.xml',
+        outSource: out ? 'socket.json' : 'default',
         sbtOpts: config.buildOpts,
         verbose: config.verbose,
       })
-      abortManifestRunIfFailed('sbt', beforeExitCode)
+      if (!ok) {
+        throw autoManifestError('sbt')
+      }
     }
   }
 
@@ -177,20 +184,25 @@ export async function generateAutoManifest({
   }
 
   if (!sockJson?.defaults?.manifest?.conda?.disabled && detected.conda) {
-    const condaFile =
-      sockJson.defaults?.manifest?.conda?.infile ||
-      detected.condaFile ||
-      ENVIRONMENT_YML
+    const condaConfig = sockJson.defaults?.manifest?.conda
+    const infile = typeof condaConfig?.infile === 'string' && condaConfig.infile
+    const outfile =
+      typeof condaConfig?.outfile === 'string' && condaConfig.outfile
+    const condaFile = infile || detected.condaFile || ENVIRONMENT_YML
     logger.log(`Detected ${condaFile}, running default Conda generator...`)
-    const beforeExitCode = process.exitCode
-    await handleManifestConda({
+    const ok = await handleManifestConda({
+      auto: true,
       cwd,
       filename: condaFile,
+      filenameSource: infile ? 'socket.json' : 'default',
       outputKind,
-      out: sockJson.defaults?.manifest?.conda?.outfile ?? REQUIREMENTS_TXT,
-      verbose: envAsBoolean(sockJson.defaults?.manifest?.conda?.verbose),
+      out: outfile || REQUIREMENTS_TXT,
+      outSource: outfile ? 'socket.json' : 'default',
+      verbose: envAsBoolean(condaConfig?.verbose),
     })
-    abortManifestRunIfFailed('conda', beforeExitCode)
+    if (!ok) {
+      throw autoManifestError('conda')
+    }
   }
 
   if (!sockJson?.defaults?.manifest?.bazel?.disabled && detected.bazel) {
@@ -199,14 +211,17 @@ export async function generateAutoManifest({
     logger.log(
       'Detected a Bazel workspace, extracting Maven dependencies via bazel query...',
     )
+    const configuredOut = bazelConfig?.out
+    const out = typeof configuredOut === 'string' && configuredOut
     const mavenResult = await extractBazelToMaven({
       bazelFlags: bazelConfig?.bazelFlags,
       bazelOutputBase: bazelConfig?.bazelOutputBase,
       bazelRc: bazelConfig?.bazelRc,
       bin: bazelConfig?.bazel ?? bazelConfig?.bin,
       cwd,
-      out: bazelConfig?.out ?? cwd,
+      out: out || cwd,
       outLayout: 'flat',
+      outSource: out ? 'socket.json' : 'default',
       verbose: envAsBoolean(bazelConfig?.verbose) || verbose,
     })
 

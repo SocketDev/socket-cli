@@ -45,7 +45,7 @@ describe('socket manifest conda', async () => {
             --file              Input file name (by default for Conda this is "environment.yml"), relative to cwd
             --json              Output as JSON
             --markdown          Output as Markdown
-            --out               Output path (relative to cwd)
+            --out               Output path relative to cwd. Short form: -o.
             --stdin             Read the input from stdin (supersedes --file)
             --stdout            Print resulting requirements.txt to stdout (supersedes --out)
             --verbose           Print debug messages

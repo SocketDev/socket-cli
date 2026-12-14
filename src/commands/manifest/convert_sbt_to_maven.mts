@@ -1,13 +1,17 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs, constants as fsConstants } from 'node:fs'
 import path from 'node:path'
 
 import constants from '../../constants.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
 import { isSea } from '../../sea/runtime.mts'
 import { errorMessage } from '../../utils/errors.mts'
-import { safeReadFile } from '../../utils/fs.mts'
+import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
+import { replaceFileAtomically, safeReadFile } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
+import { checkSocketJsonPathInside } from '../../utils/socket-json-paths.mts'
 import { spawn } from '../../utils/spawn.mts'
+
+import type { ManifestPathSource } from '../../utils/socket-json-paths.mts'
 
 // Walk up from a pom path to find a `target` directory ancestor and return
 // its parent (the project root). Returns undefined if no `target` ancestor
@@ -26,19 +30,48 @@ function findProjectRootAboveTarget(pomPath: string): string | undefined {
 }
 
 export async function convertSbtToMaven({
+  auto = false,
   bin,
   cwd,
   out,
+  outSource = 'cli',
   sbtOpts,
   verbose,
 }: {
   bin: string
   cwd: string
   out: string
+  outSource?: ManifestPathSource | undefined
+  auto?: boolean | undefined
   sbtOpts: string[]
   verbose: boolean
-}) {
+}): Promise<boolean> {
   // TODO: Implement json/md.
+
+  const validateOutput = (resolved: string): boolean => {
+    if (outSource === 'cli') {
+      return true
+    }
+    const checked = checkSocketJsonPathInside({
+      cwd,
+      flag: auto ? undefined : '--pom --out',
+      resolved,
+      setting:
+        outSource === 'socket.json'
+          ? 'defaults.manifest.sbt.outfile'
+          : undefined,
+      value: out,
+    })
+    if (checked.ok) {
+      return true
+    }
+    process.exitCode = 1
+    logger.fail(failMsgWithBadge(checked.message, checked.cause))
+    return false
+  }
+  if (out !== '-' && !validateOutput(path.resolve(cwd, out))) {
+    return false
+  }
 
   let selectedBin: string
   try {
@@ -46,7 +79,7 @@ export async function convertSbtToMaven({
   } catch (error) {
     process.exitCode = 1
     logger.fail(error instanceof Error ? error.message : String(error))
-    return
+    return false
   }
 
   const { spinner } = constants
@@ -84,26 +117,32 @@ export async function convertSbtToMaven({
         logger.error(output.stderr)
         logger.groupEnd()
       }
-      return
+      return false
     }
-    const poms: string[] = []
-    output.stdout.replace(/Wrote (.*?.pom)\n/g, (_all: string, fn: string) => {
-      poms.push(fn)
-      return fn
-    })
+    const poms = Array.from(
+      output.stdout.matchAll(/Wrote ([^\r\n]+\.pom)(?:\r?\n|$)/g),
+      match => match[1]!,
+    )
     if (!poms.length) {
       process.exitCode = 1
       logger.fail(
         'There were no errors from sbt but it seems to not have generated any poms either',
       )
-      return
+      return false
     }
     // Move the pom file to ...? initial cwd? loc will be an absolute path, or dump to stdout
     // TODO: What do we do with multiple output files? Do we want to dump them to stdout? Raw or with separators or ?
     // TODO: Maybe we can add an option to target a specific file to dump to stdout.
     if (out === '-' && poms.length === 1) {
+      const pomPath = poms[0]!
+      const contents = await safeReadFile(pomPath)
+      if (contents === undefined) {
+        process.exitCode = 1
+        logger.fail(`Could not read generated POM at ${pomPath}`)
+        return false
+      }
       logger.log('Result:\n```')
-      logger.log(await safeReadFile(poms[0]!))
+      logger.log(contents)
       logger.log('```')
       logger.success(`OK`)
     } else if (out === '-') {
@@ -122,12 +161,12 @@ export async function convertSbtToMaven({
       }
       logger.error('')
       logger.info('Exiting now...')
-      return
+      return false
     } else {
       // sbt writes poms inside each project's `target/` directory, which is
       // typically gitignored. Copy them out to a sibling of `target/` so
       // downstream SBOM/scan steps see them.
-      const copied: string[] = []
+      const outputs: Array<{ pomPath: string; destPath: string }> = []
       const outBasename = path.basename(out) || 'pom.xml'
       for (const pomPath of poms) {
         let destPath: string
@@ -146,17 +185,44 @@ export async function convertSbtToMaven({
           }
           destPath = path.join(projectRoot, outBasename)
         }
+        if (!validateOutput(destPath)) {
+          return false
+        }
+        outputs.push({ pomPath, destPath })
+      }
+
+      const copied: string[] = []
+      for (const { destPath, pomPath } of outputs) {
+        const parent = path.dirname(destPath)
+        if (!validateOutput(destPath)) {
+          return false
+        }
         try {
           // eslint-disable-next-line no-await-in-loop
-          await fs.mkdir(path.dirname(destPath), { recursive: true })
-          // eslint-disable-next-line no-await-in-loop
-          await fs.copyFile(pomPath, destPath)
+          await fs.mkdir(parent, { recursive: true })
+          if (!validateOutput(destPath)) {
+            return false
+          }
+          if (outSource === 'cli') {
+            // eslint-disable-next-line no-await-in-loop
+            await fs.copyFile(pomPath, destPath)
+          } else {
+            // eslint-disable-next-line no-await-in-loop
+            await replaceFileAtomically(destPath, staged =>
+              fs.copyFile(pomPath, staged, fsConstants.COPYFILE_EXCL),
+            )
+          }
           copied.push(destPath)
         } catch (e) {
           logger.warn(
             `Failed to copy \`${pomPath}\` to \`${destPath}\`: ${errorMessage(e)}`,
           )
         }
+      }
+      if (copied.length !== poms.length) {
+        process.exitCode = 1
+        logger.fail(`Copied ${copied.length} of ${poms.length} generated POMs`)
+        return false
       }
       logger.success(
         `Generated ${copied.length} pom file${copied.length === 1 ? '' : 's'}`,
@@ -165,7 +231,9 @@ export async function convertSbtToMaven({
       for (const fn of copied) {
         logger.log('-', fn)
       }
+      return true
     }
+    return true
   } catch (e) {
     process.exitCode = 1
     spinner.stop()
@@ -178,5 +246,6 @@ export async function convertSbtToMaven({
       logger.log(e)
       logger.groupEnd()
     }
+    return false
   }
 }

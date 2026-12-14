@@ -185,6 +185,7 @@ describe.skipIf(process.env['SOCKET_BAZEL_E2E'] !== '1')(
           cwd: workspace,
           out: scratch,
           outLayout: 'flat',
+          outSource: 'cli',
           env: { SOCKET_BAZEL_OUTPUT_ROOT: outputParent },
           perRepoTimeoutMs: MAVEN_QUERY_TIMEOUT_MS,
           verbose: true,

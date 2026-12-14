@@ -7,7 +7,11 @@ import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
 
-function writeRequirements(out: string, contents: string): void {
+function writeRequirements(
+  out: string,
+  contents: string,
+  requireSingleLink: boolean,
+): void {
   const stat = fs.lstatSync(out, { bigint: true, throwIfNoEntry: false })
   if (!stat) {
     fs.writeFileSync(out, contents, { flag: 'wx' })
@@ -26,7 +30,8 @@ function writeRequirements(out: string, contents: string): void {
     if (
       opened.dev !== stat.dev ||
       opened.ino !== stat.ino ||
-      !opened.isFile()
+      !opened.isFile() ||
+      (requireSingleLink && opened.nlink !== 1n)
     ) {
       throw new Error(`Output file changed while opening ${out}`)
     }
@@ -41,12 +46,10 @@ export async function outputRequirements(
   result: CResult<{ content: string; pip: string }>,
   outputKind: OutputKind,
   out: string,
+  requireSingleLink = false,
 ) {
   if (!result.ok) {
     process.exitCode = result.code ?? 1
-  }
-
-  if (!result.ok) {
     if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
       return
@@ -61,7 +64,7 @@ export async function outputRequirements(
     if (out === '-') {
       logger.log(json)
     } else {
-      writeRequirements(out, json)
+      writeRequirements(out, json, requireSingleLink)
     }
 
     return
@@ -84,7 +87,7 @@ export async function outputRequirements(
     if (out === '-') {
       logger.log(md)
     } else {
-      writeRequirements(out, md)
+      writeRequirements(out, md, requireSingleLink)
     }
     return
   }
@@ -93,6 +96,6 @@ export async function outputRequirements(
     logger.log(result.data.pip)
     logger.log('')
   } else {
-    writeRequirements(out, result.data.pip)
+    writeRequirements(out, result.data.pip, requireSingleLink)
   }
 }

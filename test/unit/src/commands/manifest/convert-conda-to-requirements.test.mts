@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -276,28 +279,22 @@ dependencies:                   # List of packages to install
 
 describe('Conda requirements input sources', () => {
   it('reports a missing manifest path with its resolved location', async () => {
-    const { join } = await import('node:path')
-    const { convertCondaToRequirements } = await import(
-      '../../../../../src/commands/manifest/convert-conda-to-requirements.mts'
-    )
-    const projectPath = '/missing/project'
-
-    await expect(
-      convertCondaToRequirements('environment.yml', projectPath, false),
-    ).resolves.toEqual({
-      ok: false,
-      message: 'Manifest Generation Failed',
-      cause: `The file was not found at ${join(projectPath, 'environment.yml')}`,
-    })
+    const projectPath = await mkdtemp(join(tmpdir(), 'socket-conda-missing-'))
+    try {
+      const manifestPath = join(projectPath, 'environment.yml')
+      await expect(
+        convertCondaToRequirements('environment.yml', projectPath, false),
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Manifest Generation Failed',
+        cause: `The file was not found at ${manifestPath}`,
+      })
+    } finally {
+      await rm(projectPath, { force: true, recursive: true })
+    }
   })
 
   it('reports an empty Conda manifest file', async () => {
-    const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
-    const { convertCondaToRequirements } = await import(
-      '../../../../../src/commands/manifest/convert-conda-to-requirements.mts'
-    )
     const directory = await mkdtemp(join(tmpdir(), 'socket-conda-empty-'))
 
     try {
@@ -315,12 +312,6 @@ describe('Conda requirements input sources', () => {
   })
 
   it('normalizes terminal styling and surrounding whitespace from a manifest file', async () => {
-    const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
-    const { convertCondaToRequirements } = await import(
-      '../../../../../src/commands/manifest/convert-conda-to-requirements.mts'
-    )
     const directory = await mkdtemp(join(tmpdir(), 'socket-conda-ansi-'))
     const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
 
