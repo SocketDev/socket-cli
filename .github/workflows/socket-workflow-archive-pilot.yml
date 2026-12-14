@@ -1,0 +1,37 @@
+name: Socket CLI SkillSpector archive pilot
+on:
+  push:
+    branches: [jdalton/workflow-audit-pilot-2b84a73]
+    paths:
+      - .github/workflows/socket-workflow-archive-pilot.yml
+permissions:
+  contents: read
+concurrency:
+  group: socket-cli-skillspector-archive-pilot
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Rebuild and check the pinned archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch the candidate workflow revision
+        run: |
+          git init --quiet tools
+          git -C tools fetch --no-tags --depth=1 https://github.com/SocketDev/workflows.git 2b84a737ce7db87c56b63ab144e803ea4e82c793
+          git -C tools checkout --quiet --detach FETCH_HEAD
+          git -C tools rev-parse HEAD
+      - name: Install pinned Python
+        working-directory: tools
+        run: bash scripts/install-python.sh
+      - name: Build the archive and verify both checksums
+        working-directory: tools
+        run: |
+          zstd --version
+          bash scripts/skillspector/build.sh
+          pin=security-tools/skillspector-archive.json
+          printf '%s  security-tools/skillspector.txt\n' "$(jq -er .lockSha256 "$pin")" | sha256sum -c -
+          printf '%s  %s/skillspector.tar.zst\n' "$(jq -er .archiveSha256 "$pin")" "$RUNNER_TEMP" | sha256sum -c -
