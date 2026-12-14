@@ -287,6 +287,9 @@ Every RGBA byte must match at both sizes. On failure, the check reports the
 first changed pixel and the BlazeDiff count. Termless applies this check to
 each checkpoint before building an animation.
 
+Run `pnpm run logo:edit --serve` to open the header designer. **Save design**
+writes a JSON file to your system temp folder and fills in the rebuild command.
+
 Run `pnpm run snapshots:header-gleam` after changing the header design.
 It builds the PNGs in `scripts/refresh/header` and one 120 FPS sprite sheet
 with lighting masks in `src/utils/terminal/header/sprites.generated.json`.

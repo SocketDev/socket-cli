@@ -1,15 +1,11 @@
-import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { parseDesign } from './design.mts'
 
 export function createEditorServer(editor: string, help: string) {
-  const directory = fileURLToPath(
-    new URL('../../../build/header-designs/', import.meta.url),
-  )
   return createServer(async (req, res) => {
     const host = req.headers.host ?? ''
     if (!/^(?:127\.0\.0\.1|(?:[\w-]+\.)*localhost)(?::\d+)?$/i.test(host)) {
@@ -43,10 +39,13 @@ export function createEditorServer(editor: string, help: string) {
           res.writeHead(400).end()
           return
         }
-        await mkdir(directory, { recursive: true })
-        const file = path.join(directory, `design-${randomUUID()}.json`)
+        const directory = await mkdtemp(path.join(os.tmpdir(), 'socket-cli-'))
+        const headerDirectory = path.join(directory, 'design', 'header')
+        await mkdir(headerDirectory, { recursive: true })
+        const file = path.join(headerDirectory, 'design.json')
         await writeFile(file, JSON.stringify(design, null, 2) + '\n', {
           flag: 'wx',
+          mode: 0o600,
         })
         res
           .writeHead(201, { 'Content-Type': 'application/json' })
