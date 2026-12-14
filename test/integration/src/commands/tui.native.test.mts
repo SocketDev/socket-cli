@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { expect, it, vi } from 'vitest'
@@ -891,3 +893,87 @@ it('prints the full list of commands when help is piped', async () => {
   expect(stdout).not.toContain('SOCKET_CLI_GITHUB_TOKEN')
   expect(stdout).not.toContain('↑↓ Move')
 })
+
+it.skipIf(process.platform === 'win32')(
+  'completes native commands with Tab in a clean Bash shell',
+  async () => {
+    const { cwd, terminal } = await createNativeTerminalFixture(
+      24,
+      process.env,
+      120,
+      // Bash can end a directory completion with just a slash. The snapshot
+      // normalizer buffers it while waiting for a possible fixture path.
+      { normalize: false },
+    )
+    const rc = path.join(cwd, '.bashrc')
+    const env = {
+      ...process.env,
+      HOME: cwd,
+      XDG_DATA_HOME: cwd,
+      XDG_CONFIG_HOME: cwd,
+      SOCKET_CLI_CONFIG: '{}',
+      SOCKET_CLI_NO_API_TOKEN: '1',
+      NO_UPDATE_NOTIFIER: '1',
+    }
+    const run = (action: string, ...args: string[]) =>
+      promisify(execFile)(binary, [action, 'completion', ...args], { cwd, env })
+    await writeFile(rc, 'PS1="ready> "')
+    await run('install')
+    const installed = await readFile(rc, 'utf8')
+    await run('install')
+    expect(await readFile(rc, 'utf8')).toBe(installed)
+    await expect(run('install', 'bad;name')).rejects.toThrow()
+    expect(await readFile(rc, 'utf8')).toBe(installed)
+    await run('install', 'sd')
+    await mkdir(path.join(cwd, 'example-project'))
+    await writeFile(path.join(cwd, 'example.txt'), '')
+    await writeFile(path.join(cwd, 'defaults.toml'), '')
+    await writeFile(path.join(cwd, 'defaults.txt'), '')
+    const bash = process.platform === 'darwin' ? '/bin/bash' : 'bash'
+    await terminal.spawn([bash, '--noprofile', '--rcfile', rc, '-i'], {
+      cwd,
+      env: { HOME: cwd, INPUTRC: '/dev/null', TERM: 'xterm-256color' },
+    })
+    await terminal.waitFor('ready>')
+    for (const [partial, completed] of [
+      ['socket sf', 'socket sfw'],
+      ['socket sfw of', 'socket sfw off'],
+      ['socket -n scan set', 'socket -n scan setup'],
+      ['socket scan setup --fr', 'socket scan setup --from-python'],
+      ['socket --no-i', 'socket --no-interactive'],
+      ['socket --header co', 'socket --header compact'],
+      ['socket --header=co', 'socket --header=compact'],
+      [
+        'socket scan create --cwd exa',
+        'socket scan create --cwd example-project/',
+      ],
+      [
+        'socket scan create --cwd=exa',
+        'socket scan create --cwd=example-project/',
+      ],
+      [
+        'socket scan setup --from-python def',
+        'socket scan setup --from-python defaults.toml',
+      ],
+      ['socket scan create example.t', 'socket scan create example.txt'],
+      ['sd org policy sec', 'sd org policy security'],
+    ] as const) {
+      terminal.type(partial)
+      terminal.press('Tab')
+      // Each Tab must finish before we clear the same prompt.
+      // eslint-disable-next-line no-await-in-loop
+      await terminal.waitFor(completed, 3000)
+      if (completed.endsWith('/')) {
+        terminal.type('src')
+        // eslint-disable-next-line no-await-in-loop
+        await terminal.waitFor(completed + 'src', 3000)
+      }
+      terminal.type('\x15')
+    }
+    await run('uninstall', 'sd')
+    expect(await readFile(rc, 'utf8')).toBe(installed)
+    await run('uninstall')
+    expect(await readFile(rc, 'utf8')).toBe('PS1="ready> "\n')
+  },
+  30000,
+)

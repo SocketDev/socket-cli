@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import constants from '../../constants.mts'
 import { getBashrcDetails } from '../../utils/completion.mts'
@@ -37,7 +36,7 @@ export async function setupTabCompletion(targetName: string): Promise<
     fs.mkdirSync(targetDir, { recursive: true })
   }
 
-  updateInstalledTabCompletionScript(targetPath)
+  updateInstalledTabCompletionScript(result.data)
 
   let bashrcUpdated = false
 
@@ -50,8 +49,17 @@ export async function setupTabCompletion(targetName: string): Promise<
 
   if (foundBashrc) {
     const content = fs.readFileSync(bashrcPath, 'utf8')
-    if (!content.includes(sourcingCommand)) {
-      fs.appendFileSync(bashrcPath, toAddToBashrc)
+    const { legacyBashrcContent } = result.data
+    if (content.includes(legacyBashrcContent)) {
+      const updated = content.replaceAll(
+        legacyBashrcContent,
+        () => toAddToBashrc,
+      )
+      fs.writeFileSync(bashrcPath, updated, 'utf8')
+      bashrcUpdated = true
+    } else if (!content.includes(toAddToBashrc)) {
+      const separator = content && !content.endsWith('\n') ? '\n' : ''
+      fs.appendFileSync(bashrcPath, separator + toAddToBashrc)
       bashrcUpdated = true
     }
   }
@@ -78,39 +86,20 @@ export async function setupTabCompletion(targetName: string): Promise<
   }
 }
 
-function getTabCompletionScriptRaw(): CResult<string> {
-  const sourceDir = path.dirname(fileURLToPath(import.meta.url))
-  const sourcePath = path.join(sourceDir, 'socket-completion.bash')
-
-  if (!fs.existsSync(sourcePath)) {
-    return {
-      ok: false,
-      message: 'Source not found.',
-      cause: `Unable to find the source tab completion bash script that Socket should ship. Expected to find it in \`${sourcePath}\` but it was not there.`,
-    }
-  }
-
-  return { ok: true, data: fs.readFileSync(sourcePath, 'utf8') }
-}
-
-export function updateInstalledTabCompletionScript(
-  targetPath: string,
-): CResult<undefined> {
-  const content = getTabCompletionScriptRaw()
-  if (!content.ok) {
-    return content
-  }
-
-  // When installing set the current package.json version.
-  // Later, we can call _socket_completion_version to get the installed version.
+export function updateInstalledTabCompletionScript({
+  sourcePath,
+  targetPath,
+}: {
+  sourcePath: string
+  targetPath: string
+}) {
+  const content = fs.readFileSync(sourcePath, 'utf8')
   fs.writeFileSync(
     targetPath,
-    content.data.replaceAll(
+    content.replaceAll(
       '%SOCKET_VERSION_TOKEN%',
       constants.ENV.INLINED_SOCKET_CLI_VERSION_HASH,
     ),
     'utf8',
   )
-
-  return { ok: true, data: undefined }
 }
