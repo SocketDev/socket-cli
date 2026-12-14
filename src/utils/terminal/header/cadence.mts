@@ -52,7 +52,10 @@ function probe(file: string, ...args: string[]) {
       },
     )
     // A display probe must never keep a short command alive.
-    const timer = setTimeout(() => child.kill(), 700).unref()
+    // A failed spawn has no PID while its error callback is still queued.
+    const timer = child.pid
+      ? setTimeout(() => child.kill(), 700).unref()
+      : undefined
     child.unref()
     child.stdin?.destroy()
     for (const pipe of [child.stdout, child.stderr]) {

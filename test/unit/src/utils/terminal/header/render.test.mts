@@ -24,6 +24,15 @@ import sprites from '../../../../../../src/utils/terminal/header/sprites.generat
 }
 import { helpPalette } from '../../../../../../src/utils/terminal/help/palette.mts'
 
+// The fake clock must not drive real macOS subprocesses.
+vi.mock(
+  import('../../../../../../src/utils/terminal/header/cadence.mts'),
+  async original => ({
+    ...(await original()),
+    detectTerminalFps: async () => 60,
+  }),
+)
+
 const shareImage = vi.hoisted(() => vi.fn())
 vi.mock('../../../../../../src/utils/terminal/kitty/memory.mts', () => ({
   shareImage,
