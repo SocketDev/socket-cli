@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants from '../../constants.mts'
 import { withNativeUi } from '../../sea/native-ui.mts'
 import { debugFileOp } from '../../utils/debug.mts'
@@ -121,7 +122,7 @@ export async function outputAnalytics(
     } else {
       logger.log(serialized)
     }
-  } else if (process.env['SOCKET_SEA_BUILD'] === 'true') {
+  } else if (isSeaBuild()) {
     if (process.stdout.isTTY && process.stdin.isTTY) {
       await withNativeUi(ui =>
         ui.showAnalyticsDashboard(

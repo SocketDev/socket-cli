@@ -15,21 +15,30 @@ import { parse as parseYaml } from 'yaml'
 import { isMainModule } from './lib/is-main-module.mts'
 import { type ScriptMeta, runMain } from './lib/run-main.mts'
 import { throwRejectedResults } from './lib/throw-rejected-results.mts'
-import { nativeOptionalDependencies } from './release/packages.mts'
+import {
+  nativeOptionalDependencies,
+  releaseBuildTarget,
+} from './release/packages.mts'
 import { readNpmReleaseVersion } from '../src/sea/manifest.mts'
-import { SEA_RELEASE_POLICY, SEA_VERSION } from '../src/sea/version.mts'
+import {
+  SEA_RELEASE_POLICY,
+  SEA_VERSION,
+  matchesReleasePolicy,
+} from '../src/sea/version.mts'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_OUTPUT = path.join(ROOT, 'build/package-matrix')
 const PRE_RELEASE_PREFIX = `${SEA_RELEASE_POLICY.versionHint}-${SEA_RELEASE_POLICY.identifier}.`
 const VARIANTS = [
-  { expectedName: 'socket' },
-  { expectedName: 'socket', native: true },
+  { target: 'npm', expectedName: 'socket' },
+  { target: 'sea', expectedName: 'socket' },
   {
+    target: 'npm',
     expectedName: '@socketsecurity/cli',
     env: { INLINED_SOCKET_CLI_LEGACY_BUILD: '1' },
   },
   {
+    target: 'npm',
     expectedName: '@socketsecurity/cli-with-sentry',
     env: { INLINED_SOCKET_CLI_SENTRY_BUILD: '1' },
   },
@@ -39,27 +48,17 @@ type Variant = {
   expectedName: string
   version: string
   artifact: string
-  native?: boolean
+  target: 'npm' | 'sea'
   env?: Record<string, string>
 }
 
 export function currentPrereleaseVersion(version: string): string {
-  const parsed = semver.parse(version)
-  if (
-    !parsed ||
-    SEA_RELEASE_POLICY.mode !== 'prerelease-only' ||
-    parsed.major !== Number(SEA_RELEASE_POLICY.versionHint.split('.')[0]) ||
-    parsed.minor !== Number(SEA_RELEASE_POLICY.versionHint.split('.')[1]) ||
-    parsed.patch !== Number(SEA_RELEASE_POLICY.versionHint.split('.')[2]) ||
-    parsed.prerelease[0] !== SEA_RELEASE_POLICY.identifier ||
-    parsed.prerelease.length !== 2 ||
-    !Number.isInteger(parsed.prerelease[1])
-  ) {
+  if (!matchesReleasePolicy(version, SEA_RELEASE_POLICY)) {
     throw new Error(
       `Expected SEA version ${PRE_RELEASE_PREFIX}<number>; found ${version}`,
     )
   }
-  return parsed.version
+  return version
 }
 
 function stableMatrixVersion(manifestVersion: string): string {
@@ -93,9 +92,17 @@ export function makeVariants(
   stableVersion: string,
   prereleaseVersion: string,
 ): Variant[] {
+  if (
+    releaseBuildTarget(stableVersion) !== 'npm' ||
+    releaseBuildTarget(prereleaseVersion) !== 'sea'
+  ) {
+    throw new Error(
+      'The matrix needs a stable npm version and a native RC version.',
+    )
+  }
   return VARIANTS.map(variant => {
     const resolvedVersion =
-      'native' in variant ? prereleaseVersion : stableVersion
+      variant.target === 'sea' ? prereleaseVersion : stableVersion
     return {
       ...variant,
       version: resolvedVersion,
@@ -219,7 +226,7 @@ export function validatePackagedManifest(
     'socket-yarn': 'bin/yarn-cli.js',
   }
   if (
-    variant.native &&
+    variant.target === 'sea' &&
     !isDeepStrictEqual(
       manifest['optionalDependencies'],
       nativeOptionalDependencies(variant.version),
@@ -229,21 +236,22 @@ export function validatePackagedManifest(
       `Native launcher optional dependencies mismatch: ${variant.artifact}`,
     )
   }
-  const expectedBins = variant.native
-    ? { socket: 'socket.cjs' }
-    : variant.expectedName === '@socketsecurity/cli' &&
-        variant.env?.['INLINED_SOCKET_CLI_LEGACY_BUILD']
-      ? { cli: 'bin/cli.js', ...standardBins }
-      : variant.expectedName === '@socketsecurity/cli-with-sentry'
-        ? {
-            'cli-with-sentry': 'bin/cli.js',
-            'socket-with-sentry': 'bin/cli.js',
-            'socket-npm-with-sentry': 'bin/npm-cli.js',
-            'socket-npx-with-sentry': 'bin/npx-cli.js',
-            'socket-pnpm-with-sentry': 'bin/pnpm-cli.js',
-            'socket-yarn-with-sentry': 'bin/yarn-cli.js',
-          }
-        : standardBins
+  const expectedBins =
+    variant.target === 'sea'
+      ? { socket: 'socket.cjs' }
+      : variant.expectedName === '@socketsecurity/cli' &&
+          variant.env?.['INLINED_SOCKET_CLI_LEGACY_BUILD']
+        ? { cli: 'bin/cli.js', ...standardBins }
+        : variant.expectedName === '@socketsecurity/cli-with-sentry'
+          ? {
+              'cli-with-sentry': 'bin/cli.js',
+              'socket-with-sentry': 'bin/cli.js',
+              'socket-npm-with-sentry': 'bin/npm-cli.js',
+              'socket-npx-with-sentry': 'bin/npx-cli.js',
+              'socket-pnpm-with-sentry': 'bin/pnpm-cli.js',
+              'socket-yarn-with-sentry': 'bin/yarn-cli.js',
+            }
+          : standardBins
   if (
     manifest['name'] !== variant.expectedName ||
     manifest['version'] !== variant.version
@@ -381,7 +389,7 @@ async function main(): Promise<void> {
         fs.writeFile(lockPath, baseLock),
       ])
       throwRejectedResults(writes, 'Could not write the package matrix inputs.')
-      if (variant.native) {
+      if (variant.target === 'sea') {
         // The release stages the native launcher for this version; platform
         // binaries are built and tested on their respective runners.
         run(
@@ -398,6 +406,9 @@ async function main(): Promise<void> {
       }
       const env = {
         ...privateEnv,
+        SOCKET_SEA_BUILD: 'false',
+        SOCKET_SEA_DIST_DIR: '',
+        INLINED_SOCKET_CLI_VERSION: variant.version,
         INLINED_SOCKET_CLI_PUBLISHED_BUILD: '1',
         INLINED_SOCKET_CLI_LEGACY_BUILD: '0',
         INLINED_SOCKET_CLI_SENTRY_BUILD: '0',

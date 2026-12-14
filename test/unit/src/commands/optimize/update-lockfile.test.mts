@@ -56,3 +56,25 @@ it('reminds affected npm users to rerun optimize when the lockfile changes', asy
   )
   expect(spinner.start).toHaveBeenLastCalledWith()
 })
+
+it.each([false, true])(
+  'explains how to install missing sfw (quiet=%s)',
+  async quiet => {
+    vi.mocked(runAgentInstall).mockRejectedValueOnce(
+      Object.assign(new Error('spawn sfw ENOENT'), {
+        code: 'ENOENT',
+        cmd: 'sfw',
+      }),
+    )
+    const result = await updateLockfile(
+      { agent: 'npm', lockName: 'package-lock.json' } as never,
+      { quiet },
+    )
+    expect(result).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining(
+        'Install Socket Firewall (sfw) and put it on PATH.',
+      ),
+    })
+  },
+)

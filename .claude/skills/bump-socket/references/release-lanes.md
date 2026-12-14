@@ -5,14 +5,23 @@ first; publishing is a separate dispatch after that PR is merged.
 
 | `release-lane` | npm packages | npm dist-tags |
 | --- | --- | --- |
-| `paired` (default) | All nine packages | `latest` and `rc-2.1.1` |
+| `paired` (default) | Both lanes (nine tarballs) | `latest` and `rc-2.1.1` |
 | `v1.x` | `socket`, `@socketsecurity/cli`, `@socketsecurity/cli-with-sentry` | `latest` |
 | `v2-rc` | `socket` launcher and five exact-version platform packages | `rc-2.1.1` |
 
 The package list is enforced by `scripts/release/packages.mts`. The build
-matrix is defined in `scripts/build-package-matrix.mts`. Prerelease versions
-come from `.config/release.json`; keep the `rc` identifier and configured
-dist-tag. Never publish an RC as `latest` or promote this track to stable.
+matrix is defined in `scripts/build-package-matrix.mts`. Read the current RC from
+`socket.publish.sea.version` in `package.json`. The RC series and dist-tag
+come from `.config/release.json`. Never publish an RC as `latest` or promote
+this track to stable.
+
+Use `isSeaBuild()` in `src/build-target.mts` to pick a view. The npm build uses
+Blessed and a still header. The native RC uses OpenTUI. Its header can move
+while the spinner runs.
+v1 ships its own wrappers and checks npm for updates when it starts. The RC checks GitHub for a new build for this OS and CPU.
+Use only prereleases that GitHub marks as immutable. Run package tools through
+`sfw` on `PATH`.
+To read a built-in asset, first check that the app is a SEA with `isSea()`.
 
 The `release-pr` workflow derives the next patch or minor version for v1.x
 unless `release-as` is required for a breaking release. A dry run prints the

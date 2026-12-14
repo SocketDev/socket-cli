@@ -42,9 +42,9 @@ import {
   includedModulesInventoryPlugin,
   writeCopiedPackageInventory,
 } from '../src/sea/rollup-provenance.mjs'
-import { selectOpenTuiLibrary } from '../src/sea/stage/opentui.mts'
-import { validateNativeBinary } from '../src/sea/stage/native-binary.mts'
 import { seaWorkerTypeScript } from '../src/sea/rollup-workers.mts'
+import { validateNativeBinary } from '../src/sea/stage/native-binary.mts'
+import { selectOpenTuiLibrary } from '../src/sea/stage/opentui.mts'
 
 const {
   CONSTANTS,
@@ -463,16 +463,20 @@ export default async () => {
     baseConfig({
       input: {
         cli: `${srcPath}/cli.mts`,
-        'npm-cli': `${srcPath}/npm-cli.mts`,
-        'npx-cli': `${srcPath}/npx-cli.mts`,
-        'pnpm-cli': `${srcPath}/pnpm-cli.mts`,
-        'yarn-cli': `${srcPath}/yarn-cli.mts`,
         [CONSTANTS]: `${srcPath}/constants.mts`,
-        [SHADOW_NPM_BIN]: `${srcPath}/shadow/npm/bin.mts`,
-        [SHADOW_NPM_INJECT]: `${srcPath}/shadow/npm/inject.mts`,
-        [SHADOW_NPX_BIN]: `${srcPath}/shadow/npx/bin.mts`,
-        [SHADOW_PNPM_BIN]: `${srcPath}/shadow/pnpm/bin.mts`,
-        [SHADOW_YARN_BIN]: `${srcPath}/shadow/yarn/bin.mts`,
+        ...(seaBuild
+          ? {}
+          : {
+              'npm-cli': `${srcPath}/npm-cli.mts`,
+              'npx-cli': `${srcPath}/npx-cli.mts`,
+              'pnpm-cli': `${srcPath}/pnpm-cli.mts`,
+              'yarn-cli': `${srcPath}/yarn-cli.mts`,
+              [SHADOW_NPM_BIN]: `${srcPath}/shadow/npm/bin.mts`,
+              [SHADOW_NPM_INJECT]: `${srcPath}/shadow/npm/inject.mts`,
+              [SHADOW_NPX_BIN]: `${srcPath}/shadow/npx/bin.mts`,
+              [SHADOW_PNPM_BIN]: `${srcPath}/shadow/pnpm/bin.mts`,
+              [SHADOW_YARN_BIN]: `${srcPath}/shadow/yarn/bin.mts`,
+            }),
         ...(constants.ENV[INLINED_SOCKET_CLI_SENTRY_BUILD]
           ? {
               [INSTRUMENT_WITH_SENTRY]: `${srcPath}/${INSTRUMENT_WITH_SENTRY}.mts`,

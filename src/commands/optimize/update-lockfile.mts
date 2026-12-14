@@ -1,4 +1,8 @@
 import constants from '../../constants.mts'
+import {
+  firewallInstallHelp,
+  isMissingFirewall,
+} from '../../sea/firewall-tools.mts'
 import { runAgentInstall } from '../../utils/agent.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
@@ -52,11 +56,12 @@ export async function updateLockfile(
     debugFn('error', 'Lockfile update failed')
     debugDir('error', e)
 
-    const detail =
-      options.quiet &&
-      ((isSpawnError(e) &&
-        (String(e.stderr).trim() || String(e.stdout).trim())) ||
-        getErrorMessage(e))
+    const detail = isMissingFirewall(e)
+      ? firewallInstallHelp
+      : options.quiet &&
+        ((isSpawnError(e) &&
+          (String(e.stderr).trim() || String(e.stdout).trim())) ||
+          getErrorMessage(e))
     const message = `${pkgEnvDetails.agent} install failed to update ${pkgEnvDetails.lockName}`
     return {
       ok: false,

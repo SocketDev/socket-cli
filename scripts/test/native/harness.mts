@@ -80,6 +80,13 @@ export function nativeSpawnEnvironment(
   }
 }
 
+const fixtureRemovalOptions = {
+  recursive: true,
+  force: true,
+  maxRetries: 5,
+  retryDelay: 100,
+}
+
 export async function createNativeTerminalFixture(
   rows = 30,
   env: NodeJS.ProcessEnv = process.env,
@@ -92,7 +99,7 @@ export async function createNativeTerminalFixture(
       `ℹ No socket.json found at ${cwd}, will generate a new one`.length,
     ).toBeLessThan(cols)
   }
-  await rm(cwd, { recursive: true, force: true })
+  await rm(cwd, fixtureRemovalOptions)
   await mkdir(cwd, { recursive: true })
   const backend = createXtermBackend()
   const actualCwd = await realpath(cwd)
@@ -106,7 +113,7 @@ export async function createNativeTerminalFixture(
   const terminal = createTerminal({ cols, rows, backend })
   onTestFinished(async () => {
     await terminal.close()
-    await rm(cwd, { recursive: true, force: true })
+    await rm(cwd, fixtureRemovalOptions)
   })
   return { cwd, normalizer, terminal }
 }

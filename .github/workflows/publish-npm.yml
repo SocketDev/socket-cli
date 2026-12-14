@@ -242,8 +242,11 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api "repos/$REPOSITORY/contents/.github/scripts/verify-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/verify-release.mts"
-          node "$RUNNER_TEMP/verify-release.mts" commit
+          mkdir -p "$RUNNER_TEMP/.github/scripts" "$RUNNER_TEMP/scripts/release"
+          for file in .github/scripts/verify-release.mts scripts/release/packages.mts; do
+            gh api "repos/$REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/$file"
+          done
+          node "$RUNNER_TEMP/.github/scripts/verify-release.mts" commit
 
       - &release-tools
         name: Install release toolchain
@@ -361,6 +364,9 @@ jobs:
       - name: Build, pack, and smoke test stable packages
         if: steps.release-meta.outputs.version != '' && steps.reservation.outputs.run == ''
         env:
+          SOCKET_SEA_BUILD: 'false'
+          SOCKET_SEA_DIST_DIR: ''
+          INLINED_SOCKET_CLI_VERSION: ${{ steps.release-meta.outputs.version }}
           VERSION: ${{ steps.release-meta.outputs.version }}
           SOCKET_CLI_DEBUG: ${{ inputs.debug }}
         run: |
@@ -556,16 +562,18 @@ jobs:
           set -euo pipefail
           export GITHUB_RUN_ID="$ARTIFACT_RUN"
           # Run the verifier from the workflow revision in the checkout-free staging job.
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/download-release-artifacts.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/download-release-artifacts.mts"
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/verify-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/verify-release.mts"
+          mkdir -p "$RUNNER_TEMP/.github/scripts" "$RUNNER_TEMP/scripts/release"
+          for file in .github/scripts/download-release-artifacts.mts .github/scripts/verify-release.mts scripts/release/packages.mts; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/$file"
+          done
           if [[ -n "$VERSION" ]]; then
             env -u NATIVE_RECEIPTS DIST_DIRECTORY="$RUNNER_TEMP/dist/stable" \
-              node "$RUNNER_TEMP/download-release-artifacts.mts"
+              node "$RUNNER_TEMP/.github/scripts/download-release-artifacts.mts"
           fi
           if [[ -n "$NATIVE_VERSION" ]]; then
             VERSION="$NATIVE_VERSION" ROOT_RECEIPT="$NATIVE_ROOT_RECEIPT" \
               ROOT_ARTIFACT=npm-native-launcher DIST_DIRECTORY="$RUNNER_TEMP/dist/native" \
-              node "$RUNNER_TEMP/download-release-artifacts.mts"
+              node "$RUNNER_TEMP/.github/scripts/download-release-artifacts.mts"
           fi
 
       - &require-dist-tags
@@ -575,7 +583,7 @@ jobs:
           NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
           NPM_DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
           NATIVE_DIST_TAG: ${{ needs.verify.outputs.native-dist-tag }}
-        run: node "$RUNNER_TEMP/verify-release.mts" dist-tags
+        run: node "$RUNNER_TEMP/.github/scripts/verify-release.mts" dist-tags
 
   paired-build-failure:
     name: Explain paired release build failure
@@ -630,7 +638,7 @@ jobs:
         env:
           BOOTSTRAP_AVAILABLE: ${{ secrets.NPM_FIRST_STAGE_TOKEN != '' }}
         run: |
-          node "$RUNNER_TEMP/verify-release.mts" first-release
+          node "$RUNNER_TEMP/.github/scripts/verify-release.mts" first-release
 
       - name: Check the original reservation on a failed-job rerun
         id: retry
@@ -716,7 +724,7 @@ jobs:
           FIRST_STAGE_TOKEN: ${{ needs.verify.outputs.native-version != '' && secrets.NPM_FIRST_STAGE_TOKEN || '' }}
         run: |
           set -euo pipefail
-          node "$RUNNER_TEMP/verify-release.mts" dist-tags
+          node "$RUNNER_TEMP/.github/scripts/verify-release.mts" dist-tags
           first_stage_token=$FIRST_STAGE_TOKEN
           unset FIRST_STAGE_TOKEN
           shopt -s nullglob
@@ -732,7 +740,7 @@ jobs:
             local version=$1 dist_tag=$2
             shift 2
             local tarball filename slug name
-            VERSION="$version" node "$RUNNER_TEMP/verify-release.mts" tarball-count "$#" > /dev/null
+            VERSION="$version" node "$RUNNER_TEMP/.github/scripts/verify-release.mts" tarball-count "$#" > /dev/null
             for tarball in "$@"; do
               filename=$(basename "$tarball")
               echo "Staging $filename for $dist_tag"
@@ -747,7 +755,7 @@ jobs:
                 pnpm stage publish "$tarball" \
                   --provenance --access public --tag "$dist_tag" --json
               ) > "$RUNNER_TEMP/npm-stage.json"
-              node "$RUNNER_TEMP/verify-release.mts" stage-output "$RUNNER_TEMP/npm-stage.json" "$SUMMARY" "$tarball"
+              node "$RUNNER_TEMP/.github/scripts/verify-release.mts" stage-output "$RUNNER_TEMP/npm-stage.json" "$SUMMARY" "$tarball"
               tail -n 1 "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
             done
           }

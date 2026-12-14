@@ -1,7 +1,9 @@
 import { createRequire } from 'node:module'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants, { FLAG_DRY_RUN, FLAG_HELP, YARN } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
+import { firewallCommand } from '../../sea/firewall.mts'
 import { filterFlags } from '../../utils/cmd.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -24,11 +26,13 @@ const description = 'Wraps yarn with Socket security scanning'
 
 const hidden = true
 
-export const cmdYarn = {
-  description,
-  hidden,
-  run,
-}
+export const cmdYarn = isSeaBuild()
+  ? firewallCommand(CMD_NAME, description)
+  : {
+      description,
+      hidden,
+      run,
+    }
 
 async function run(
   argv: string[] | readonly string[],
