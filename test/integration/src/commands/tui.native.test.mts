@@ -8,7 +8,7 @@ import { REDACTED } from '../../../../src/constants/redaction.mts'
 import { createSystemAppearanceReader } from '../../../../src/utils/terminal/appearance.mts'
 import { headerRows } from '../../../../src/utils/terminal/header/art.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
-import { compareHelpScreens } from '../../../lib/termless/help-preview.mts'
+import { createHelpComparison } from '../../../lib/termless/help-preview.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 import { describeTuiSnapshots } from '../../../lib/termless/tui-snapshots.mts'
 
@@ -327,6 +327,46 @@ it.skipIf(process.platform !== 'darwin')(
 )
 
 it.skipIf(process.platform !== 'darwin')(
+  'keeps hover, copy and navigation working after theme changes in iTerm',
+  async () => {
+    const terminal = await openGraphicHelp(30, 'dark')
+    const heading = terminal.findText('▼ Scan project')!
+    const ci = terminal.findText('▶ socket ci')!
+    const command = terminal.findText('socket --help')!
+    terminal.type('\x1b]1337;ReportCellSize=20;10;2\x07')
+    // iTerm uses the last requested SGR format (1006 cells or 1016 pixels).
+    const inPixels = () => {
+      const text = terminal.output.getText()
+      return text.lastIndexOf('\x1b[?1016h') > text.lastIndexOf('\x1b[?1006h')
+    }
+    await expect.poll(inPixels).toBe(true)
+    async function switchTheme(mode: 1 | 2) {
+      terminal.type(`\x1b[O\x1b[?997;${mode}n\x1b[I`)
+      await expect
+        .poll(() => terminal.cell(heading.row, heading.col).fg)
+        .toMatchObject(
+          mode === 2 ? { r: 127, g: 180, b: 223 } : { r: 227, g: 193, b: 255 },
+        )
+      await expect.poll(inPixels).toBe(true)
+      terminal.type(`\x1b[<35;1401;${ci.row * 20 + 1}M`)
+      await expect
+        .poll(() => terminal.cell(ci.row, ci.col).fg)
+        .toMatchObject({ r: 146, g: 219, b: 210 })
+      terminal.type('\x1b[<35;1;1M')
+    }
+    await switchTheme(2)
+    await switchTheme(1)
+    const press = `\x1b[<8;${command.col * 10 + 1};${command.row * 20 + 1}`
+    terminal.type(press + 'M' + press + 'm')
+    await terminal.waitFor('Copied!')
+    terminal.press('ArrowDown')
+    await terminal.waitFor('▼ Fix vulns')
+    await quitTerminal(terminal)
+  },
+  15_000,
+)
+
+it.skipIf(process.platform !== 'darwin')(
   'shows help while OpenTUI animates the graphic logo',
   async () => {
     const terminal = await openGraphicHelp()
@@ -446,18 +486,19 @@ it.skipIf(process.platform !== 'darwin').each(['light', 'dark'] as const)(
     await expect
       .poll(() => terminal.cell(arrows.row, arrows.col + 1).fg)
       .toMatchObject({ r: 146, g: 219, b: 210 })
-    await compareHelpScreens(terminal, theme, 'category')
+    const compare = await createHelpComparison(terminal, theme)
+    await compare('category')
     terminal.press('ArrowRight')
     await terminal.waitForStable(100)
-    await compareHelpScreens(terminal, theme, 'focus')
+    await compare('focus')
     const patch = terminal.findText('▶ socket patch')!
     terminal.type(`\x1b[<35;${patch.col + 1};${patch.row + 1}M`)
     await terminal.waitForStable(100)
-    await compareHelpScreens(terminal, theme, 'hover')
+    await compare('hover')
     terminal.press('Enter')
     await terminal.waitFor('▼ socket fix')
     await terminal.waitForStable(100)
-    await compareHelpScreens(terminal, theme, 'expanded')
+    await compare('expanded')
     await quitTerminal(terminal)
   },
   30_000,

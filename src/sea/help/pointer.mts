@@ -1,5 +1,6 @@
-import type { CliRenderer, RawMouseEvent } from '@opentui/core'
+import type { CliRenderer, NativeSession, RawMouseEvent } from '@opentui/core'
 
+const pixelMode = Buffer.from('\x1b[?1016h')
 const sizeQuery = '\x1b]1337;ReportCellSize\x07'
 const sizeReply =
   // eslint-disable-next-line no-control-regex -- Match the full iTerm OSC response.
@@ -12,18 +13,30 @@ function requestCellSize() {
 export function watchPointer(renderer: CliRenderer) {
   // OpenTUI 0.9 dispatches parsed mouse events before public input handlers.
   // Adapt just this renderer so the header, scrollbar and clicks still get
-  // cell coordinates. Keep normal cell reporting if this hook is unavailable.
+  // cell coordinates. Keep normal cell reporting if either hook is missing.
   const input = renderer as unknown as {
+    nativeSession?: Pick<NativeSession, 'write'>
     processSingleMouseEvent(event: RawMouseEvent): boolean
   }
   const dispatch = input.processSingleMouseEvent
-  if (typeof dispatch !== 'function') {
+  const session = input.nativeSession
+  if (typeof dispatch !== 'function' || typeof session?.write !== 'function') {
     return undefined
   }
   let enabled = false
   let height = 0
   let width = 0
   let edge = 0
+  // OpenTUI queues cell mode (1006) before emitting focus. Use the same
+  // queue so a frame already in flight can't put cell mode back last.
+  const restorePixels = () => {
+    renderer.off('frame', restorePixels)
+    if (!session.write(pixelMode)) {
+      // Retry after the full output queue has had a chance to drain.
+      renderer.once('frame', restorePixels)
+      renderer.requestRender()
+    }
+  }
   function receive(sequence: string) {
     const size = sizeReply.exec(sequence)
     if (!size) {
@@ -47,7 +60,8 @@ export function watchPointer(renderer: CliRenderer) {
         edge = y - event.y < 0.5 ? -1 : 1
         return dispatch.call(renderer, event)
       }
-      process.stderr.write('\x1b[?1016h')
+      restorePixels()
+      renderer.on('focus', restorePixels)
     }
     return true
   }
@@ -57,6 +71,8 @@ export function watchPointer(renderer: CliRenderer) {
     renderer.off('resize', requestCellSize)
     renderer.removeInputHandler(receive)
     if (enabled) {
+      renderer.off('focus', restorePixels)
+      renderer.off('frame', restorePixels)
       input.processSingleMouseEvent = dispatch
       process.stderr.write('\x1b[?1016l')
     }

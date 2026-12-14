@@ -8,7 +8,7 @@ import { inflateSync } from 'node:zlib'
 
 import { chromium } from 'playwright'
 import sharp from 'sharp'
-import { expect } from 'vitest'
+import { expect, onTestFinished } from 'vitest'
 
 import { buildLogoEditor } from '../../../scripts/refresh/header/editor.mts'
 import { buildStandaloneHelp } from '../../../scripts/refresh/header/help-preview.mts'
@@ -83,35 +83,38 @@ function visibleBars(output: string) {
   )
 }
 
-export async function compareHelpScreens(
+function headerDetails(root: Element) {
+  return [root, ...root.querySelectorAll('b,span,button')].map(el => {
+    const { color, font } = getComputedStyle(el)
+    return { color, font, text: el.textContent, label: el.ariaLabel }
+  })
+}
+
+export async function createHelpComparison(
   terminal: TestTerminal,
   colorScheme: 'light' | 'dark',
-  state: 'category' | 'focus' | 'hover' | 'expanded',
 ) {
   const browser = await chromium.launch({
     channel: 'chrome',
     ignoreDefaultArgs: ['--hide-scrollbars'],
   })
-  try {
-    const page = await browser.newPage({
+  onTestFinished(() => browser.close())
+  const html = await buildStandaloneHelp()
+  const newPage = () =>
+    browser.newPage({
       viewport: { width: 1800, height: 950 },
       colorScheme,
       reducedMotion: 'reduce',
     })
-    await page.setContent(await buildStandaloneHelp())
+
+  // Keep each interaction isolated without rebuilding the preview or
+  // starting Chrome again for every screenshot.
+  return async (state: 'category' | 'focus' | 'hover' | 'expanded') => {
+    const page = await newPage()
+    await page.setContent(html)
     if (state === 'category') {
-      const designer = await browser.newPage({
-        viewport: page.viewportSize(),
-        colorScheme,
-        reducedMotion: 'reduce',
-      })
+      const designer = await newPage()
       await designer.setContent(await buildLogoEditor())
-      function headerDetails(root: Element) {
-        return [root, ...root.querySelectorAll('b,span,button')].map(el => {
-          const { color, font } = getComputedStyle(el)
-          return { color, font, text: el.textContent, label: el.ariaLabel }
-        })
-      }
       const header = await page.locator('.meta').evaluate(headerDetails)
       expect(await designer.locator('.meta').evaluate(headerDetails)).toEqual(
         header,
@@ -356,7 +359,6 @@ export async function compareHelpScreens(
       mismatch,
       `First differing pixel at (${Math.floor(mismatch / 3) % contentWidth}, ${Math.floor(mismatch / 3 / contentWidth)}). See the ${state} mockup and native captures.`,
     ).toBe(-1)
-  } finally {
-    await browser.close()
+    await page.close()
   }
 }
