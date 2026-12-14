@@ -111,19 +111,22 @@ describe('native CLI harness utilities', () => {
     })
   })
 
-  it('creates an isolated 100-column terminal fixture with requested rows', async () => {
-    const stage = await makeStage()
-    const env = {
-      SOCKET_CLI_NATIVE_TEST_BINARY: '/tmp/socket',
-      SOCKET_CLI_NATIVE_TEST_NODE_VERSION: '26.13.0',
-      SOCKET_CLI_NATIVE_TEST_STAGE: stage,
-      SOCKET_CLI_NATIVE_TEST_VERSION: '2.1.1-rc.10',
-    }
-    const fixture = await createNativeTerminalFixture(17, env)
-    expect(fixture.cwd).toBe(path.join(stage, 'f'))
-    expect(fixture.terminal.cols).toBe(100)
-    expect(fixture.terminal.rows).toBe(17)
-  })
+  it.each([undefined, 60])(
+    'creates a terminal fixture with requested width %s',
+    async cols => {
+      const stage = await makeStage()
+      const env = {
+        SOCKET_CLI_NATIVE_TEST_BINARY: '/tmp/socket',
+        SOCKET_CLI_NATIVE_TEST_NODE_VERSION: '26.13.0',
+        SOCKET_CLI_NATIVE_TEST_STAGE: stage,
+        SOCKET_CLI_NATIVE_TEST_VERSION: '2.1.1-rc.10',
+      }
+      const fixture = await createNativeTerminalFixture(17, env, cols)
+      expect(fixture.cwd).toBe(path.join(stage, 'f'))
+      expect(fixture.terminal.cols).toBe(cols ?? 100)
+      expect(fixture.terminal.rows).toBe(17)
+    },
+  )
 
   it('normalizes the socket-patch Windows executable label before terminal layout', async () => {
     const stage = await makeStage()

@@ -182,7 +182,7 @@ describe('socket scan create', async () => {
             --set-as-alerts-page  Update Alerts on the default branch (default true).
             --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
             --tmp               Set the visibility (true/false) of the scan in your dashboard.
-            --uv-members        Use each target\\u2019s own or workspace uv.lock. Upload one CycloneDX graph per target with all extras and groups. Native builds include uv.
+            --uv-members        Skip manifest discovery. Use uv.lock for each target with all extras and groups. npm builds need uv on PATH.
             --workspace         Set the Socket workspace for this repo.
             --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
 
