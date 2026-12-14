@@ -33,7 +33,7 @@ describe('socket scan', async () => {
             reach                       Compute full application reachability
             reach-sarif                 Export reachability facts as SARIF
             report                      Check whether a scan result passes the organizational policies (security, license)
-            setup                       Start interactive configurator to customize default flag values for \`socket scan\` in this dir
+            setup                       Set scan defaults in socket.json
             view                        View the raw results of a scan
 
           Options

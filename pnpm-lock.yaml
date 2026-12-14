@@ -613,6 +613,9 @@ importers:
       sharp:
         specifier: 0.35.6
         version: 0.35.6(@types/node@24.3.1)
+      smol-toml:
+        specifier: 1.9.1
+        version: 1.9.1
       solid-js:
         specifier: 1.9.20
         version: 1.9.20
