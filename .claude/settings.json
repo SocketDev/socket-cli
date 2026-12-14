@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              ".claude/hooks/audit-pilot.sh"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
