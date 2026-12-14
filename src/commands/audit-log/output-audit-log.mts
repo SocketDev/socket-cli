@@ -13,6 +13,7 @@ import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { canUseNativeUi } from '../../utils/terminal/session.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
@@ -59,10 +60,7 @@ export async function outputAuditLog(
     return
   }
 
-  if (
-    outputKind === OUTPUT_MARKDOWN ||
-    (isSeaBuild() && (!process.stdin.isTTY || !process.stdout.isTTY))
-  ) {
+  if (outputKind === OUTPUT_MARKDOWN || (isSeaBuild() && !canUseNativeUi())) {
     logger.log(
       await outputAsMarkdown(result.data, {
         logType,

@@ -42,7 +42,7 @@ export async function smokeTestSea(
   const run = (args: string[], timeout = 30_000, directory = cwd) =>
     exec(executable, args, { cwd: directory, env, timeout, windowsHide: true })
 
-  assert.match((await run(['--help'])).stdout, /\$ socket <command>/u)
+  assert.match((await run(['--help'])).stdout, /\bsocket ci\b/u)
   assert.equal(
     (await run(['--version'])).stdout.trim().split(/\s+/u)[0],
     version,

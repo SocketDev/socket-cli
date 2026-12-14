@@ -31,7 +31,7 @@ const config: CliCommandConfig = {
       type: 'boolean',
       default: false,
       description:
-        'Enable debug output (only for auto itself; sub-steps need to have it pre-configured), may help when running into errors',
+        'Show debug logs for auto. Set up logs for each build tool separately.',
     },
   },
   help: (command, config) => `
@@ -41,12 +41,8 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    Tries to figure out what language your target repo uses. If it finds a
-    supported case then it will try to generate the manifest file for that
-    language with the default or detected settings.
-
-    Note: you can exclude languages from being auto-generated if you don't want
-          them to. Run \`socket manifest setup\` in the same dir to disable it.
+    Find build tools and make manifests.
+    Run socket manifest setup to skip languages.
 
     Examples
 

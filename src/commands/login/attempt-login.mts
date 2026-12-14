@@ -141,8 +141,7 @@ async function attemptApiTokenLogin(
       {
         name: 'Yes',
         value: true,
-        description:
-          'Sets up tab completion for "socket" in your bash env. If you\'re unsure, this is probably what you want.',
+        description: 'Set up Bash tab completion for socket.',
       },
       {
         name: 'No',

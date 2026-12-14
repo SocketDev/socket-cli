@@ -18,7 +18,7 @@ describe('socket manifest dynamic-sbom-inference', async () => {
         cwd: testPath,
       })
       expect(stdout).toMatchInlineSnapshot(`
-        "Recursively discover .NET, Gradle, Maven, and sbt build roots and generate a Socket facts SBOM for each
+        "Build a Socket facts SBOM for each .NET, Gradle, Maven and sbt root
 
           Usage
             $ socket manifest dynamic-sbom-inference [options] [CWD=.]
@@ -33,13 +33,13 @@ describe('socket manifest dynamic-sbom-inference', async () => {
           CWD itself.
 
           Options
-            --build-timeout     Set the timeout for each build root's build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 on a reachability scan of a root whose socket.json sets reachability.build to "compile".
-            --continue-on-resolution-errors  Leave out a build root whose own build fails, and the build roots it holds back, instead of failing the run. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still fails the run.
-            --exclude-paths     List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (\`--cwd\` if set): \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.
-            --ignore-unresolved  Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting
+            --build-timeout     Set a time limit per build root (90s, 10m or 1h). Use 0 for no limit. Default: 600s, or 1200s for reach with reachability.build set to "compile".
+            --continue-on-resolution-errors  Skip failed builds and builds they block. Coana and CLI errors still stop the run.
+            --exclude-paths     Skip paths under --cwd. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.
+            --ignore-unresolved  Warn and omit unresolved dependencies. Overrides each build\\u2019s socket.json.
             --json              Output as JSON
             --markdown          Output as Markdown
-            --skip-tooling      Leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies; overrides each build's socket.json setting. Tooling that cannot be resolved counts as an unresolved dependency.
+            --skip-tooling      Skip build tools such as plugins and SDKs. Overrides socket.json.
             --verbose           Print debug messages
 
           Examples

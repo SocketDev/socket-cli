@@ -2,6 +2,7 @@ import os from 'node:os'
 
 import meow from 'meow'
 
+import { isSeaBuild } from './build-target.mts'
 import constants from './constants.mts'
 
 import type { Flag } from 'meow'
@@ -147,21 +148,46 @@ if (typeof exports === 'object' && exports !== null) {
   exports.getMaxSemiSpaceSizeFlag = getMaxSemiSpaceSizeFlag
 }
 
+export const interactiveDescription =
+  'Ask for input. Use --no-interactive to answer no.'
+
 export const commonFlags: MeowFlags = {
-  banner: {
-    type: 'boolean',
-    default: true,
-    description: 'Hide the Socket banner',
-    // Hidden to allow custom documenting of the negated `--no-banner` variant.
-    hidden: true,
-  },
-  compactHeader: {
-    type: 'boolean',
-    default: false,
-    description: 'Show a one-line plain-text header (default in CI)',
-    // Only show in root command.
-    hidden: true,
-  },
+  ...(isSeaBuild()
+    ? {
+        noInteractive: {
+          type: 'boolean',
+          shortFlag: 'n',
+          hidden: true,
+          description: 'Skip prompts and menus (-n)',
+        },
+        interactive: {
+          type: 'boolean',
+          hidden: true,
+          description: 'Ask for input',
+        },
+        header: {
+          type: 'string',
+          description:
+            'Header: full, compact (CI default) or none. Use --no-header to hide it.',
+          hidden: true,
+        },
+      }
+    : {
+        banner: {
+          type: 'boolean',
+          default: true,
+          description: 'Hide the Socket banner',
+          // Hidden to allow custom documenting of the negated `--no-banner` variant.
+          hidden: true,
+        },
+        compactHeader: {
+          type: 'boolean',
+          default: false,
+          description: 'Show a one-line plain-text header (default in CI)',
+          // Only show in root command.
+          hidden: true,
+        },
+      }),
   config: {
     type: 'string',
     default: '',
@@ -185,11 +211,12 @@ export const commonFlags: MeowFlags = {
     // Only show in root command.
     hidden: true,
   },
-  helpFull: {
+  [isSeaBuild() ? 'helpText' : 'helpFull']: {
     type: 'boolean',
     default: false,
-    description: 'Show full help including environment variables',
-    // Only show in root command.
+    description: isSeaBuild()
+      ? 'Print help, flags and environment variables'
+      : 'Show full help including environment variables',
     hidden: true,
   },
   maxOldSpaceSize: {

@@ -12,6 +12,7 @@ import { nodeResolve } from '@rollup/plugin-node-resolve'
 import fastGlob from 'fast-glob'
 import trash from 'trash'
 
+import { sheetFilename, sheetUrl } from '../src/utils/terminal/header/sheet.mts'
 import baseConfig, {
   EXTERNAL_PACKAGES,
   getBuildPackageName,
@@ -223,7 +224,7 @@ async function copyPackage(pkgName) {
   )
 }
 
-async function updatePackageJson() {
+async function updatePackageJson(buildEnv) {
   const editablePkgJson = await readPackageJson(constants.rootPath, {
     editable: true,
     normalize: true,
@@ -231,19 +232,19 @@ async function updatePackageJson() {
   const bin = resetBin(editablePkgJson.content.bin)
   const dependencies = resetDependencies(editablePkgJson.content.dependencies)
   editablePkgJson.update({
-    name: getBuildPackageName(),
+    name: getBuildPackageName(buildEnv),
     description: SOCKET_DESCRIPTION,
     bin,
     dependencies: hasKeys(dependencies) ? dependencies : undefined,
   })
-  if (constants.ENV[INLINED_SOCKET_CLI_LEGACY_BUILD]) {
+  if (buildEnv[INLINED_SOCKET_CLI_LEGACY_BUILD]) {
     editablePkgJson.update({
       bin: {
         [SOCKET_CLI_BIN_NAME_ALIAS]: bin[SOCKET_CLI_BIN_NAME],
         ...bin,
       },
     })
-  } else if (constants.ENV[INLINED_SOCKET_CLI_SENTRY_BUILD]) {
+  } else if (buildEnv[INLINED_SOCKET_CLI_SENTRY_BUILD]) {
     const sentry = await readPackageJson(
       path.join(constants.rootPath, NODE_MODULES, SENTRY_NODE),
     )
@@ -428,11 +429,11 @@ function seaOpenTuiConfig(root, dist, source) {
 }
 
 export default async () => {
-  const { configPath, distPath, rootPath, srcPath } = constants
+  const { ENV: buildEnv, configPath, distPath, rootPath, srcPath } = constants
   // npm packaging and native SEA builds both set the published-build flag.
   // Keep source maps for debugging ordinary dist builds.
-  const sourcemap = !constants.ENV[INLINED_SOCKET_CLI_PUBLISHED_BUILD]
-  const seaBuild = constants.ENV[SOCKET_SEA_BUILD]
+  const sourcemap = !buildEnv[INLINED_SOCKET_CLI_PUBLISHED_BUILD]
+  const seaBuild = buildEnv[SOCKET_SEA_BUILD]
   const nmPath = normalizePath(path.join(rootPath, NODE_MODULES))
   const constantsSrcPath = normalizePath(path.join(srcPath, 'constants.mts'))
   const externalSrcPath = normalizePath(path.join(srcPath, 'external'))
@@ -461,6 +462,7 @@ export default async () => {
     ...(seaBuild ? [seaOpenTuiConfig(rootPath, distPath, srcPath)] : []),
     // Bundle <root>/src/ entry point files and output to <root>/dist/.
     baseConfig({
+      buildEnv,
       input: {
         cli: `${srcPath}/cli.mts`,
         [CONSTANTS]: `${srcPath}/constants.mts`,
@@ -477,7 +479,7 @@ export default async () => {
               [SHADOW_PNPM_BIN]: `${srcPath}/shadow/pnpm/bin.mts`,
               [SHADOW_YARN_BIN]: `${srcPath}/shadow/yarn/bin.mts`,
             }),
-        ...(constants.ENV[INLINED_SOCKET_CLI_SENTRY_BUILD]
+        ...(buildEnv[INLINED_SOCKET_CLI_SENTRY_BUILD]
           ? {
               [INSTRUMENT_WITH_SENTRY]: `${srcPath}/${INSTRUMENT_WITH_SENTRY}.mts`,
             }
@@ -560,8 +562,9 @@ export default async () => {
             await Promise.all([
               copyCoanaCache(),
               copyInitGradle(),
+              fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
               copyBashCompletion(),
-              ...(seaBuild ? [] : [updatePackageJson()]),
+              ...(seaBuild ? [] : [updatePackageJson(buildEnv)]),
               // Remove dist/vendor.js.map file.
               trash([path.join(distPath, `${VENDOR}.js.map`)]),
             ])

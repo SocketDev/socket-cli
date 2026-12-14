@@ -4,12 +4,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
+import { sheetUrl } from '../../src/utils/terminal/header/sheet.mts'
 import { optimizeLosslessPng } from './oxipng.mts'
 import { PngQualityError, isSlimdeerPng } from './png-format.mts'
 import { optimizeSvgAsset } from './svg.mts'
 import { writeAssetAtomically } from './write.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
+import { logoSource } from '../refresh/header/artwork.mts'
 import {
   checkHeaderGleam,
   headerSources,
@@ -18,7 +20,12 @@ import {
 } from '../refresh/header/gleam.mts'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
-const headerAssets = new Set<string>([...headerSources, headerSprites])
+const headerAssets = new Set<string>([
+  logoSource,
+  ...headerSources,
+  path.relative(repoRoot, fileURLToPath(sheetUrl)).split(path.sep).join('/'),
+  headerSprites,
+])
 
 // Git includes new, non-ignored art anywhere in the checkout and skips build output.
 export function listImageAssets(root: string): string[] {
@@ -54,7 +61,9 @@ export async function optimizeAsset(
     return source
   }
   if (
+    // Visual tests compare exact pixels, even in small reference strips.
     lossless ||
+    file.startsWith('test/fixtures/') ||
     file.split('/').some(dir => dir === 'snapshots' || dir === '__snapshots__')
   ) {
     return await optimizeLosslessPng(source)

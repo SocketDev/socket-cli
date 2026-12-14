@@ -22,7 +22,7 @@ describe('socket logout', async () => {
           Usage
             $ socket logout [options]
 
-          Logs out of the Socket API and clears all Socket credentials from disk
+          Sign out and clear saved Socket credentials
 
           Examples
             $ socket logout"

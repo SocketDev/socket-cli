@@ -3,14 +3,14 @@ import { isJiraEnabled, sendJiraTaskNotification } from './jira.mts'
 import type { NotificationReport } from './report.mts'
 import { sendSlackBotNotifications } from './slack-bot.mts'
 import {
+  getAllowedSlackActions,
   getSlackNotificationConfig,
-  isSlackWebhookConfigured,
   sendSlackWebhookNotifications,
 } from './slack-webhook.mts'
 
 type NotificationProvider = {
   name: string
-  isEnabled: () => boolean
+  enabled: boolean
   send: (report: NotificationReport) => Promise<void>
 }
 
@@ -18,28 +18,37 @@ type NotificationProvider = {
 export async function dispatchScanNotifications(
   report: NotificationReport,
 ): Promise<void> {
-  const config = getSlackNotificationConfig() ?? null
+  const raw = process.env['SOCKET_SLACK_CONFIG_JSON']
+  const token = process.env['SOCKET_SLACK_BOT_TOKEN']
+  const config = getSlackNotificationConfig(raw) ?? null
+  const configured = Boolean(raw)
+  const allowedActions = getAllowedSlackActions()
   const notificationProviders: NotificationProvider[] = [
     {
       name: 'Jira',
-      isEnabled: isJiraEnabled,
+      enabled: isJiraEnabled(),
       send: sendJiraTaskNotification,
     },
     {
       name: 'Slack webhook',
-      isEnabled: isSlackWebhookConfigured,
-      send: report => sendSlackWebhookNotifications(report, config),
+      enabled: configured,
+      send: report =>
+        sendSlackWebhookNotifications(report, config, allowedActions),
     },
     {
       name: 'Slack bot',
-      // biome-ignore lint/complexity/useLiteralKeys: process.env uses an index signature.
-      isEnabled: () => Boolean(process.env['SOCKET_SLACK_BOT_TOKEN']),
-      send: report => sendSlackBotNotifications(report, config),
+      enabled: Boolean(token),
+      send: report =>
+        sendSlackBotNotifications(report, config, {
+          token,
+          configured,
+          allowedActions,
+        }),
     },
   ]
 
   for (const provider of notificationProviders) {
-    if (!provider.isEnabled()) {
+    if (!provider.enabled) {
       continue
     }
     try {

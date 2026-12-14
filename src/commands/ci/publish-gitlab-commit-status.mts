@@ -74,12 +74,13 @@ export async function withGitLabCommitStatus(
   ) => Promise<void>,
   workspaceName?: string,
 ): Promise<void> {
-  const statusEnabled = isGitLabCommitStatusEnabled(context, process.env)
+  const { environment = process.env } = context
+  const statusEnabled = isGitLabCommitStatusEnabled(context, environment)
   const mergeCheckEnabled = isGitLabMergePipelineCheckEnabled(
     context,
-    process.env,
+    environment,
   )
-  const target = getGitLabCommitStatusContext(context, process.env)
+  const target = getGitLabCommitStatusContext(context, environment)
   let status: {
     description: string
     reportUrl: string | null
@@ -161,10 +162,11 @@ export async function reportGitLabCommitStatusFailure(
   description: string,
   workspaceName?: string,
 ): Promise<void> {
-  if (!isGitLabCommitStatusEnabled(context, process.env)) {
+  const { environment = process.env } = context
+  if (!isGitLabCommitStatusEnabled(context, environment)) {
     return
   }
-  const target = getGitLabCommitStatusContext(context, process.env)
+  const target = getGitLabCommitStatusContext(context, environment)
   if (!target?.projectId || !target.commitSha) {
     console.error(
       'Socket could not publish GitLab commit status: missing CI_PROJECT_ID or CI_COMMIT_SHA.',

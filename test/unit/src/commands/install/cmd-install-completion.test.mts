@@ -22,20 +22,8 @@ describe('socket install completion', async () => {
           Usage
             $ socket install completion [options] [NAME=socket]
 
-          Installs bash completion for the Socket CLI. This will:
-          1. Source the completion script in your current shell
-          2. Add the source command to your ~/.bashrc if it's not already there
-
-          This command will only setup tab completion, nothing else.
-
-          Afterwards you should be able to type \`socket \` and then press tab to
-          have bash auto-complete/suggest the sub/command or flags.
-
-          Currently only supports bash.
-
-          The optional name argument allows you to enable tab completion on a command
-          name other than "socket". Mostly for debugging but also useful if you use a
-          different alias for socket on your system.
+          Set up Bash tab completion in this shell and ~/.bashrc.
+          If you use an alias, pass its name.
 
           Options
             (none)

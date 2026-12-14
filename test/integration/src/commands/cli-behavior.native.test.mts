@@ -22,6 +22,27 @@ import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
 
 describe('native CLI behavior', () => {
+  it.each(['--no-header', '--header=no', '--header=none'])(
+    'prints full help without a header for %s',
+    flag => {
+      const result = spawnSync(binary!, ['--help-text', flag], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          SOCKET_CLI_CONFIG: '{}',
+          NO_UPDATE_NOTIFIER: '1',
+        },
+      })
+      expect(result.status).toBe(0)
+      expect(result.stderr.trim()).toBe('')
+      expect(result.stdout).toContain('Environment variables')
+      expect(result.stdout).toContain('--help-text')
+      expect(result.stdout).not.toContain('--help-full')
+      expect(result.stdout).not.toContain('--no-banner')
+      expect(result.stdout).not.toContain('--compact-header')
+    },
+  )
+
   it('forwards package manager arguments and exit codes through sfw', async () => {
     const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-firewall-'))
     try {
@@ -59,7 +80,7 @@ describe('native CLI behavior', () => {
           '--help',
           '--json',
         ]
-        const result = spawnSync(binary!, [manager, '--no-banner', ...args], {
+        const result = spawnSync(binary!, [manager, '--no-header', ...args], {
           cwd,
           env,
           encoding: 'utf8',
@@ -75,7 +96,7 @@ describe('native CLI behavior', () => {
       }
       const cargo = spawnSync(
         binary!,
-        ['cargo', '--no-banner', '--config', 'net.offline=true', 'build'],
+        ['cargo', '--no-header', '--config', 'net.offline=true', 'build'],
         { cwd, env, encoding: 'utf8' },
       )
       expect(cargo.status).toBe(37)
@@ -88,13 +109,13 @@ describe('native CLI behavior', () => {
       if (process.platform !== 'win32') {
         const interrupted = spawnSync(
           binary!,
-          ['pip', '--no-banner', 'signal-fixture'],
+          ['pip', '--no-header', 'signal-fixture'],
           { cwd, env },
         )
         expect(interrupted.status).toBe(143)
         const parent = spawn(
           binary!,
-          ['pip', '--no-banner', 'wait-for-parent'],
+          ['pip', '--no-header', 'wait-for-parent'],
           { cwd, env, timeout: 8000 },
         )
         let ready = false
@@ -128,17 +149,29 @@ describe('native CLI behavior', () => {
           expect(result.stdout).not.toContain('[DryRun]')
         }
       }
-      const missing = spawnSync(
+      // Give the built-in Free edition a local npm, with no sfw on PATH.
+      const bin = path.join(cwd, 'bin')
+      await cmdShim(script, path.join(bin, 'npm'))
+      const free = spawnSync(
         binary!,
-        ['npm', '--no-banner', 'ls', '--json'],
+        ['npm', '--no-header', '--', '--version'],
         {
-          env: { ...env, PATH: path.join(cwd, 'empty') },
+          cwd,
+          env: {
+            ...env,
+            SOCKET_API_TOKEN: '',
+            SOCKET_API_KEY: '',
+            PATH: [
+              bin,
+              path.dirname(process.execPath),
+              ...(process.platform === 'win32' ? [] : ['/usr/bin', '/bin']),
+            ].join(path.delimiter),
+          },
           encoding: 'utf8',
         },
       )
-      expect(missing.status).not.toBe(0)
-      expect(missing.stdout).toBe('')
-      expect(missing.stderr).toContain('Install Socket Firewall')
+      expect(free.stdout, free.stderr).toContain('--version')
+      expect(free.status).toBe(37)
     } finally {
       await rm(cwd, { recursive: true, force: true })
     }
@@ -215,15 +248,18 @@ describe('native CLI behavior', () => {
 
   it('captures the manifest setup menu and cancellation', async () => {
     const fixture = await createNativeTerminalFixture(24)
-    await fixture.terminal.spawn([binary!, 'manifest', 'setup'], {
-      cwd: fixture.cwd,
-      env: {
-        ...openTuiTerminalEnv,
-        NO_COLOR: '',
-        CI: '1',
-        SOCKET_CLI_CONFIG: '{}',
+    await fixture.terminal.spawn(
+      [binary!, 'manifest', 'setup', '--header=compact'],
+      {
+        cwd: fixture.cwd,
+        env: {
+          ...openTuiTerminalEnv,
+          NO_COLOR: '',
+          CI: '',
+          SOCKET_CLI_CONFIG: '{}',
+        },
       },
-    })
+    )
     await fixture.terminal.waitFor(
       'Select ecosystem manifest generator to configure',
       30_000,

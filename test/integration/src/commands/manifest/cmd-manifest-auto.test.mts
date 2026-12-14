@@ -80,15 +80,11 @@ describe('socket manifest auto', async () => {
             $ socket manifest auto [options] [CWD=.]
 
           Options
-            --exclude-paths     List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (\`--cwd\` if set): \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.
-            --verbose           Enable debug output (only for auto itself; sub-steps need to have it pre-configured), may help when running into errors
+            --exclude-paths     Skip paths under --cwd. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.
+            --verbose           Show debug logs for auto. Set up logs for each build tool separately.
 
-          Tries to figure out what language your target repo uses. If it finds a
-          supported case then it will try to generate the manifest file for that
-          language with the default or detected settings.
-
-          Note: you can exclude languages from being auto-generated if you don't want
-                them to. Run \`socket manifest setup\` in the same dir to disable it.
+          Find build tools and make manifests.
+          Run socket manifest setup to skip languages.
 
           Examples
 

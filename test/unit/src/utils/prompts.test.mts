@@ -13,6 +13,7 @@ import {
   select,
 } from '../../../../src/utils/prompts.mts'
 import spinner from '../../../../src/utils/spinner.mts'
+import { configureInteraction } from '../../../../src/utils/terminal/session.mts'
 
 const nativePrompt = vi.hoisted(() => vi.fn())
 vi.mock('../../../../src/sea/runtime.mts', () => ({
@@ -41,6 +42,33 @@ describe('interactive prompt wrappers', () => {
     vi.mocked(spinner.start).mockClear()
     vi.mocked(spinner.stop).mockClear()
     spinner.isSpinning = false
+  })
+
+  it('skips every prompt and never accepts a yes default with -n', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    configureInteraction({ noInteractive: true })
+    try {
+      await expect(
+        confirm({ message: 'Write?', default: true }),
+      ).resolves.toBeUndefined()
+      await expect(input({ message: 'Name' })).resolves.toBeUndefined()
+      await expect(password({ message: 'Token' })).resolves.toBeUndefined()
+      await expect(
+        select({ message: 'Pick', choices: [] }),
+      ).resolves.toBeUndefined()
+      for (const prompt of [
+        confirmPrompt,
+        inputPrompt,
+        passwordPrompt,
+        selectPrompt,
+        nativePrompt,
+      ]) {
+        expect(prompt).not.toHaveBeenCalled()
+      }
+    } finally {
+      vi.unstubAllEnvs()
+      configureInteraction({})
+    }
   })
 
   it('trims text answers and preserves non-string answers across prompt types', async () => {

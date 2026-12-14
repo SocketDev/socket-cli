@@ -29,7 +29,7 @@ import { cmdRepository } from './commands/repository/cmd-repository.mts'
 import { cmdScan } from './commands/scan/cmd-scan.mts'
 import { cmdThreatFeed } from './commands/threat-feed/cmd-threat-feed.mts'
 import { cmdUninstall } from './commands/uninstall/cmd-uninstall.mts'
-import { cmdWrapper } from './commands/wrapper/cmd-wrapper.mts'
+import { cmdSfw, cmdWrapper } from './commands/wrapper/cmd-wrapper.mts'
 import { cmdYarn } from './commands/yarn/cmd-yarn.mts'
 import { additionalFirewallCommands } from './sea/firewall.mts'
 
@@ -39,7 +39,7 @@ export const rootCommands = {
   ci: cmdCI,
   cdxgen: cmdManifestCdxgen,
   config: cmdConfig,
-  dependencies: cmdOrganizationDependencies,
+  deps: cmdOrganizationDependencies,
   fix: cmdFix,
   install: cmdInstall,
   json: cmdJson,
@@ -52,7 +52,7 @@ export const rootCommands = {
   pnpm: cmdPnpm,
   oops: cmdOops,
   optimize: cmdOptimize,
-  organization: cmdOrganization,
+  org: cmdOrganization,
   package: cmdPackage,
   patch: cmdPatch,
   'raw-npm': cmdRawNpm,
@@ -60,6 +60,7 @@ export const rootCommands = {
   repository: cmdRepository,
   scan: cmdScan,
   security: cmdOrganizationPolicySecurity,
+  sfw: cmdSfw,
   'threat-feed': cmdThreatFeed,
   uninstall: cmdUninstall,
   wrapper: cmdWrapper,
@@ -93,40 +94,40 @@ export const rootAliases = {
     hidden: true,
     argv: ['audit-log'],
   },
-  deps: {
-    description: `${cmdOrganizationDependencies.description} (alias)`,
-    hidden: false,
-    argv: ['dependencies'],
+  dependencies: {
+    description: cmdOrganizationDependencies.description,
+    hidden: true,
+    argv: ['deps'],
   },
   feed: {
     description: `${cmdThreatFeed.description} (alias)`,
     hidden: false,
     argv: ['threat-feed'],
   },
-  org: {
-    description: `${cmdOrganization.description} (alias)`,
-    hidden: false,
-    argv: ['organization'],
+  organization: {
+    description: cmdOrganization.description,
+    hidden: true,
+    argv: ['org'],
   },
   orgs: {
     description: cmdOrganization.description,
     hidden: true,
-    argv: ['organization'],
+    argv: ['org'],
   },
   organizations: {
     description: cmdOrganization.description,
     hidden: true,
-    argv: ['organization'],
+    argv: ['org'],
   },
   organisation: {
     description: cmdOrganization.description,
     hidden: true,
-    argv: ['organization'],
+    argv: ['org'],
   },
   organisations: {
     description: cmdOrganization.description,
     hidden: true,
-    argv: ['organization'],
+    argv: ['org'],
   },
   pkg: {
     description: `${cmdPackage.description} (alias)`,

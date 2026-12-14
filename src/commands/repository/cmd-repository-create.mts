@@ -1,6 +1,10 @@
 import { handleCreateRepo } from './handle-create-repo.mts'
 import constants, { V1_MIGRATION_GUIDE_URL } from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -55,8 +59,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',
@@ -81,7 +84,7 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    The REPO name should be a "slug". Follows the same naming convention as GitHub.
+    Use a GitHub-style repo name.
 
     Options
       ${getFlagListOutput(config.flags)}

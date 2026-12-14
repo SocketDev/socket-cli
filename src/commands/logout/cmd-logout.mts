@@ -20,7 +20,7 @@ const config: CliCommandConfig = {
     Usage
       $ ${command} [options]
 
-    Logs out of the Socket API and clears all Socket credentials from disk
+    Sign out and clear saved Socket credentials
 
     Examples
       $ ${command}

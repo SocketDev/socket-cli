@@ -30,3 +30,17 @@ export function isMissingFirewall(error: unknown): boolean {
     error.cmd === 'sfw'
   )
 }
+
+export function firewallEdition(env: NodeJS.ProcessEnv) {
+  // Match SFW's token aliases. Never export saved login secrets to install scripts.
+  return [
+    'SOCKET_API_TOKEN',
+    'SOCKET_API_KEY',
+    'SOCKET_CLI_API_TOKEN',
+    'SOCKET_CLI_API_KEY',
+    'SOCKET_SECURITY_API_TOKEN',
+    'SOCKET_SECURITY_API_KEY',
+  ].some(key => env[key]?.trim())
+    ? 'sfw'
+    : 'sfw-free'
+}

@@ -2,11 +2,15 @@ import path from 'node:path'
 
 import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertGradleToMaven } from './convert_gradle_to_maven.mts'
-import { excludePathsFlag, skipToolingFlag } from './manifest-flags.mts'
+import {
+  excludePathsFlag,
+  gradleHelp,
+  skipToolingFlag,
+} from './manifest-flags.mts'
 import { parseBuildToolOpts } from './parse-build-tool-opts.mts'
 import { runManifestFacts } from './run-manifest-facts.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
-import constants, { REQUIREMENTS_TXT, SOCKET_JSON } from '../../constants.mts'
+import constants, { SOCKET_JSON } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
@@ -27,41 +31,38 @@ import type {
 
 const config: CliCommandConfig = {
   commandName: 'gradle',
-  description:
-    '[beta] Generate a Socket facts file (or `pom.xml` with --pom) for a Gradle/Java/Kotlin/etc project',
+  description: '[beta] Build Gradle facts or use --pom for pom.xml',
   hidden: false,
   flags: {
     ...commonFlags,
     bin: {
       type: 'string',
-      description:
-        'Location of the gradle binary to use, default: ./gradlew if present, else gradle on PATH',
+      description: 'Gradle path. Defaults to ./gradlew, then gradle on PATH.',
     },
     facts: {
       type: 'boolean',
       description:
-        'Emit a Socket facts JSON file (`gradle.socket.facts.json`) describing the resolved dependency graph. This is the default; pass `--pom` to generate `pom.xml` files instead',
+        'Write the resolved graph to gradle.socket.facts.json (default).',
     },
     pom: {
       type: 'boolean',
-      description:
-        'Generate `pom.xml` manifest file(s) instead of the default Socket facts file (`gradle.socket.facts.json`)',
+      description: 'Write pom.xml files instead of Gradle facts.',
     },
     includeConfigs: {
       type: 'string',
       description:
-        'When generating facts: comma-separated glob patterns matched against Gradle configuration names (case-sensitive; `*`, `?`, and `[...]` wildcards). Only configurations matching at least one pattern are resolved. e.g. `*CompileClasspath,*RuntimeClasspath`. Default: every resolvable configuration',
+        'Facts only. Match Gradle configs with case-sensitive globs like *CompileClasspath,*RuntimeClasspath. Default: all resolvable configs.',
     },
     excludeConfigs: {
       type: 'string',
       description:
-        'When generating facts: comma-separated glob patterns; Gradle configurations matching any pattern are skipped (applied after --include-configs)',
+        'Facts only. Skip Gradle configs by comma-separated glob after --include-configs.',
     },
     ...excludePathsFlag,
     ignoreUnresolved: {
       type: 'boolean',
       description:
-        'When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)',
+        'Facts only. Warn and omit unresolved dependencies instead of failing.',
     },
     skipTooling: skipToolingFlag({
       scope: 'When generating facts',
@@ -83,27 +84,7 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    By default, emits a single \`gradle.socket.facts.json\` describing the
-    resolved dependency graph of the whole build, using gradle (preferably your
-    local \`gradlew\`). An unresolved dependency is a fatal error. You can pass
-    --include-configs / --exclude-configs (comma-separated glob patterns) to
-    control which configurations are resolved (e.g.
-    --include-configs=\`*CompileClasspath,*RuntimeClasspath\`), and
-    --ignore-unresolved to warn on unresolved dependencies instead of failing.
-
-    Pass --pom to instead generate \`pom.xml\` manifest files via gradle (one per
-    task). The \`pom.xml\` is a manifest file similar to \`package.json\` for npm
-    (or ${REQUIREMENTS_TXT} for PyPi), but specifically for Maven, which is
-    Java's dependency repository. Caveats of the \`pom.xml\` conversion:
-
-    - each task generates its own xml file (one per task by default)
-
-    - certain features may not translate well into the xml; reach out if
-      something you need is missing
-
-    - it works with your \`gradlew\` from your repo and local settings and config
-
-    Support is beta. Please report issues or give us feedback on what's missing.
+    ${gradleHelp}
 
     Examples
 

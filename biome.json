@@ -16,6 +16,7 @@
       "!**/.vscode",
       "!.claude/worktrees",
       "!**/coverage",
+      "!src/utils/terminal/header/sprites.generated.json",
       "!**/package.json",
       "!**/package-lock.json"
     ],

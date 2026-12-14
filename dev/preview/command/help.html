@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview 🢒 Command 🢒 Help</title>
+HEADER_FAVICONS
+<script>THEME_INIT</script>
+<style>
+html{background:light-dark(#ede9e5,#111)}
+/* Keep trackpad drags from bouncing the page or the nested terminal panes. */
+html,body,#console :is(.shell,.head){overscroll-behavior:none}
+body{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;grid-template-columns:minmax(0,1fr);margin:0;padding:60px clamp(12px,3vw,48px) clamp(12px,3vw,48px)}
+.preview-stage{width:var(--preview-width,1050px);justify-self:safe center;position:relative}
+.resize-grip{position:absolute;inset-block:8px;width:14px;cursor:ew-resize;touch-action:none;user-select:none}
+.resize-grip[data-side="left"]{left:-7px}
+.resize-grip[data-side="right"]{right:-7px}
+.resize-grip[aria-orientation="horizontal"]{inset: auto 8px;width:auto;height:14px;cursor:ns-resize}
+.resize-grip[data-side="top"]{top:-7px}
+.resize-grip[data-side="bottom"]{bottom:-7px}
+.resize-grip:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--console-shortcut) 65%, transparent);
+  border-radius: 7px;
+}
+.preview-stage[data-rows] #console{height:var(--preview-height);display:flex;flex-direction:column}
+.preview-stage[data-rows] .shell{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+.preview-stage[data-rows] #view{display:flex;flex-direction:column;flex:1;min-height:0}
+.preview-stage[data-rows] :is(.chrome,.head,.keys){flex:none}
+.preview-stage[data-rows] .list{flex:1 1 auto;min-height:3em;max-height:none}
+#reset-size svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#reset-size:disabled{cursor:default}
+#reset-size:disabled svg{opacity:.4}
+/* Keep the readout in the bottom padding, outside the scrolling Help frame. */
+#console {
+  --size-gutter: max(24px, var(--shell-padding));
+  position: relative;
+  container-type: inline-size;
+  padding-bottom: var(--size-gutter);
+  background: var(--console-bg);
+}
+#console .shell { padding-bottom: 0; }
+#console[data-resizing] .shell { opacity: 0; pointer-events: none; }
+#preview-dimensions {
+  position: absolute;
+  right: var(--shell-padding);
+  bottom: calc(var(--size-gutter) / 2);
+  transform: translateY(50%);
+  pointer-events: none;
+  border-radius: 4px;
+  padding-inline: 6px;
+  background: #242129;
+  color: #f7f3ef;
+  font: min(12px, 4cqi)/18px var(--mono);
+  white-space: nowrap;
+}
+HELP_STYLES</style></head><body>
+<div class="preview-tools" role="group" aria-label="Preview controls">
+    THEME_BUTTON
+    <button type="button" id="reset-size" aria-label="Reset terminal size" title="Reset terminal size" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 2 8"/></svg>
+    </button>
+</div>
+<div class="preview-stage"><main id="console" class="help-preview console-window">
+<div class="chrome">
+    <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+  </div>
+HELP_PREVIEW
+<output id="preview-dimensions" hidden></output>
+</main>
+RESIZE_GRIPS
+</div><script>
+(() => {
+  "use strict"
+  HEADER_COPY
+  HELP_BEHAVIOR
+})()
+</script>HEADER_SHEET</body></html>

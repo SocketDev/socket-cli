@@ -52,11 +52,11 @@ const builtinAliases = builtinModules.reduce((o, n) => {
 }, {})
 
 // The previous variant can still be named in package.json while Rollup runs.
-export function getBuildPackageName() {
-  if (constants.ENV[INLINED_SOCKET_CLI_LEGACY_BUILD]) {
+export function getBuildPackageName(buildEnv = constants.ENV) {
+  if (buildEnv[INLINED_SOCKET_CLI_LEGACY_BUILD]) {
     return SOCKET_CLI_LEGACY_PACKAGE_NAME
   }
-  if (constants.ENV[INLINED_SOCKET_CLI_SENTRY_BUILD]) {
+  if (buildEnv[INLINED_SOCKET_CLI_SENTRY_BUILD]) {
     return SOCKET_CLI_SENTRY_PACKAGE_NAME
   }
   return SOCKET_CLI_PACKAGE_NAME
@@ -70,27 +70,23 @@ function getRootPkgJsonSync() {
   return _rootPkgJson
 }
 
-let _socketVersionHash
-function getSocketCliVersionHash() {
-  if (_socketVersionHash === undefined) {
-    const randUuidSegment = randomUUID().split('-')[0]
-    const { version } = getRootPkgJsonSync()
-    let gitHash = ''
-    try {
-      gitHash = stripAnsi(
-        spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
-          encoding: UTF8,
-        }).stdout.trim(),
-      )
-    } catch {}
-    // Make each build generate a unique version id, regardless.
-    // Mostly for development: confirms the build refreshed. For prod builds
-    // the git hash should suffice to identify the build.
-    _socketVersionHash = `${version}:${gitHash}:${randUuidSegment}${
-      constants.ENV[INLINED_SOCKET_CLI_PUBLISHED_BUILD] ? '' : ':dev'
-    }`
-  }
-  return _socketVersionHash
+function getSocketCliVersionHash(buildEnv) {
+  const randUuidSegment = randomUUID().split('-')[0]
+  const { version } = getRootPkgJsonSync()
+  let gitHash = ''
+  try {
+    gitHash = stripAnsi(
+      spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
+        encoding: UTF8,
+      }).stdout.trim(),
+    )
+  } catch {}
+  // Make each build generate a unique version id, regardless.
+  // Mostly for development: confirms the build refreshed. For prod builds
+  // the git hash should suffice to identify the build.
+  return `${version}:${gitHash}:${randUuidSegment}${
+    buildEnv[INLINED_SOCKET_CLI_PUBLISHED_BUILD] ? '' : ':dev'
+  }`
 }
 
 const requiredToVarName = new Map()
@@ -110,7 +106,11 @@ function getVarNameForRequireId(filename, id, lookbehindContent) {
   return varName
 }
 
-export default function baseConfig(extendConfig = {}) {
+export default function baseConfig({
+  buildEnv = constants.ENV,
+  ...extendConfig
+} = {}) {
+  let versionHash
   const { configPath, rootPath } = constants
 
   const nmPath = path.join(rootPath, NODE_MODULES)
@@ -215,24 +215,20 @@ export default function baseConfig(extendConfig = {}) {
           ],
           [
             INLINED_SOCKET_CLI_LEGACY_BUILD,
-            () =>
-              JSON.stringify(!!constants.ENV[INLINED_SOCKET_CLI_LEGACY_BUILD]),
+            () => JSON.stringify(!!buildEnv[INLINED_SOCKET_CLI_LEGACY_BUILD]),
           ],
           [
             INLINED_SOCKET_CLI_NAME,
-            () => JSON.stringify(getBuildPackageName()),
+            () => JSON.stringify(getBuildPackageName(buildEnv)),
           ],
           [
             INLINED_SOCKET_CLI_PUBLISHED_BUILD,
             () =>
-              JSON.stringify(
-                !!constants.ENV[INLINED_SOCKET_CLI_PUBLISHED_BUILD],
-              ),
+              JSON.stringify(!!buildEnv[INLINED_SOCKET_CLI_PUBLISHED_BUILD]),
           ],
           [
             INLINED_SOCKET_CLI_SENTRY_BUILD,
-            () =>
-              JSON.stringify(!!constants.ENV[INLINED_SOCKET_CLI_SENTRY_BUILD]),
+            () => JSON.stringify(!!buildEnv[INLINED_SOCKET_CLI_SENTRY_BUILD]),
           ],
           [
             INLINED_SOCKET_CLI_SYNP_VERSION,
@@ -242,19 +238,22 @@ export default function baseConfig(extendConfig = {}) {
             INLINED_SOCKET_CLI_VERSION,
             () =>
               JSON.stringify(
-                constants.ENV.INLINED_SOCKET_CLI_VERSION ||
+                buildEnv.INLINED_SOCKET_CLI_VERSION ||
                   getRootPkgJsonSync().version,
               ),
           ],
           [
             INLINED_SOCKET_CLI_VERSION_HASH,
-            () => JSON.stringify(getSocketCliVersionHash()),
+            () =>
+              JSON.stringify(
+                (versionHash ??= getSocketCliVersionHash(buildEnv)),
+              ),
           ],
           [
             SOCKET_SEA_BUILD,
-            () => JSON.stringify(constants.ENV[SOCKET_SEA_BUILD] ? 'true' : ''),
+            () => JSON.stringify(buildEnv[SOCKET_SEA_BUILD] ? 'true' : ''),
           ],
-          [VITEST, () => !!constants.ENV[VITEST]],
+          [VITEST, () => !!buildEnv[VITEST]],
         ].reduce((obj, { 0: name, 1: value }) => {
           obj[`process.env.${name}`] = value
           obj[`process.env['${name}']`] = value
@@ -308,7 +307,7 @@ export default function baseConfig(extendConfig = {}) {
         },
       }),
       ...extendPlugins,
-      ...(constants.ENV[SOCKET_SEA_BUILD]
+      ...(buildEnv[SOCKET_SEA_BUILD]
         ? [
             includedModulesInventoryPlugin({
               root: rootPath,

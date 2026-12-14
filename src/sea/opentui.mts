@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util'
 
 import {
+  BoxRenderable,
   InputRenderableEvents,
   SelectRenderableEvents,
   createCliRenderer,
@@ -10,7 +11,17 @@ import {
 import { createElement, insertNode, render, setProp } from '@opentui/solid'
 
 import { formatAnalyticsTrend } from './analytics-chart.mts'
+import { addHelpLogo, helpDetails } from './help/header.mts'
+import { mountHelp } from './help/panel.mts'
+import { watchPointer } from './help/pointer.mts'
+import { watchHelpResize } from './help/resize.mts'
+import { createSystemAppearanceReader } from '../utils/terminal/appearance.mts'
+import { copyFeedbackMs } from '../utils/terminal/header/art.mts'
+import { helpResizeDelay } from '../utils/terminal/help/resize.mts'
+import { isMac, isSshSession } from '../utils/terminal/session.mts'
 
+import type { getHelpLogo } from '../utils/terminal/header/render.mts'
+import type { HelpSection } from '../utils/terminal/help/commands.mts'
 import type {
   CliRenderer,
   InputRenderable,
@@ -56,7 +67,21 @@ async function showScreen<Result>(
     renderer: CliRenderer,
     finish: (value?: Result) => void,
   ) => JSX.Element,
-  { quitKey, signal }: { quitKey?: string; signal?: AbortSignal } = {},
+  {
+    debounceDelay,
+    escapeToQuit = true,
+    quitKey,
+    reportModifiers,
+    signal,
+    syncGraphics,
+  }: {
+    escapeToQuit?: boolean
+    quitKey?: string
+    signal?: AbortSignal
+    reportModifiers?: boolean
+    debounceDelay?: number
+    syncGraphics?: boolean
+  } = {},
 ): Promise<Result | undefined> {
   if (signal?.aborted) {
     return undefined
@@ -67,6 +92,11 @@ async function showScreen<Result>(
     consoleMode: 'disabled',
     exitOnCtrlC: false,
     useMouse: true,
+    ...(debounceDelay && { debounceDelay }),
+    ...(syncGraphics && { synchronizedOutput: 'never' as const }),
+    ...(reportModifiers && {
+      useKittyKeyboard: { events: true, allKeysAsEscapes: true },
+    }),
   })
   return await new Promise((resolve, reject) => {
     let result: Result | undefined
@@ -97,7 +127,7 @@ async function showScreen<Result>(
     }
     renderer.keyInput.on('keypress', key => {
       if (
-        key.name === 'escape' ||
+        (escapeToQuit && key.name === 'escape') ||
         key.name === quitKey ||
         (key.ctrl && key.name === 'c')
       ) {
@@ -146,7 +176,10 @@ function addCommand(
     if (renderer.copyToClipboardOSC52(command)) {
       clearTimeout(restore)
       setProp(label, 'content', 'copied')
-      restore = setTimeout(() => setProp(label, 'content', command), 3000)
+      restore = setTimeout(
+        () => setProp(label, 'content', command),
+        copyFeedbackMs,
+      )
     }
   })
   renderer.once('destroy', () => clearTimeout(restore))
@@ -168,6 +201,71 @@ function createSelect() {
   setProp(list, 'selectedBackgroundColor', '#164870')
   setProp(list, 'showScrollIndicator', true)
   return list
+}
+
+export async function browseHelp(
+  sections: readonly HelpSection[],
+  header: string | undefined,
+  graphics: ReturnType<typeof getHelpLogo> | undefined,
+  animate: boolean,
+  command: string,
+  env: NodeJS.ProcessEnv,
+): Promise<boolean> {
+  const localClipboard = isMac && !isSshSession(env)
+  const readAppearance = createSystemAppearanceReader(env)
+  const appearance = await readAppearance?.()
+  await showScreen(
+    (renderer, finish) => {
+      renderer.setMousePointer('default')
+      const panel = createPanel(' Help ') as BoxRenderable
+      panel.borderStyle = 'rounded'
+      panel.borderColor = '#73717c'
+      panel.backgroundColor = '#18181b'
+      panel.titleColor = '#bbb3be'
+      panel.height = '100%'
+      panel.paddingX = graphics ? 2 : 1
+      const roomy = renderer.height >= 28
+      if (roomy && graphics) {
+        panel.paddingTop = 1
+      } else if (roomy) {
+        panel.rowGap = 1
+      }
+      if (header && renderer.height >= 10) {
+        if (graphics) {
+          addHelpLogo(renderer, panel, header, command, graphics, {
+            animate,
+            env,
+            localClipboard,
+          })
+        } else {
+          panel.add(
+            helpDetails(renderer, header, command, localClipboard, panel),
+          )
+        }
+      }
+      mountHelp(
+        renderer,
+        panel,
+        sections,
+        finish,
+        appearance,
+        graphics,
+        animate,
+        readAppearance,
+        graphics ? watchPointer(renderer) : undefined,
+      )
+      watchHelpResize(renderer, panel, graphics, animate)
+      return panel as unknown as JSX.Element
+    },
+    {
+      syncGraphics: Boolean(graphics),
+      quitKey: 'q',
+      reportModifiers: true,
+      escapeToQuit: false,
+      debounceDelay: helpResizeDelay,
+    },
+  )
+  return true
 }
 
 export async function showNativePrompt(

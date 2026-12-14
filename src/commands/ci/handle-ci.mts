@@ -1,4 +1,7 @@
-import { detectCiPullRequestContext } from './detect-ci-pull-request-context.mts'
+import {
+  type CiPullRequestContext,
+  detectCiPullRequestContext,
+} from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
 import {
   markPrIgnoreCommandsProcessed,
@@ -19,7 +22,7 @@ import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
-import { envAsBoolean } from '../../utils/env.mts'
+import { envAsBoolean, snapshotEnv } from '../../utils/env.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import {
   detectDefaultBranch,
@@ -44,6 +47,51 @@ import type { ManifestDiscoveryOptions } from '../scan/manifest-discovery-flags.
 import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
 import type { WorkspaceScan } from '../scan/workspace-scan.mts'
 
+export function getCiEnv(env = process.env) {
+  return snapshotEnv(
+    [
+      'BUILD_REPOSITORY_NAME',
+      'BUILD_REPOSITORY_URI',
+      'BUILD_SOURCEBRANCH',
+      'BUILD_SOURCEVERSION',
+      'CI_COMMIT_SHA',
+      'CI_MERGE_REQUEST_DIFF_BASE_SHA',
+      'CI_MERGE_REQUEST_EVENT_TYPE',
+      'CI_MERGE_REQUEST_IID',
+      'CI_MERGE_REQUEST_PROJECT_ID',
+      'CI_MERGE_REQUEST_PROJECT_URL',
+      'CI_MERGE_REQUEST_SOURCE_BRANCH_NAME',
+      'CI_MERGE_REQUEST_TARGET_BRANCH_NAME',
+      'CI_PROJECT_ID',
+      'CI_PROJECT_PATH',
+      'CI_PROJECT_URL',
+      'CI_SERVER_URL',
+      'GITHUB_BASE_REF',
+      'GITHUB_BASE_SHA',
+      'GITHUB_EVENT_PATH',
+      'GITHUB_HEAD_REF',
+      'GITHUB_REF',
+      'GITHUB_REF_NAME',
+      'GITHUB_REF_TYPE',
+      'GITHUB_REPOSITORY',
+      'GITHUB_SERVER_URL',
+      'GITHUB_SHA',
+      'SOCKET_CLI_DISABLE_OVERVIEW_COMMENT',
+      'SOCKET_CLI_DISABLE_SECURITY_COMMENT',
+      'SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS',
+      'SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK',
+      'SOCKET_CLI_ENABLE_GITLAB_MR_NOTES',
+      'SYSTEM_PULLREQUEST_PULLREQUESTID',
+      'SYSTEM_PULLREQUEST_PULLREQUESTNUMBER',
+      'SYSTEM_PULLREQUEST_SOURCEBRANCH',
+      'SYSTEM_PULLREQUEST_SOURCECOMMITID',
+      'SYSTEM_PULLREQUEST_TARGETBRANCH',
+      'SYSTEM_PULLREQUEST_TARGETREPOSITORYURI',
+    ],
+    env,
+  )
+}
+
 export async function handleCi(
   autoManifest: boolean,
   pythonJsonFormat = false,
@@ -58,7 +106,11 @@ export async function handleCi(
   debugFn('notice', 'Starting CI scan')
   debugDir('inspect', { autoManifest, pythonJsonFormat })
 
-  const pullRequestContext = await detectCiPullRequestContext()
+  const environment = getCiEnv()
+  const pullRequestContext = {
+    ...(await detectCiPullRequestContext(environment)),
+    environment,
+  }
   const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
   const { workspaceScan } = options
@@ -67,32 +119,32 @@ export async function handleCi(
     : undefined
   const providerRepo =
     pullRequestContext.provider === 'github'
-      ? constants.ENV.GITHUB_REPOSITORY
+      ? environment['GITHUB_REPOSITORY']?.trim()
       : pullRequestContext.provider === 'gitlab'
-        ? process.env['CI_PROJECT_PATH']
+        ? environment['CI_PROJECT_PATH']
         : pullRequestContext.provider === 'azure'
-          ? process.env['BUILD_REPOSITORY_NAME']
+          ? environment['BUILD_REPOSITORY_NAME']
           : undefined
   const pythonJsonContext = {
     repo: workspaceRepo || providerRepo || null,
     branch:
       pullRequestContext.provider === 'github'
-        ? process.env['GITHUB_HEAD_REF'] || null
+        ? environment['GITHUB_HEAD_REF'] || null
         : pullRequestContext.provider === 'gitlab'
-          ? process.env['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] || null
+          ? environment['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] || null
           : pullRequestContext.provider === 'azure'
-            ? (process.env['SYSTEM_PULLREQUEST_SOURCEBRANCH'] || '').replace(
+            ? (environment['SYSTEM_PULLREQUEST_SOURCEBRANCH'] || '').replace(
                 /^refs\/heads\//u,
                 '',
               ) || null
             : null,
     commitSha:
       pullRequestContext.provider === 'github'
-        ? process.env['GITHUB_SHA'] || null
+        ? environment['GITHUB_SHA'] || null
         : pullRequestContext.provider === 'gitlab'
-          ? process.env['CI_COMMIT_SHA'] || null
+          ? environment['CI_COMMIT_SHA'] || null
           : pullRequestContext.provider === 'azure'
-            ? process.env['BUILD_SOURCEVERSION'] || null
+            ? environment['BUILD_SOURCEVERSION'] || null
             : null,
     strictBlocking,
   }
@@ -202,7 +254,8 @@ export async function handleCi(
     }
   }
 
-  const branchName = (await gitBranch(cwd)) || (await detectDefaultBranch(cwd))
+  const branchName =
+    (await gitBranch(cwd, environment)) || (await detectDefaultBranch(cwd))
   const repoName = workspaceRepo ?? (await getRepoName(cwd))
   await withGitLabCommitStatus(
     pullRequestContext,
@@ -255,7 +308,7 @@ async function runCiScan({
   }) => void
   orgSlug: string
   manifestDiscovery?: ManifestDiscoveryOptions | undefined
-  pullRequestContext: Awaited<ReturnType<typeof detectCiPullRequestContext>>
+  pullRequestContext: CiPullRequestContext & { environment: NodeJS.ProcessEnv }
   pythonJsonContext: PythonDiffJsonContext
   pythonJsonFormat: boolean
   ignoreAuthorization: IgnoreAuthorization
@@ -263,7 +316,7 @@ async function runCiScan({
   repoName: string
   workspaceScan?: WorkspaceScan | undefined
 }): Promise<void> {
-  const { number: pullRequest } = pullRequestContext
+  const { environment, number: pullRequest } = pullRequestContext
   let baselineScanId: string | undefined
 
   if (pullRequest) {
@@ -316,9 +369,9 @@ async function runCiScan({
   // Branch builds also carry a revision, even without a PR context.
   let commitHash =
     pythonJsonContext.commitSha ||
-    process.env['GITHUB_SHA'] ||
-    process.env['CI_COMMIT_SHA'] ||
-    process.env['BUILD_SOURCEVERSION'] ||
+    environment['GITHUB_SHA'] ||
+    environment['CI_COMMIT_SHA'] ||
+    environment['BUILD_SOURCEVERSION'] ||
     ''
   if (!commitHash) {
     try {
@@ -331,7 +384,17 @@ async function runCiScan({
     }
   }
 
-  const [owner, repo] = (constants.ENV.GITHUB_REPOSITORY || '').split('/')
+  const commentOptions = {
+    disableOverview: envAsBoolean(
+      environment['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
+    ),
+    disableSecurity: envAsBoolean(
+      environment['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
+    ),
+  }
+  const [owner, repo] = (environment['GITHUB_REPOSITORY']?.trim() || '').split(
+    '/',
+  )
   const ignoreCommands = baselineScanId
     ? await readPrIgnoreCommands({
         authorization: ignoreAuthorization,
@@ -366,13 +429,13 @@ async function runCiScan({
       onDiffOutcome(outcome)
       if (
         pullRequestContext.provider === 'gitlab' &&
-        envAsBoolean(process.env['SOCKET_CLI_ENABLE_GITLAB_MR_NOTES'])
+        envAsBoolean(environment['SOCKET_CLI_ENABLE_GITLAB_MR_NOTES'])
       ) {
         // GitLab publication is opt-in because a managed Socket integration may
         // already own these notes. Use GitLab's target project ID for fork MRs.
-        const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
-        const projectUrl = process.env['CI_MERGE_REQUEST_PROJECT_URL']
-        const serverUrl = process.env['CI_SERVER_URL']
+        const projectId = environment['CI_MERGE_REQUEST_PROJECT_ID']
+        const projectUrl = environment['CI_MERGE_REQUEST_PROJECT_URL']
+        const serverUrl = environment['CI_SERVER_URL']
         if (!projectId || !projectUrl || !serverUrl) {
           console.error(
             'Socket could not publish GitLab merge request notes: missing target project metadata. Check CI_MERGE_REQUEST_PROJECT_ID, CI_MERGE_REQUEST_PROJECT_URL, and CI_SERVER_URL.',
@@ -386,12 +449,7 @@ async function runCiScan({
         try {
           await publishGitLabMergeRequestNotes({
             diffScanId,
-            disableOverview: envAsBoolean(
-              process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
-            ),
-            disableSecurity: envAsBoolean(
-              process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
-            ),
+            ...commentOptions,
             orgSlug,
             ignoreCommands,
             disableIgnore,
@@ -429,12 +487,7 @@ async function runCiScan({
       try {
         await publishPullRequestComments({
           diffScanId,
-          disableOverview: envAsBoolean(
-            process.env['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
-          ),
-          disableSecurity: envAsBoolean(
-            process.env['SOCKET_CLI_DISABLE_SECURITY_COMMENT'],
-          ),
+          ...commentOptions,
           orgSlug,
           ignoreCommands,
           disableIgnore,
@@ -442,7 +495,8 @@ async function runCiScan({
           workspaceName: workspaceScan?.name,
           pullRequest,
           repo,
-          serverUrl: constants.ENV.GITHUB_SERVER_URL,
+          serverUrl:
+            environment['GITHUB_SERVER_URL']?.trim() || 'https://github.com',
         })
       } catch (error) {
         debugFn('warn', 'Could not publish pull request comments', error)

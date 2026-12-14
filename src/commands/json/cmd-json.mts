@@ -12,7 +12,7 @@ import type {
 
 const config: CliCommandConfig = {
   commandName: 'json',
-  description: `Display the \`${SOCKET_JSON}\` that would be applied for target folder`,
+  description: `Display the \`${SOCKET_JSON}\` for this folder`,
   hidden: true,
   flags: {
     ...commonFlags,
@@ -21,8 +21,7 @@ const config: CliCommandConfig = {
     Usage
       $ ${command} [options] [CWD=.]
 
-    Display the \`${SOCKET_JSON}\` file that would apply when running relevant commands
-    in the target directory.
+    Show which ${SOCKET_JSON} applies to this folder.
 
     Examples
       $ ${command}

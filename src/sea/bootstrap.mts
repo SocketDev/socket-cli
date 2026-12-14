@@ -17,6 +17,7 @@ import { digestVfs } from './vfs-digest.mts'
 declare const INLINED_SEA_SMOKE_TEST: null | {
   digest: string
   nodeVersion?: string
+  sfwVersion?: string
   uvVersion?: string
 }
 
@@ -57,6 +58,15 @@ async function smokeTest(): Promise<void> {
       await fs.rm(cache, { recursive: true, force: true })
     }
   }
+  if (seaSmokeTest.sfwVersion) {
+    const versions = await Promise.all([
+      readBundledVersion('sfw'),
+      readBundledVersion('sfw-free'),
+    ])
+    for (const output of versions) {
+      assert.equal(output.trim().split(/\s+/u).at(-1), seaSmokeTest.sfwVersion)
+    }
+  }
   if (seaSmokeTest.uvVersion) {
     const output = await readBundledVersion('uv')
     const [name, version] = output.trim().split(/\s+/u)
@@ -72,7 +82,9 @@ async function smokeTest(): Promise<void> {
   console.log('VFS smoke test passed')
 }
 
-async function readBundledVersion(id: 'node' | 'uv'): Promise<string> {
+async function readBundledVersion(
+  id: 'node' | 'sfw' | 'sfw-free' | 'uv',
+): Promise<string> {
   const executable = await getBundledTool(id)
   try {
     return execFileSync(executable, ['--version'], {

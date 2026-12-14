@@ -15,18 +15,22 @@ const refs = git('ls-remote', '--refs', remote, ...names)
   .split('\n')
   .filter(Boolean)
 if (refs.length) {
-  if (!names.length || refs.length !== names.length)
+  if (!names.length || refs.length !== names.length) {
     throw new Error('Release reservations do not match the selected lane.')
+  }
   const sha = refs[0]!.split('\t')[0]!
   if (
     !/^[a-f0-9]{40}$/u.test(sha) ||
     !names.every(ref => refs.includes(sha + '\t' + ref))
-  )
+  ) {
     throw new Error('Release tags point to different commits.')
-  if (expectedSha && sha !== expectedSha)
+  }
+  if (expectedSha && sha !== expectedSha) {
     throw new Error('Reserved SHA differs from the verified build.')
-  if (!expectedSha)
+  }
+  if (!expectedSha) {
     execFileSync('git', ['merge-base', '--is-ancestor', sha, 'origin/v1.x'])
+  }
   const repo = String(GITHUB_REPOSITORY)
   const api = (url: string) =>
     JSON.parse(gh('api', 'repos/' + repo + '/' + url))
@@ -38,21 +42,25 @@ if (refs.length) {
       'actions/workflows/publish-npm.yml/runs?branch=v1.x&event=workflow_dispatch&per_page=100&page=' +
         page,
     ).workflow_runs
-    if (!runs.length) break
+    if (!runs.length) {
+      break
+    }
     for (const run of runs) {
       if (
         !['failure', 'cancelled', 'in_progress'].includes(
           run.conclusion ?? run.status,
         )
-      )
+      ) {
         continue
+      }
       for (
         let attempt = run.run_attempt;
         !found && attempt >= 1;
         attempt -= 1
       ) {
-        if (expectedSha && String(run.id) !== process.env.GITHUB_RUN_ID)
+        if (expectedSha && String(run.id) !== process.env.GITHUB_RUN_ID) {
           continue
+        }
         const jobs = api(
           'actions/runs/' +
             run.id +
@@ -69,8 +77,9 @@ if (refs.length) {
               s.name === 'Reserve release tags once' &&
               s.conclusion === 'success',
           )
-        )
+        ) {
           continue
+        }
         // The human-readable gh run view output can omit step names. Read
         // the selected job's runner log and keep its environment blocks intact.
         const response = await fetch(
@@ -78,17 +87,24 @@ if (refs.length) {
           { headers: { Authorization: `Bearer ${process.env.GH_TOKEN}` } },
         )
         if (!response.ok) {
-          throw new Error(`Cannot read staging job ${job.id}: HTTP ${response.status}`)
+          throw new Error(
+            `Cannot read staging job ${job.id}: HTTP ${response.status}`,
+          )
         }
         const log = (await response.text())
           .replace(/\r\n/gu, '\n')
           .replace(/^\uFEFF?\d{4}-\d{2}-\d{2}T[\d:.]+Z /gmu, '')
-        const environments = [...log.matchAll(/^env:\n([\s\S]*?)^##\[endgroup\]/gmu)]
-          .map(match => match[1]!)
+        const environments = [
+          ...log.matchAll(/^env:\n([\s\S]*?)^##\[endgroup\]/gmu),
+        ].map(match => match[1]!)
         const environmentFor = (key: string) => {
-          const matches = environments.filter(block => block.includes('  ' + key + ': '))
+          const matches = environments.filter(block =>
+            block.includes('  ' + key + ': '),
+          )
           if (matches.length !== 1) {
-            throw new Error(`Expected one ${key} environment in staging job ${job.id}.`)
+            throw new Error(
+              `Expected one ${key} environment in staging job ${job.id}.`,
+            )
           }
           return matches[0]!
         }
@@ -99,8 +115,9 @@ if (refs.length) {
           field(reservation, 'PUBLISHED_SHA') !== sha ||
           field(reservation, 'VERSION') !== (VERSION ?? '') ||
           field(reservation, 'NATIVE_VERSION') !== (NATIVE_VERSION ?? '')
-        )
+        ) {
           continue
+        }
         const inputs = environmentFor('ROOT_RECEIPT')
         const receipt = (value: unknown) =>
           typeof value === 'string' && /^[1-9]\d*:[a-f0-9]{64}$/u.test(value)
@@ -119,8 +136,9 @@ if (refs.length) {
               !platforms ||
               Object.keys(platforms).length !== 5 ||
               !Object.values(platforms).every(receipt)))
-        )
+        ) {
           throw new Error('Original upload receipts are unavailable.')
+        }
         if (expectedSha) {
           const expected = JSON.parse(process.env.EXPECTED_PLATFORMS ?? '{}')
           if (
@@ -130,8 +148,9 @@ if (refs.length) {
                 Object.entries(platforms).some(
                   ([key, value]) => expected[key] !== value,
                 )))
-          )
+          ) {
             throw new Error('A rerun must use the original verified uploads.')
+          }
         } else {
           execFileSync('git', ['checkout', '--detach', sha])
         }
@@ -155,12 +174,17 @@ if (refs.length) {
         )
         found = true
       }
-      if (found) break
+      if (found) {
+        break
+      }
     }
-    if (runs.length < 100) break
+    if (runs.length < 100) {
+      break
+    }
   }
-  if (!found)
+  if (!found) {
     throw new Error(
       'Reserved release has no matching failed staging run with verified artifacts.',
     )
+  }
 }

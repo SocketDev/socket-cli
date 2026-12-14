@@ -9,7 +9,7 @@ import constants, {
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
-describe('socket organization list', async () => {
+describe('socket org list', async () => {
   const { binCliPath } = constants
 
   cmdit(
@@ -22,7 +22,7 @@ describe('socket organization list', async () => {
         "Organization policy details
 
           Usage
-            $ socket organization policy <command>
+            $ socket org policy <command>
 
           Commands
             license                     Retrieve the license policy of an organization
@@ -38,12 +38,12 @@ describe('socket organization list', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization policy\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org policy\`, cwd: <redacted>"
       `)
 
       expect(code, 'explicit help should exit with code 0').toBe(0)
       expect(stderr, 'banner includes base command').toContain(
-        '`socket organization policy`',
+        '`socket org policy`',
       )
     },
   )
@@ -67,7 +67,7 @@ describe('socket organization list', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization policy\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org policy\`, cwd: <redacted>"
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)

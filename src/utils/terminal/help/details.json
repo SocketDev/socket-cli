@@ -1,0 +1,228 @@
+{
+  "scan": {
+    "create": "Run a scan and report",
+    "del": "Delete a scan",
+    "diff": "Compare two scans",
+    "list": "List org scans",
+    "metadata": "Get scan metadata",
+    "reach": "Check code reachability",
+    "reach-sarif": "Export reachability SARIF",
+    "report": "Check scan policy",
+    "setup": "Set local scan defaults",
+    "view": "View raw scan results",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "ci": {
+    "--auto-manifest": "Generate missing manifests",
+    "--disable-blocking": "Pass on findings or scan failures. Usage errors still fail.",
+    "--disable-ignore": "Disable PR ignores",
+    "--excluded-ecosystems": "Skip ecosystems. Conflicts with --uv-members and --bazel.",
+    "--exit-code-on-api-error": "API error exit code (default: 3)",
+    "--ignore-authorization": "PR ignore access: enforce (default), strict, or off",
+    "--include-dirs": "Include normally skipped folders",
+    "--include-module-folders": "Scan dependency folders",
+    "--json-format": "PR comparison JSON: python-v1",
+    "--strict-blocking": "Fail on existing blocking alerts",
+    "--sub-path": "Scan a subfolder. Requires --workspace-name.",
+    "--workspace-name": "Name the scan history. Requires --sub-path."
+  },
+  "fix": {
+    "--all": "Fix all local findings. Conflicts with --id.",
+    "--allow-overrides": "Override parent ranges that block fixes",
+    "--autopilot": "Auto-merge Socket PRs",
+    "--debug": "Show debug logs",
+    "--disable-external-tool-checks": "Skip external tool checks",
+    "--dynamic-sbom-inference": "Build an SBOM per build root",
+    "--dynamic-sbom-inference-build-timeout": "Timeout per build root (0 disables)",
+    "--dynamic-sbom-inference-continue-on-resolution-errors": "Skip failed and blocked build roots",
+    "--dynamic-sbom-inference-ecosystems": "Limit SBOMs to Maven or NuGet",
+    "--dynamic-sbom-inference-ignore-unresolved": "Warn on unresolved dependencies",
+    "--dynamic-sbom-inference-skip-tooling": "Exclude build tooling",
+    "--ecosystems": "Filter by ecosystem",
+    "--exclude-paths": "Skip matching paths",
+    "--fix-version": "Set the Coana CLI version",
+    "--id": "Fix GHSA IDs, CVEs, or PURLs",
+    "--include": "Fix matching workspaces",
+    "--json": "Print JSON",
+    "--markdown": "Print Markdown",
+    "--minimum-release-age": "Minimum age of upgrade versions",
+    "--no-apply-fixes": "Preview fixes",
+    "--no-major-updates": "Skip major upgrades",
+    "--output-file": "Save upgrades as JSON",
+    "--package-managers": "Filter by package manager",
+    "--pr-limit": "Max PRs in CI (default: 10)",
+    "--range-style": "Ranges: preserve (default) or pin",
+    "--show-affected-direct-dependencies": "Show affected direct dependencies",
+    "--silence": "Print only the result"
+  },
+  "patch": {
+    "scan": "Find and apply patches",
+    "get": "Patch by package, advisory, or ID",
+    "list": "List project patches",
+    "remove": "Undo and remove matching patches",
+    "rollback": "Undo patches (default: all)",
+    "vex": "Export verified patches as OpenVEX",
+    "vendor": "Save patches to .socket/vendor/",
+    "apply": "Reapply agent patches after install",
+    "repair": "Repair and clean up patch files",
+    "help": "Show patch help",
+    "--update": "Update a standalone install",
+    "-h, --help": "Print help",
+    "-V, --version": "Print version"
+  },
+  "optimize": {
+    "--list-overrides": "List Socket-owned pnpm overrides",
+    "--pin": "Pin overrides to the latest versions",
+    "--prod": "Override production deps only",
+    "--prune": "Prune unused Socket pnpm overrides"
+  },
+  "package": {
+    "score": "Score a package and its dependencies",
+    "shallow": "Show direct package info",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "deps": {
+    "--json": "Print JSON",
+    "--limit": "Max results",
+    "--markdown": "Print Markdown",
+    "--offset": "Results to skip",
+    "--purls": "Search by PURL (optional pkg: prefix)"
+  },
+  "manifest": {
+    "auto": "Detect the build and make a manifest",
+    "bazel": "Generate Bazel manifests (beta)",
+    "cdxgen": "Generate a CycloneDX SBOM",
+    "conda": "Convert Conda YAML to requirements.txt (beta)",
+    "dotnet": "Generate .NET Socket facts (beta)",
+    "dynamic-sbom-inference": "Generate an SBOM per build root",
+    "gradle": "Generate Gradle facts or a POM (beta)",
+    "kotlin": "Generate Kotlin facts or a POM (beta)",
+    "maven": "Generate Maven facts (beta)",
+    "scala": "Generate Scala facts or a POM (beta)",
+    "setup": "Set local manifest defaults",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "cdxgen": {
+    "-h, --help": "Show help",
+    "-o, --output <file>": "Output file (default: socket-cdx.json)",
+    "-t, --type <type>": "npm, nodejs, javascript, js, typescript, ts, or tsx",
+    "--lifecycle pre-build": "Read dependencies without an install"
+  },
+  "repository": {
+    "create": "Add a repo",
+    "del": "Delete a repo",
+    "list": "List repos",
+    "update": "Edit a repo",
+    "view": "View a repo",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "org": {
+    "deps": "Find org dependencies",
+    "list": "List accessible orgs",
+    "policy": "View org policies",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "license": {
+    "--interactive": "Prompt for input",
+    "--json": "Print JSON",
+    "--markdown": "Print Markdown",
+    "--org": "Override the org slug"
+  },
+  "analytics": {
+    "--file": "Save JSON or Markdown",
+    "--json": "Print JSON",
+    "--markdown": "Print Markdown"
+  },
+  "audit-log": {
+    "--interactive": "Prompt for input",
+    "--json": "Print JSON",
+    "--markdown": "Print Markdown",
+    "--org": "Override the org slug",
+    "--page": "Page number",
+    "--per-page": "Results per page (default: 30)"
+  },
+  "threat-feed": {
+    "--direction": "Date order: asc or desc",
+    "--eco": "Filter by ecosystem",
+    "--filter": "Filter by threat type",
+    "--interactive": "Prompt for input",
+    "--json": "Print JSON",
+    "--markdown": "Print Markdown",
+    "--org": "Override the org slug",
+    "--page": "Page token",
+    "--per-page": "Results per page",
+    "--pkg": "Filter by package",
+    "--version": "Filter by version"
+  },
+  "sfw": {
+    "Usage": "socket sfw <\"on\" | \"off\">"
+  },
+  "login": {
+    "--api-base-url": "API URL for token login",
+    "--api-proxy": "API proxy",
+    "--api-token": "Sign in with a token"
+  },
+  "logout": {
+    "Usage": "socket logout [options]"
+  },
+  "config": {
+    "auto": "Detect a setting value",
+    "get": "Get a setting",
+    "list": "List all settings",
+    "set": "Set a value",
+    "unset": "Clear a value",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "install": {
+    "completion": "Install Bash tab completion",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "uninstall": {
+    "completion": "Remove Bash tab completion",
+    "--header": "Full, compact or none. Use --no-header to hide it.",
+    "--no-spinner": "Hide the spinner"
+  },
+  "bundle": {
+    "Usage": "socket bundle [options] ..."
+  },
+  "bundler": {
+    "Usage": "socket bundler [options] ..."
+  },
+  "cargo": {
+    "Usage": "socket cargo [options] ..."
+  },
+  "gem": {
+    "Usage": "socket gem [options] ..."
+  },
+  "go": {
+    "Usage": "socket go [options] ..."
+  },
+  "npm": {
+    "Usage": "socket npm [options] ..."
+  },
+  "npx": {
+    "Usage": "socket npx [options] ..."
+  },
+  "nuget": {
+    "Usage": "socket nuget [options] ..."
+  },
+  "pip": {
+    "Usage": "socket pip [options] ..."
+  },
+  "pnpm": {
+    "Usage": "socket pnpm [options] ..."
+  },
+  "uv": {
+    "Usage": "socket uv [options] ..."
+  },
+  "yarn": {
+    "Usage": "socket yarn [options] ..."
+  }
+}

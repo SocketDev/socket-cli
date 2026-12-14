@@ -857,16 +857,16 @@ describe('GitHub repository scan selection', () => {
           }),
         },
       })
+    const partial = '{"partial":'
+    let interrupt!: () => void
     mockApiFetch.mockResolvedValue(
       new Response(
-        // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Exercise a mid-stream network failure so cleanup is tested.
+        // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Simulate an interrupted download.
         new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(new TextEncoder().encode('{"partial":'))
-            setTimeout(
-              () => controller.error(new Error('connection interrupted')),
-              5,
-            )
+            controller.enqueue(new TextEncoder().encode(partial))
+            interrupt = () =>
+              controller.error(new Error('connection interrupted'))
           },
         }),
       ),
@@ -875,29 +875,28 @@ describe('GitHub repository scan selection', () => {
       path.join(os.tmpdir(), 'socket-github-partial-download-test-'),
     )
     vi.spyOn(os, 'tmpdir').mockReturnValue(tempRoot)
-    const unlink = vi.spyOn(fs, 'unlink')
-
     try {
-      await expect(
-        createScanFromGithub({
-          ...baseGithubScanOptions,
-          all: false,
-          repos: 'repo-a',
-        }),
-      ).resolves.toMatchObject({
+      const scan = createScanFromGithub({
+        ...baseGithubScanOptions,
+        all: false,
+        repos: 'repo-a',
+      })
+      // On Windows, the stream may open well after the first chunk arrives.
+      const file = await vi.waitFor(async () => {
+        const dir = readdirSync(tempRoot).find(name =>
+          name.startsWith('repo-a'),
+        )
+        expect(dir).toBeDefined()
+        const file = path.join(tempRoot, dir!, 'nested', 'package.json')
+        expect(await fs.readFile(file, 'utf8')).toBe(partial)
+        return file
+      })
+      interrupt()
+      await expect(scan).resolves.toMatchObject({
         ok: false,
         message: 'All repos failed to scan',
       })
-      expect(unlink).toHaveBeenCalledOnce()
-      const scanDirectoryName = readdirSync(tempRoot).find(name =>
-        name.startsWith('repo-a'),
-      )
-      expect(scanDirectoryName).toBeDefined()
-      expect(
-        existsSync(
-          path.join(tempRoot, scanDirectoryName!, 'nested', 'package.json'),
-        ),
-      ).toBe(false)
+      expect(existsSync(file)).toBe(false)
     } finally {
       rmSync(tempRoot, { recursive: true, force: true })
     }

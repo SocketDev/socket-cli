@@ -49,6 +49,7 @@ export function normalizeBackendOutput(
     return { flush() {}, matched: () => false }
   }
 
+  const maxLength = replacements[0]![0].length
   const feed = backend.feed.bind(backend)
   const matches = new Set<string>()
   let pending = Buffer.alloc(0)
@@ -56,7 +57,23 @@ export function normalizeBackendOutput(
     const combined = Buffer.concat([pending, data])
     const output: Buffer[] = []
     let cursor = 0
+    // Kitty PNG uploads can span megabytes of base64. Copy uninterrupted
+    // runs in bulk and retain the tail for matches split across writes.
+    let nextMatch = 0
     while (cursor < combined.length) {
+      if (cursor >= nextMatch && combined.length - cursor > maxLength) {
+        nextMatch = combined.length - maxLength + 1
+        for (const [needle] of replacements) {
+          const found = combined.indexOf(needle, cursor)
+          if (found >= 0 && found < nextMatch) {
+            nextMatch = found
+          }
+        }
+        if (nextMatch > cursor) {
+          output.push(combined.subarray(cursor, nextMatch))
+          cursor = nextMatch
+        }
+      }
       const exact = replacements.find(([needle]) =>
         combined.subarray(cursor, cursor + needle.length).equals(needle),
       )

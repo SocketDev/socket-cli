@@ -23,27 +23,17 @@ describe('socket manifest maven', async () => {
 
           Options
             --bin               Location of the maven binary to use, default: ./mvnw if present, else mvn on PATH
-            --exclude-configs   Comma-separated glob patterns; Maven scopes matching any pattern are skipped (applied after --include-configs)
-            --exclude-paths     List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (\`--cwd\` if set): \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.
-            --ignore-unresolved  Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)
-            --include-configs   Comma-separated glob patterns matched against Maven dependency scopes (case-sensitive; \`*\`, \`?\`, and \`[...]\` wildcards). Only scopes matching at least one pattern are resolved. e.g. \`compile,runtime\`. Default: every scope
+            --exclude-configs   Skip Maven scopes by comma-separated glob after --include-configs.
+            --exclude-paths     Skip paths under --cwd. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.
+            --ignore-unresolved  Warn and omit unresolved dependencies instead of failing.
+            --include-configs   Match Maven scopes by case-sensitive glob, e.g. compile,runtime. Default: all.
             --maven-opts        Additional options to pass on to maven, e.g. \`-P <profile> -s <settings.xml>\`
-            --skip-tooling      Leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
+            --skip-tooling      Skip build tools such as plugins and SDKs.
             --verbose           Print debug messages
 
-          Emits a single \`pom.xml.socket.facts.json\` (named after the POM Maven
-          runs on) describing the resolved dependency graph of your Maven project, using maven (\`mvn\` on PATH by default). It
-          reads dependency metadata only and never downloads artifacts; an unresolved
-          dependency is a fatal error. You can pass --include-configs /
-          --exclude-configs (comma-separated glob patterns) to control which Maven
-          scopes are resolved (e.g. --include-configs=\`compile,runtime\`), and
-          --ignore-unresolved to warn on unresolved dependencies instead of failing.
-
-          You can specify --bin to override the path to the \`mvn\` binary to invoke
-          (e.g. a project \`./mvnw\` wrapper), and --maven-opts to pass extra options
-          through to maven (e.g. \`-P <profile> -s <settings.xml>\`).
-
-          Support is beta. Please report issues or give us feedback on what's missing.
+          Save Maven dependencies in pom.xml.socket.facts.json (beta).
+          Read metadata only. Use --ignore-unresolved to warn on missing dependencies.
+          Use --bin ./mvnw for a wrapper or --maven-opts for extra Maven flags.
 
           Examples
 

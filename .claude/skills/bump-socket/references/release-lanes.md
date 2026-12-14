@@ -20,7 +20,7 @@ Blessed and a still header. The native RC uses OpenTUI. Its header can move
 while the spinner runs.
 v1 ships its own wrappers and checks npm for updates when it starts. The RC checks GitHub for a new build for this OS and CPU.
 Use only prereleases that GitHub marks as immutable. Run package tools through
-`sfw` on `PATH`.
+`sfw` on `PATH` or the built-in copy if none is found.
 To read a built-in asset, first check that the app is a SEA with `isSea()`.
 
 The `release-pr` workflow derives the next patch or minor version for v1.x

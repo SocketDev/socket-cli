@@ -19,8 +19,7 @@ import type {
 
 export const CMD_NAME = 'auto'
 
-const description =
-  'Automatically discover and set the correct value config item'
+const description = 'Find and save a setting'
 
 const hidden = false
 
@@ -50,7 +49,7 @@ async function run(
     Options
       ${getFlagListOutput(config.flags)}
 
-    Attempt to automatically discover the correct value for a given config KEY.
+    Find the value for KEY.
 
     Examples
       $ ${command} defaultOrg

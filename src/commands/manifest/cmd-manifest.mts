@@ -9,7 +9,6 @@ import { cmdManifestKotlin } from './cmd-manifest-kotlin.mts'
 import { cmdManifestMaven } from './cmd-manifest-maven.mts'
 import { cmdManifestScala } from './cmd-manifest-scala.mts'
 import { cmdManifestSetup } from './cmd-manifest-setup.mts'
-import { REQUIREMENTS_TXT } from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import { meowWithSubcommands } from '../../utils/meow-with-subcommands.mts'
 import { getFlagListOutput } from '../../utils/output-formatting.mts'
@@ -33,16 +32,9 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    Generates a declarative dependency manifest (like a package.json for Node.JS
-    or ${REQUIREMENTS_TXT} for PyPi), but for certain supported ecosystems
-    where it's common to use a dynamic manifest, like Scala's sbt.
-
-    Only certain languages are supported and there may be language specific
-    configurations available. See \`manifest <language> --help\` for usage details
-    per language.
-
-    Currently supported ecosystems: bazel [beta], dotnet [beta], gradle [beta],
-    kotlin (through gradle) [beta], maven [beta], scala [beta].
+    Build a list of dependencies for Socket to scan.
+    Supports Bazel, .NET, Gradle, Kotlin via Gradle, Maven and Scala (beta).
+    Run socket manifest <language> --help for options.
 
     Examples
 

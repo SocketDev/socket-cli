@@ -49,8 +49,7 @@ async function run(
     Options
       ${getFlagListOutput(config.flags)}
 
-    Removes a value from a config key, allowing the default value to be used
-    for it instead.
+    Remove a setting to restore its default.
 
     Keys:
 

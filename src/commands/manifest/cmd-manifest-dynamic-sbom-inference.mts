@@ -26,7 +26,7 @@ import type {
 const config: CliCommandConfig = {
   commandName: 'dynamic-sbom-inference',
   description:
-    'Recursively discover .NET, Gradle, Maven, and sbt build roots and generate a Socket facts SBOM for each',
+    'Build a Socket facts SBOM for each .NET, Gradle, Maven and sbt root',
   hidden: false,
   flags: {
     ...commonFlags,
@@ -37,12 +37,12 @@ const config: CliCommandConfig = {
       type: 'boolean',
       default: false,
       description:
-        'Leave out a build root whose own build fails, and the build roots it holds back, instead of failing the run. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still fails the run.',
+        'Skip failed builds and builds they block. Coana and CLI errors still stop the run.',
     },
     ignoreUnresolved: {
       type: 'boolean',
       description:
-        "Warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting",
+        'Warn and omit unresolved dependencies. Overrides each build’s socket.json.',
     },
     skipTooling: skipToolingFlag({ overridesSocketJson: true }),
     verbose: {

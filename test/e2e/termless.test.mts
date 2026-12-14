@@ -124,24 +124,28 @@ test('captures the resting three-row dotted header with terminal colors', async 
   normalizer.flush()
   // ConPTY may position the cursor between rows instead of emitting newlines.
   // Capture the rendered cells with their original colors on every platform.
-  const first = terminal.findText('CLI: <version>')
-  expect(first).toBeTruthy()
-  const details = ['CLI: <version>', 'token: ', 'Command: socket scan create']
+  const details = [
+    '<version> · no token · org: acme (config.json)',
+    'socket scan create · cwd: ~/src/app',
+    '',
+  ]
+  // Long help scrolls the header off screen. Use the same full buffer
+  // as captureCheckpoint so its row numbers include scrollback.
+  const rows = terminal
+    .getRows()
+    .map(row => row.map(cell => cell.char).join(''))
+  const firstRow = rows.findIndex(row => row.includes('<version>'))
+  expect(firstRow).toBeGreaterThanOrEqual(0)
   for (const [offset, detail] of details.entries()) {
-    const row = terminal.backend
-      .getRow(first!.row + offset)
-      .map(cell => cell.char)
-      .join('')
+    const row = rows[firstRow + offset]!
     const logo = row.slice(0, headerColumns)
     expect(logo).toMatch(/^[\u2801-\u28ff ]+$/u)
     expect(logo[4]).toBe(' ')
-    expect(row.slice(headerColumns, headerColumns + detail.length + 1)).toBe(
-      ` ${detail}`,
-    )
+    expect(row.slice(headerColumns).trimEnd()).toBe(detail ? ` ${detail}` : '')
   }
   const dots = await captureCheckpoint(terminal, 'dots', {
-    firstRow: first!.row,
-    rowCount: 3,
+    firstRow,
+    rowCount: details.length,
   })
   await expectTerminalAnimation(createRecording([dots]), {
     flow: 'socket-header',

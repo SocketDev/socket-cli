@@ -8,18 +8,18 @@ export const manifestDiscoveryFlags: MeowFlags = {
     type: 'string',
     isMultiple: true,
     description:
-      'Scan normally skipped directory names at any depth under each target. Pass comma-separated names or repeat the flag. Project ignores and --exclude-paths still apply.',
+      'Scan skipped folder names at any depth. Repeat or use commas. Ignore rules and --exclude-paths still apply.',
   },
   includeModuleFolders: {
     type: 'boolean',
     description:
-      'Search node_modules, bower_components and jspm_packages for manifests. Project and path exclusions still apply.',
+      'Search node_modules, bower_components and jspm_packages. Exclusions still apply.',
   },
   excludedEcosystems: {
     type: 'string',
     isMultiple: true,
     description:
-      'Skip manifest families, including explicit files. Pass a JSON array, comma-separated names or repeat the flag. Cannot be used with --uv-members or --bazel.',
+      'Skip manifest types, even named files. Use a JSON array, commas or repeated flags. Conflicts with --uv-members and --bazel.',
   },
 }
 

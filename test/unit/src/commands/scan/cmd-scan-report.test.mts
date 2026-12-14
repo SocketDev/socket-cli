@@ -20,7 +20,7 @@ describe('socket scan report', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Check whether a scan result passes the organizational policies (security, license)
+        "Check a scan against security and license rules
 
           Usage
             $ socket scan report [options] <SCAN_ID> [OUTPUT_PATH]
@@ -31,36 +31,22 @@ describe('socket scan report', async () => {
 
           Options
             --enable-gitlab-security  Write a GitLab Dependency Scanning report
-            --fold              Fold reported alerts to some degree (default 'none')
+            --fold              Group alerts (default 'none')
             --gitlab-security-file  Output path for the GitLab Dependency Scanning report
-            --interactive       Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --license           Also report the license policy status. Default: false
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
-            --report-level      Which policy level alerts should be reported (default 'warn')
+            --report-level      Report alerts at this policy level (default warn).
             --short             Report only the healthy status
 
-          When no output path is given the contents is sent to stdout.
-
-          By default the result is a nested object that looks like this:
-            \`{
-              [ecosystem]: {
-                [pkgName]: {
-                  [version]: {
-                    [file]: {
-                      [line:col]: alert
-            }}}}\`
-          So one alert for each occurrence in every file, version, etc, a huge response.
-
-          You can --fold these up to given level: 'pkg', 'version', 'file', and 'none'.
-          For example: \`socket scan report --fold=version\` will dedupe alerts to only
-          show one alert of a particular kind, no matter how often it was found in a
-          file or in how many files it was found. At most one per version that has it.
-
-          By default only the warn and error policy level alerts are reported. You can
-          override this and request more ('defer' < 'ignore' < 'monitor' < 'warn' < 'error')
+          Print alerts to stdout or save them to OUTPUT_PATH.
+          Each match lists the ecosystem, package, version, file and location.
+          Use --fold=version to show each alert once per version.
+          Choose pkg, version, file or none.
+          Levels from low to high are defer, ignore, monitor, warn and error.
+          By default, show warn and error.
 
           Short responses look like this:
             --json:     \`{healthy:bool}\`

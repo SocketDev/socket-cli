@@ -4,6 +4,7 @@ import { envAsString } from '../../utils/env.mts'
 import { spawn } from '../../utils/spawn.mts'
 
 export type CiPullRequestContext = {
+  environment?: NodeJS.ProcessEnv
   baseBranch: string | undefined
   baseCommitHash: string | undefined
   number: number
@@ -53,11 +54,14 @@ function azurePullRequestUrl(
   return pullRequestUrl(url.href, `${path}/${number}`)
 }
 
-async function azureBaseCommit(number: number): Promise<string | undefined> {
-  const merge = process.env['BUILD_SOURCEVERSION']
-  const source = process.env['SYSTEM_PULLREQUEST_SOURCECOMMITID']
+async function azureBaseCommit(
+  number: number,
+  environment: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  const merge = environment['BUILD_SOURCEVERSION']
+  const source = environment['SYSTEM_PULLREQUEST_SOURCECOMMITID']
   if (
-    process.env['BUILD_SOURCEBRANCH'] !== `refs/pull/${number}/merge` ||
+    environment['BUILD_SOURCEBRANCH'] !== `refs/pull/${number}/merge` ||
     !merge ||
     !/^[a-f0-9]{40}$/iu.test(merge) ||
     !source
@@ -80,8 +84,9 @@ async function azureBaseCommit(number: number): Promise<string | undefined> {
   return undefined
 }
 
-export async function detectCiPullRequestContext(): Promise<CiPullRequestContext> {
-  const environment = process.env
+export async function detectCiPullRequestContext(
+  environment = process.env,
+): Promise<CiPullRequestContext> {
   const githubMatch = /^refs\/pull\/(\d+)\//.exec(
     envAsString(environment['GITHUB_REF']),
   )
@@ -143,7 +148,7 @@ export async function detectCiPullRequestContext(): Promise<CiPullRequestContext
           /^refs\/heads\//u,
           '',
         ) || undefined,
-      baseCommitHash: await azureBaseCommit(azureNumber),
+      baseCommitHash: await azureBaseCommit(azureNumber, environment),
       number: azureNumber,
       provider: 'azure',
       url: azurePullRequestUrl(

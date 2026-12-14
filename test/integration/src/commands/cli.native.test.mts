@@ -26,7 +26,10 @@ import {
 } from '../../../../src/sea/build/cdxgen-fixture.mts'
 import { additionalFirewallCommands } from '../../../../src/sea/firewall.mts'
 import { discoverNativeCommandPaths } from '../../../lib/native/command-inventory.mts'
-import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
+import {
+  humanSession,
+  openTuiTerminalEnv,
+} from '../../../lib/termless/opentui-env.mts'
 
 const { binary, nodeVersion } = readNativeTestEnvironment()
 
@@ -49,7 +52,7 @@ const commandPaths = [
   'ci',
   'cdxgen',
   'config',
-  'dependencies',
+  'deps',
   'fix',
   'install',
   'json',
@@ -62,7 +65,7 @@ const commandPaths = [
   'pnpm',
   'oops',
   'optimize',
-  'organization',
+  'org',
   'package',
   'patch',
   'raw-npm',
@@ -70,6 +73,7 @@ const commandPaths = [
   'repository',
   'scan',
   'security',
+  'sfw',
   'threat-feed',
   'uninstall',
   'wrapper',
@@ -92,12 +96,12 @@ const commandPaths = [
   'manifest maven',
   'manifest scala',
   'manifest setup',
-  'organization dependencies',
-  'organization list',
-  'organization quota',
-  'organization policy',
-  'organization policy security',
-  'organization policy license',
+  'org deps',
+  'org list',
+  'org quota',
+  'org policy',
+  'org policy security',
+  'org policy license',
   'package score',
   'package shallow',
   'repository create',
@@ -181,6 +185,7 @@ describe('native Socket CLI', () => {
   it('prints root help and starts the CLI from the native executable', async () => {
     await captureFlow({
       flow: 'socket-help',
+      env: humanSession,
       args: [FLAG_HELP],
       expectedText: 'CLI for Socket.dev',
       exitCode: 0,
@@ -250,10 +255,13 @@ describe('native Socket CLI', () => {
   it('captures the scan setup selection and cancellation interaction', async () => {
     const fixture = await createNativeTerminalFixture(24)
     const { cwd, normalizer, terminal } = fixture
-    await terminal.spawn([binary!, 'scan', 'setup', FLAG_CONFIG, '{}'], {
-      cwd,
-      env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '1' },
-    })
+    await terminal.spawn(
+      [binary!, 'scan', 'setup', '--header=compact', FLAG_CONFIG, '{}'],
+      {
+        cwd,
+        env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '' },
+      },
+    )
     await terminal.waitFor(
       'Which scan command do you want to configure?',
       30_000,
@@ -279,31 +287,19 @@ describe('native Socket CLI', () => {
     })
   }, 60_000)
 
-  it('confirms wrapper setup before changing the shell configuration', async () => {
+  it('points users to firewall setup without changing their shell profile', async () => {
     const { cwd, terminal } = await createNativeTerminalFixture(18)
+    const profile = path.join(cwd, '.bashrc')
+    await fs.writeFile(profile, '# existing profile\n')
     await terminal.spawn([binary!, 'wrapper', '--postinstall'], {
       cwd,
-      env: { ...openTuiTerminalEnv, HOME: cwd, USERPROFILE: cwd, CI: '1' },
+      env: { ...openTuiTerminalEnv, HOME: cwd, USERPROFILE: cwd, CI: '' },
     })
-    await terminal.waitFor('Enter Select')
-    await terminal.waitForStable(150, 10_000)
-    await expectTerminalAnimation(
-      createRecording([await captureCheckpoint(terminal, 'confirm')]),
-      {
-        flow: 'socket-wrapper-confirm',
-        ...screenshotPaths,
-        expectedSequence: ['confirm'],
-      },
-    )
-    terminal.press('ArrowDown')
-    await terminal.waitFor('▶ No', 10_000)
-    terminal.press('Enter')
+    await terminal.waitFor('socket sfw on')
     await expect
       .poll(() => terminal.exitInfo, { timeout: 10_000 })
       .toBe('exit=0')
-    await expect(fs.stat(path.join(cwd, '.bashrc'))).rejects.toMatchObject({
-      code: 'ENOENT',
-    })
+    expect(await fs.readFile(profile, 'utf8')).toBe('# existing profile\n')
   }, 60_000)
 
   it('masks an API token while editing and canceling login', async () => {
@@ -356,10 +352,13 @@ describe('native Socket CLI', () => {
         },
       }),
     )
-    await terminal.spawn([binary!, 'scan', 'setup', FLAG_CONFIG, '{}'], {
-      cwd,
-      env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '1' },
-    })
+    await terminal.spawn(
+      [binary!, 'scan', 'setup', '--header=compact', FLAG_CONFIG, '{}'],
+      {
+        cwd,
+        env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '' },
+      },
+    )
     await terminal.waitFor('Which scan command do you want to configure?')
     terminal.press('Enter')
     await terminal.waitFor('old-repo')

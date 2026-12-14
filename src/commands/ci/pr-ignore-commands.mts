@@ -74,7 +74,7 @@ function githubContext(context: CiPullRequestContext):
     }
   | undefined {
   const [owner, repo, ...extra] = (
-    process.env['GITHUB_REPOSITORY'] || ''
+    (context.environment ?? process.env)['GITHUB_REPOSITORY'] || ''
   ).split('/')
   if (
     context.provider !== 'github' ||
@@ -130,7 +130,9 @@ async function githubIgnoreComments(
 async function gitLabIgnoreComments(
   context: CiPullRequestContext,
 ): Promise<IgnoreComment[]> {
-  const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+  const projectId = (context.environment ?? process.env)[
+    'CI_MERGE_REQUEST_PROJECT_ID'
+  ]
   if (context.provider !== 'gitlab' || !context.number || !projectId) {
     return []
   }
@@ -215,7 +217,9 @@ async function githubPermission(
 async function gitLabMemberAccess(
   context: CiPullRequestContext,
 ): Promise<Map<number, number> | undefined> {
-  const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+  const projectId = (context.environment ?? process.env)[
+    'CI_MERGE_REQUEST_PROJECT_ID'
+  ]
   if (context.provider !== 'gitlab' || !projectId) {
     return undefined
   }
@@ -480,7 +484,9 @@ export async function markPrIgnoreCommandsProcessed({
   if (context.provider !== 'gitlab') {
     return
   }
-  const projectId = process.env['CI_MERGE_REQUEST_PROJECT_ID']
+  const projectId = (context.environment ?? process.env)[
+    'CI_MERGE_REQUEST_PROJECT_ID'
+  ]
   if (!projectId) {
     return
   }

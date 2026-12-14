@@ -11,9 +11,10 @@ function getGitLabAuth(readOnly = false): { header: string; value: string } {
   if (token) {
     return { header: 'PRIVATE-TOKEN', value: token }
   }
-  if (process.env['CI_JOB_TOKEN']) {
+  const jobToken = process.env['CI_JOB_TOKEN']
+  if (jobToken) {
     if (readOnly) {
-      return { header: 'JOB-TOKEN', value: process.env['CI_JOB_TOKEN'] }
+      return { header: 'JOB-TOKEN', value: jobToken }
     }
     throw new Error(
       'GitLab CI_JOB_TOKEN cannot write merge request notes. Set SOCKET_CLI_GITLAB_TOKEN to a project access token with api scope and Developer access.',

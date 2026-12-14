@@ -1,6 +1,10 @@
 import { handleDeleteScan } from './handle-delete-scan.mts'
 import constants from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -44,8 +48,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',

@@ -1,11 +1,15 @@
 import { constants as osConstants } from 'node:os'
 
+import which from 'which'
+
 import {
   additionalFirewallTools,
+  firewallEdition,
   firewallInstallHelp,
   isMissingFirewall,
   unsupportedWrappers,
 } from './firewall-tools.mts'
+import { cleanupBundledTool, getBundledTool, isSea } from './runtime.mts'
 import { commonFlags } from '../flags.mts'
 import { InputError } from '../utils/errors.mts'
 import { logger } from '../utils/logger.mts'
@@ -19,7 +23,9 @@ import {
 import type { CliSubcommand } from '../utils/meow-with-subcommands.mts'
 
 const wrapperFlags = new Set([
-  '--no-banner',
+  '--no-interactive',
+  '-n',
+  '--no-header',
   '--no-spinner',
   '--help',
   '-h',
@@ -30,8 +36,19 @@ const wrapperFlags = new Set([
 // manager's options and everything after the first operand verbatim.
 export function splitFirewallArgs(argv: readonly string[]) {
   let i = 0
-  while (i < argv.length && wrapperFlags.has(argv[i]!)) {
-    i += 1
+  while (i < argv.length) {
+    const arg = argv[i]!
+    if (arg === '--header' && argv[i + 1] && !argv[i + 1]!.startsWith('-')) {
+      i += 2
+    } else if (
+      arg === '--header' ||
+      arg.startsWith('--header=') ||
+      wrapperFlags.has(arg)
+    ) {
+      i += 1
+    } else {
+      break
+    }
   }
   return {
     socket: argv.slice(0, i),
@@ -57,6 +74,43 @@ export function firewallWrapperError(name: string, platform: NodeJS.Platform) {
   return undefined
 }
 
+async function runFirewall(
+  executable: string,
+  name: string,
+  forwarded: readonly string[],
+) {
+  const startedAt = await trackSubprocessStart(name)
+  const child = spawn(executable, [name, ...forwarded], { stdio: 'inherit' })
+  let signal = child.process.signalCode
+  let exitCode = 1
+  try {
+    await child
+  } catch (error) {
+    if (isMissingFirewall(error)) {
+      throw new InputError(firewallInstallHelp)
+    }
+    // The shared spawn helper aborts its children when Socket is signaled.
+    const reason =
+      error instanceof Error && 'code' in error && error.code === 'ABORT_ERR'
+        ? error.cause
+        : undefined
+    if (reason === 'SIGHUP' || reason === 'SIGINT' || reason === 'SIGTERM') {
+      signal = reason
+    } else if (!isSpawnError(error) && !child.process.signalCode) {
+      throw error
+    }
+  } finally {
+    signal ??= child.process.signalCode
+    // Socket has its own signal handlers. Use the shell's exit status for
+    // a signal whether the parent or the package manager was interrupted.
+    exitCode = signal
+      ? 128 + osConstants.signals[signal]
+      : (child.process.exitCode ?? 1)
+    await trackSubprocessExit(name, startedAt, exitCode)
+  }
+  return exitCode
+}
+
 export function firewallCommand(
   name: string,
   description: string,
@@ -67,7 +121,7 @@ export function firewallCommand(
     ? `Socket Firewall cannot wrap ${name}. ${unsupported}`
     : `Runs sfw ${name} with your package manager arguments.
     To pass a leading Socket flag to ${name}, use socket ${name} -- <flag>.
-    ${firewallInstallHelp}${name === 'go' ? ' ' + goRequirement : ''}`
+    ${isSea() ? 'Socket uses sfw on PATH first, then the built-in copy.' : firewallInstallHelp}${name === 'go' ? ' ' + goRequirement : ''}`
   return {
     description,
     hidden,
@@ -99,42 +153,18 @@ export function firewallCommand(
         return
       }
 
-      const startedAt = await trackSubprocessStart(name)
-      const child = spawn('sfw', [name, ...forwarded], { stdio: 'inherit' })
-      let signal = child.process.signalCode
-      let exitCode = 1
+      // Keep an installed edition. A clean machine uses the verified SEA copy.
+      const bundled =
+        isSea() && !which.sync('sfw', { nothrow: true })
+          ? await getBundledTool(firewallEdition(process.env))
+          : undefined
       try {
-        await child
-      } catch (error) {
-        if (isMissingFirewall(error)) {
-          throw new InputError(firewallInstallHelp)
-        }
-        // The shared spawn helper aborts its children when Socket is signaled.
-        const reason =
-          error instanceof Error &&
-          'code' in error &&
-          error.code === 'ABORT_ERR'
-            ? error.cause
-            : undefined
-        if (
-          reason === 'SIGHUP' ||
-          reason === 'SIGINT' ||
-          reason === 'SIGTERM'
-        ) {
-          signal = reason
-        } else if (!isSpawnError(error) && !child.process.signalCode) {
-          throw error
-        }
+        process.exitCode = await runFirewall(bundled ?? 'sfw', name, forwarded)
       } finally {
-        signal ??= child.process.signalCode
-        // Socket has its own signal handlers. Use the shell's exit status for
-        // a signal whether the parent or the package manager was interrupted.
-        exitCode = signal
-          ? 128 + osConstants.signals[signal]
-          : (child.process.exitCode ?? 1)
-        await trackSubprocessExit(name, startedAt, exitCode)
+        if (bundled) {
+          await cleanupBundledTool(bundled)
+        }
       }
-      process.exitCode = exitCode
     },
   }
 }

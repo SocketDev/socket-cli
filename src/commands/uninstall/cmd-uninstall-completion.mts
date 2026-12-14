@@ -21,13 +21,8 @@ const config: CliCommandConfig = {
     Usage
       $ ${command} [options] [COMMAND_NAME=socket]
 
-    Uninstalls bash tab completion for the Socket CLI. This will:
-    1. Remove tab completion from your current shell for given command
-    2. Remove the setup for given command from your ~/.bashrc
-
-    The optional name is required if you installed tab completion for an alias
-    other than the default "socket". This will NOT remove the command, only the
-    tab completion that is registered for it in bash.
+    Remove Bash tab completion from this shell and ~/.bashrc.
+    If you use an alias, pass its name.
 
     Options
       ${getFlagListOutput(config.flags)}

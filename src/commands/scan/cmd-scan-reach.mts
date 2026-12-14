@@ -49,7 +49,7 @@ const reachabilityFlagsForReach: MeowFlags = {
   dynamicSbomInference: {
     type: 'boolean',
     default: false,
-    description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} The reachability analysis is split per project/module accordingly.`,
+    description: `${DYNAMIC_SBOM_INFERENCE_DESCRIPTION} Check each project separately.`,
   },
   ...dynamicSbomInferenceFlags,
   // Fallback targets scan creation, which this command never performs.
@@ -58,7 +58,7 @@ const reachabilityFlagsForReach: MeowFlags = {
     default: false,
     hidden: true,
     description:
-      'No-op: only `socket scan create --reach` falls back to a regular SCA scan on reachability failure.',
+      'No effect here. Only socket scan create --reach can fall back to a regular scan.',
   },
 }
 
@@ -80,7 +80,7 @@ const generalFlags: MeowFlags = {
     type: 'string',
     default: '',
     description:
-      'Path to write the reachability report to (must end with .json). Defaults to .socket.facts.json in the current working directory.',
+      'Save the JSON report to a .json path (default ./.socket.facts.json).',
     shortFlag: 'o',
   },
 }
@@ -119,13 +119,8 @@ async function run(
     Reachability Options
       ${getFlagListOutput({ ...excludePathsFlag, ...reachabilityFlagsForReach })}
 
-    Runs the Socket reachability analysis without creating a scan in Socket.
-    The output is written to .socket.facts.json in the current working directory
-    unless the --output flag is specified.
-
-    Note: Manifest files are uploaded to Socket's backend services because the
-    reachability analysis requires creating a Software Bill of Materials (SBOM)
-    from these files before the analysis can run.
+    Check reachability without creating a scan. Socket uploads manifests
+    to build an SBOM. Results go to .socket.facts.json unless you set --output.
 
     Examples
       $ ${command}

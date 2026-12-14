@@ -4,7 +4,11 @@ import { handleCreateGithubScan } from './handle-create-github-scan.mts'
 import { outputScanGithub } from './output-scan-github.mts'
 import { suggestOrgSlug } from './suggest-org-slug.mts'
 import constants from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -57,7 +61,7 @@ async function run(
         type: 'string',
         default: constants.ENV.SOCKET_CLI_GITHUB_TOKEN,
         description:
-          'Required GitHub token for authentication.\nMay set environment variable GITHUB_TOKEN or SOCKET_CLI_GITHUB_TOKEN instead.',
+          'GitHub token. You can also set GITHUB_TOKEN or SOCKET_CLI_GITHUB_TOKEN.',
       },
       githubApiUrl: {
         type: 'string',
@@ -67,8 +71,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       org: {
         type: 'string',
@@ -85,8 +88,7 @@ async function run(
       repos: {
         type: 'string',
         default: '',
-        description:
-          'List of repos to target in a comma-separated format (e.g., repo1,repo2). If not specified, the script will pull the list from Socket and ask you to pick one. Use --all to use them all.',
+        description: 'List repos with commas, pick from a prompt or use --all.',
       },
     },
     help: (command, config) => `

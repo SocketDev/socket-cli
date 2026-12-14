@@ -9,7 +9,7 @@ import constants, {
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
-describe('socket organization list', async () => {
+describe('socket org list', async () => {
   const { binCliPath } = constants
 
   cmdit(
@@ -22,7 +22,7 @@ describe('socket organization list', async () => {
         "List organizations associated with the Socket API token
 
           Usage
-            $ socket organization list [options]
+            $ socket org list [options]
 
           API Token Requirements
             - Quota: 1 unit
@@ -32,8 +32,8 @@ describe('socket organization list', async () => {
             --markdown          Output as Markdown
 
           Examples
-            $ socket organization list
-            $ socket organization list --json"
+            $ socket org list
+            $ socket org list --json"
       `,
       )
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
@@ -41,12 +41,12 @@ describe('socket organization list', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization list\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org list\`, cwd: <redacted>"
       `)
 
       expect(code, 'explicit help should exit with code 0').toBe(0)
       expect(stderr, 'banner includes base command').toContain(
-        '`socket organization list`',
+        '`socket org list`',
       )
     },
   )
@@ -68,7 +68,7 @@ describe('socket organization list', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization list\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org list\`, cwd: <redacted>"
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)

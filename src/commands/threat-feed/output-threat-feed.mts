@@ -7,6 +7,7 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { canUseNativeUi } from '../../utils/terminal/session.mts'
 
 import type { ThreadFeedResponse, ThreatResult } from './types.mts'
 import type { CResult, OutputKind } from '../../types.mts'
@@ -49,7 +50,7 @@ export async function outputThreatFeed(
   }
 
   if (isSeaBuild()) {
-    if (process.stdout.isTTY && process.stdin.isTTY) {
+    if (canUseNativeUi()) {
       const selected = await withNativeUi(ui =>
         ui.showNativeTable(
           'Threat feed',

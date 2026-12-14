@@ -7,6 +7,8 @@ const TOOL_DIRECTORIES = {
   node: 'tools/node',
   opentui: 'dist/opentui',
   'socket-patch': SEA_RESOURCES_DIRECTORY,
+  sfw: 'tools/sfw',
+  'sfw-free': 'tools/sfw-free',
   uv: 'tools/uv',
 } as const
 

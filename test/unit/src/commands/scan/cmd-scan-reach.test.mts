@@ -46,44 +46,39 @@ describe('socket scan reach', async () => {
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
-            --output            Path to write the reachability report to (must end with .json). Defaults to .socket.facts.json in the current working directory.
+            --output            Save the JSON report to a .json path (default ./.socket.facts.json).
 
           Reachability Options
-            --dynamic-sbom-inference  For Gradle, sbt, Maven and .NET: generate a Socket facts SBOM (produced directly by each package manager) per independent build root, instead of one synthetic root. The reachability analysis is split per project/module accordingly.
-            --dynamic-sbom-inference-build-timeout  With --dynamic-sbom-inference: set the timeout for each build root's build tool runs, taken together, as a whole number of seconds (e.g. 1800), optionally followed by s, m or h. A root that runs past it fails, and 0 means no timeout. Defaults to 600, or 1200 on a reachability scan of a root whose socket.json sets reachability.build to "compile".
-            --dynamic-sbom-inference-continue-on-resolution-errors  With --dynamic-sbom-inference: leave out a build root whose own build fails, and the build roots it holds back, instead of aborting; they get no Socket facts. Other build roots, including builds of their own beneath it, are still built. A failure of Coana or the CLI still aborts.
-            --dynamic-sbom-inference-ecosystems  With --dynamic-sbom-inference: generate Socket facts only for these ecosystems, as either a comma separated value or as multiple flags; the others keep their manifest files as they are. Supported: maven (Gradle, Maven, and sbt) and nuget (.NET). Defaults to all of them.
-            --dynamic-sbom-inference-ignore-unresolved  With --dynamic-sbom-inference: warn on unresolved dependencies instead of failing the build (unresolved deps are not emitted to the facts files); overrides each build's socket.json setting. A build that cannot be loaded, for example over a missing imported Maven BOM, still fails.
-            --dynamic-sbom-inference-skip-tooling  With --dynamic-sbom-inference: leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies; overrides each build's socket.json setting. Tooling that cannot be resolved counts as an unresolved dependency.
-            --exclude-paths     List of glob patterns to exclude from the scan, including SCA/SBOM manifest discovery and (when --reach is enabled) full application reachability analysis. Patterns are anchored micromatch globs matched relative to the Socket scan root, which is the command working directory (\`--cwd\` if set), not the reachability target: \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside the scan root cannot be excluded.
-            --reach-advisories  List of advisories to run reachability analysis for, as GHSA or CVE IDs, either as a comma separated value or as multiple flags. CVE IDs are converted to GHSA IDs through the GitHub API. Vulnerabilities from other advisories get unknown reachability. Defaults to all advisories.
-            --reach-analysis-memory-limit  The maximum memory for the reachability analysis as a whole number optionally followed by MB or GB (e.g. 512MB, 8GB). The default is 8GB.
-            --reach-analysis-timeout  Set the timeout for the reachability analysis as a whole number optionally followed by s, m or h (e.g. 90s, 10m, 1h). Defaults to 10m. Split analysis runs may cause the total scan time to exceed this timeout significantly.
-            --reach-concurrency  Set the maximum number of concurrent reachability analysis runs. It is recommended to choose a concurrency level that ensures each analysis run has at least the --reach-analysis-memory-limit amount of memory available.
-            --reach-continue-on-analysis-errors  Continue reachability analysis when errors occur (timeouts, OOM, parse errors, etc.), falling back to precomputed reachability results. By default, the CLI halts on analysis errors. With --reach-incomplete-analysis-as-error, an unreachable verdict from an analysis that stopped early is an error too.
-            --reach-continue-on-install-errors  Continue reachability analysis when package installation fails, falling back to precomputed reachability results. By default, the CLI halts on installation errors.
-            --reach-continue-on-missing-lock-files  Continue reachability analysis when a Gradle or SBT project is missing its lock file (or version catalog / pre-generated SBOM). By default, the CLI halts.
-            --reach-continue-on-no-source-files  Continue reachability analysis when a workspace contains no source files for its ecosystem. By default, the CLI halts.
-            --reach-debug       Enable debug mode for reachability analysis. Provides verbose logging from the reachability CLI.
-            --reach-detailed-analysis-log-file  A log file with detailed analysis logs is written to root of each analyzed workspace.
-            --reach-disable-analytics  Disable reachability analytics sharing with Socket. Also disables caching-based optimizations.
-            --reach-disable-dependency-downloads  Only analyze dependencies that are already installed (e.g. in the project's .venv, vendor directory or module cache). Missing dependencies count as installation failures.
+            --dynamic-sbom-inference  Build a Socket facts SBOM per Gradle, sbt, Maven or .NET root. Check each project separately.
+            --dynamic-sbom-inference-build-timeout  With --dynamic-sbom-inference: set a time limit per build root (90s, 10m or 1h). Use 0 for no limit. Default: 600s, or 1200s for reach with reachability.build set to "compile".
+            --dynamic-sbom-inference-continue-on-resolution-errors  With --dynamic-sbom-inference, skip failed builds and builds they block. Coana and CLI errors still stop the run.
+            --dynamic-sbom-inference-ecosystems  With --dynamic-sbom-inference, build facts only for these ecosystems. Repeat or use commas. Others keep their manifests. Default: all (maven (Gradle, Maven, and sbt) and nuget (.NET)).
+            --dynamic-sbom-inference-ignore-unresolved  With --dynamic-sbom-inference, warn and omit unresolved dependencies. Overrides socket.json. Builds that fail to load still stop the scan.
+            --dynamic-sbom-inference-skip-tooling  With --dynamic-sbom-inference: Skip build tools such as plugins and SDKs. Overrides socket.json.
+            --exclude-paths     Skip matches in manifest and reach scans. Globs start at --cwd, not the reach target. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.
+            --reach-advisories  Check GHSA or CVE IDs. Repeat or use commas. GitHub maps CVEs to GHSAs. Other IDs get unknown status. Default: all.
+            --reach-analysis-memory-limit  Memory per run, e.g. 512MB or 8GB (default 8GB).
+            --reach-analysis-timeout  Time per run, e.g. 90s, 10m or 1h (default 10m). Split scans can take longer.
+            --reach-concurrency  Limit parallel runs. Allow --reach-analysis-memory-limit for each run.
+            --reach-continue-on-analysis-errors  Use saved results on analysis errors instead of stopping. Includes early stops flagged by --reach-incomplete-analysis-as-error.
+            --reach-continue-on-install-errors  Use saved results if package installation fails instead of stopping.
+            --reach-continue-on-missing-lock-files  Continue if Gradle or sbt lacks a lockfile, version catalog or SBOM.
+            --reach-continue-on-no-source-files  Continue if a workspace has no source files for its ecosystem.
+            --reach-debug       Show detailed reachability logs.
+            --reach-detailed-analysis-log-file  Write a detailed log in each workspace root.
+            --reach-disable-analytics  Turn off reachability analytics and caching.
+            --reach-disable-dependency-downloads  Use installed dependencies only. Missing packages count as install failures.
             --reach-disable-external-tool-checks  Disable external tool checks during reachability analysis.
-            --reach-ecosystems  List of ecosystems to conduct reachability analysis on, as either a comma separated value or as multiple flags. Supported: cargo, composer, gem, golang, maven, npm, nuget, pypi. Defaults to all supported ecosystems.
-            --reach-incomplete-analysis-as-error  An analysis that stops early (e.g. at --reach-analysis-timeout or --reach-analysis-memory-limit) can report a vulnerability unreachable because it found no path before it stopped. Report such a vulnerability as an analysis error instead. Analysis errors halt the scan unless --reach-continue-on-analysis-errors is set.
-            --reach-min-severity  Check reachability for vulnerabilities at or above this level: info, low, moderate, high, critical. Defaults to all levels. Vulnerabilities with no severity still qualify.
-            --reach-retain-facts-file  Keep the \`.socket.facts.json\` reachability report that the analysis writes to the scan directory instead of deleting it after a successful scan. Delete it once inspected: later reachability scans ignore it, but a scan without --reach uploads it as an SBOM carrying stale reachability results.
-            --reach-skip-cache  Skip caching-based optimizations. By default, the reachability analysis will use cached configurations from previous runs to speed up the analysis.
-            --reach-use-only-pregenerated-sboms  When using this option, the scan is created based only on pre-generated CDX and SPDX files in your project.
-            --reach-version     Override the version of @coana-tech/cli used for reachability analysis. Default: <coana-version>.
+            --reach-ecosystems  Check these ecosystems. Repeat or use commas. Default: all (cargo, composer, gem, golang, maven, npm, nuget, pypi).
+            --reach-incomplete-analysis-as-error  Treat unreachable results from a partial run as errors. Use --reach-continue-on-analysis-errors to keep going.
+            --reach-min-severity  Minimum severity: info, low, moderate, high, critical. Default: all. Unrated issues always qualify.
+            --reach-retain-facts-file  Keep .socket.facts.json after success. Delete it after review. Scans without --reach can upload stale results.
+            --reach-skip-cache  Skip cached settings from past runs.
+            --reach-use-only-pregenerated-sboms  Scan only existing CycloneDX and SPDX files.
+            --reach-version     Use this @coana-tech/cli version (default <coana-version>).
 
-          Runs the Socket reachability analysis without creating a scan in Socket.
-          The output is written to .socket.facts.json in the current working directory
-          unless the --output flag is specified.
-
-          Note: Manifest files are uploaded to Socket's backend services because the
-          reachability analysis requires creating a Software Bill of Materials (SBOM)
-          from these files before the analysis can run.
+          Check reachability without creating a scan. Socket uploads manifests
+          to build an SBOM. Results go to .socket.facts.json unless you set --output.
 
           Examples
             $ socket scan reach

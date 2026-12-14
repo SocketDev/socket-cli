@@ -9,7 +9,7 @@ import constants, {
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
-describe('socket organization quota', async () => {
+describe('socket org quota', async () => {
   const { binCliPath } = constants
 
   cmdit(
@@ -22,15 +22,15 @@ describe('socket organization quota', async () => {
         "List organizations associated with the Socket API token
 
           Usage
-            $ socket organization quota [options]
+            $ socket org quota [options]
 
           Options
             --json              Output as JSON
             --markdown          Output as Markdown
 
           Examples
-            $ socket organization quota
-            $ socket organization quota --json"
+            $ socket org quota
+            $ socket org quota --json"
       `,
       )
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
@@ -38,12 +38,12 @@ describe('socket organization quota', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization quota\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org quota\`, cwd: <redacted>"
       `)
 
       expect(code, 'explicit help should exit with code 0').toBe(0)
       expect(stderr, 'banner includes base command').toContain(
-        '`socket organization quota`',
+        '`socket org quota`',
       )
     },
   )
@@ -65,7 +65,7 @@ describe('socket organization quota', async () => {
            _____         _       _        /---------------
           |   __|___ ___| |_ ___| |_      | CLI: <redacted>
           |__   | * |  _| '_| -_|  _|     | token: <redacted>, org: <redacted>
-          |_____|___|___|_,_|___|_|.dev   | Command: \`socket organization quota\`, cwd: <redacted>"
+          |_____|___|___|_,_|___|_|.dev   | Command: \`socket org quota\`, cwd: <redacted>"
       `)
 
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)

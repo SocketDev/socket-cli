@@ -16,8 +16,7 @@ import type {
 
 const config: CliCommandConfig = {
   commandName: 'setup',
-  description:
-    'Start interactive configurator to customize default flag values for `socket manifest` in this dir',
+  description: 'Set manifest defaults for this folder',
   hidden: false,
   flags: {
     ...commonFlags,
@@ -26,16 +25,16 @@ const config: CliCommandConfig = {
       type: 'string',
       isMultiple: true,
       description:
-        'Build roots matching these glob patterns (and everything beneath them) are marked disabled. Patterns are anchored micromatch globs matched relative to CWD: `legacy` matches only `<cwd>/legacy`; use `**/legacy` to match at any depth. Negation patterns (`!path`) are not supported. Accepts a comma-separated value or multiple flags.',
+        'Disable matching builds and all nested builds. Use legacy at the root or **/legacy at any depth. Repeat or use commas. No ! patterns.',
     },
     defaultOnReadError: {
       type: 'boolean',
-      description: `If reading the ${SOCKET_JSON} fails, just use a default config? Warning: This might override the existing json file!`,
+      description: `Use defaults if ${SOCKET_JSON} cannot be read. This may overwrite the file.`,
     },
     dynamicSbomInference: {
       type: 'boolean',
       description:
-        'Uses .NET, Gradle, Maven, and sbt tools to generate dynamic SBOMs with more accurate results than static resolution. It scans build roots under CWD, asks only about detected ecosystems, then disables roots matched by --exclude-paths and configures the rest individually.',
+        'Find .NET, Gradle, Maven and sbt builds. Disable --exclude-paths matches and set up a dynamic SBOM for each remaining build.',
     },
   },
   help: (command, config) => `
@@ -45,24 +44,8 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    This command will try to detect all supported ecosystems in given CWD. Then
-    it starts a configurator where you can setup default values for certain flags
-    when creating manifest files in that dir. These configuration details are
-    then stored in a local \`${SOCKET_JSON}\` file (which you may or may not commit
-    to the repo). Next time you run \`socket manifest ...\` it will load this
-    json file and any flags which are not explicitly set in the command but which
-    have been registered in the json file will get the default value set to that
-    value you stored rather than the hardcoded defaults.
-
-    This helps with for example when your build binary is in a particular path
-    or when your build tool needs specific opts and you don't want to specify
-    them when running the command every time.
-
-    You can also disable manifest generation for certain ecosystems.
-
-    This generated configuration file will only be used locally by the CLI. You
-    can commit it to the repo (useful for collaboration) or choose to add it to
-    your .gitignore all the same. Only this CLI will use it.
+    Pick build tools, set defaults or skip languages in ${SOCKET_JSON}.
+    Flags take priority. Commit the file to share it with your team.
 
     Examples
       $ ${command}

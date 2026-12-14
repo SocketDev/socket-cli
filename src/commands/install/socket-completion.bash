@@ -16,7 +16,7 @@ COMMANDS=(
     [config list]=""
     [config set]=""
     [config unset]=""
-    [dependencies]=""
+    [deps]=""
     [diff-scan]="get"
     [diff-scan get]=""
     [fix]=""
@@ -36,12 +36,13 @@ COMMANDS=(
     [npx]=""
     [oops]=""
     [optimize]=""
-    [organization]="list quota policy"
-    [organization list]=""
-    [organization policy]="license security"
-    [organization policy license]=""
-    [organization policy security]=""
-    [organization quota]=""
+    [org]="deps list quota policy"
+    [org deps]=""
+    [org list]=""
+    [org policy]="license security"
+    [org policy license]=""
+    [org policy security]=""
+    [org quota]=""
     [package]="score shallow"
     [package score]=""
     [package shallow]=""
@@ -69,7 +70,8 @@ COMMANDS=(
     [threat-feed]=""
     [uninstall]="completion"
     [uninstall completion]=""
-    [wrapper]=""
+    [sfw]="on off"
+    [wrapper]="on off"
 )
 
 # Define flags
@@ -85,7 +87,7 @@ FLAGS=(
     [config list]="--full --json --markdown"
     [config set]="--json --markdown"
     [config unset]="--json --markdown"
-    [dependencies]="--json --limit --markdown --offset"
+    [deps]="--json --limit --markdown --offset --purls"
     [diff-scan]=""
     [diff-scan get]="--after --before --depth --file --json"
     [fix]="--auto-merge --id --limit --range-style"
@@ -105,12 +107,12 @@ FLAGS=(
     [npx]=""
     [oops]=""
     [optimize]="--json --markdown --pin --prod"
-    [organization]=""
-    [organization list]=""
-    [organization policy]=""
-    [organization policy license]="--interactive --org"
-    [organization policy security]="--interactive --org"
-    [organization quota]=""
+    [org]=""
+    [org list]=""
+    [org policy]=""
+    [org policy license]="--interactive --org"
+    [org policy security]="--interactive --org"
+    [org quota]=""
     [package]=""
     [package score]="--json --markdown"
     [package shallow]="--json --markdown"
@@ -138,8 +140,11 @@ FLAGS=(
     [threat-feed]="--direction --eco --filter --interactive --json --markdown --org --page --per-page"
     [uninstall]=""
     [uninstall completion]=""
-    [wrapper]="--disable --enable"
+    [sfw]=""
+    [wrapper]=""
 )
+
+FLAGS["org deps"]="${FLAGS[deps]}"
 
 _socket_completion_version() {
   echo "%SOCKET_VERSION_TOKEN%" # replaced when installing
@@ -148,6 +153,17 @@ _socket_completion_version() {
 _socket_completion() {
     local cur prev words cword
     _init_completion || return
+
+    # Accept long spellings while suggesting the short command names.
+    case "${words[1]}" in
+        dependencies) words[1]=deps ;;
+        org|orgs|organization|organizations|organisation|organisations)
+            words[1]=org
+            if [[ "${words[2]:-}" == dependencies ]]; then
+                words[2]=deps
+            fi
+            ;;
+    esac
 
     # If we're at the start of a flag, show appropriate flags
     if [[ "$cur" == -* ]]; then
@@ -196,7 +212,7 @@ _socket_completion() {
 
     # If we're at the first word, show top-level commands
     if [ "$cword" -eq 1 ]; then
-        COMPREPLY=( $(compgen -W "$top_commands" -- "$cur") )
+        COMPREPLY=( $(compgen -W "$top_commands dependencies organization organizations organisation organisations orgs" -- "$cur") )
         return 0
     fi
 

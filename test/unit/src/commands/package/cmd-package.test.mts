@@ -23,8 +23,8 @@ describe('socket package', async () => {
             $ socket package <command>
 
           Commands
-            score                       Look up score for one package which reflects all of its transitive dependencies as well
-            shallow                     Look up info regarding one or more packages but not their transitives
+            score                       Score a package and its dependencies
+            shallow                     Score packages without their dependencies
 
           Options
 

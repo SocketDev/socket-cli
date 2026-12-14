@@ -276,6 +276,7 @@ async function createBuildFixture() {
     stageCdxgenApi: async () => cdxgenApi,
     stageSynp: async () => synpPayload,
     stageNodeRuntime: async () => nodePayload,
+    stageSfw: fakeSfw,
     stageUv: async () => uvPayload,
     run: async (command, args, env) => {
       commands.push(`${command} ${args.join(' ')}`)
@@ -488,7 +489,9 @@ describe('SEA build arguments and pinned artifact metadata', () => {
         license: 'MIT',
       }),
     )
-    expect(manifest.payloads.map(payload => payload.id)).toContain('uv')
+    expect(manifest.payloads.map(payload => payload.id)).toEqual(
+      expect.arrayContaining(['uv', 'sfw', 'sfw-free']),
+    )
     await expect(fs.stat(runtimeDirectory)).rejects.toMatchObject({
       code: 'ENOENT',
     })
@@ -748,6 +751,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       stageCdxgenApi: async () => cdxgenApi,
       stageSynp: async () => synpPayload,
       stageNodeRuntime: async () => nodePayload,
+      stageSfw: fakeSfw,
       stageUv: async () => uvPayload,
       run: async (command, args, env) => {
         commands.push({ command, args })
@@ -842,6 +846,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
           throw new Error('synp staging failed')
         },
         stageNodeRuntime: async () => nodePayload,
+        stageSfw: fakeSfw,
         stageUv: async () => uvPayload,
         run: async () => {},
       }),
@@ -2124,3 +2129,19 @@ describe('socket-patch payload staging', () => {
     },
   )
 })
+
+async function fakeSfw(
+  _stage: string,
+  _platform: string,
+  _arch: string,
+  id: 'sfw' | 'sfw-free',
+) {
+  return {
+    id,
+    version: '1',
+    binary: `tools/${id}/${id}`,
+    sha256: 'a'.repeat(64),
+    source: 'fixture',
+    size: 1,
+  }
+}

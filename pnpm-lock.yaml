@@ -400,6 +400,9 @@ importers:
       '@sentry/node':
         specifier: 11.12.0
         version: 11.12.0(rollup@4.68.6)
+      '@simbo/ico':
+        specifier: 1.0.1
+        version: 1.0.1
       '@socketregistry/hyrious__bun.lockb':
         specifier: 1.0.19
         version: 1.0.19
@@ -601,6 +604,9 @@ importers:
       pony-cause:
         specifier: 2.1.11
         version: 2.1.11
+      portless:
+        specifier: 0.15.11
+        version: 0.15.11
       postject:
         specifier: 1.0.0-alpha.6
         version: 1.0.0-alpha.6
@@ -619,6 +625,9 @@ importers:
       solid-js:
         specifier: 1.9.20
         version: 1.9.20
+      std-env:
+        specifier: 4.3.0
+        version: 4.3.0
       supports-color:
         specifier: 7.2.0
         version: 7.2.0
@@ -2778,6 +2787,10 @@ packages:
   '@sigstore/verify@3.1.1':
     resolution: {integrity: sha512-qv7+G3J2cc6wwFj3yKvXOamzqhMwSk1ogPGmhpS8iXllcPrJaIIBA+4HbttlHVu1pqWTdmaCH/WE7UOC51kdoA==}
     engines: {node: ^20.17.0 || >=22.9.0}
+
+  '@simbo/ico@1.0.1':
+    resolution: {integrity: sha512-pco2KCLeeD4yIZdH/n1YYSjeN47+/T467caQ2ay2z7lHuNSPX8H1zRTco8MXUE1CQmchnfDhUzdYpeaIINnY2Q==}
+    engines: {node: ^24.15.0 || >=26.0.0}
 
   '@sindresorhus/chunkify@2.0.0':
     resolution: {integrity: sha512-srajPSoMTC98FETCJIeXJhJqB77IRPJSu8g907jLuuioLORHZJ3YAOY2DsP5ebrZrjOrAwjqf+Cgkg/I8TGPpw==}
@@ -5414,6 +5427,12 @@ packages:
   pony-cause@2.1.11:
     resolution: {integrity: sha512-M7LhCsdNbNgiLYiP4WjsfLUuFmCfnjdF6jKe2R9NKl4WFN+HZPGHJZ9lnLP7f9ZnKe3U9nuWD0szirmj+migUg==}
     engines: {node: '>=12.0.0'}
+
+  portless@0.15.11:
+    resolution: {integrity: sha512-2qjRJ0CG3zPOJ3mUVPdEZjivd7KV/ldiUwhYGI0fdxPVKDjv77GFVmioLQFWoDqNz5paG+4yk+Tibmgtil3Otg==}
+    engines: {node: '>=24'}
+    os: [darwin, linux, win32]
+    hasBin: true
 
   postcss-selector-parser@7.2.1:
     resolution: {integrity: sha512-GwxlMgTTXwIom+ebC7an3k6RaJDwklRQQnfiXsLPGicu8FYV/k/+1/9YY2OU2+r938H2t4X0TDxoif+HP2rjzQ==}
@@ -8521,6 +8540,8 @@ snapshots:
       '@sigstore/core': 3.2.1
       '@sigstore/protobuf-specs': 0.5.0
 
+  '@simbo/ico@1.0.1': {}
+
   '@sindresorhus/chunkify@2.0.0': {}
 
   '@sindresorhus/df@1.0.1': {}
@@ -11350,6 +11371,8 @@ snapshots:
   pnpm@10.34.9: {}
 
   pony-cause@2.1.11: {}
+
+  portless@0.15.11: {}
 
   postcss-selector-parser@7.2.1:
     dependencies:

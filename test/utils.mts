@@ -75,6 +75,11 @@ function normalizeCoanaVersion(str: string): string {
 function normalizeBanner(str: string): string {
   return (
     str
+      // Map the native v2 line to the same fixture as the npm header.
+      .replace(
+        /^[ \t]*(socket(?: [\w-]+)*) · (?:v[\w.+-]+|<redacted>) · (?:org: [^\n]+|no org) · (?:token [^\n]+|no token)$/gm,
+        'CLI: <redacted> | cmd: $1 | org: <redacted> | token: <redacted>',
+      )
       // Child CLI processes inherit CI but not Vitest's in-process marker, so
       // they use the compact CI header. Normalize both header styles to the
       // same snapshot shape.

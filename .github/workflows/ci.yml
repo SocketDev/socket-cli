@@ -84,7 +84,7 @@ jobs:
         with:
           mode: restore
           store: &pnpm_store ${{ steps.pnpm-cache.outputs.store }}
-          key: &pnpm_cache_key pnpm-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/setup/release-tools.sh', 'scripts/setup/firewall.sh') }}
+          key: &pnpm_cache_key pnpm-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/setup/release-tools.sh', 'scripts/setup/firewall.sh', 'src/sea/stage/sfw-pins.json') }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --reporter=append-only

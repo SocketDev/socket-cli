@@ -24,8 +24,7 @@ import type {
 
 const config: CliCommandConfig = {
   commandName: 'ci',
-  description:
-    'Alias for `socket scan create --report` (creates report and exits with error if unhealthy)',
+  description: 'Run `socket scan create --report`. Fail on an unhealthy scan.',
   hidden: false,
   flags: {
     ...commonFlags,
@@ -35,14 +34,13 @@ const config: CliCommandConfig = {
       type: 'boolean',
       // Dev tools in CI environments are not likely to be set up, so this is safer.
       default: false,
-      description:
-        'Auto generate manifest files where detected? See autoManifest flag in `socket scan create`',
+      description: 'Run `socket manifest auto` before the scan.',
     },
     disableBlocking: {
       type: 'boolean',
       default: false,
       description:
-        'Return success for findings and infrastructure failures, but keep usage errors non-zero.',
+        'Exit 0 for findings and system errors. Usage errors still fail.',
     },
     strictBlocking: {
       type: 'boolean',
@@ -70,8 +68,7 @@ const config: CliCommandConfig = {
     },
     jsonFormat: {
       type: 'string',
-      description:
-        'Select a versioned JSON payload. Supported: python-v1 (pull request comparisons only).',
+      description: 'Use python-v1 JSON for pull request comparisons only.',
     },
   },
   help: (command, _config) => `
@@ -81,18 +78,12 @@ const config: CliCommandConfig = {
     Options
       ${getFlagListOutput(config.flags)}
 
-    This command is intended to use in CI runs to allow automated systems to
-    accept or reject a current build. It will use the default org of the
-    Socket API token. Exit codes are 0 for success, 1 for blocking findings, 2
-    for usage errors, 3 for infrastructure errors, and 130 for interruption.
-    --disable-blocking returns 0 for findings and runtime failures, but not
-    usage errors. --strict-blocking also fails for blocking alerts on unchanged
-    dependencies. --exit-code-on-api-error changes the API failure code.
-
-    The --auto-manifest flag does the same as the one from \`socket scan create\`
-    but is not enabled by default since the CI is less likely to be set up with
-    all the necessary dev tooling. Enable it if you want the scan to include
-    locally generated manifests like for gradle and sbt.
+    Check the build with the default org for your API token.
+    Exit codes: 0 pass, 1 blocked, 2 bad input, 3 system error, 130 stopped.
+    --disable-blocking returns 0 for findings and runtime errors only.
+    --strict-blocking also checks unchanged packages for blocking alerts.
+    --exit-code-on-api-error sets the code for API errors.
+    --auto-manifest needs local build tools such as Gradle or sbt.
 
     Examples
       $ ${command}

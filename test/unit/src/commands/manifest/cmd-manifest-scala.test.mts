@@ -17,58 +17,32 @@ describe('socket manifest scala', async () => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "[beta] Generate a Socket facts file (or \`pom.xml\` with --pom) from a Scala \`build.sbt\` project
+        "[beta] Build Scala facts from build.sbt or use --pom for pom.xml
 
           Usage
             $ socket manifest scala [options] [CWD=.]
 
           Options
             --bin               Location of sbt binary to use
-            --exclude-configs   When generating facts: comma-separated glob patterns; sbt configurations matching any pattern are skipped (applied after --include-configs)
-            --exclude-paths     List of glob patterns to exclude from manifest/facts generation. Patterns are anchored micromatch globs matched relative to CWD (\`--cwd\` if set): \`tests\` matches only \`<cwd>/tests\`; use \`**/tests\` to match at any depth. Negation patterns (\`!path\`) are not supported. Accepts a comma-separated value or multiple flags. An excluded JVM build module or .NET project is not analysed as a project of its own, but where a project that is not excluded depends on it, its code is analysed as part of that project. A build module or project outside CWD cannot be excluded.
-            --facts             Emit a Socket facts JSON file (\`sbt.socket.facts.json\`) describing the resolved dependency graph. This is the default; pass \`--pom\` to generate \`pom.xml\` files instead
-            --ignore-unresolved  When generating facts: warn on unresolved dependencies instead of failing the run (unresolved deps are not emitted to the facts file)
-            --include-configs   When generating facts: comma-separated glob patterns matched against sbt configuration names (case-sensitive; \`*\`, \`?\`, and \`[...]\` wildcards). Only configurations matching at least one pattern are resolved. e.g. \`compile,test\`. Default: compile,optional,provided,runtime,test
-            --out               Only with --pom: path of the output \`pom.xml\`, see also --stdout. Does not apply when generating Socket facts (always written to the project root as \`sbt.socket.facts.json\`)
-            --pom               Generate \`pom.xml\` manifest file(s) instead of the default Socket facts file (\`sbt.socket.facts.json\`)
+            --exclude-configs   Facts only. Skip sbt configs by comma-separated glob after --include-configs.
+            --exclude-paths     Skip paths under --cwd. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.
+            --facts             Write the resolved graph to sbt.socket.facts.json (default).
+            --ignore-unresolved  Facts only. Warn and omit unresolved dependencies instead of failing.
+            --include-configs   Facts only. Match sbt configs by case-sensitive glob. Default: compile,optional,provided,runtime,test.
+            --out               With --pom, set the pom.xml path. Facts always go in the project root.
+            --pom               Write pom.xml files instead of sbt facts.
             --sbt-opts          Additional options to pass on to sbt, as per \`sbt --help\`
-            --skip-tooling      When generating facts: leave out the build's own tooling, such as build plugins or SDKs, which is otherwise resolved and reported as development dependencies. Tooling that cannot be resolved counts as an unresolved dependency.
-            --stdout            Only with --pom: print the resulting \`pom.xml\` to stdout (supersedes --out). Does not apply when generating Socket facts
+            --skip-tooling      When generating facts: Skip build tools such as plugins and SDKs.
+            --stdout            With --pom, print pom.xml instead of writing to --out.
             --verbose           Print debug messages
 
-          By default, emits a single \`sbt.socket.facts.json\` describing the
-          resolved dependency graph of the whole build. It reads dependency metadata only and
-          never downloads artifacts; an unresolved dependency is a fatal error. You
-          can pass --include-configs / --exclude-configs (comma-separated glob
-          patterns) to control which sbt configurations are resolved (e.g.
-          --include-configs=\`compile,test\`), and --ignore-unresolved to warn on
-          unresolved dependencies instead of failing the run.
-
-          Pass --pom to instead generate a \`pom.xml\` via \`sbt makePom\` from your
-          \`build.sbt\`. The xml is the dependency manifest (like a package.json for
-          Node.js or requirements.txt for PyPi), but specifically for Scala.
-          Caveats of the \`build.sbt\` to \`pom.xml\` conversion:
-
-          - the xml is exported as pom.xml at the project root so Socket scan picks
-            it up; sbt itself first writes it inside your /target/sbt<version> folder
-            (as a different name). Use --out to override if you already have a
-            hand-authored pom.xml at the project root.
-
-          - the pom.xml format (standard by Scala) does not support certain sbt features
-            - \`excludeAll()\`, \`dependencyOverrides\`, \`force()\`, \`relativePath\`
-            - For details: https://www.scala-sbt.org/1.x/docs/Library-Management.html
-
-          - it uses your sbt settings and local configuration verbatim
-
-          - it can only export one target per run, so if you have multiple targets like
-            development and production, you must run them separately.
-
-          You can specify --bin to override the path to the \`sbt\` binary to invoke.
-
-          Support is beta. Please report issues or give us feedback on what's missing.
-
-          This is only for SBT. If your Scala setup uses gradle, please see the help
-          sections for \`socket manifest gradle\` or \`socket cdxgen\`.
+          Save sbt dependencies in sbt.socket.facts.json (beta).
+          Read metadata only. Missing dependencies stop the build unless you
+          use --ignore-unresolved. Use --bin to pick sbt.
+          With --pom, sbt makePom writes one target per run. Use --out to
+          avoid replacing pom.xml at the project root. The POM may omit
+          excludeAll(), dependencyOverrides, force() and relativePath.
+          For Gradle builds, use socket manifest gradle.
 
           Examples
 

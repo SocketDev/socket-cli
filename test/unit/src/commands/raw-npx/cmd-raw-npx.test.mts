@@ -22,12 +22,8 @@ describe('socket raw-npx', async () => {
           Usage
             $ socket raw-npx ...
 
-          Execute \`npx\` without gating installs through the Socket API.
-          Useful when  \`socket wrapper on\` is enabled and you want to bypass
-          the Socket wrapper. Use at your own risk.
-
-          Note: Everything after "raw-npx" is passed to the npx command.
-                Only the \`--dry-run\` and \`--help\` flags are caught here.
+          Pass all args except --help and --dry-run to npx.
+          This skips Socket\\u2019s safety checks.
 
           Examples
             $ socket raw-npx cowsay"

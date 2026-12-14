@@ -43,9 +43,7 @@ describe('socket audit-log', async () => {
           The page arg should be a positive integer, offset 1. Defaults to 1.
 
           Options
-            --interactive       Allow for interactive elements, asking for input.
-                                Use --no-interactive to prevent any input questions,
-                                defaulting them to cancel/no.
+            --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config

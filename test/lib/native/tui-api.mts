@@ -93,7 +93,7 @@ const threatFeed = {
 }
 
 export async function createTuiApiFixture(
-  waitForResponse?: Promise<void>,
+  waitForAuditResponse?: Promise<void>,
 ): Promise<TuiApiFixture> {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'socket-tui-api-'))
   const requests: string[] = []
@@ -103,7 +103,10 @@ export async function createTuiApiFixture(
     server = createServer(tls, async (request, response) => {
       const route = request.url ?? ''
       requests.push(route)
-      await waitForResponse
+      // Startup requests must finish before the audit spinner can start.
+      if (route.startsWith('/orgs/fixture-org/audit-log')) {
+        await waitForAuditResponse
+      }
       const body = route.startsWith('/orgs/fixture-org/threat-feed')
         ? threatFeed
         : route.startsWith('/analytics/org/')

@@ -1,6 +1,10 @@
 import { handleListScans } from './handle-list-scans.mts'
 import constants, { V1_MIGRATION_GUIDE_URL } from '../../constants.mts'
-import { commonFlags, outputFlags } from '../../flags.mts'
+import {
+  commonFlags,
+  interactiveDescription,
+  outputFlags,
+} from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
@@ -21,7 +25,7 @@ import type {
 
 export const CMD_NAME = 'list'
 
-const description = 'List the scans for an organization'
+const description = 'List scans for an org'
 
 const hidden = false
 
@@ -62,8 +66,7 @@ async function run(
       interactive: {
         type: 'boolean',
         default: true,
-        description:
-          'Allow for interactive elements, asking for input. Use --no-interactive to prevent any input questions,\ndefaulting them to cancel/no.',
+        description: interactiveDescription,
       },
       page: {
         type: 'number',
@@ -103,9 +106,7 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    Optionally filter by REPO. If you specify a repo, you can also specify a
-    branch to filter by. (Note: If you don't specify a repo then you must use
-    \`--branch\` to filter by branch across all repos).
+    Filter by repo and branch. Use --branch alone to search all repos.
 
     Options
       ${getFlagListOutput(config.flags)}
