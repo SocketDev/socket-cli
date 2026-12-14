@@ -14,6 +14,8 @@ jobs:
     name: Rebuild and check the pinned archive
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      packages: write
     defaults:
       run:
         shell: bash
@@ -35,3 +37,16 @@ jobs:
           pin=security-tools/skillspector-archive.json
           printf '%s  security-tools/skillspector.txt\n' "$(jq -er .lockSha256 "$pin")" | sha256sum -c -
           printf '%s  %s/skillspector.tar.zst\n' "$(jq -er .archiveSha256 "$pin")" "$RUNNER_TEMP" | sha256sum -c -
+      - name: Push the verified archive to the pilot package
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=oras_1.4.0_linux_amd64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/oras-project/oras/releases/download/v1.4.0/$asset" -o "$asset"
+          printf '%s  %s\n' d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1 "$asset" | sha256sum -c -
+          tar -xzf "$asset" oras
+          printf '%s' "$GH_TOKEN" | ./oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ./oras push --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            ghcr.io/socketdev/socket-cli/skillspector-audit-pilot-2b84a73:2b84a73 \
+            skillspector.tar.zst:application/zstd
