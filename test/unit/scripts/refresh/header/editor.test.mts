@@ -399,8 +399,8 @@ it('aligns CI flags and keeps exceptionally long fix flags from widening the col
 it('builds the standalone page with importable editor and brush mounts', async () => {
   const html = await buildLogoEditor()
   const help = await buildStandaloneHelp()
-  expect(html).toContain('<title>Designer 🢒 Header</title>')
-  expect(help).toContain('<title>Preview 🢒 Command 🢒 Help</title>')
+  expect(html).toContain('<title>Designer › Header</title>')
+  expect(help).toContain('<title>Preview › Command › Help</title>')
   const header = await previewHeader()
   expect(header).toContain('aria-label="Copy socket --help"')
   for (const page of [html, help]) {
