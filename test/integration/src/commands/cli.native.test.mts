@@ -255,6 +255,12 @@ describe('native Socket CLI', () => {
   it('captures the scan setup selection and cancellation interaction', async () => {
     const fixture = await createNativeTerminalFixture(24)
     const { cwd, normalizer, terminal } = fixture
+    // ConPTY wraps this notice before the snapshot can mask the path.
+    if (process.platform === 'win32') {
+      expect(
+        `ℹ No socket.json found at ${cwd}, will generate a new one`.length,
+      ).toBeLessThan(terminal.cols)
+    }
     await terminal.spawn(
       [binary!, 'scan', 'setup', '--header=compact', FLAG_CONFIG, '{}'],
       {

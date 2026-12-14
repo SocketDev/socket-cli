@@ -95,11 +95,6 @@ export async function createNativeTerminalFixture(
 ): Promise<NativeTerminalFixture> {
   const { appVersion, nodeVersion, stage } = readNativeTestEnvironment(env)
   const cwd = path.join(stage, 'f')
-  if (process.platform === 'win32') {
-    expect(
-      `ℹ No socket.json found at ${cwd}, will generate a new one`.length,
-    ).toBeLessThan(cols)
-  }
   await rm(cwd, fixtureRemovalOptions)
   await mkdir(cwd, { recursive: true })
   const backend = createXtermBackend()
