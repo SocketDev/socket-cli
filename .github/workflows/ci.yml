@@ -307,7 +307,7 @@ jobs:
       # live E2E services or builds a platform artifact (Bazel and native jobs).
       - name: Build the CLI for unit and integration tests
         if: matrix.suite != 'e2e'
-        run: pnpm run test:prepare:build
+        run: pnpm run test:prepare
 
       - name: Fast • Unit tests
         if: matrix.suite == 'fast'

@@ -1,20 +1,20 @@
-import { once } from 'node:events'
-import { createServer } from 'node:http'
 import path from 'node:path'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
   FLAG_HELP,
 } from '../../../../../src/constants.mts'
+import { useInvalidTokenApi } from '../../../../utils/invalid-token.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
 
 const fixtureBaseDir = path.join(testPath, 'fixtures/commands/scan/simple-npm')
 
 describe('socket scan reach', async () => {
   const { binCliPath } = constants
+  const runWithInvalidToken = useInvalidTokenApi(binCliPath)
 
   cmdit(
     ['scan', 'reach', '--reach-min-severity', 'unknown', FLAG_CONFIG, '{}'],
@@ -668,29 +668,6 @@ describe('socket scan reach', async () => {
   )
 
   describe('non dry-run tests', () => {
-    const api = createServer((_request, response) => {
-      response.writeHead(401, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ message: 'Invalid test token' }))
-    })
-
-    beforeAll(async () => {
-      api.listen(0, '127.0.0.1')
-      await once(api, 'listening')
-    })
-    afterAll(async () => {
-      await api[Symbol.asyncDispose]()
-    })
-
-    function runWithInvalidToken(cmd: string[]) {
-      const address = api.address()
-      if (!address || typeof address === 'string') {
-        throw new Error('Expected a local test API port')
-      }
-      return spawnSocketCli(binCliPath, cmd, {
-        env: { SOCKET_CLI_API_BASE_URL: `http://127.0.0.1:${address.port}` },
-      })
-    }
-
     cmdit(
       [
         'scan',
@@ -1042,7 +1019,7 @@ describe('socket scan reach', async () => {
       ],
       'should show clear error for non-existent directory',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toMatch(
           /Target directory must exist|no eligible files|file.*dir.*must contain|not.*found/i,
@@ -1055,7 +1032,7 @@ describe('socket scan reach', async () => {
       ['scan', 'reach', FLAG_DRY_RUN, FLAG_CONFIG, '{}'],
       'should show clear error when API token is missing',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toMatch(/api token|authentication|token/i)
         expect(code).toBeGreaterThan(0)
@@ -1074,7 +1051,7 @@ describe('socket scan reach', async () => {
       ],
       'should show clear error when org is empty',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toMatch(/organization|org/i)
         expect(code).toBeGreaterThan(0)
@@ -1095,7 +1072,7 @@ describe('socket scan reach', async () => {
       ],
       'should forward an unrecognized memory value to Coana without locally rejecting it',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toContain('[DryRun]: Bailing now')
         expect(code).toBe(0)
@@ -1116,7 +1093,7 @@ describe('socket scan reach', async () => {
       ],
       'should forward an unsupported memory unit to Coana without locally rejecting it',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toContain('[DryRun]: Bailing now')
         expect(code).toBe(0)
@@ -1137,7 +1114,7 @@ describe('socket scan reach', async () => {
       ],
       'should forward an unrecognized timeout value to Coana without locally rejecting it',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toContain('[DryRun]: Bailing now')
         expect(code).toBe(0)
@@ -1158,7 +1135,7 @@ describe('socket scan reach', async () => {
       ],
       'should accept a timeout value with a unit suffix',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toContain('[DryRun]: Bailing now')
         expect(code).toBe(0)
@@ -1179,7 +1156,7 @@ describe('socket scan reach', async () => {
       ],
       'should handle extremely large memory limit values',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         expect(code).toBeGreaterThan(0)
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
@@ -1205,7 +1182,7 @@ describe('socket scan reach', async () => {
       ],
       'should handle empty exclude paths gracefully',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         expect(code).toBeGreaterThan(0)
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
@@ -1226,7 +1203,7 @@ describe('socket scan reach', async () => {
       ],
       'should prioritize help over other flags',
       async cmd => {
-        const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stdout } = await runWithInvalidToken(cmd)
         expect(stdout).toContain('Compute full application reachability')
         expect(code).toBe(0)
       },
@@ -1246,7 +1223,7 @@ describe('socket scan reach', async () => {
       ],
       'should show clear error for mixed valid and invalid ecosystems',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         const output = stdout + stderr
         expect(output).toMatch(/invalid.*ecosystem.*invalid-ecosystem/i)
         expect(code).toBeGreaterThan(0)
@@ -1267,7 +1244,7 @@ describe('socket scan reach', async () => {
       ],
       'should handle various path formats in exclude paths',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         expect(code).toBeGreaterThan(0)
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
@@ -1286,7 +1263,7 @@ describe('socket scan reach', async () => {
       ],
       'should handle tokens with special characters gracefully',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         expect(code).toBeGreaterThan(0)
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
@@ -1311,7 +1288,7 @@ describe('socket scan reach', async () => {
       ],
       'should handle duplicate ecosystem flags gracefully',
       async cmd => {
-        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
+        const { code, stderr, stdout } = await runWithInvalidToken(cmd)
         expect(code).toBeGreaterThan(0)
         const output = stdout + stderr
         expect(output.length).toBeGreaterThan(0)
