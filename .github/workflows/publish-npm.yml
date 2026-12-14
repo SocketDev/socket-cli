@@ -111,6 +111,7 @@ jobs:
   # Stable builds upload all three tarballs here. For an RC, this job uploads
   # the launcher and each native host uploads its tested platform package.
   verify:
+    timeout-minutes: 60
     name: Verify and pack
     if: ${{ inputs.mode == 'publish' }}
     runs-on: ubuntu-latest
@@ -423,6 +424,7 @@ jobs:
           path: ${{ runner.temp }}/launcher
 
   native-packages:
+    timeout-minutes: 120
     needs: verify
     if: needs.verify.outputs.artifact-run == '' && needs.verify.outputs.native-version != '' && (inputs.dry-run || github.ref == 'refs/heads/v1.x')
     permissions:
@@ -520,6 +522,7 @@ jobs:
         run: echo "$TARGET=$RECEIPT" >> "$GITHUB_OUTPUT"
 
   rehearse:
+    timeout-minutes: 90
     name: Verify staging inputs (dry run)
     needs: [verify, native-packages]
     if: ${{ !cancelled() && inputs.dry-run && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) }}
@@ -586,6 +589,7 @@ jobs:
         run: node "$RUNNER_TEMP/.github/scripts/verify-release.mts" dist-tags
 
   paired-build-failure:
+    timeout-minutes: 5
     name: Explain paired release build failure
     needs: [verify, native-packages]
     if: ${{ !cancelled() && inputs.mode == 'publish' && inputs.version == '' && inputs.release-lane == 'paired' && inputs.release-major != '2' && (needs.verify.result == 'failure' || needs.native-packages.result == 'failure') }}
@@ -601,6 +605,7 @@ jobs:
   # checkout, no dependency install, no build. It downloads the verified
   # tarballs, cuts the release markers, and stages those bytes.
   publish:
+    timeout-minutes: 60
     name: Mark and stage
     needs: [verify, native-packages]
     if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
@@ -774,6 +779,7 @@ jobs:
   # Prepare the next version and changelog. This job runs the installed
   # toolchain without write credentials.
   prepare:
+    timeout-minutes: 20
     name: Prepare the release version
     if: ${{ inputs.mode == 'release-pr' }}
     runs-on: ubuntu-latest
@@ -828,6 +834,7 @@ jobs:
   # Commit the bump via the release App and open the release PR. This job
   # installs nothing, so no third-party code shares a job with the App token.
   release-pr:
+    timeout-minutes: 20
     name: Open the release PR
     needs: prepare
     if: ${{ inputs.mode == 'release-pr' && inputs.dry-run == false && needs.prepare.outputs.already-prepared != 'true' }}

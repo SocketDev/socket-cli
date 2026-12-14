@@ -74,7 +74,11 @@ jobs:
         id: pnpm-cache
         shell: bash
         run: |
-          pnpm --filter ci-pnpm-store-cache install --prod --frozen-lockfile --ignore-scripts ${{ runner.os == 'Windows' && matrix.shell && '--config.enable-global-virtual-store=false' || '' }} --reporter=append-only
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pnpm --filter ci-pnpm-store-cache install --prod --frozen-lockfile --ignore-scripts --reporter=append-only --config.enable-global-virtual-store=false
+          else
+            pnpm --filter ci-pnpm-store-cache install --prod --frozen-lockfile --ignore-scripts --reporter=append-only
+          fi
           echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
 
       - &restore_pnpm_cache
@@ -295,7 +299,12 @@ jobs:
       - name: Install dependencies • Bash
         if: matrix.shell == 'bash'
         shell: bash
-        run: pnpm install --frozen-lockfile --reporter=append-only ${{ runner.os == 'Windows' && '--config.enable-global-virtual-store=false' || '' }}
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pnpm install --frozen-lockfile --reporter=append-only --config.enable-global-virtual-store=false
+          else
+            pnpm install --frozen-lockfile --reporter=append-only
+          fi
 
       - &test-pwsh-dependencies
         name: Install dependencies • PowerShell
