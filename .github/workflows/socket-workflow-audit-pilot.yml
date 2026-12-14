@@ -237,7 +237,20 @@ jobs:
         working-directory: ${{ env.WORKFLOW_TOOLS }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/skillspector/restore.sh
+        run: |
+          pin=security-tools/skillspector-archive.json
+          jq '.package = "socketdev/socket-cli/skillspector-audit-pilot-2b84a73"' "$pin" > "$pin.pilot"
+          mv "$pin.pilot" "$pin"
+          bash scripts/skillspector/restore.sh
+      - name: Require the pilot archive
+        if: ${{ steps.plan.outputs.skillspector }}
+        env:
+          ARCHIVE_READY: ${{ steps.skill_archive.outputs.ready }}
+        run: |
+          if [[ "$ARCHIVE_READY" != true ]]; then
+            echo "::error::The pilot archive was not restored."
+            exit 1
+          fi
       - name: Restore Node and skill downloads
         id: agent_downloads
         if: ${{ env.NODE_ARCHIVE || (steps.plan.outputs.skillspector && steps.skill_archive.outputs.ready != 'true') }}
