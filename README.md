@@ -263,6 +263,7 @@ Supports version 2 format with `projectIgnorePaths` for excluding files from rep
 
 ### See also
 
+- [Find the Socket CLI command for your Python job](docs/migration/python-cli/workflow-matrix.md)
 - [Socket API Reference](https://docs.socket.dev/reference)
 - [Socket GitHub App](https://github.com/apps/socket-security)
 - [`@socketsecurity/sdk`](https://github.com/SocketDev/socket-sdk-js)
