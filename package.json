@@ -14,7 +14,7 @@
     },
     "publish": {
       "npm": {
-        "version": "1.24.0"
+        "version": "1.23.0"
       },
       "sea": {
         "version": "2.1.1-rc.2"
