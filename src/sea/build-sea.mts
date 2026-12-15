@@ -31,6 +31,7 @@ import {
 } from './paths/native-tools.mts'
 import { findLockedPackageIntegrity } from './pnpm-lock.mts'
 import { updateSeaReadmeVersion } from './readme-version.mts'
+import { stageCoana } from './stage/coana.mts'
 import { validateNativeBinary } from './stage/native-binary.mts'
 import { stageSfw } from './stage/sfw.mts'
 import { stageSynp } from './stage/synp.mts'
@@ -312,6 +313,7 @@ export async function stageSocketPatch(
   | undefined
 > {
   const [platform, arch] = target
+  const { signal } = options
   const packageName = getSocketPatchPackageName(platform, arch, {
     libc:
       platform === 'linux' ? (options.libc ?? detectLinuxLibc()) : undefined,
@@ -339,10 +341,12 @@ export async function stageSocketPatch(
       algorithm: 'sha512',
       digest,
       maxBytes: MAX_PINNED_ARCHIVE_BYTES,
+      signal,
     },
     () =>
       (options.download ?? downloadBytes)(url, {
         maxBytes: MAX_PINNED_ARCHIVE_BYTES,
+        signal,
       }),
   )
   if (!integrityMatches(tarball, integrity)) {
@@ -408,6 +412,7 @@ type StagedCdxgenApi = {
 }
 
 type StageSocketPatchOptions = {
+  signal?: AbortSignal
   repositoryRoot?: string
   seaDirectory?: string
   libc?: 'glibc' | 'musl'
@@ -595,6 +600,7 @@ export async function stageCdxgenApi(
 }
 
 type PinnedNodeOptions = {
+  signal?: AbortSignal
   cacheRoot?: string
   download?: typeof downloadBytes
   cachedDownload?: typeof cachedDownload
@@ -616,6 +622,7 @@ async function pinnedNode(
   licenseFile: string
   temporaryDirectory?: string
 }> {
+  const { signal } = options
   const download = options.download ?? downloadBytes
   const downloadCached = options.cachedDownload ?? cachedDownload
   const base = `https://nodejs.org/dist/v${NODE_VERSION}`
@@ -628,6 +635,7 @@ async function pinnedNode(
   const archive = `node-v${NODE_VERSION}-${platform}-${arch}.${ext}`
   const sums = await download(`${base}/SHASUMS256.txt`, {
     maxBytes: MAX_NODE_SUMS_BYTES,
+    signal,
   })
   const expected = findNodeArchiveSha256(sums.toString('utf8'), archive)
   if (!expected) {
@@ -642,12 +650,15 @@ async function pinnedNode(
       algorithm: 'sha256',
       digest: expected,
       maxBytes: MAX_PINNED_ARCHIVE_BYTES,
+      signal,
     },
     () =>
       download(archiveUrl, {
         maxBytes: MAX_PINNED_ARCHIVE_BYTES,
+        signal,
       }),
   )
+  signal?.throwIfAborted()
   if (!expected || sha256(bytes) !== expected) {
     throw new Error(
       `Node ${NODE_VERSION} ${target} failed official SHASUMS256.txt verification`,
@@ -896,7 +907,8 @@ type MainOptions = {
 }
 
 async function main(mainOptions: MainOptions = {}): Promise<void> {
-  const options = parseArgs(mainOptions.argv, mainOptions.env)
+  const env = mainOptions.env ?? process.env
+  const options = parseArgs(mainOptions.argv, env)
   const hostPlatform = mainOptions.hostPlatform ?? process.platform
   const hostArch = mainOptions.hostArch ?? process.arch
   const repositoryRoot = mainOptions.repositoryRoot ?? REPOSITORY_ROOT
@@ -929,6 +941,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     version?: string
     dependencies?: Record<string, string>
     devDependencies?: Record<string, string>
+    socket?: { build?: { dependencies?: { coana?: unknown } } }
   }
   const socketPatchVersion =
     packageJson.dependencies?.['@socketsecurity/socket-patch']
@@ -979,12 +992,9 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     : await (mainOptions.acquireLock ?? acquireBuildLock)(
         path.join(out, '.socket-sea.lock'),
       )
-  let nodeRuntime: Awaited<ReturnType<typeof pinnedNode>> | undefined
-  let node = ''
+  let temporaryNodeDirectory: string | undefined
   let stageDirectory: string | undefined
   try {
-    node = (nodeRuntime = await (mainOptions.pinnedNode ?? pinnedNode)(triple))
-      .executable
     const stage = (stageDirectory = await fs.mkdtemp(
       path.join(os.tmpdir(), `socket-sea-${process.pid}-`),
     ))
@@ -994,6 +1004,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       recursive: true,
     })
 
+    const coanaArchive = env['SOCKET_SEA_COANA_ARCHIVE']
     const cdxgenVersion = packageJson.devDependencies?.['@cyclonedx/cdxgen']
     const synpVersion = packageJson.devDependencies?.['synp']
     const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
@@ -1007,83 +1018,125 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         'synp must have an exact version in devDependencies to build the Yarn Classic SEA payload',
       )
     }
+    const controller = new AbortController()
+    const { signal } = controller
+    const prepErrors: Error[] = []
+    async function prepare<T>(
+      label: string,
+      task: () => T | Promise<T>,
+    ): Promise<T> {
+      try {
+        signal.throwIfAborted()
+        return await task()
+      } catch (cause) {
+        if (!signal.aborted || cause !== signal.reason) {
+          const error = new Error(
+            `SEA preparation failed: ${label}: ${errorMessage(cause)}`,
+            { cause },
+          )
+          prepErrors.push(error)
+          controller.abort(error)
+        }
+        throw cause
+      }
+    }
     const prepTasks = [
-      (mainOptions.stageSocketPatch ?? stageSocketPatch)(
-        target,
-        stage,
-        socketPatchVersion,
-        socketPatchLicense,
+      prepare('socket-patch payload', () =>
+        (mainOptions.stageSocketPatch ?? stageSocketPatch)(
+          target,
+          stage,
+          socketPatchVersion,
+          socketPatchLicense,
+          { signal },
+        ),
       ),
-      (async () => {
+      prepare('cdxgen and synp payloads', async () => {
         const cdxgenApi = await (mainOptions.stageCdxgenApi ?? stageCdxgenApi)(
           stage,
           cdxgenVersion,
         )
+        signal.throwIfAborted()
         const synpPayload = await (mainOptions.stageSynp ?? stageSynp)(
           stage,
           synpVersion,
         )
         return { cdxgenApi, synpPayload }
-      })(),
-      (mainOptions.stageNodeRuntime ?? stageNodeRuntime)(
-        stage,
-        target[0],
-        node,
+      }),
+      prepare('Node runtime', async () => {
+        const runtime = await (mainOptions.pinnedNode ?? pinnedNode)(triple, {
+          signal,
+        })
+        temporaryNodeDirectory = runtime.temporaryDirectory
+        signal.throwIfAborted()
+        const payload = await (
+          mainOptions.stageNodeRuntime ?? stageNodeRuntime
+        )(stage, target[0], runtime.executable)
+        return {
+          executable: runtime.executable,
+          licenseFile: runtime.licenseFile,
+          payload,
+        }
+      }),
+      prepare('uv payload', () =>
+        (mainOptions.stageUv ?? stageUv)(stage, target[0], target[1], {
+          signal,
+        }),
       ),
-      (mainOptions.stageUv ?? stageUv)(stage, target[0], target[1]),
-      (mainOptions.stageSfw ?? stageSfw)(stage, target[0], target[1], 'sfw'),
-      (mainOptions.stageSfw ?? stageSfw)(
-        stage,
-        target[0],
-        target[1],
-        'sfw-free',
+      prepare('sfw payload', () =>
+        (mainOptions.stageSfw ?? stageSfw)(
+          stage,
+          target[0],
+          target[1],
+          'sfw',
+          signal,
+        ),
+      ),
+      prepare('sfw-free payload', () =>
+        (mainOptions.stageSfw ?? stageSfw)(
+          stage,
+          target[0],
+          target[1],
+          'sfw-free',
+          signal,
+        ),
       ),
       // Rollup writes dist while native payloads are staged.
-      (mainOptions.run ?? run)(
-        'pnpm',
-        [
-          'exec',
-          'dotenvx',
-          '-q',
-          'run',
-          '-f',
-          '.env.local',
-          '--',
-          'rollup',
-          '-c',
-          '.config/rollup.dist.config.mjs',
-        ],
-        {
-          SOCKET_SEA_BUILD: 'true',
-          SOCKET_SEA_DIST_DIR: stageDist,
-          INLINED_SOCKET_CLI_VERSION: SEA_VERSION,
-          INLINED_SOCKET_CLI_LEGACY_BUILD: 'false',
-          INLINED_SOCKET_CLI_SENTRY_BUILD: 'false',
-          INLINED_SOCKET_CLI_PUBLISHED_BUILD: 'true',
-        },
+      prepare('CLI bundle', () =>
+        (mainOptions.run ?? run)(
+          'pnpm',
+          [
+            'exec',
+            'dotenvx',
+            '-q',
+            'run',
+            '-f',
+            '.env.local',
+            '--',
+            'rollup',
+            '-c',
+            '.config/rollup.dist.config.mjs',
+          ],
+          {
+            SOCKET_SEA_BUILD: 'true',
+            SOCKET_SEA_DIST_DIR: stageDist,
+            INLINED_SOCKET_CLI_VERSION: SEA_VERSION,
+            INLINED_SOCKET_CLI_LEGACY_BUILD: 'false',
+            INLINED_SOCKET_CLI_SENTRY_BUILD: 'false',
+            INLINED_SOCKET_CLI_PUBLISHED_BUILD: 'true',
+          },
+        ),
+      ),
+      prepare('Coana core', () =>
+        coanaArchive
+          ? stageCoana(
+              stage,
+              coanaArchive,
+              packageJson.socket?.build?.dependencies?.coana,
+            )
+          : undefined,
       ),
     ] as const
-    const prepLabels = [
-      'socket-patch payload',
-      'cdxgen and synp payloads',
-      'Node runtime',
-      'uv payload',
-      'sfw payload',
-      'sfw-free payload',
-      'CLI bundle',
-    ] as const
     const prepResults = await Promise.allSettled(prepTasks)
-    const prepErrors = prepResults.flatMap((result, index) => {
-      if (result.status !== 'rejected') {
-        return []
-      }
-      return [
-        new Error(
-          `SEA preparation failed: ${prepLabels[index]}: ${errorMessage(result.reason)}`,
-          { cause: result.reason },
-        ),
-      ]
-    })
     if (prepErrors.length > 0) {
       throw new AggregateError(
         prepErrors,
@@ -1111,9 +1164,20 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         Awaited<ReturnType<typeof stageUv>>
       >
     ).value
-    const nodePayload = (
-      prepResults[2] as PromiseFulfilledResult<
-        Awaited<ReturnType<typeof stageNodeRuntime>>
+    const {
+      executable: node,
+      licenseFile: nodeLicense,
+      payload: nodePayload,
+    } = (
+      prepResults[2] as PromiseFulfilledResult<{
+        executable: string
+        licenseFile: string
+        payload: Awaited<ReturnType<typeof stageNodeRuntime>>
+      }>
+    ).value
+    const coana = (
+      prepResults[7] as PromiseFulfilledResult<
+        Awaited<ReturnType<typeof stageCoana>> | undefined
       >
     ).value
     const patchPaths = seaNativeToolPaths('socket-patch', target[0])
@@ -1147,7 +1211,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     for (const filename of rootFiles) {
       const source =
         filename === SEA_NODE_LICENSE_PATH
-          ? nodeRuntime.licenseFile
+          ? nodeLicense
           : path.join(REPOSITORY_ROOT, filename)
       if (!existsSync(source)) {
         throw new Error(`Required SEA VFS runtime file is missing: ${source}`)
@@ -1180,6 +1244,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     const capabilities = createSeaCapabilities({
       triple,
       hasCdxgen: true,
+      hasCoanaCore: Boolean(coana),
       hasSynp: true,
       hasSocketPatch: Boolean(socketPatch),
       hasUv: true,
@@ -1233,6 +1298,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         SEA_SMOKE_TEST: JSON.stringify({
           digest: (mainOptions.digestVfs ?? digestVfs)(stage, archivePaths),
           nodeVersion: NODE_VERSION,
+          coanaVersion: coana?.version,
           sfwVersion: sfwPayload.version,
           uvVersion: uvPayload?.version,
         }),
@@ -1402,6 +1468,9 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       entrypoint: 'tools/synp/bin/synp.js',
       sha256: synpPayload.integrity,
     })
+    if (coana) {
+      payloads.push(coana)
+    }
     payloads.push(sfwPayload, freePayload)
     payloads.push({
       id: 'uv',
@@ -1490,8 +1559,8 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       if (stageDirectory) {
         await fs.rm(stageDirectory, { recursive: true, force: true })
       }
-      if (nodeRuntime?.temporaryDirectory) {
-        await fs.rm(nodeRuntime.temporaryDirectory, {
+      if (temporaryNodeDirectory) {
+        await fs.rm(temporaryNodeDirectory, {
           recursive: true,
           force: true,
         })

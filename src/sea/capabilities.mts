@@ -7,6 +7,7 @@ export type SeaCapabilities = {
 
 export function createSeaCapabilities({
   hasCdxgen,
+  hasCoanaCore,
   hasSocketPatch,
   hasSynp,
   hasUv,
@@ -15,6 +16,7 @@ export function createSeaCapabilities({
 }: {
   triple: string
   hasCdxgen: boolean
+  hasCoanaCore?: boolean
   hasSynp: boolean
   hasSocketPatch: boolean
   hasUv: boolean
@@ -27,6 +29,7 @@ export function createSeaCapabilities({
       'sfw-free',
       ...(hasSocketPatch ? ['socket-patch'] : []),
       'coana',
+      ...(hasCoanaCore ? ['coana-core'] : []),
       ...(hasCdxgen ? ['manifest-cdxgen-npm-lock-v3'] : []),
       ...(hasCdxgen && hasSynp ? ['manifest-cdxgen-yarn-classic', 'synp'] : []),
       ...(hasUv ? ['uv'] : []),

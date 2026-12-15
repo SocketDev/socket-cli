@@ -58,6 +58,37 @@ describe('cachedDownload', () => {
     ).resolves.toEqual(bytes)
   })
 
+  it('aborts while waiting for a download lock without fetching the file', async () => {
+    const root = await makeRoot()
+    const controller = new AbortController()
+    const failure = new Error('another payload failed')
+    const lock = lockPath(root)
+    await fs.mkdir(lock, { recursive: true })
+    const fetchBytes = vi.fn(async () => bytes)
+    let markInspected!: () => void
+    const inspected = new Promise<void>(resolve => {
+      markInspected = resolve
+    })
+    const lstat = fs.lstat.bind(fs)
+    vi.spyOn(fs, 'lstat').mockImplementation(async filename => {
+      if (filename === lock) {
+        markInspected()
+      }
+      return await lstat(filename)
+    })
+    const download = cachedDownload(
+      'https://example.invalid/file',
+      options(root, { signal: controller.signal, lockPollMs: 10_000 }),
+      fetchBytes,
+    )
+    const rejected = expect(download).rejects.toBe(failure)
+    await inspected
+    controller.abort(failure)
+    await rejected
+    expect(fetchBytes).not.toHaveBeenCalled()
+    expect(existsSync(lock)).toBe(true)
+  })
+
   it('repairs an invalid regular cache blob under the digest lock', async () => {
     const root = await makeRoot()
     const file = blobPath(root)

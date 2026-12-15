@@ -39,6 +39,7 @@ export async function stageSfw(
   platform: string,
   arch: string,
   id: Edition,
+  signal?: AbortSignal,
 ) {
   const name = sfwAsset(id, platform, arch)
   const sha256 = pins.assets[name]
@@ -47,12 +48,13 @@ export async function stageSfw(
   const maxBytes = 256 * 1024 * 1024
   const bytes = await cachedDownload(
     source,
-    { algorithm: 'sha256', digest: sha256, maxBytes },
+    { algorithm: 'sha256', digest: sha256, maxBytes, signal },
     () =>
       downloadBytes(source, {
         acceptedStatuses: [200],
         fetchOptions: { redirect: 'follow' },
         maxBytes,
+        signal,
         timeoutMs: 120_000,
       }),
   )

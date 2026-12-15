@@ -412,8 +412,10 @@ export async function stageUv(
     hostPlatform?: string
     hostArch?: string
     pins?: UvPins
+    signal?: AbortSignal
   } = {},
 ): Promise<StagedUv> {
+  const { signal } = options
   const download = options.download ?? downloadBytes
   const downloadCached = options.cachedDownload ?? cachedDownload
   const validateVersion = options.validateVersion ?? validateUvVersion
@@ -438,12 +440,14 @@ export async function stageUv(
       algorithm: 'sha256',
       digest: pin.sha256,
       maxBytes: MAX_ARCHIVE_BYTES,
+      signal,
     },
     () =>
       download(sourceUrl, {
         acceptedStatuses: [200],
         fetchOptions: { redirect: 'follow' },
         maxBytes: MAX_ARCHIVE_BYTES,
+        signal,
         timeoutMs: 120_000,
       }),
   )
@@ -486,12 +490,14 @@ export async function stageUv(
         algorithm: 'sha256',
         digest: license.sha256,
         maxBytes: 256 * 1024,
+        signal,
       },
       () =>
         download(sourceUrl, {
           acceptedStatuses: [200],
           fetchOptions: { redirect: 'follow' },
           maxBytes: 256 * 1024,
+          signal,
           timeoutMs: 120_000,
         }),
     )

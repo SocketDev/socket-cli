@@ -11,6 +11,53 @@ afterEach(() => {
 })
 
 describe('SEA bounded downloads', () => {
+  it('aborts an in-flight request without retrying', async () => {
+    const controller = new AbortController()
+    const failure = new Error('another payload failed')
+    let markStarted!: () => void
+    const started = new Promise<void>(resolve => {
+      markStarted = resolve
+    })
+    const fetchMock = vi.fn<typeof fetch>(async (_url, options) => {
+      const signal = options?.signal
+      expect(signal).toBeInstanceOf(AbortSignal)
+      markStarted()
+      return await new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const result = downloadBytes(sourceUrl, { signal: controller.signal })
+    const rejected = expect(result).rejects.toBe(failure)
+    await started
+    controller.abort(failure)
+    await rejected
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('aborts the retry delay after a transient response', async () => {
+    const controller = new AbortController()
+    const failure = new Error('another payload failed')
+    let markReturned!: () => void
+    const returned = new Promise<void>(resolve => {
+      markReturned = resolve
+    })
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      markReturned()
+      return new Response('retry later', { status: 503 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const result = downloadBytes(sourceUrl, { signal: controller.signal })
+    const rejected = expect(result).rejects.toBe(failure)
+    await returned
+    await new Promise<void>(resolve => setImmediate(resolve))
+    controller.abort(failure)
+    await rejected
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('rejects a successful response without a body before retrying', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetch)
