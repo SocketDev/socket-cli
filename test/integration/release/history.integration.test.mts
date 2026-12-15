@@ -15,6 +15,8 @@ import {
   parseConventionalCommits,
 } from '../../../scripts/release/version.mts'
 
+// On Windows, setting up a real Git repo can take longer than five seconds.
+const gitSuite = { timeout: 15_000 }
 const directories: string[] = []
 
 function createReleaseRepository() {
@@ -91,11 +93,11 @@ function createReleaseRepository() {
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
-    rmSync(directory, { force: true, recursive: true })
+    rmSync(directory, { force: true, recursive: true, maxRetries: 5 })
   }
 })
 
-describe('release history and version reservations', () => {
+describe('release history and version reservations', gitSuite, () => {
   it('reserves unlanded bump tags without including them in landed history', async () => {
     const repository = createReleaseRepository()
     const base = repository.commit('chore(release): 1.1.10')
@@ -380,7 +382,7 @@ function selectLane(cwd: string, lane: string) {
   return readFileSync(output, 'utf8').trimEnd().split(/\r?\n/u)
 }
 
-describe('selecting a publish lane from merged release history', () => {
+describe('selecting a publish lane from merged history', gitSuite, () => {
   it.each([
     {
       lane: 'paired',
