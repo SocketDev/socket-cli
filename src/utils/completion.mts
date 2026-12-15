@@ -49,22 +49,10 @@ export function getBashrcDetails(targetCommandName: string): CResult<{
   // it per suggestion when the shell has compopt.
   const completionCommand = `complete -o filenames -F _${provider} ${targetCommandName}`
 
-  // Location of completion script in config after installing
-  const completionScriptPath = path.join(
-    path.dirname(socketAppDataPath),
-    'completion',
-    file,
-  )
-
+  const completionDir = path.join(path.dirname(socketAppDataPath), 'completion')
+  const completionScriptPath = path.join(completionDir, file)
   const quotedPath = completionScriptPath.replace(/["$`\\]/g, '\\$&')
-  const bashrcContent = `# Socket CLI completion for "${targetCommandName}"
-if [ -f "${quotedPath}" ]; then
-    # Load the tab completion script
-    source "${quotedPath}"
-    # Tell bash to use this function for tab completion of this function
-    ${completionCommand}
-fi
-`
+  const legacy = completionNames(false)
 
   return {
     ok: true,
@@ -72,14 +60,34 @@ fi
       sourcePath,
       sourcingCommand: `source "${quotedPath}"`,
       completionCommand,
-      toAddToBashrc: bashrcContent,
-      // Match the entire old loader so upgrades leave user edits untouched.
-      legacyBashrcContent: bashrcContent.replace(
-        '\n    complete -o filenames -F ',
-        '\n    complete -F ',
+      toAddToBashrc: bashrcLoader(
+        targetCommandName,
+        quotedPath,
+        completionCommand,
+      ),
+      // Old npm and native builds shared the same script and Bash function.
+      legacyBashrcContent: bashrcLoader(
+        targetCommandName,
+        path.join(completionDir, legacy.file),
+        `complete -F _${legacy.provider} ${targetCommandName}`,
       ),
       targetName: targetCommandName,
       targetPath: completionScriptPath,
     },
   }
+}
+
+function bashrcLoader(
+  targetCommandName: string,
+  scriptPath: string,
+  completionCommand: string,
+) {
+  return `# Socket CLI completion for "${targetCommandName}"
+if [ -f "${scriptPath}" ]; then
+    # Load the tab completion script
+    source "${scriptPath}"
+    # Tell bash to use this function for tab completion of this function
+    ${completionCommand}
+fi
+`
 }

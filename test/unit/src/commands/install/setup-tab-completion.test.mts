@@ -42,7 +42,23 @@ it.skipIf(process.platform === 'win32')(
     paths.distPath = path.join(home, 'dist')
     await mkdir(paths.distPath)
     const rc = path.join(home, '.bashrc')
-    await writeFile(rc, '')
+    const oldScript = path.join(
+      home,
+      'socket',
+      'completion',
+      'socket-completion.bash',
+    )
+    await writeFile(
+      rc,
+      `# Socket CLI completion for "nativecli"
+if [ -f "${oldScript}" ]; then
+    # Load the tab completion script
+    source "${oldScript}"
+    # Tell bash to use this function for tab completion of this function
+    complete -F _socket_completion nativecli
+fi
+`,
+    )
     const install = async (native: boolean, alias: string) => {
       await writeFile(
         path.join(paths.distPath, 'socket-completion.bash'),
@@ -53,6 +69,7 @@ it.skipIf(process.platform === 'win32')(
       expect(result.ok).toBe(true)
     }
     await install(true, 'nativecli')
+    expect(await readFile(rc, 'utf8')).not.toContain(oldScript)
     await install(false, 'npmcli')
     // Reinstalling over the previous npm loader updates it in place.
     const installed = await readFile(rc, 'utf8')

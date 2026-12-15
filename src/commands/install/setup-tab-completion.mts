@@ -51,10 +51,8 @@ export async function setupTabCompletion(targetName: string): Promise<
     const content = fs.readFileSync(bashrcPath, 'utf8')
     const { legacyBashrcContent } = result.data
     if (content.includes(legacyBashrcContent)) {
-      const updated = content.replaceAll(
-        legacyBashrcContent,
-        () => toAddToBashrc,
-      )
+      const replacement = content.includes(toAddToBashrc) ? '' : toAddToBashrc
+      const updated = content.replaceAll(legacyBashrcContent, () => replacement)
       fs.writeFileSync(bashrcPath, updated, 'utf8')
       bashrcUpdated = true
     } else if (!content.includes(toAddToBashrc)) {
