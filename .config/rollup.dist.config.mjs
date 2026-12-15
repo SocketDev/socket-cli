@@ -16,6 +16,7 @@ import baseConfig, {
   EXTERNAL_PACKAGES,
   getBuildPackageName,
 } from './rollup.base.config.mjs'
+import packageJson from '../package.json' with { type: 'json' }
 import constants from '../scripts/constants.js'
 import { isDirEmptySync } from '../scripts/lib/fs.js'
 import { hasKeys } from '../scripts/lib/objects.js'
@@ -25,16 +26,13 @@ import { escapeRegExp } from '../scripts/lib/regexps.js'
 import { naturalCompare } from '../scripts/lib/sorts.js'
 import { spawnAsync } from '../scripts/lib/spawn.js'
 import { generateBashCompletion } from '../scripts/refresh/completion.mts'
+import { copyCoanaCache } from '../scripts/release/coana/cache/build.mts'
 import socketModifyPlugin from '../scripts/rollup/socket-modify-plugin.js'
 import {
   getPackageName,
   isBuiltin,
   normalizeId,
 } from '../scripts/utils/packages.js'
-import {
-  COANA_CACHE_SOURCE_PATH,
-  coanaCacheDistPath,
-} from '../src/paths/coana.mts'
 import {
   detectLinuxLibc,
   seaNativeToolPaths,
@@ -102,13 +100,6 @@ function relativeBlessedPath(filepath) {
       path.relative(path.dirname(filepath), constants.blessedPath),
     ) || '.'
   )
-}
-
-// The standalone cache helper runs with Node.
-async function copyCoanaCache() {
-  const filepath = path.join(constants.srcPath, COANA_CACHE_SOURCE_PATH)
-  const destPath = coanaCacheDistPath(constants.distPath)
-  await fs.copyFile(filepath, destPath)
 }
 
 async function copyInitGradle() {
@@ -552,7 +543,11 @@ export default async () => {
         {
           async writeBundle() {
             await Promise.all([
-              copyCoanaCache(),
+              copyCoanaCache(
+                constants.srcPath,
+                constants.distPath,
+                packageJson.socket.build.dependencies.coana,
+              ),
               copyInitGradle(),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
               generateBashCompletion(seaBuild).then(script =>

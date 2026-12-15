@@ -692,15 +692,16 @@ it.skipIf(process.platform !== 'darwin')(
     const terminal = await openGraphicHelp(36, 'dark')
     terminal.press('ArrowRight')
     terminal.press('Enter')
-    await terminal.waitFor('Run a scan and report')
     // A still preview can also use a=p. Wait for the animated sheet's
     // second crop before testing reuse across a resize.
     await expect
       .poll(() => terminal.output.getText().includes(',p=2,x='))
       .toBe(true)
+    const description = 'Run a scan and report'
+    const column = () => terminal.findText(description)?.col
+    const before = 103
+    await expect.poll(column).toBe(before)
     const start = terminal.output.getText().length
-    const column = () => terminal.findText('Run a scan and report')?.col
-    const before = column()!
     terminal.resize(120, 36)
     terminal.resize(100, 36)
     terminal.resize(136, 36)
@@ -710,20 +711,27 @@ it.skipIf(process.platform !== 'darwin')(
     // An expanded command can scroll to the top of the viewport. Its
     // selection then loses the top 16 pixels, leaving two visible rows.
     const selection = /,(?:y=16,h=32,c=\d+,r=2|c=\d+,r=3),z=-1,C=1,/u
-    await expect.poll(() => selection.test(restored())).toBe(true)
-    const output = restored()
-    const clear = output.indexOf('\x1b[2K')
-    expect(clear).toBeGreaterThanOrEqual(0)
-    expect(output).not.toContain('\x1b[2J')
+    function restoredFrame() {
+      const output = restored()
+      const clear = output.indexOf('\x1b[2K')
+      if (clear < 0) {
+        return
+      }
+      for (const update of output.slice(clear).split('\x1b[?2026h').slice(1)) {
+        const end = update.indexOf('\x1b[?2026l')
+        if (end >= 0) {
+          const frame = update.slice(0, end)
+          if (frame.includes(description) && selection.test(frame)) {
+            return frame
+          }
+        }
+      }
+    }
+    await expect.poll(restoredFrame).toBeDefined()
+    const frame = restoredFrame()!
+    expect(restored()).not.toContain('\x1b[2J')
     const upload = '\x1b_Ga=t,f=100,'
-    expect(output).not.toContain(upload)
-    const text = output.indexOf('Run a scan and report', clear)
-    const begin = output.lastIndexOf('\x1b[?2026h', text)
-    const end = output.indexOf('\x1b[?2026l', begin)
-    expect(begin).toBeGreaterThan(clear)
-    expect(end).toBeGreaterThan(text)
-    const frame = output.slice(begin, end)
-    expect(selection.test(frame)).toBe(true)
+    expect(restored()).not.toContain(upload)
     const id = /a=p,i=(\d+),p=1,[^;]*q=1;/u.exec(frame)?.[1]
     expect(id).toBeDefined()
     // Simulate iTerm evicting the sheet. Duplicate replies must not loop.
