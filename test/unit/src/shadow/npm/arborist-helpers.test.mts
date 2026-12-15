@@ -196,6 +196,7 @@ describe('npm Arborist alert lookup', () => {
     expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
       ['pkg:npm/widget@1.2.3'],
       expect.objectContaining({
+        allowPublic: true,
         consolidate: true,
         nothrow: true,
         overrides: { widget: '2.0.0', shared: '3.0.0' },

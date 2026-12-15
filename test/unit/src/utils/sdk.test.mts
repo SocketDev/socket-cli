@@ -35,6 +35,7 @@ import {
   isOAuthLoginActive,
   resolveDefaultApiToken,
   resolvePublicApiToken,
+  setupPurlClient,
   setupSdk,
 } from '../../../../src/utils/sdk.mts'
 
@@ -132,11 +133,16 @@ const MockSocketSdk = vi.hoisted(() =>
   }),
 )
 
+const MockSocketPurlClient = vi.hoisted(() =>
+  vi.fn(function (_options: unknown) {}),
+)
+
 const mockCreateUserAgentFromPkgJson = vi.hoisted(() =>
   vi.fn(() => 'socket-cli/1.1.34'),
 )
 
 vi.mock('@socketsecurity/sdk', () => ({
+  SocketPurlClient: MockSocketPurlClient,
   SocketSdk: MockSocketSdk,
   createUserAgentFromPkgJson: mockCreateUserAgentFromPkgJson,
 }))
@@ -154,6 +160,7 @@ vi.mock('../../../../src/constants.mts', () => ({
       SOCKET_CLI_NO_API_TOKEN: false,
       SOCKET_CLI_API_TOKEN: '',
     },
+    API_V0_URL: 'https://api.socket.dev/v0/',
     SOCKET_PUBLIC_API_TOKEN: 'public-token',
     socketAppDataPath: '/tmp/socket-sdk-test',
   },
@@ -173,6 +180,48 @@ describe('SDK setup with telemetry hooks', () => {
     constants.ENV.SOCKET_CLI_DEBUG = false
     constants.ENV.SOCKET_CLI_NO_API_TOKEN = false
     constants.ENV.SOCKET_CLI_API_TOKEN = ''
+  })
+
+  describe('setupPurlClient', () => {
+    it.each([undefined, 'public-token'])(
+      'uses the token-free client for %s',
+      async apiToken => {
+        const result = await setupPurlClient({ apiToken })
+
+        expect(result.ok).toBe(true)
+        expect(MockSocketPurlClient).toHaveBeenCalledOnce()
+        expect(MockSocketPurlClient.mock.lastCall?.[0]).not.toHaveProperty(
+          'apiToken',
+        )
+        expect(MockSocketSdk).not.toHaveBeenCalled()
+      },
+    )
+
+    it('uses the signed-in credential when available', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'apiToken' ? 'test-token' : undefined,
+      )
+
+      const result = await setupPurlClient({})
+
+      expect(result.ok).toBe(true)
+      expect(MockSocketSdk).toHaveBeenCalledWith(
+        'test-token',
+        expect.any(Object),
+      )
+      expect(MockSocketPurlClient).not.toHaveBeenCalled()
+    })
+
+    it('surfaces failed OAuth resolution instead of scanning anonymously', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'authType' ? 'oauth' : undefined,
+      )
+
+      const result = await setupPurlClient({})
+
+      expect(result.ok).toBe(false)
+      expect(MockSocketPurlClient).not.toHaveBeenCalled()
+    })
   })
 
   describe('setupSdk', () => {
@@ -677,6 +726,27 @@ describe('SDK setup with telemetry hooks', () => {
           _isHttpsProxyAgent: true,
         })
       }
+    })
+
+    it.each(['https://api.socket.dev/v0', 'https://api.socket.dev/v0/'])(
+      'uses the SDK service defaults for %s',
+      async apiBaseUrl => {
+        const result = await setupSdk({ apiBaseUrl, apiToken: 'test-token' })
+
+        expect(result.ok).toBe(true)
+        expect(MockSocketSdk.mock.lastCall?.[1]).not.toHaveProperty('baseUrl')
+      },
+    )
+
+    it('lets the SDK route PURL requests when config supplies the stock API URL', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'apiBaseUrl' ? 'https://api.socket.dev/v0/' : undefined,
+      )
+
+      const result = await setupSdk({ apiToken: 'test-token' })
+
+      expect(result.ok).toBe(true)
+      expect(MockSocketSdk.mock.lastCall?.[1]).not.toHaveProperty('baseUrl')
     })
 
     it('should configure base URL when provided', async () => {

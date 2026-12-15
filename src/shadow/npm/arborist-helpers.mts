@@ -59,6 +59,7 @@ export async function getAlertsMapFromArborist(
   }
 
   return await getAlertsMapFromPurls(purls, {
+    allowPublic: true,
     overrides,
     ...opts,
   })

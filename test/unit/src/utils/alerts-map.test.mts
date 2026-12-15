@@ -4,12 +4,14 @@ import { getAlertsMapFromPurls } from '../../../../src/utils/alerts-map.mts'
 import { logger } from '../../../../src/utils/logger.mts'
 
 // Mock all dependencies with vi.hoisted for better type safety.
+const mockSetupPurlClient = vi.hoisted(() => vi.fn())
 const mockSetupSdk = vi.hoisted(() => vi.fn())
 const mockFindSocketYmlSync = vi.hoisted(() => vi.fn())
 const mockAddArtifactToAlertsMap = vi.hoisted(() => vi.fn())
 const mockBatchPackageStream = vi.hoisted(() => vi.fn())
 
 vi.mock('../../../../src/utils/sdk.mts', () => ({
+  setupPurlClient: mockSetupPurlClient,
   setupSdk: mockSetupSdk,
 }))
 
@@ -76,6 +78,21 @@ describe('Alerts Map', () => {
 
       // setupSdk should be called with the custom token.
       expect(mockSetupSdk).toHaveBeenCalledWith({ apiToken: customToken })
+    })
+
+    it('opts into the public-capable client for npm scans', async () => {
+      mockSetupPurlClient.mockResolvedValue({
+        ok: true,
+        data: { batchPackageStream: mockBatchPackageStream },
+      })
+
+      await getAlertsMapFromPurls(['pkg:npm/lodash@4.17.21'], {
+        allowPublic: true,
+      })
+
+      expect(mockSetupPurlClient).toHaveBeenCalledWith({ apiToken: undefined })
+      expect(mockSetupSdk).not.toHaveBeenCalled()
+      expect(mockBatchPackageStream).toHaveBeenCalledOnce()
     })
 
     it('should return empty map when no purls provided', async () => {
