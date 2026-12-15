@@ -173,7 +173,6 @@ export type HandleCreateNewScanConfig = {
   workspace?: string | undefined
 }
 
-// The ecosystems of the facts' targets.
 async function bazelProjectTypes(factsPath: string): Promise<PURL_Type[]> {
   const facts = (await readJson(factsPath)) as {
     projects?: Array<{ type: PURL_Type }>
