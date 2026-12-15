@@ -7,11 +7,12 @@ import path from 'node:path'
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 
+import python from './python/cases.json' with { type: 'json' }
 import constants from '../../../src/constants.mts'
 import { createLocalhostTls } from '../../lib/native/localhost-tls.mts'
 import { spawnSocketCli } from '../../utils.mts'
 
-const reportUrl = 'https://socket.dev/example/head'
+const reportUrl = 'https://socket.dev/dashboard/org/team/sbom/head'
 const diff = {
   id: 'diff',
   html_url: 'https://socket.dev/example/diff',
@@ -40,25 +41,53 @@ let api: ReturnType<typeof createServer>
 let apiBaseUrl: string
 let certPath: string
 const calls: string[] = []
+let scenario: (typeof python.cases)[number] | undefined
+let requestedBase: string | null
+let uploads: string[]
 
 beforeAll(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-parity-'))
   const certificate = await createLocalhostTls(directory)
   certPath = certificate.certPath
-  api = createServer(certificate.tls, (req, res) => {
+  api = createServer(certificate.tls, async (req, res) => {
     const url = new URL(req.url!, 'https://localhost')
     const route = url.pathname.replace(/^\/v0\//u, '/')
     calls.push(`${req.method} ${route}`)
     let body: unknown
-    if (
+    if (req.method === 'POST' && route === '/orgs/team/full-scans') {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) {
+        chunks.push(chunk)
+      }
+      const form = Buffer.concat(chunks).toString('latin1')
+      uploads.push(
+        ...Array.from(
+          form.matchAll(/filename="([^"]+)"/gu),
+          match => match[1]!,
+        ),
+      )
+      body = { id: 'head' }
+    } else if (
       req.method === 'POST' &&
       route === '/orgs/team/diff-scans/from-ids' &&
       url.searchParams.get('before') === 'base' &&
       url.searchParams.get('after') === 'head'
     ) {
+      requestedBase = url.searchParams.get('before')
       body = { diff_scan: { id: 'diff' } }
     } else if (req.method === 'GET' && route === '/orgs/team/diff-scans/diff') {
-      body = { diff_scan: diff }
+      const response = structuredClone(diff)
+      if (scenario?.bucket === null) {
+        response.artifacts.unchanged = []
+      } else if (scenario?.bucket === 'added') {
+        Object.assign(response.artifacts, {
+          added: response.artifacts.unchanged,
+          unchanged: [],
+        })
+      }
+      body = {
+        diff_scan: { ...response, incomplete: scenario?.name === 'incomplete' },
+      }
     } else if (req.method === 'GET' && route === '/orgs/team/full-scans') {
       body = { results: [] }
     } else if (req.method === 'GET' && route === '/orgs/team/supported-files') {
@@ -83,6 +112,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   cwd = await fs.mkdtemp(path.join(directory, 'repo-'))
   calls.length = 0
+  scenario = undefined
+  requestedBase = null
+  uploads = []
 })
 afterEach(async () => {
   await fs.rm(cwd, { recursive: true, force: true })
@@ -96,6 +128,10 @@ afterAll(async () => {
     await fs.rm(directory, { recursive: true, force: true })
   }
 })
+
+function read(file: string) {
+  return fs.readFile(path.join(cwd, file), 'utf8')
+}
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}) {
   return spawnSocketCli(
@@ -180,6 +216,12 @@ it.each([
   },
 )
 
+async function createManifestPR() {
+  await fs.writeFile(path.join(cwd, 'package.json'), '{}')
+  await fs.writeFile(path.join(cwd, 'index.js'), 'export default 1\n')
+  return prEnv('a'.repeat(40), 'b'.repeat(40))
+}
+
 async function createSourceOnlyPR() {
   const git = (...args: string[]) =>
     execFileSync(
@@ -206,7 +248,11 @@ async function createSourceOnlyPR() {
   git('add', 'index.js')
   git('commit', '-qm', 'Change source')
   const head = git('rev-parse', 'HEAD')
-  const env = {
+  return { base, env: prEnv(base, head) }
+}
+
+function prEnv(base: string, head: string) {
+  return {
     GITHUB_API_URL: apiBaseUrl,
     SOCKET_CLI_GITHUB_TOKEN: 'test-token',
     GITHUB_REF: 'refs/pull/1/merge',
@@ -216,22 +262,81 @@ async function createSourceOnlyPR() {
     GITHUB_HEAD_REF: 'source-change',
     GITHUB_SHA: head,
   }
-  return { base, env, head }
 }
 
-it('skips the scan when a pull request only changes source code', async () => {
-  const { env, head } = await createSourceOnlyPR()
-  const result = await run(['ci', '--json-format', 'python-v1'], env)
-  expect(result.code, result.stderr + result.stdout).toBe(0)
-  expect(JSON.parse(result.stdout)).toMatchObject({
-    comparison_status: 'skipped',
-    decision: 'not-evaluated',
-    new_alerts: [],
-    repo: 'example/project',
-    commit_sha: head,
-  })
-  expect(calls).toEqual(['GET /orgs/team/supported-files'])
-})
+it.each(python.cases)(
+  'matches Python CLI ' + python.version + ' for $name',
+  async entry => {
+    scenario = entry
+    const skipped = entry.name === 'skip'
+    const env = skipped
+      ? (await createSourceOnlyPR()).env
+      : await createManifestPR()
+    const result = await run(
+      [
+        'ci',
+        '--disable-ignore',
+        '--json-format',
+        'python-v1',
+        '--json-file',
+        'report.json',
+        '--report-link-file',
+        'link.txt',
+        '--save-submitted-files-list',
+        'files.json',
+        ...(entry.strict ? ['--strict-blocking'] : []),
+        ...(skipped ? [] : ['--base-scan-id', 'base']),
+      ],
+      {
+        ...env,
+        SOCKET_CLI_GITHUB_TOKEN: '',
+        SOCKET_CLI_DISABLE_OVERVIEW_COMMENT: 'true',
+        SOCKET_CLI_DISABLE_SECURITY_COMMENT: 'true',
+      },
+    )
+    const { expected } = entry
+    expect(
+      result.code,
+      result.stderr + result.stdout + JSON.stringify(calls),
+    ).toBe(expected.code)
+    const report = JSON.parse(result.stdout)
+    expect(JSON.parse(await read('report.json'))).toEqual(report)
+    expect(
+      report.new_alerts.map((alert: { key: string }) => alert.key),
+    ).toEqual(expected.alerts)
+    expect(requestedBase).toBe(expected.base)
+    if (skipped) {
+      // Python falls back to a full scan. Socket CLI avoids that upload.
+      expect(report).toMatchObject({
+        comparison_status: 'skipped',
+        decision: 'not-evaluated',
+        repo: 'example/project',
+        commit_sha: env.GITHUB_SHA,
+      })
+      expect(calls).toEqual(['GET /orgs/team/supported-files'])
+      await expect(read('files.json')).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(read('link.txt')).rejects.toMatchObject({ code: 'ENOENT' })
+      return
+    }
+    expect(uploads).toEqual(expected.files)
+    expect(
+      calls.filter(call => call === 'POST /orgs/team/full-scans'),
+    ).toHaveLength(1)
+    expect(JSON.parse(await read('files.json'))).toEqual({
+      files: expected.files,
+    })
+    expect(report.base_scan_id).toBe(expected.base)
+    expect(report.head_scan_id).toBe('head')
+    if (expected.link) {
+      expect(report.comparison_status).toBe('complete')
+      expect(report.scan_failed).toBe(expected.failed)
+      expect((await read('link.txt')).trim()).toBe(expected.link)
+    } else {
+      expect(report.comparison_status).toBe('incomplete')
+      await expect(read('link.txt')).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+  },
+)
 
 it('fails on a source-only PR when the chosen base has no scan', async () => {
   const { base, env } = await createSourceOnlyPR()
