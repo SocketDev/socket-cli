@@ -38,6 +38,9 @@ describe('socket ci', async () => {
 
           Options
             --auto-manifest     Run \`socket manifest auto\` before the scan.
+            --branch            Set the scan branch.
+            --commit-sha        Set the scan commit.
+            --default-branch    Mark the default branch. Use --no-default-branch to keep the current head.
             --disable-blocking  Exit 0 for findings and system errors. Usage errors still fail.
             --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
             --excluded-ecosystems  Skip manifest types, even named files. Use a JSON array, commas or repeated flags. Conflicts with --uv-members and --bazel.
@@ -135,3 +138,29 @@ describe('socket ci', async () => {
     },
   )
 })
+
+it('rejects conflicting branch flags before a scan', async () => {
+  const result = await spawnSocketCli(constants.binCliPath, [
+    'ci',
+    '--no-default-branch',
+    '--default-branch',
+    '--dry-run',
+  ])
+  expect(result.code).toBe(2)
+  expect(result.stderr).toContain(
+    'Use either --default-branch or --no-default-branch.',
+  )
+})
+
+it.each(['--branch', '--commit-sha'])(
+  'rejects a missing value for %s',
+  async flag => {
+    const result = await spawnSocketCli(constants.binCliPath, [
+      'ci',
+      flag,
+      '--dry-run',
+    ])
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('to ' + flag)
+  },
+)

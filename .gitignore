@@ -429,6 +429,7 @@
 !/src/commands/audit-log/output-audit-log.mts
 !/src/commands/audit-log/output-audit-log.test.mts
 !/src/commands/cdxgen/cmd-cdxgen.test.mts
+!/src/commands/ci/branch-head.mts
 !/src/commands/ci/cmd-ci.mts
 !/src/commands/ci/cmd-ci.test.mts
 !/src/commands/ci/comment-markers.mts

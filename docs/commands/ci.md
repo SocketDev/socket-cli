@@ -8,6 +8,13 @@ nonzero status if the scan fails your security policy.
 socket ci
 ```
 
+PR scans keep the old head unless the scan is for the default branch.
+On a push, Socket checks if it tracks the branch.
+Use `--no-default-branch` to keep the old head, or
+`--default-branch` to set the default branch and its head. You can set
+the scan ref with `--branch` and `--commit-sha`. A missing commit keeps
+the old head unless you force the update.
+
 To give a monorepo component its own scan and PR baseline, run from the
 repository root. Use the same name and subpaths on branch and PR builds.
 

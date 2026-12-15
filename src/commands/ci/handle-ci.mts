@@ -1,3 +1,4 @@
+import { type CiRef, resolveBranchHead } from './branch-head.mts'
 import {
   type CiPullRequestContext,
   detectCiPullRequestContext,
@@ -32,7 +33,6 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
-import { spawn } from '../../utils/spawn.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
 import {
@@ -50,11 +50,22 @@ import type { WorkspaceScan } from '../scan/workspace-scan.mts'
 export function getCiEnv(env = process.env) {
   return snapshotEnv(
     [
+      'BITBUCKET_BRANCH',
+      'BITBUCKET_COMMIT',
+      'BITBUCKET_PR_ID',
+      'BUILD_REASON',
       'BUILD_REPOSITORY_NAME',
       'BUILD_REPOSITORY_URI',
       'BUILD_SOURCEBRANCH',
       'BUILD_SOURCEVERSION',
+      'BUILDKITE',
+      'BUILDKITE_BRANCH',
+      'BUILDKITE_COMMIT',
+      'BUILDKITE_PIPELINE_DEFAULT_BRANCH',
+      'BUILDKITE_PULL_REQUEST',
+      'CI_COMMIT_BRANCH',
       'CI_COMMIT_SHA',
+      'CI_DEFAULT_BRANCH',
       'CI_MERGE_REQUEST_DIFF_BASE_SHA',
       'CI_MERGE_REQUEST_EVENT_TYPE',
       'CI_MERGE_REQUEST_IID',
@@ -62,12 +73,15 @@ export function getCiEnv(env = process.env) {
       'CI_MERGE_REQUEST_PROJECT_URL',
       'CI_MERGE_REQUEST_SOURCE_BRANCH_NAME',
       'CI_MERGE_REQUEST_TARGET_BRANCH_NAME',
+      'CI_PIPELINE_SOURCE',
       'CI_PROJECT_ID',
       'CI_PROJECT_PATH',
       'CI_PROJECT_URL',
       'CI_SERVER_URL',
+      'DEFAULT_BRANCH',
       'GITHUB_BASE_REF',
       'GITHUB_BASE_SHA',
+      'GITHUB_EVENT_NAME',
       'GITHUB_EVENT_PATH',
       'GITHUB_HEAD_REF',
       'GITHUB_REF',
@@ -98,6 +112,7 @@ export async function handleCi(
   strictBlocking = false,
   options: {
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
+    ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
     disabled?: boolean | undefined
     workspaceScan?: WorkspaceScan | undefined
@@ -113,7 +128,23 @@ export async function handleCi(
   }
   const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
-  const { workspaceScan } = options
+  const { ref = {}, workspaceScan } = options
+  const currentBranch =
+    environment['BUILDKITE_BRANCH'] ||
+    environment['BITBUCKET_BRANCH'] ||
+    environment['GITHUB_HEAD_REF'] ||
+    environment['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] ||
+    environment['CI_COMMIT_BRANCH'] ||
+    environment['GITHUB_REF']?.match(/^refs\/heads\/(.+)$/u)?.[1] ||
+    (await gitBranch(cwd, environment)) ||
+    (await detectDefaultBranch(cwd))
+  const scanRef = await resolveBranchHead(
+    cwd,
+    environment,
+    currentBranch,
+    pullRequest,
+    ref,
+  )
   const workspaceRepo = workspaceScan
     ? workspaceRepoName(await getRepoName(cwd), workspaceScan)
     : undefined
@@ -147,6 +178,12 @@ export async function handleCi(
             ? environment['BUILD_SOURCEVERSION'] || null
             : null,
     strictBlocking,
+  }
+  if (ref.branch) {
+    pythonJsonContext.branch = scanRef.branchName
+  }
+  if (ref.commitSha) {
+    pythonJsonContext.commitSha = scanRef.commitHash
   }
   if (pythonJsonFormat && !pullRequest) {
     setCiExitCode('usage')
@@ -254,15 +291,13 @@ export async function handleCi(
     }
   }
 
-  const branchName =
-    (await gitBranch(cwd, environment)) || (await detectDefaultBranch(cwd))
   const repoName = workspaceRepo ?? (await getRepoName(cwd))
   await withGitLabCommitStatus(
     pullRequestContext,
     async onDiffOutcome => {
       await runCiScan({
         autoManifest,
-        branchName,
+        scanRef,
         cwd,
         strictBlocking,
         onDiffOutcome,
@@ -283,7 +318,6 @@ export async function handleCi(
 
 async function runCiScan({
   autoManifest,
-  branchName,
   cwd,
   disableIgnore,
   ignoreAuthorization,
@@ -294,11 +328,12 @@ async function runCiScan({
   pythonJsonContext,
   pythonJsonFormat,
   repoName,
+  scanRef,
   strictBlocking,
   workspaceScan,
 }: {
   autoManifest: boolean
-  branchName: string
+  scanRef: Awaited<ReturnType<typeof resolveBranchHead>>
   cwd: string
   strictBlocking: boolean
   onDiffOutcome: (outcome: {
@@ -316,6 +351,7 @@ async function runCiScan({
   repoName: string
   workspaceScan?: WorkspaceScan | undefined
 }): Promise<void> {
+  const { branchName, commitHash, defaultBranch, pendingHead } = scanRef
   const { environment, number: pullRequest } = pullRequestContext
   let baselineScanId: string | undefined
 
@@ -366,24 +402,6 @@ async function runCiScan({
   )
   debugDir('inspect', { orgSlug, cwd, branchName, repoName })
 
-  // Branch builds also carry a revision, even without a PR context.
-  let commitHash =
-    pythonJsonContext.commitSha ||
-    environment['GITHUB_SHA'] ||
-    environment['CI_COMMIT_SHA'] ||
-    environment['BUILD_SOURCEVERSION'] ||
-    ''
-  if (!commitHash) {
-    try {
-      const revision = await spawn('git', ['rev-parse', '--verify', 'HEAD'], {
-        cwd,
-      })
-      commitHash = revision.stdout.trim()
-    } catch {
-      debugFn('notice', 'No Git revision is available for this scan')
-    }
-  }
-
   const commentOptions = {
     disableOverview: envAsBoolean(
       environment['SOCKET_CLI_DISABLE_OVERVIEW_COMMENT'],
@@ -410,7 +428,7 @@ async function runCiScan({
     commitHash,
     committers: '',
     cwd,
-    defaultBranch: false,
+    defaultBranch,
     interactive: false,
     orgSlug,
     integrationType: pullRequestContext.provider,
@@ -419,8 +437,7 @@ async function runCiScan({
     pythonJsonFormat,
     strictBlocking,
     pythonJsonContext,
-    // When 'pendingHead' is true, it requires 'branchName' set and 'tmp' false.
-    pendingHead: true,
+    pendingHead,
     pullRequest,
     pullRequestUrl: pullRequestContext.url,
     prIgnoreCommands: ignoreCommands,
