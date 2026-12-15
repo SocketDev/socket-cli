@@ -64,6 +64,24 @@ enabled.
 Use `--json-format python-v1` to get Python's diff JSON. Run in a PR or pick
 a base. See [scan diff](scan-diff.md) for fields and status codes.
 
+Save files from the same PR scan, even when a rule blocks it.
+
+```sh
+socket ci --save-report --sarif-file alerts.sarif --save-submitted-files-list files.json
+```
+
+`--save-report` writes `socket-report.json`, `socket-summary.txt`,
+`socket-report-link.txt` (when there is a link), and `socket-sbom.json`.
+Pick just the files you need with `--json-file`, `--summary-file`,
+`--report-link-file`, or `--sbom-file`. If the check skips or the diff is
+incomplete, Socket writes only the status JSON and summary. This also
+applies to FOSSA exports. A failed write fails the job unless you set
+`--disable-blocking`.
+
+Use `--legal` to add a license list or `--legal-format fossa` for FOSSA files.
+Use `--enable-gitlab-security` to save `gl-dependency-scanning-report.json`.
+Use `--save-manifest-tar inputs.tar.gz` to keep the files sent to Socket.
+
 On GitHub pull request runs, pass a GitHub token with pull request write
 permission in `SOCKET_CLI_GITHUB_TOKEN`, `GITHUB_TOKEN`, or `GH_TOKEN`. The
 command posts an overview and a security findings comment, and updates them on

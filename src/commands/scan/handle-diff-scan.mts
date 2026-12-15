@@ -11,6 +11,7 @@ import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { applyPrIgnoreCommands } from '../ci/pr-ignore-commands.mts'
+import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
 
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -104,12 +105,14 @@ export async function handlePrDiffScan({
   outputKind,
   pythonJsonContext = {},
   pythonJsonFormat = false,
+  reportFiles,
   strictBlocking = false,
 }: {
   externalHref?: string | undefined
   ignoreCommands?: PrIgnoreCommand[] | undefined
   id1: string
   id2: string
+  reportFiles?: CiReportFiles | undefined
   onDiffReport?:
     | ((
         diffScanId: string,
@@ -143,6 +146,18 @@ export async function handlePrDiffScan({
     pythonJsonContext,
     notificationContext: result.ok ? notificationContext : undefined,
   })
+  if (reportFiles) {
+    await writeCiReports(
+      reportFiles,
+      mapDiffScanToPythonJson(result, {
+        ...pythonJsonContext,
+        strictBlocking,
+      }),
+      orgSlug,
+      result.ok ? result.data.diff_scan : undefined,
+      strictBlocking,
+    )
+  }
   if (result.ok) {
     await onDiffReport?.(
       result.data.diff_scan.id,

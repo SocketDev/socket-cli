@@ -12,6 +12,7 @@ import { handleScanReport } from './handle-scan-report.mts'
 import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
+import { createPythonDiffJsonFailure } from './python-diff-json.mts'
 import {
   runDynamicSbomInference,
   warnOfLeftOutManifests,
@@ -45,6 +46,7 @@ import {
 } from '../../utils/socket-json.mts'
 import { socketDocsLink } from '../../utils/terminal-link.mts'
 import { pluralize } from '../../utils/words.mts'
+import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { generateAutoManifest } from '../manifest/generate_auto_manifest.mts'
 import {
@@ -163,6 +165,7 @@ export type HandleCreateNewScanConfig = {
   >
   readOnly: boolean
   repoName: string
+  reportFiles?: CiReportFiles | undefined
   report: boolean
   reportLevel: REPORT_LEVEL
   saveSubmittedFilesList?: string | undefined
@@ -214,6 +217,7 @@ async function createNewScan(
     readOnly,
     repoName,
     report,
+    reportFiles,
     reportLevel,
     saveManifestTar: manifestTarPath,
     saveSubmittedFilesList: submittedFilesListPath,
@@ -391,6 +395,7 @@ async function createNewScan(
         failureKind: 'api',
         interactive,
         outputKind,
+        reportFiles,
         pythonJsonFormat,
         pythonJsonContext,
       })
@@ -451,9 +456,18 @@ async function createNewScan(
       if (pythonJsonFormat) {
         await outputCreateNewScan(
           { ok: false, message: 'Input error', cause: inputFailure.fail },
-          { outputKind, pythonJsonFormat, pythonJsonContext },
+          { outputKind, pythonJsonFormat, pythonJsonContext, reportFiles },
         )
         setCiExitCode('usage')
+      } else if (reportFiles) {
+        await writeCiReports(
+          reportFiles,
+          createPythonDiffJsonFailure(
+            'Input error',
+            inputFailure.fail,
+            pythonJsonContext,
+          ),
+        )
       }
       return
     }
@@ -521,6 +535,7 @@ async function createNewScan(
           await outputCreateNewScan(reachResult, {
             interactive,
             outputKind,
+            reportFiles,
             pythonJsonFormat,
             pythonJsonContext,
           })
@@ -743,6 +758,7 @@ async function createNewScan(
             onDiffReport,
             orgSlug,
             outputKind,
+            reportFiles,
             pythonJsonFormat,
             pythonJsonContext,
             notificationContext: {
@@ -756,7 +772,21 @@ async function createNewScan(
             strictBlocking,
           })
         } else {
+          if (reportFiles?.needsDiff) {
+            await writeCiReports(
+              reportFiles,
+              createPythonDiffJsonFailure(
+                'Scan comparison could not be completed',
+                'No reliable PR baseline was available.',
+                pythonJsonContext,
+              ),
+            )
+          }
           await handleScanReport({
+            ...(reportFiles?.gitlabSecurityFile && {
+              enableGitlabSecurity: true,
+              gitlabSecurityFile: reportFiles.gitlabSecurityFile,
+            }),
             filepath: '-',
             fold: constants.FOLD_SETTING_VERSION,
             includeLicensePolicy: true,
@@ -790,6 +820,7 @@ async function createNewScan(
             failureKind: 'api',
             interactive,
             outputKind,
+            reportFiles,
             pythonJsonFormat,
             pythonJsonContext,
             reachabilityFallback,
@@ -803,6 +834,7 @@ async function createNewScan(
         failureKind: 'api',
         interactive,
         outputKind,
+        reportFiles,
         pythonJsonFormat,
         pythonJsonContext,
         reachabilityFallback,

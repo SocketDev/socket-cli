@@ -14,6 +14,7 @@ import {
 } from './publish-gitlab-commit-status.mts'
 import { publishGitLabMergeRequestNotes } from './publish-gitlab-mr-notes.mts'
 import { publishPullRequestComments } from './publish-pr-comments.mts'
+import { type CiReportFiles, writeCiReports } from './report-files.mts'
 import { selectBaselineScan } from './select-baseline-scan.mts'
 import {
   checkCiManifestChanges,
@@ -151,6 +152,7 @@ export async function handleCi(
   options: {
     baseCommitSha?: string | undefined
     baseScanId?: string | undefined
+    reportFiles?: CiReportFiles | undefined
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
     ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
@@ -168,7 +170,13 @@ export async function handleCi(
   }
   const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
-  const { baseCommitSha, baseScanId, ref = {}, workspaceScan } = options
+  const {
+    baseCommitSha,
+    baseScanId,
+    ref = {},
+    reportFiles,
+    workspaceScan,
+  } = options
   const currentBranch =
     environment['BUILDKITE_BRANCH'] ||
     environment['BITBUCKET_BRANCH'] ||
@@ -190,6 +198,7 @@ export async function handleCi(
     : undefined
   const identity = ciRunIdentity(pullRequestContext.provider, environment)
   const pythonJsonContext = {
+    legalMode: reportFiles?.legalMode,
     repo: workspaceRepo || identity.repo || null,
     branch: identity.branch || null,
     commitSha: identity.commitSha || null,
@@ -201,7 +210,12 @@ export async function handleCi(
   if (ref.commitSha) {
     pythonJsonContext.commitSha = scanRef.commitHash
   }
-  if (pythonJsonFormat && !pullRequest && !baseScanId && !baseCommitSha) {
+  if (
+    (pythonJsonFormat || reportFiles?.needsDiff) &&
+    !pullRequest &&
+    !baseScanId &&
+    !baseCommitSha
+  ) {
     setCiExitCode('usage')
     logger.log(
       `${JSON.stringify(
@@ -218,18 +232,16 @@ export async function handleCi(
     debugFn('warn', 'Failed to get default org slug')
     debugDir('inspect', { orgSlugCResult })
     setCiExitCode('api', orgSlugCResult.code ?? 1)
+    const failure = createPythonDiffJsonFailure(
+      orgSlugCResult.message,
+      orgSlugCResult.cause,
+      pythonJsonContext,
+    )
+    await writeCiReports(reportFiles, failure)
     // Always assume json mode.
     logger.log(
       pythonJsonFormat
-        ? `${JSON.stringify(
-            createPythonDiffJsonFailure(
-              orgSlugCResult.message,
-              orgSlugCResult.cause,
-              pythonJsonContext,
-            ),
-            null,
-            2,
-          )}\n`
+        ? `${JSON.stringify(failure, null, 2)}\n`
         : serializeResultJson(orgSlugCResult),
     )
     await reportGitLabCommitStatusFailure(
@@ -284,10 +296,12 @@ export async function handleCi(
             },
           )
           if (await hasTrackedManifestInputs(cwd, discoveredFiles)) {
+            const skipped = createSkippedPythonDiffJson(pythonJsonContext)
+            await writeCiReports(reportFiles, skipped)
             logger.log(
               `${JSON.stringify(
                 pythonJsonFormat
-                  ? createSkippedPythonDiffJson(pythonJsonContext)
+                  ? skipped
                   : {
                       ok: true,
                       skipped: true,
@@ -328,6 +342,7 @@ export async function handleCi(
         pythonJsonFormat,
         manifestDiscovery,
         workspaceScan,
+        reportFiles,
         ignoreAuthorization: options.authorization ?? 'enforce',
         disableIgnore: options.disabled ?? false,
         repoName,
@@ -351,6 +366,7 @@ async function runCiScan({
   pythonJsonContext,
   pythonJsonFormat,
   repoName,
+  reportFiles,
   scanRef,
   strictBlocking,
   workspaceScan,
@@ -373,6 +389,7 @@ async function runCiScan({
   pythonJsonFormat: boolean
   ignoreAuthorization: IgnoreAuthorization
   disableIgnore: boolean
+  reportFiles?: CiReportFiles | undefined
   repoName: string
   workspaceScan?: WorkspaceScan | undefined
 }): Promise<void> {
@@ -404,17 +421,15 @@ async function runCiScan({
         } else {
           process.exitCode = baselineCResult.code ?? 1
         }
+        const failure = createPythonDiffJsonFailure(
+          baselineCResult.message,
+          baselineCResult.cause,
+          pythonJsonContext,
+        )
+        await writeCiReports(reportFiles, failure)
         logger.log(
           pythonJsonFormat
-            ? `${JSON.stringify(
-                createPythonDiffJsonFailure(
-                  baselineCResult.message,
-                  baselineCResult.cause,
-                  pythonJsonContext,
-                ),
-                null,
-                2,
-              )}\n`
+            ? `${JSON.stringify(failure, null, 2)}\n`
             : serializeResultJson(baselineCResult),
         )
         return
@@ -593,6 +608,9 @@ async function runCiScan({
     repoName,
     readOnly: false,
     report: true,
+    reportFiles,
+    saveSubmittedFilesList: reportFiles?.saveSubmittedFilesList,
+    saveManifestTar: reportFiles?.saveManifestTar,
     reportLevel: constants.REPORT_LEVEL_ERROR,
     targets: workspaceScan?.targets ?? ['.'],
     workspaceScan: !!workspaceScan,

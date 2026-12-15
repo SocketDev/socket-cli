@@ -6,6 +6,7 @@ import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createScanNotificationReport } from './notifications/report.mts'
 import { createPythonDiffJsonFailure } from './python-diff-json.mts'
+import { DEFAULT_GITLAB_SECURITY_FILE } from './report-flags.mts'
 import constants, {
   EXT_JSON,
   FOLD_SETTING_NONE,
@@ -14,7 +15,10 @@ import constants, {
   REPORT_LEVEL_DEFER,
 } from '../../constants.mts'
 import { joinAnd } from '../../utils/arrays.mts'
-import { setCiExitCode } from '../../utils/ci-exit-code.mts'
+import {
+  hasCiExitCodePolicy,
+  setCiExitCode,
+} from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mapToObject } from '../../utils/map-to-object.mts'
@@ -22,6 +26,7 @@ import { mdTable } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { walkNestedMap } from '../../utils/walk-nested-map.mts'
 import { pluralize } from '../../utils/words.mts'
+import { writeCiGitLabReport } from '../ci/report-files.mts'
 
 import type { ReportLeafNode, ScanReport } from './generate-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
@@ -160,8 +165,7 @@ export async function outputScanReport(
     return
   }
 
-  const gitlabOutputPath =
-    gitlabSecurityFile || 'gl-dependency-scanning-report.json'
+  const gitlabOutputPath = gitlabSecurityFile || DEFAULT_GITLAB_SECURITY_FILE
   if (
     enableGitlabSecurity &&
     filepath &&
@@ -175,7 +179,9 @@ export async function outputScanReport(
     return
   }
 
-  if (enableGitlabSecurity) {
+  if (enableGitlabSecurity && hasCiExitCodePolicy()) {
+    await writeCiGitLabReport(gitlabOutputPath, result.data.scan)
+  } else if (enableGitlabSecurity) {
     const report = createGitLabDependencyReport(
       result.data.scan,
       constants.ENV.INLINED_SOCKET_CLI_VERSION,
