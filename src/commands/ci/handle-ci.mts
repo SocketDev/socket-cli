@@ -20,7 +20,10 @@ import {
   checkCiManifestChanges,
   hasTrackedManifestInputs,
 } from './skip-unchanged-manifests.mts'
-import constants from '../../constants.mts'
+import constants, {
+  SCAN_TYPE_SOCKET,
+  SCAN_TYPE_SOCKET_TIER1,
+} from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
@@ -42,9 +45,12 @@ import {
   createSkippedPythonDiffJson,
   createUnsupportedPythonDiffJson,
 } from '../scan/python-diff-json.mts'
+import { parseReachFlags } from '../scan/reachability-flags.mts'
 import { workspaceRepoName } from '../scan/workspace-scan.mts'
 
 import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
+import type { CResult } from '../../types.mts'
+import type { HandleCreateNewScanConfig } from '../scan/handle-create-new-scan.mts'
 import type { ManifestDiscoveryOptions } from '../scan/manifest-discovery-flags.mts'
 import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
 import type { WorkspaceScan } from '../scan/workspace-scan.mts'
@@ -157,6 +163,7 @@ export async function handleCi(
     ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
     disabled?: boolean | undefined
+    reach?: HandleCreateNewScanConfig['reach'] | undefined
     workspaceScan?: WorkspaceScan | undefined
   } = {},
 ): Promise<void> {
@@ -173,6 +180,7 @@ export async function handleCi(
   const {
     baseCommitSha,
     baseScanId,
+    reach = parseReachFlags({}),
     ref = {},
     reportFiles,
     workspaceScan,
@@ -256,7 +264,7 @@ export async function handleCi(
 
   // Only skip when a clean checkout and an authoritative supported-file list
   // prove this PR has no dependency manifest changes. Auto-manifest generation
-  // can derive dependencies from source/build inputs, so it always scans.
+  // and reach checks both use source files, so they always run.
   // A previous scan may have used a different selection. Git cannot prove
   // that it contains the inputs selected for this run.
   const { manifestDiscovery } = options
@@ -268,6 +276,7 @@ export async function handleCi(
     !baseScanId &&
     !baseCommitSha &&
     !autoManifest &&
+    !reach.runReachabilityAnalysis &&
     !strictBlocking &&
     !hasDiscoveryFilters &&
     !workspaceScan
@@ -341,6 +350,7 @@ export async function handleCi(
         pythonJsonContext,
         pythonJsonFormat,
         manifestDiscovery,
+        reach,
         workspaceScan,
         reportFiles,
         ignoreAuthorization: options.authorization ?? 'enforce',
@@ -365,6 +375,7 @@ async function runCiScan({
   pullRequestContext,
   pythonJsonContext,
   pythonJsonFormat,
+  reach,
   repoName,
   reportFiles,
   scanRef,
@@ -389,21 +400,24 @@ async function runCiScan({
   pythonJsonFormat: boolean
   ignoreAuthorization: IgnoreAuthorization
   disableIgnore: boolean
+  reach: HandleCreateNewScanConfig['reach']
   reportFiles?: CiReportFiles | undefined
   repoName: string
   workspaceScan?: WorkspaceScan | undefined
 }): Promise<void> {
   const { branchName, commitHash, defaultBranch, pendingHead } = scanRef
   const { environment, number: pullRequest } = pullRequestContext
-  let baselineScanId = baseScanId
 
-  if (!baseScanId && (pullRequest || baseCommitSha)) {
+  async function resolvePrBaseline(
+    scanType: string,
+  ): Promise<CResult<string | undefined>> {
     const baselineCResult = await selectBaselineScan({
       // An explicit commit may have been scanned on another branch.
       branch: baseCommitSha ? '' : (pullRequestContext.baseBranch ?? ''),
       commitHash: baseCommitSha ?? pullRequestContext.baseCommitHash ?? '',
       orgSlug,
       repo: repoName,
+      scanType,
     })
     if (!baselineCResult.ok) {
       const canScanWithoutAzureBaseline =
@@ -413,14 +427,10 @@ async function runCiScan({
         (baselineCResult.message === 'Cannot select PR scan baseline' ||
           baselineCResult.message === 'No matching PR scan baseline found')
       if (!canScanWithoutAzureBaseline) {
-        if (baseCommitSha) {
-          setCiExitCode(
-            baselineCResult.code === undefined ? 'infrastructure' : 'api',
-            3,
-          )
-        } else {
-          process.exitCode = baselineCResult.code ?? 1
-        }
+        setCiExitCode(
+          baselineCResult.code === undefined ? 'infrastructure' : 'api',
+          baseCommitSha ? 3 : (baselineCResult.code ?? 1),
+        )
         const failure = createPythonDiffJsonFailure(
           baselineCResult.message,
           baselineCResult.cause,
@@ -432,17 +442,36 @@ async function runCiScan({
             ? `${JSON.stringify(failure, null, 2)}\n`
             : serializeResultJson(baselineCResult),
         )
-        return
+        return baselineCResult
       }
       // A later scan error or blocking verdict takes precedence.
       setCiExitCode('infrastructure', 3)
       logger.warn(
         `Socket could not find a reliable Azure PR base scan (${baselineCResult.cause}). Continuing with a scan-only result; the PR verdict is incomplete.`,
       )
-    } else {
-      baselineScanId = baselineCResult.data.id
-      debugFn('notice', `Selected PR baseline scan ${baselineScanId}`)
+      return { ok: true, data: undefined }
     }
+    const { id } = baselineCResult.data
+    debugFn('notice', `Selected PR baseline scan ${id}`)
+    return { ok: true, data: id }
+  }
+
+  const needsBaselineLookup =
+    !baseScanId && Boolean(pullRequest || baseCommitSha)
+  // Only a fallback can change the scan type during analysis.
+  const deferBaseline =
+    needsBaselineLookup &&
+    reach.runReachabilityAnalysis &&
+    reach.reachFallbackToRegularScan
+  let baselineScanId = baseScanId
+  if (needsBaselineLookup && !deferBaseline) {
+    const baseline = await resolvePrBaseline(
+      reach.runReachabilityAnalysis ? SCAN_TYPE_SOCKET_TIER1 : SCAN_TYPE_SOCKET,
+    )
+    if (!baseline.ok) {
+      return
+    }
+    baselineScanId = baseline.data
   }
 
   debugFn(
@@ -463,7 +492,7 @@ async function runCiScan({
     '/',
   )
   const ignoreCommands =
-    pullRequest && baselineScanId
+    pullRequest && (baselineScanId || deferBaseline)
       ? await readPrIgnoreCommands({
           authorization: ignoreAuthorization,
           context: pullRequestContext,
@@ -492,6 +521,7 @@ async function runCiScan({
     pullRequestUrl: pullRequestContext.url,
     prIgnoreCommands: ignoreCommands,
     baselineScanId,
+    resolvePrBaseline: deferBaseline ? resolvePrBaseline : undefined,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)
       if (!pullRequest) {
@@ -579,32 +609,7 @@ async function runCiScan({
         context: pullRequestContext,
       })
     },
-    reach: {
-      dynamicSbomInference: undefined,
-      excludePaths: [],
-      reachAdvisories: [],
-      reachAnalysisMemoryLimit: '',
-      reachAnalysisTimeout: '',
-      reachConcurrency: 1,
-      reachContinueOnAnalysisErrors: false,
-      reachContinueOnInstallErrors: false,
-      reachContinueOnMissingLockFiles: false,
-      reachContinueOnNoSourceFiles: false,
-      reachDebug: false,
-      reachDetailedAnalysisLogFile: false,
-      reachDisableAnalytics: false,
-      reachDisableDependencyDownloads: false,
-      reachDisableExternalToolChecks: false,
-      reachEcosystems: [],
-      reachExcludePaths: [],
-      reachFallbackToRegularScan: false,
-      reachIncompleteAnalysisAsError: false,
-      reachRetainFactsFile: false,
-      reachSkipCache: false,
-      reachUseOnlyPregeneratedSboms: false,
-      reachVersion: undefined,
-      runReachabilityAnalysis: false,
-    },
+    reach,
     repoName,
     readOnly: false,
     report: true,

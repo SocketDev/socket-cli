@@ -1,3 +1,8 @@
+import { assertValidExcludePaths } from './exclude-paths.mts'
+import {
+  isOmittedReachValue,
+  reachMemoryLimitToMb,
+} from './reachability-units.mts'
 import { COANA_CLI_VERSION } from '../../constants.mts'
 import { joinAnd } from '../../utils/arrays.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
@@ -5,6 +10,7 @@ import { isFactsOnlyTypes } from '../../utils/coana.mts'
 import {
   getReachabilityEcosystemChoices,
   parseEcosystemChoices,
+  parseReachEcosystems,
 } from '../../utils/ecosystem.mts'
 import { InputError } from '../../utils/errors.mts'
 import { camelToKebab } from '../../utils/strings.mts'
@@ -18,6 +24,7 @@ import {
   buildToolLabelsFor,
 } from '../manifest/scripts/build-tool.mts'
 
+import type { HandleCreateNewScanConfig } from './handle-create-new-scan.mts'
 import type { MeowFlags } from '../../flags.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { BuildTimeout } from '../manifest/run-manifest-facts.mts'
@@ -187,6 +194,14 @@ export function parseReachMinSeverity(
   return severity
 }
 
+export const reachFlag: MeowFlags = {
+  reach: {
+    type: 'boolean',
+    default: false,
+    description: 'Run full application reachability analysis',
+  },
+}
+
 export const reachabilityFlags: MeowFlags = {
   reachVersion: {
     type: 'string',
@@ -338,4 +353,112 @@ export const excludePathsFlag: MeowFlags = {
     description:
       'Skip matches in manifest and reach scans. Globs start at --cwd, not the reach target. Use tests at the root or **/tests at any depth. Repeat or use commas. No ! patterns. Other projects may still use excluded JVM or .NET code.',
   },
+}
+
+// Accepted for backwards compatibility but forwarded nowhere, so passing one
+// must not imply --reach.
+const DEPRECATED_NO_OP_REACH_FLAGS = new Set([
+  'reachDisableAnalysisSplitting',
+  'reachEnableAnalysisSplitting',
+  'reachLazyMode',
+])
+
+// Check against the flag defaults. A zero timeout is the default, and
+// 8GB, 8192MB and 8192 all set the same memory limit.
+export function hasReachModifiers(flags: Record<string, unknown>): boolean {
+  const names = Object.keys(reachabilityFlags)
+  for (let i = 0, { length } = names; i < length; i += 1) {
+    const name = names[i]!
+    const value = flags[name]
+    const flag = reachabilityFlags[name]!
+    if (value === undefined || DEPRECATED_NO_OP_REACH_FLAGS.has(name)) {
+      continue
+    }
+    if (name === 'reachAnalysisMemoryLimit') {
+      const mb = reachMemoryLimitToMb(String(value))
+      if (mb !== null && mb !== reachMemoryLimitToMb(String(flag.default))) {
+        return true
+      }
+    } else if (name === 'reachAnalysisTimeout') {
+      if (!isOmittedReachValue(String(value))) {
+        return true
+      }
+    } else if (
+      flag.isMultiple
+        ? cmdFlagValueToArray(value).length
+        : value !== flag.default
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+export function parseExcludePaths(flags: Record<string, unknown>): string[] {
+  const paths = cmdFlagValueToArray(flags['excludePaths'])
+  assertValidExcludePaths(paths)
+  return paths
+}
+
+// Keep advisory IDs local during dry runs. Resolve CVEs after validation.
+export function parseReachFlags(
+  flags: Record<string, unknown>,
+  excludePaths: string[] = [],
+): HandleCreateNewScanConfig['reach'] {
+  const runReachabilityAnalysis = Boolean(flags['reach'])
+  const reachMinSeverity = parseReachMinSeverity(flags['reachMinSeverity'])
+  if (reachMinSeverity && !runReachabilityAnalysis) {
+    throw new InputError('--reach-min-severity requires --reach')
+  }
+
+  return {
+    dynamicSbomInference: undefined,
+    excludePaths,
+    reachAdvisories: cmdFlagValueToArray(flags['reachAdvisories']),
+    reachAnalysisMemoryLimit: String(flags['reachAnalysisMemoryLimit'] ?? ''),
+    reachAnalysisTimeout: String(flags['reachAnalysisTimeout'] ?? ''),
+    reachConcurrency: Number(
+      flags['reachConcurrency'] ??
+        reachabilityFlags['reachConcurrency']!.default,
+    ),
+    reachContinueOnAnalysisErrors: Boolean(
+      flags['reachContinueOnAnalysisErrors'],
+    ),
+    reachContinueOnInstallErrors: Boolean(
+      flags['reachContinueOnInstallErrors'],
+    ),
+    reachContinueOnMissingLockFiles: Boolean(
+      flags['reachContinueOnMissingLockFiles'],
+    ),
+    reachContinueOnNoSourceFiles: Boolean(
+      flags['reachContinueOnNoSourceFiles'],
+    ),
+    reachDebug: Boolean(flags['reachDebug']),
+    reachDetailedAnalysisLogFile: Boolean(
+      flags['reachDetailedAnalysisLogFile'],
+    ),
+    reachDisableAnalytics: Boolean(flags['reachDisableAnalytics']),
+    reachDisableDependencyDownloads: Boolean(
+      flags['reachDisableDependencyDownloads'],
+    ),
+    reachDisableExternalToolChecks: Boolean(
+      flags['reachDisableExternalToolChecks'],
+    ),
+    reachEcosystems: parseReachEcosystems(
+      cmdFlagValueToArray(flags['reachEcosystems']),
+    ),
+    reachExcludePaths: cmdFlagValueToArray(flags['reachExcludePaths']),
+    reachFallbackToRegularScan: Boolean(flags['reachFallbackToRegularScan']),
+    reachIncompleteAnalysisAsError: Boolean(
+      flags['reachIncompleteAnalysisAsError'],
+    ),
+    reachMinSeverity,
+    reachRetainFactsFile: Boolean(flags['reachRetainFactsFile']),
+    reachSkipCache: Boolean(flags['reachSkipCache']),
+    reachUseOnlyPregeneratedSboms: Boolean(
+      flags['reachUseOnlyPregeneratedSboms'],
+    ),
+    reachVersion: flags['reachVersion'] as string | undefined,
+    runReachabilityAnalysis,
+  }
 }

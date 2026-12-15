@@ -23,7 +23,10 @@ import {
   writeManifestArchive,
   writeSubmittedFilesList,
 } from './submitted-files-artifacts.mts'
-import constants from '../../constants.mts'
+import constants, {
+  SCAN_TYPE_SOCKET,
+  SCAN_TYPE_SOCKET_TIER1,
+} from '../../constants.mts'
 import { arrayUnique } from '../../utils/arrays.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
@@ -61,7 +64,7 @@ import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { REPORT_LEVEL } from './types.mts'
-import type { OutputKind } from '../../types.mts'
+import type { CResult, OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { Remap } from '../../utils/objects.mts'
@@ -123,6 +126,9 @@ export type HandleCreateNewScanConfig = {
   manifestDiscovery?: ManifestDiscoveryOptions | undefined
   autoManifest: boolean
   baselineScanId?: string | undefined
+  resolvePrBaseline?:
+    | ((scanType: string) => Promise<CResult<string | undefined>>)
+    | undefined
   bazel?: BazelScan | undefined
   onDiffReport?:
     | ((
@@ -219,6 +225,7 @@ async function createNewScan(
     report,
     reportFiles,
     reportLevel,
+    resolvePrBaseline,
     saveManifestTar: manifestTarPath,
     saveSubmittedFilesList: submittedFilesListPath,
     strictBlocking = false,
@@ -579,6 +586,19 @@ async function createNewScan(
       )
     }
 
+    const reachabilityEnabled =
+      reach.runReachabilityAnalysis && !reachabilityFallback
+    const scanType = reachabilityEnabled
+      ? SCAN_TYPE_SOCKET_TIER1
+      : SCAN_TYPE_SOCKET
+    if (resolvePrBaseline) {
+      const baseline = await resolvePrBaseline(scanType)
+      if (!baseline.ok) {
+        return
+      }
+      baselineScanId = baseline.data
+    }
+
     // Brotli-compress any .socket.facts.json paths in scanPaths just before
     // upload. depscan's api-v0 multipart boundary streams brotli decode based
     // on the .br filename suffix. Coana keeps writing plain .socket.facts.json
@@ -620,10 +640,7 @@ async function createNewScan(
           integrationOrgSlug,
           repoName,
           branchName,
-          scanType:
-            reach.runReachabilityAnalysis && !reachabilityFallback
-              ? constants.SCAN_TYPE_SOCKET_TIER1
-              : constants.SCAN_TYPE_SOCKET,
+          scanType,
           workspace,
         },
         {
@@ -709,8 +726,6 @@ async function createNewScan(
 
     // A scan without --reach would upload a leftover report as an SBOM with
     // stale reachability results; a failed scan keeps it for debugging.
-    const reachabilityEnabled =
-      reach.runReachabilityAnalysis && !reachabilityFallback
     let notificationReachabilityFacts: unknown
     if (
       report &&

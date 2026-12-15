@@ -40,6 +40,18 @@ describe('socket ci', async () => {
     expect(result.stderr).toContain(message)
   })
 
+  it('requires --reach to set a severity, even with blocking off', async () => {
+    const result = await spawnSocketCli(binCliPath, [
+      'ci',
+      '--dry-run',
+      '--disable-blocking',
+      '--reach-min-severity',
+      'high',
+    ])
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('--reach-min-severity requires --reach')
+  })
+
   it('rejects incomplete workspace options even when blocking is disabled', async () => {
     const result = await spawnSocketCli(binCliPath, [
       'ci',
@@ -87,6 +99,28 @@ describe('socket ci', async () => {
             --legal             Save the Socket legal bundle, including the package license inventory
             --legal-format      Choose the legal export format: socket or fossa
             --license-file      Save the Socket license inventory to this file
+            --reach             Run full application reachability analysis
+            --reach-advisories  Check GHSA or CVE IDs. Repeat or use commas. GitHub maps CVEs to GHSAs. Other IDs get unknown status. Default: all.
+            --reach-analysis-memory-limit  Memory per run, e.g. 512MB or 8GB (default 8GB).
+            --reach-analysis-timeout  Time per run, e.g. 90s, 10m or 1h (default 10m). Split scans can take longer.
+            --reach-concurrency  Limit parallel runs. Allow --reach-analysis-memory-limit for each run.
+            --reach-continue-on-analysis-errors  Use saved results on analysis errors instead of stopping. Includes early stops flagged by --reach-incomplete-analysis-as-error.
+            --reach-continue-on-install-errors  Use saved results if package installation fails instead of stopping.
+            --reach-continue-on-missing-lock-files  Continue if Gradle or sbt lacks a lockfile, version catalog or SBOM.
+            --reach-continue-on-no-source-files  Continue if a workspace has no source files for its ecosystem.
+            --reach-debug       Show detailed reachability logs.
+            --reach-detailed-analysis-log-file  Write a detailed log in each workspace root.
+            --reach-disable-analytics  Turn off reachability analytics and caching.
+            --reach-disable-dependency-downloads  Use installed dependencies only. Missing packages count as install failures.
+            --reach-disable-external-tool-checks  Disable external tool checks during reachability analysis.
+            --reach-ecosystems  Check these ecosystems. Repeat or use commas. Default: all (cargo, composer, gem, golang, maven, npm, nuget, pypi).
+            --reach-fallback-to-regular-scan  Run a regular scan if reachability fails. By default, the scan stops.
+            --reach-incomplete-analysis-as-error  Treat unreachable results from a partial run as errors. Use --reach-continue-on-analysis-errors to keep going.
+            --reach-min-severity  Minimum severity: info, low, moderate, high, critical. Default: all. Unrated issues always qualify.
+            --reach-retain-facts-file  Keep .socket.facts.json after success. Delete it after review. Scans without --reach can upload stale results.
+            --reach-skip-cache  Skip cached settings from past runs.
+            --reach-use-only-pregenerated-sboms  Scan only existing CycloneDX and SPDX files.
+            --reach-version     Use this @coana-tech/cli version (default <coana-version>).
             --report-link-file  Save the report URL to this file when available
             --sarif-file        Save PR findings as SARIF.
             --save-manifest-tar  Save submitted manifest and generated input files to a compressed tar.gz archive.

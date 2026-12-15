@@ -275,6 +275,7 @@ describe('CI scan orchestration', () => {
       commitHash: baseCommitSha,
       orgSlug: 'socket',
       repo: 'socket-cli-web',
+      scanType: 'socket',
     })
     expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({ baselineScanId: 'base' }),
@@ -309,7 +310,7 @@ describe('CI scan orchestration', () => {
 
     await handleCi(false)
 
-    expect(process.exitCode).toBe(404)
+    expect(mocks.setCiExitCode).toHaveBeenCalledWith('api', 404)
     expect(mocks.loggerLog).toHaveBeenCalledWith(JSON.stringify(failure))
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
   })
@@ -351,6 +352,7 @@ describe('CI scan orchestration', () => {
       commitHash: 'abc123',
       orgSlug: 'socket',
       repo: 'socket-cli',
+      scanType: 'socket',
     })
     expect(scanOptions).toMatchObject({
       baselineScanId: 'base',

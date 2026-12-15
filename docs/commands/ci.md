@@ -49,6 +49,19 @@ socket ci --strict-blocking
 Strict blocking is off by default. `--disable-blocking` takes precedence and
 keeps findings from failing the job.
 
+Use `--reach` to check which flaws your code can hit. This runs even if
+only code changed. Use one folder per run. The same reach flags work with
+`socket scan create`. CI picks a base scan of the same type. Run `--reach`
+on the base branch too.
+
+```sh
+socket ci --reach --reach-min-severity high --reach-incomplete-analysis-as-error
+```
+
+The severity sets what to check. Your policy still decides what blocks the PR.
+The last flag treats a partial check as an error if it can't rule out a hit.
+With `--disable-blocking`, a failed reach check falls back to a regular scan.
+
 Use `--auto-manifest` to include locally generated manifests for supported
 projects. Run `socket ci --help` for all options.
 

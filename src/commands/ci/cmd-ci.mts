@@ -6,6 +6,7 @@ import {
   setCiExitCode,
   setCiExitCodePolicy,
 } from '../../utils/ci-exit-code.mts'
+import { InputError } from '../../utils/errors.mts'
 import { isFullCommitHash } from '../../utils/git.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -14,6 +15,13 @@ import {
   manifestDiscoveryFlags,
   parseManifestDiscoveryFlags,
 } from '../scan/manifest-discovery-flags.mts'
+import { resolveReachAdvisories } from '../scan/reach-advisories.mts'
+import {
+  hasReachModifiers,
+  parseReachFlags,
+  reachFlag,
+  reachabilityFlags,
+} from '../scan/reachability-flags.mts'
 import {
   diffReportFlags,
   gitlabReportFlags,
@@ -43,6 +51,8 @@ const config: CliCommandConfig = {
       description: 'Save PR findings as SARIF.',
     },
     ...manifestDiscoveryFlags,
+    ...reachFlag,
+    ...reachabilityFlags,
     ...workspaceScanFlags,
     autoManifest: {
       type: 'boolean',
@@ -151,10 +161,11 @@ async function run(
   })
 
   const dryRun = !!cli.flags['dryRun']
+  const disableBlocking = Boolean(cli.flags['disableBlocking'])
 
   const exitCodeOnApiError = Number(cli.flags['exitCodeOnApiError'])
   setCiExitCodePolicy({
-    disableBlocking: Boolean(cli.flags['disableBlocking']),
+    disableBlocking,
     exitCodeOnApiError,
   })
 
@@ -219,6 +230,17 @@ async function run(
 
   const reportFiles = parseCiReportFlags(cli.flags)
   const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
+  const reach = parseReachFlags(cli.flags)
+  if (!reach.runReachabilityAnalysis && hasReachModifiers(cli.flags)) {
+    throw new InputError('Add --reach to use --reach-* options.')
+  }
+  if (
+    reach.runReachabilityAnalysis &&
+    workspaceScan &&
+    workspaceScan.targets.length > 1
+  ) {
+    throw new InputError('Use only one --sub-path with --reach.')
+  }
   if (dryRun) {
     logger.log(constants.DRY_RUN_BAILING_NOW)
     return
@@ -240,6 +262,11 @@ async function run(
     return
   }
 
+  if (reach.runReachabilityAnalysis) {
+    // A non-blocking job should still report alerts if reach fails.
+    reach.reachFallbackToRegularScan ||= disableBlocking
+    reach.reachAdvisories = await resolveReachAdvisories(reach.reachAdvisories)
+  }
   await handleCi(
     Boolean(cli.flags['autoManifest']),
     jsonFormat === 'python-v1',
@@ -257,6 +284,7 @@ async function run(
       baseScanId: baseScanId?.trim(),
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,
+      reach,
       reportFiles,
       workspaceScan,
     },

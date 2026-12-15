@@ -167,6 +167,7 @@ describe('selectBaselineScan', () => {
         commitHash: 'head-sha',
         orgSlug: 'test-org',
         repo: 'test-repo',
+        scanType: 'socket_tier1',
       }),
     ).resolves.toEqual({
       ok: true,
@@ -174,7 +175,11 @@ describe('selectBaselineScan', () => {
     })
     expect(fetchOrgFullScanList).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ branch: 'main', commitHash: 'parent-1' }),
+      expect.objectContaining({
+        branch: 'main',
+        commitHash: 'parent-1',
+        scanType: 'socket_tier1',
+      }),
     )
     expect(spawn).toHaveBeenCalledWith(
       'git',
