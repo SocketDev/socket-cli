@@ -13,5 +13,10 @@
     "sourceMap": false
   },
   "include": ["../src/**/*.mts", "../src/**/*.json"],
-  "exclude": ["../test", "../**/*.test.mts"]
+  "exclude": [
+    "../test",
+    "../**/*.test.mts",
+    "../src/sea/build-sea.mts",
+    "../src/sea/stage/**/*.mts"
+  ]
 }
