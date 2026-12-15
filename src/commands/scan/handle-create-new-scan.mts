@@ -173,36 +173,16 @@ export type HandleCreateNewScanConfig = {
   workspace?: string | undefined
 }
 
-// The ecosystems of Bazel targets Coana analyses for reachability.
-const BAZEL_REACHABLE_TYPES: ReadonlySet<string> = new Set([
-  'maven',
-  'npm',
-  'pypi',
-])
-const isBazelReachable = (type: string): type is PURL_Type =>
-  BAZEL_REACHABLE_TYPES.has(type)
-
-// The ecosystems among the facts' targets that reachability analyses; the
-// others' targets are scanned for their dependencies alone.
-async function bazelReachableTypes(factsPath: string): Promise<PURL_Type[]> {
+// A target's tree can hold another ecosystem's packages, as a Python binary
+// running a Java tool holds Maven ones.
+async function bazelFactsTypes(factsPath: string): Promise<PURL_Type[]> {
   const facts = (await readJson(factsPath)) as {
-    projects?: Array<{ id: string; type: string }>
+    components?: Array<{ type: PURL_Type }>
+    projects?: Array<{ type: PURL_Type }>
   }
-  const reachable = new Set<PURL_Type>()
-  const others: string[] = []
-  for (const { id, type } of facts.projects ?? []) {
-    if (isBazelReachable(type)) {
-      reachable.add(type)
-    } else {
-      others.push(id)
-    }
-  }
-  if (others.length) {
-    logger.warn(
-      `Reachability analysis does not support these Bazel targets yet, so the scan holds their dependencies without it: ${others.join(', ')}`,
-    )
-  }
-  return [...reachable].sort()
+  return arrayUnique(
+    [...(facts.projects ?? []), ...(facts.components ?? [])].map(p => p.type),
+  ).sort()
 }
 
 async function createNewScan(
@@ -230,7 +210,7 @@ async function createNewScan(
     pullRequestUrl,
     pythonJsonContext,
     pythonJsonFormat = false,
-    reach: requestedReach,
+    reach,
     readOnly,
     repoName,
     report,
@@ -272,8 +252,6 @@ async function createNewScan(
   let discardedFactsPaths: string[] | undefined
   let leftOutFailed = false
   let reachabilityFallback: ReachabilityFallback | undefined
-  // A Bazel scan narrows it to the ecosystems of its targets.
-  let reach = requestedReach
 
   // Coana's reachability run reads what facts generation keeps in the work
   // dir, so it lives until the analysis below is done.
@@ -307,19 +285,9 @@ async function createNewScan(
       generatedFiles.add(result.targetPath)
       bazelFacts = [result.targetPath]
       if (reach.runReachabilityAnalysis) {
-        const reachable = await bazelReachableTypes(result.targetPath)
-        // Empty reachEcosystems means every ecosystem, so none left analyses
-        // none.
-        const reachEcosystems = reach.reachEcosystems.length
-          ? reach.reachEcosystems.filter(t => reachable.includes(t))
-          : reachable
-        if (isFactsOnlyTypes(reachable)) {
-          factsOnlyTypes = reachable
-        }
-        reach = {
-          ...reach,
-          reachEcosystems,
-          runReachabilityAnalysis: !!reachEcosystems.length,
+        const types = await bazelFactsTypes(result.targetPath)
+        if (isFactsOnlyTypes(types)) {
+          factsOnlyTypes = types
         }
       }
     } else if (autoManifest || reach.dynamicSbomInference) {

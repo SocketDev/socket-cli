@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Updated the Coana CLI to v `15.16.2`.
+
 ### Fixed
 
 - `socket fix --package-managers bun` now selects Bun in projects that also have another package manager's lockfile.

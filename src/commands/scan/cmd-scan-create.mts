@@ -111,7 +111,7 @@ const generalFlags: MeowFlags = {
     type: 'boolean',
     hidden: true,
     description:
-      'Scan local Bazel targets after -- in one workspace root. Supports JVM, Python, JavaScript, Rust and Go. Reach covers the first three. Fails if none qualify. Example: socket scan create . --bazel -- //app/... -//app/legacy/...',
+      'Scan local Bazel targets after -- in one workspace root. Supports JVM, Python, JavaScript, Rust and Go. Reachability covers the targets Coana can analyze. Fails if none qualify. Example: socket scan create . --bazel -- //app/... -//app/legacy/...',
   },
   branch: {
     type: 'string',

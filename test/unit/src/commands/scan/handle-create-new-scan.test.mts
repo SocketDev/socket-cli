@@ -343,19 +343,100 @@ describe('handleCreateNewScan excludePaths', () => {
     },
   )
 
-  it('limits Bazel reachability analysis to supported target ecosystems', async () => {
+  it.each([
+    { name: 'no ecosystems', requested: [] },
+    { name: 'some of their ecosystems', requested: ['cargo', 'maven', 'npm'] },
+    { name: 'none of their ecosystems', requested: ['npm'] },
+  ] as const)(
+    'passes Coana the requested ecosystems as given when they name $name, with every Bazel target ecosystem facts-only',
+    async ({ requested }) => {
+      const { runBazelFacts } = await import(
+        '../../../../../src/commands/manifest/run-manifest-facts.mts'
+      )
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-bazel-scan-'))
+      const targetPath = path.join(cwd, 'bazel.socket.facts.json')
+      try {
+        writeFileSync(
+          targetPath,
+          JSON.stringify({
+            projects: [
+              { id: '//app:go', type: 'golang' },
+              { id: '//app:lib', type: 'maven' },
+              { id: '//app:rust', type: 'cargo' },
+              { id: '//app:other', type: 'maven' },
+            ],
+          }),
+        )
+        vi.mocked(runBazelFacts).mockResolvedValueOnce({
+          targetPath,
+          factsPath: targetPath,
+          projects: [],
+        })
+        await handleCreateNewScan(
+          createConfig({
+            cwd,
+            targets: [cwd],
+            bazel: { root: cwd, targets: ['//app:all'] },
+            reach: {
+              ...makeReachabilityOptions(),
+              runReachabilityAnalysis: true,
+              reachEcosystems: [...requested],
+            },
+          }),
+        )
+        expect(mockPerformReachabilityAnalysis).toHaveBeenCalledWith(
+          expect.objectContaining({
+            factsOnlyTypes: ['cargo', 'golang', 'maven'],
+            reachabilityOptions: expect.objectContaining({
+              reachEcosystems: requested,
+            }),
+          }),
+        )
+      } finally {
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it('makes the ecosystems of packages in a Bazel target tree facts-only too', async () => {
     const { runBazelFacts } = await import(
       '../../../../../src/commands/manifest/run-manifest-facts.mts'
     )
     const cwd = mkdtempSync(path.join(tmpdir(), 'socket-bazel-scan-'))
     const targetPath = path.join(cwd, 'bazel.socket.facts.json')
     try {
+      // A Python binary running a Java tool of the workspace's own.
       writeFileSync(
         targetPath,
         JSON.stringify({
-          projects: [
-            { id: '//app:lib', type: 'maven' },
-            { id: '//app:other', type: 'unsupported' },
+          components: [
+            {
+              type: 'maven',
+              namespace: 'tools',
+              name: 'gen',
+              id: '//tools:gen',
+              firstParty: true,
+              internal: true,
+            },
+            {
+              type: 'maven',
+              namespace: 'com.google.guava',
+              name: 'guava',
+              version: '33.3.1-jre',
+              id: 'com.google.guava:guava:jar:33.3.1-jre',
+            },
+            {
+              type: 'pypi',
+              name: 'requests',
+              version: '2.32.3',
+              id: 'pkg:pypi/requests@2.32.3',
+            },
+          ],
+          projects: [{ id: '//app:main', type: 'pypi', children: [1, 2] }],
+          dependencies: [
+            { component: 1 },
+            { component: 0, children: [0] },
+            { component: 2 },
           ],
         }),
       )
@@ -368,20 +449,15 @@ describe('handleCreateNewScan excludePaths', () => {
         createConfig({
           cwd,
           targets: [cwd],
-          bazel: { root: cwd, targets: ['//app:all'] },
+          bazel: { root: cwd, targets: ['//app:main'] },
           reach: {
             ...makeReachabilityOptions(),
             runReachabilityAnalysis: true,
-            reachEcosystems: ['maven', 'npm'],
           },
         }),
       )
       expect(mockPerformReachabilityAnalysis).toHaveBeenCalledWith(
-        expect.objectContaining({
-          reachabilityOptions: expect.objectContaining({
-            reachEcosystems: ['maven'],
-          }),
-        }),
+        expect.objectContaining({ factsOnlyTypes: ['maven', 'pypi'] }),
       )
     } finally {
       rmSync(cwd, { force: true, recursive: true })
