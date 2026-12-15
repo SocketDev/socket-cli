@@ -10,6 +10,36 @@ import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 describe('socket ci', async () => {
   const { binCliPath } = constants
 
+  it('rejects two bases even when blocking is disabled', async () => {
+    const result = await spawnSocketCli(binCliPath, [
+      'ci',
+      '--disable-blocking',
+      '--dry-run',
+      '--base-scan-id',
+      'base',
+      '--base-commit-sha',
+      'a'.repeat(40),
+    ])
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain(
+      'Use either --base-scan-id or --base-commit-sha.',
+    )
+  })
+
+  it.each([
+    ['--base-scan-id', '  ', 'full scan ID'],
+    ['--base-commit-sha', 'HEAD', 'full Git commit SHA'],
+  ])('rejects invalid %s values', async (flag, value, message) => {
+    const result = await spawnSocketCli(binCliPath, [
+      'ci',
+      flag,
+      value,
+      '--dry-run',
+    ])
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain(message)
+  })
+
   it('rejects incomplete workspace options even when blocking is disabled', async () => {
     const result = await spawnSocketCli(binCliPath, [
       'ci',
@@ -38,6 +68,8 @@ describe('socket ci', async () => {
 
           Options
             --auto-manifest     Run \`socket manifest auto\` before the scan.
+            --base-commit-sha   Compare with the latest scan for this commit or its nearest scanned parent.
+            --base-scan-id      Compare with this full scan ID.
             --branch            Set the scan branch.
             --commit-sha        Set the scan commit.
             --default-branch    Mark the default branch. Use --no-default-branch to keep the current head.
@@ -48,7 +80,7 @@ describe('socket ci', async () => {
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
             --include-dirs      Scan skipped folder names at any depth. Repeat or use commas. Ignore rules and --exclude-paths still apply.
             --include-module-folders  Search node_modules, bower_components and jspm_packages. Exclusions still apply.
-            --json-format       Use python-v1 JSON for pull request comparisons only.
+            --json-format       Use python-v1 JSON for a PR or an explicit base.
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
             --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
             --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
@@ -132,7 +164,7 @@ describe('socket ci', async () => {
         decision: 'unknown',
         error: {
           message:
-            'Python-compatible diff JSON requires a pull request comparison.',
+            'Python-compatible diff JSON requires a pull request comparison or a base.',
         },
       })
     },

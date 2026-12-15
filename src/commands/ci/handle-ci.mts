@@ -27,6 +27,7 @@ import { envAsBoolean, snapshotEnv } from '../../utils/env.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import {
   detectDefaultBranch,
+  getCiBranch,
   getRepoName,
   gitBranch,
 } from '../../utils/git.mts'
@@ -106,11 +107,50 @@ export function getCiEnv(env = process.env) {
   )
 }
 
+function ciRunIdentity(
+  provider: CiPullRequestContext['provider'],
+  env: NodeJS.ProcessEnv,
+) {
+  if (
+    provider === 'github' ||
+    (!provider && (env['GITHUB_REPOSITORY'] || env['GITHUB_SHA']))
+  ) {
+    return {
+      repo: env['GITHUB_REPOSITORY']?.trim(),
+      branch: provider
+        ? env['GITHUB_HEAD_REF']
+        : getCiBranch(env) ||
+          env['GITHUB_REF']?.match(/^refs\/heads\/(.+)$/u)?.[1],
+      commitSha: env['GITHUB_SHA'],
+    }
+  }
+  if (
+    provider === 'gitlab' ||
+    (!provider && (env['CI_PROJECT_PATH'] || env['CI_COMMIT_SHA']))
+  ) {
+    return {
+      repo: env['CI_PROJECT_PATH'],
+      branch:
+        env['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] || env['CI_COMMIT_BRANCH'],
+      commitSha: env['CI_COMMIT_SHA'],
+    }
+  }
+  return {
+    repo: env['BUILD_REPOSITORY_NAME'],
+    branch: provider
+      ? env['SYSTEM_PULLREQUEST_SOURCEBRANCH']?.replace(/^refs\/heads\//u, '')
+      : env['BUILD_SOURCEBRANCH']?.match(/^refs\/heads\/(.+)$/u)?.[1],
+    commitSha: env['BUILD_SOURCEVERSION'],
+  }
+}
+
 export async function handleCi(
   autoManifest: boolean,
   pythonJsonFormat = false,
   strictBlocking = false,
   options: {
+    baseCommitSha?: string | undefined
+    baseScanId?: string | undefined
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
     ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
@@ -128,7 +168,7 @@ export async function handleCi(
   }
   const { number: pullRequest } = pullRequestContext
   const cwd = process.cwd()
-  const { ref = {}, workspaceScan } = options
+  const { baseCommitSha, baseScanId, ref = {}, workspaceScan } = options
   const currentBranch =
     environment['BUILDKITE_BRANCH'] ||
     environment['BITBUCKET_BRANCH'] ||
@@ -148,35 +188,11 @@ export async function handleCi(
   const workspaceRepo = workspaceScan
     ? workspaceRepoName(await getRepoName(cwd), workspaceScan)
     : undefined
-  const providerRepo =
-    pullRequestContext.provider === 'github'
-      ? environment['GITHUB_REPOSITORY']?.trim()
-      : pullRequestContext.provider === 'gitlab'
-        ? environment['CI_PROJECT_PATH']
-        : pullRequestContext.provider === 'azure'
-          ? environment['BUILD_REPOSITORY_NAME']
-          : undefined
+  const identity = ciRunIdentity(pullRequestContext.provider, environment)
   const pythonJsonContext = {
-    repo: workspaceRepo || providerRepo || null,
-    branch:
-      pullRequestContext.provider === 'github'
-        ? environment['GITHUB_HEAD_REF'] || null
-        : pullRequestContext.provider === 'gitlab'
-          ? environment['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] || null
-          : pullRequestContext.provider === 'azure'
-            ? (environment['SYSTEM_PULLREQUEST_SOURCEBRANCH'] || '').replace(
-                /^refs\/heads\//u,
-                '',
-              ) || null
-            : null,
-    commitSha:
-      pullRequestContext.provider === 'github'
-        ? environment['GITHUB_SHA'] || null
-        : pullRequestContext.provider === 'gitlab'
-          ? environment['CI_COMMIT_SHA'] || null
-          : pullRequestContext.provider === 'azure'
-            ? environment['BUILD_SOURCEVERSION'] || null
-            : null,
+    repo: workspaceRepo || identity.repo || null,
+    branch: identity.branch || null,
+    commitSha: identity.commitSha || null,
     strictBlocking,
   }
   if (ref.branch) {
@@ -185,7 +201,7 @@ export async function handleCi(
   if (ref.commitSha) {
     pythonJsonContext.commitSha = scanRef.commitHash
   }
-  if (pythonJsonFormat && !pullRequest) {
+  if (pythonJsonFormat && !pullRequest && !baseScanId && !baseCommitSha) {
     setCiExitCode('usage')
     logger.log(
       `${JSON.stringify(
@@ -235,7 +251,10 @@ export async function handleCi(
   const hasDiscoveryFilters =
     manifestDiscovery && Object.keys(manifestDiscovery).length > 0
   if (
-    pullRequestContext.number &&
+    // An explicit commit can resolve to a scan from an earlier commit.
+    pullRequest &&
+    !baseScanId &&
+    !baseCommitSha &&
     !autoManifest &&
     !strictBlocking &&
     !hasDiscoveryFilters &&
@@ -298,6 +317,8 @@ export async function handleCi(
       await runCiScan({
         autoManifest,
         scanRef,
+        baseCommitSha,
+        baseScanId,
         cwd,
         strictBlocking,
         onDiffOutcome,
@@ -318,6 +339,8 @@ export async function handleCi(
 
 async function runCiScan({
   autoManifest,
+  baseCommitSha,
+  baseScanId,
   cwd,
   disableIgnore,
   ignoreAuthorization,
@@ -334,6 +357,8 @@ async function runCiScan({
 }: {
   autoManifest: boolean
   scanRef: Awaited<ReturnType<typeof resolveBranchHead>>
+  baseCommitSha?: string | undefined
+  baseScanId?: string | undefined
   cwd: string
   strictBlocking: boolean
   onDiffOutcome: (outcome: {
@@ -353,23 +378,32 @@ async function runCiScan({
 }): Promise<void> {
   const { branchName, commitHash, defaultBranch, pendingHead } = scanRef
   const { environment, number: pullRequest } = pullRequestContext
-  let baselineScanId: string | undefined
+  let baselineScanId = baseScanId
 
-  if (pullRequest) {
+  if (!baseScanId && (pullRequest || baseCommitSha)) {
     const baselineCResult = await selectBaselineScan({
-      branch: pullRequestContext.baseBranch ?? '',
-      commitHash: pullRequestContext.baseCommitHash ?? '',
+      // An explicit commit may have been scanned on another branch.
+      branch: baseCommitSha ? '' : (pullRequestContext.baseBranch ?? ''),
+      commitHash: baseCommitSha ?? pullRequestContext.baseCommitHash ?? '',
       orgSlug,
       repo: repoName,
     })
     if (!baselineCResult.ok) {
       const canScanWithoutAzureBaseline =
+        !baseCommitSha &&
         pullRequestContext.provider === 'azure' &&
         baselineCResult.code === undefined &&
         (baselineCResult.message === 'Cannot select PR scan baseline' ||
           baselineCResult.message === 'No matching PR scan baseline found')
       if (!canScanWithoutAzureBaseline) {
-        process.exitCode = baselineCResult.code ?? 1
+        if (baseCommitSha) {
+          setCiExitCode(
+            baselineCResult.code === undefined ? 'infrastructure' : 'api',
+            3,
+          )
+        } else {
+          process.exitCode = baselineCResult.code ?? 1
+        }
         logger.log(
           pythonJsonFormat
             ? `${JSON.stringify(
@@ -413,13 +447,14 @@ async function runCiScan({
   const [owner, repo] = (environment['GITHUB_REPOSITORY']?.trim() || '').split(
     '/',
   )
-  const ignoreCommands = baselineScanId
-    ? await readPrIgnoreCommands({
-        authorization: ignoreAuthorization,
-        context: pullRequestContext,
-        disabled: disableIgnore,
-      })
-    : []
+  const ignoreCommands =
+    pullRequest && baselineScanId
+      ? await readPrIgnoreCommands({
+          authorization: ignoreAuthorization,
+          context: pullRequestContext,
+          disabled: disableIgnore,
+        })
+      : []
   await handleCreateNewScan({
     autoManifest,
     manifestDiscovery,
@@ -444,6 +479,9 @@ async function runCiScan({
     baselineScanId,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)
+      if (!pullRequest) {
+        return
+      }
       if (
         pullRequestContext.provider === 'gitlab' &&
         envAsBoolean(environment['SOCKET_CLI_ENABLE_GITLAB_MR_NOTES'])

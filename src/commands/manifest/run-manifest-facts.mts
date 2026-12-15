@@ -157,6 +157,7 @@ export type SocketFactsContext = {
   continueOnResolutionErrors?: boolean | undefined
   disableDependencyDownloads?: boolean | undefined
   orgSlug?: string | undefined
+  silence?: boolean | undefined
   workDir?: SocketFactsWorkDir | undefined
 }
 
@@ -402,9 +403,9 @@ async function runGenerateSocketFacts<T>(
         },
         coanaVersion: context.coanaVersion,
         minimumVersion: minimumCoanaVersion(context, buildTime),
-        // Redirect Coana's logs to stderr to keep the command's stdout
-        // machine-readable.
-        stdio: ['inherit', 2, 'inherit'],
+        silence: context.silence,
+        // Redirect Coana's logs to stderr to keep stdout machine-readable.
+        stdio: context.silence ? 'pipe' : ['inherit', 2, 'inherit'],
       },
     )
     if (buildTime && started !== undefined) {

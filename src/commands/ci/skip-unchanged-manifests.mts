@@ -1,5 +1,6 @@
 import path from 'node:path'
 
+import { isFullCommitHash } from '../../utils/git.mts'
 import {
   filterBySupportedScanFiles,
   getSupportedFilePatterns,
@@ -29,7 +30,7 @@ export async function checkCiManifestChanges({
   if (!baseCommitHash) {
     return { decision: 'scan', reason: 'missing-base-commit' }
   }
-  if (!/^(?:[\da-f]{40}|[\da-f]{64})$/iu.test(baseCommitHash)) {
+  if (!isFullCommitHash(baseCommitHash)) {
     return { decision: 'scan', reason: 'invalid-base-commit' }
   }
   try {

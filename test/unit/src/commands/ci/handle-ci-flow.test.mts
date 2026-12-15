@@ -82,7 +82,10 @@ vi.mock('../../../../../src/utils/debug.mts', () => ({
   debugDir: mocks.debugDir,
   debugFn: mocks.debugFn,
 }))
-vi.mock('../../../../../src/utils/git.mts', () => ({
+vi.mock('../../../../../src/utils/git.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/git.mts')
+  >()),
   detectDefaultBranch: mocks.detectDefaultBranch,
   getRepoName: mocks.getRepoName,
   gitBranch: mocks.gitBranch,
@@ -94,7 +97,10 @@ vi.mock('../../../../../src/utils/serialize-result-json.mts', () => ({
   serializeResultJson: mocks.serializeResultJson,
 }))
 
-import { handleCi } from '../../../../../src/commands/ci/handle-ci.mts'
+import {
+  getCiEnv,
+  handleCi,
+} from '../../../../../src/commands/ci/handle-ci.mts'
 
 const cleanOutcome = { blocking: false, incomplete: false, reportUrl: null }
 
@@ -196,6 +202,98 @@ describe('CI scan orchestration', () => {
 
     expect(mocks.setCiExitCode).toHaveBeenCalledWith('api', 403)
     expect(mocks.loggerLog).toHaveBeenCalledWith(JSON.stringify(failure))
+    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('compares a branch build with an explicit scan ID without reading PR comments', async () => {
+    await handleCi(false, true, false, { baseScanId: 'chosen' })
+
+    expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
+    expect(mocks.readPrIgnoreCommands).not.toHaveBeenCalled()
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baselineScanId: 'chosen',
+        pythonJsonFormat: true,
+      }),
+    )
+  })
+
+  it.each([
+    {
+      GITHUB_REPOSITORY: 'example/project',
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'release/test',
+      GITHUB_SHA: 'head',
+    },
+    {
+      CI_PROJECT_PATH: 'example/project',
+      CI_COMMIT_BRANCH: 'release/test',
+      CI_COMMIT_SHA: 'head',
+    },
+    {
+      BUILD_REPOSITORY_NAME: 'example/project',
+      BUILD_SOURCEBRANCH: 'refs/heads/release/test',
+      BUILD_SOURCEVERSION: 'head',
+    },
+  ])('identifies a failed branch comparison in Python JSON (%j)', async env => {
+    for (const key of Object.keys(getCiEnv())) {
+      vi.stubEnv(key, undefined)
+    }
+    for (const [key, value] of Object.entries(env)) {
+      vi.stubEnv(key, value)
+    }
+    mocks.selectBaselineScan.mockResolvedValue({
+      ok: false,
+      message: 'No matching PR scan baseline found',
+    })
+
+    await handleCi(false, true, false, { baseCommitSha: 'b'.repeat(40) })
+
+    expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
+      comparison_status: 'incomplete',
+      repo: 'example/project',
+      branch: 'release/test',
+      commit_sha: 'head',
+    })
+  })
+
+  it('looks up an explicit commit across branches in the named workspace', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      baseBranch: 'main',
+      baseCommitHash: 'a'.repeat(40),
+      provider: 'github',
+    })
+    const baseCommitSha = 'b'.repeat(40)
+    await handleCi(false, false, false, {
+      baseCommitSha,
+      workspaceScan: { name: 'web', targets: ['apps/web'] },
+    })
+
+    expect(mocks.selectBaselineScan).toHaveBeenCalledWith({
+      branch: '',
+      commitHash: baseCommitSha,
+      orgSlug: 'socket',
+      repo: 'socket-cli-web',
+    })
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({ baselineScanId: 'base' }),
+    )
+  })
+
+  it('fails when an explicit base is missing, even on Azure', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      provider: 'azure',
+    })
+    mocks.selectBaselineScan.mockResolvedValue({
+      ok: false,
+      message: 'No matching PR scan baseline found',
+    })
+
+    await handleCi(false, false, false, { baseCommitSha: 'b'.repeat(40) })
+
+    expect(mocks.setCiExitCode).toHaveBeenCalledWith('infrastructure', 3)
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
   })
 

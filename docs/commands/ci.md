@@ -15,6 +15,19 @@ Use `--no-default-branch` to keep the old head, or
 the scan ref with `--branch` and `--commit-sha`. A missing commit keeps
 the old head unless you force the update.
 
+By default, a PR uses the scan for its base branch and commit. To pick a
+base on any build, use one of these flags.
+
+```sh
+socket ci --base-scan-id "$SCAN_ID"
+socket ci --base-commit-sha "$BASE_SHA"
+```
+
+Both flags force a comparison even on source-only changes. For a full commit
+SHA, Socket uses the latest saved scan for that commit. If there is none,
+it checks up to 100 local commits along the first-parent chain. The job
+fails if it finds no scan.
+
 To give a monorepo component its own scan and PR baseline, run from the
 repository root. Use the same name and subpaths on branch and PR builds.
 
@@ -39,7 +52,7 @@ keeps findings from failing the job.
 Use `--auto-manifest` to include locally generated manifests for supported
 projects. Run `socket ci --help` for all options.
 
-For pull requests, `socket ci` skips the comparison when a clean checkout has
+By default, `socket ci` skips a PR comparison when a clean checkout has
 an available base commit, at least one supported manifest is discoverable, and
 no supported manifest or lockfile changed in the PR range. The JSON result is
 `{ "ok": true, "skipped": true, "reason": "no-manifest-changes" }` so CI can
@@ -48,10 +61,8 @@ scan when the base commit or file patterns are unavailable, the checkout is
 dirty, symlinks or submodules make the inputs uncertain, no supported manifests are discoverable, or auto-manifest generation is
 enabled.
 
-Use `--json-format python-v1` to emit a versioned, Python-compatible diff
-payload for pull request comparisons. The selector returns a usage error before
-scanning when the run is not in a pull request, because no diff can be
-calculated. See [scan diff](scan-diff.md) for fields and status meanings.
+Use `--json-format python-v1` to get Python's diff JSON. Run in a PR or pick
+a base. See [scan diff](scan-diff.md) for fields and status codes.
 
 On GitHub pull request runs, pass a GitHub token with pull request write
 permission in `SOCKET_CLI_GITHUB_TOKEN`, `GITHUB_TOKEN`, or `GH_TOKEN`. The

@@ -198,6 +198,6 @@ export async function selectBaselineScan(
   return {
     ok: false,
     message: 'No matching PR scan baseline found',
-    cause: `No scan exists for commit ${commitHash} or a scanned first-parent ancestor within ${ANCESTOR_WALK_MAX_DEPTH} commits on ${repo}/${branch}. Run a scan for the base commit first.`,
+    cause: `No scan exists for commit ${commitHash} or a scanned first-parent ancestor within ${ANCESTOR_WALK_MAX_DEPTH} commits on ${branch ? `${repo}/${branch}` : repo}. Scan the base commit or pass --base-scan-id.`,
   }
 }

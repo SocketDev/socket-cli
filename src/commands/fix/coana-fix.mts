@@ -182,8 +182,9 @@ async function discoverGhsaIds(
     orgSlug,
     {
       cwd,
-      spinner: silence ? undefined : spinner,
       coanaVersion: options?.coanaVersion,
+      silence,
+      spinner,
       stdio: 'pipe',
     },
   )
@@ -398,7 +399,7 @@ async function coanaFixWithFacts(
       logger.info('Generating Socket facts for each build ...')
     }
     const generated = await generateSocketFactsForFix({
-      context: { coanaVersion, orgSlug },
+      context: { coanaVersion, orgSlug, silence },
       cwd,
       excludePaths,
       existingPaths: scanFilepaths.filter(isSocketFactsFile),
@@ -566,7 +567,8 @@ async function coanaFixWithFacts(
         {
           coanaVersion,
           cwd,
-          spinner: silence ? undefined : spinner,
+          silence,
+          spinner,
           stdio: silence ? 'pipe' : 'inherit',
         },
       )
@@ -761,7 +763,8 @@ async function coanaFixWithFacts(
       {
         coanaVersion,
         cwd,
-        spinner: silence ? undefined : spinner,
+        silence,
+        spinner,
         stdio: silence ? 'pipe' : 'inherit',
       },
     )

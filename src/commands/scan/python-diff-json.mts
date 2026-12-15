@@ -376,8 +376,9 @@ export function createUnsupportedPythonDiffJson(
     ...emptyPythonDiffJson('unsupported', 'unknown', context),
     error: {
       message:
-        'Python-compatible diff JSON requires a pull request comparison.',
-      cause: 'Run this command in a pull request context with a base scan.',
+        'Python-compatible diff JSON requires a pull request comparison or a base.',
+      cause:
+        'Run in a pull request or pass --base-scan-id or --base-commit-sha.',
     },
   }
 }

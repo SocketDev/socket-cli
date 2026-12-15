@@ -46,6 +46,28 @@ describe('selectBaselineScan', () => {
     ).toEqual(scan)
   })
 
+  it('uses the latest saved scan across branches for an explicit commit', async () => {
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue({
+      ok: true,
+      data: { results: [scan, { ...scan, id: 'older', branch: 'feature' }] },
+    })
+    await expect(
+      selectBaselineScan({
+        branch: '',
+        commitHash: scan.commit_hash,
+        orgSlug: 'test-org',
+        repo: scan.repo,
+      }),
+    ).resolves.toEqual({ ok: true, data: scan })
+    expect(fetchOrgFullScanList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        branch: '',
+        sort: 'created_at',
+        direction: 'desc',
+      }),
+    )
+  })
+
   it('selects an exact commit scan from the matching repo and branch query', async () => {
     vi.mocked(fetchOrgFullScanList).mockResolvedValue({
       ok: true,
