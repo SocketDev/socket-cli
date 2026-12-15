@@ -158,6 +158,7 @@
 !/src/sea/stage/**
 !/src/sea/download-cache.mts
 !/src/sea/capabilities.mts
+!/src/sea/coana.mts
 !/src/sea/licenses/
 !/src/sea/licenses/cdxgen-third-party/
 !/src/sea/licenses/core-third-party/

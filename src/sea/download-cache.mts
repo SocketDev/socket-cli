@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs, constants as fsConstants } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 
 export type DownloadDigestAlgorithm = 'sha256' | 'sha512'
 
@@ -12,6 +13,7 @@ export interface CachedDownloadOptions {
   readonly cacheRoot?: string
   readonly lockTimeoutMs?: number
   readonly lockPollMs?: number
+  readonly signal?: AbortSignal | undefined
 }
 
 export class DownloadIntegrityError extends Error {
@@ -186,6 +188,7 @@ async function readVerifiedBlob(
   algorithm: DownloadDigestAlgorithm,
   digest: string,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<Buffer | undefined> {
   let stat
   try {
@@ -205,7 +208,8 @@ async function readVerifiedBlob(
     return undefined
   }
   try {
-    const bytes = await fs.readFile(blobPath)
+    const bytes = await fs.readFile(blobPath, { signal })
+    signal?.throwIfAborted()
     return matchesDigest(bytes, algorithm, digest, maxBytes) ? bytes : undefined
   } catch (error) {
     if (isMissing(error)) {
@@ -222,9 +226,11 @@ async function acquireLock(
   lockPath: string,
   timeoutMs: number,
   pollMs: number,
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   const deadline = Date.now() + timeoutMs
   while (true) {
+    signal?.throwIfAborted()
     try {
       await fs.mkdir(lockPath, { mode: 0o700 })
       const owner = randomUUID()
@@ -265,7 +271,7 @@ async function acquireLock(
     if (Date.now() >= deadline) {
       return undefined
     }
-    await new Promise(resolve => setTimeout(resolve, pollMs))
+    await setTimeout(pollMs, undefined, { signal })
   }
 }
 /* eslint-enable no-await-in-loop */
@@ -333,15 +339,19 @@ export async function cachedDownload(
   options: CachedDownloadOptions,
   fetchBytes: () => Promise<Buffer>,
 ): Promise<Buffer> {
+  const { signal } = options
+  signal?.throwIfAborted()
   const config = validateOptions(options)
-  const fetchUncached = () =>
-    fetchAndVerify(
+  const fetchUncached = () => {
+    signal?.throwIfAborted()
+    return fetchAndVerify(
       _url,
       fetchBytes,
       config.algorithm,
       config.digest,
       config.maxBytes,
     )
+  }
   let paths: Awaited<ReturnType<typeof ensureCacheDirectories>>
   try {
     paths = await ensureCacheDirectories(config.cacheRoot, config.algorithm)
@@ -359,7 +369,9 @@ export async function cachedDownload(
       config.algorithm,
       config.digest,
       config.maxBytes,
+      signal,
     )
+    signal?.throwIfAborted()
     if (cached) {
       return cached
     }
@@ -369,7 +381,12 @@ export async function cachedDownload(
 
   let owner: string | undefined
   try {
-    owner = await acquireLock(lockPath, config.lockTimeoutMs, config.lockPollMs)
+    owner = await acquireLock(
+      lockPath,
+      config.lockTimeoutMs,
+      config.lockPollMs,
+      signal,
+    )
   } catch {
     return await fetchUncached()
   }
@@ -383,12 +400,15 @@ export async function cachedDownload(
       config.algorithm,
       config.digest,
       config.maxBytes,
+      signal,
     )
+    signal?.throwIfAborted()
     if (cached) {
       return cached
     }
     await removeInvalidRegularBlob(blobPath)
     const bytes = await fetchUncached()
+    signal?.throwIfAborted()
     try {
       await publishBlob(blobPath, paths.tempRoot, bytes)
     } catch {

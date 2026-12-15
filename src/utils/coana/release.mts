@@ -32,6 +32,7 @@ import {
   coanaCacheDistPath,
   coanaCliWrapperPath,
 } from '../../paths/coana.mts'
+import { hasEmbeddedCoana, withEmbeddedCoana } from '../../sea/coana.mts'
 import {
   cleanupBundledTool,
   getBundledTool,
@@ -584,6 +585,17 @@ export async function spawnCoana(
 
   const localPath = process.env['SOCKET_CLI_COANA_LOCAL_PATH']
   const runningInSea = isSea()
+  const requestedVersion = coanaVersion || COANA_CLI_VERSION
+  const useEmbedded =
+    runningInSea &&
+    !localPath &&
+    semver.valid(requestedVersion) === COANA_CLI_VERSION
+  if (useEmbedded && !hasEmbeddedCoana()) {
+    return {
+      ok: false,
+      message: 'This Socket CLI build is missing the Coana core.',
+    }
+  }
   let apiToken: string | undefined
   try {
     apiToken = await resolveDefaultApiToken()
@@ -632,16 +644,20 @@ export async function spawnCoana(
   let coana: ResolvedCoana = { atLeast: () => true }
   let coanaLabel = `The local Coana at ${localPath}`
   if (!scriptPath) {
-    const coanaDir = await getCoanaCliDir(
-      coanaVersion || COANA_CLI_VERSION,
-      org,
-      userEnv,
-      spinner,
-    )
-    if (!coanaDir.ok) {
-      return coanaDir
+    let version = COANA_CLI_VERSION
+    if (!useEmbedded) {
+      const coanaDir = await getCoanaCliDir(
+        requestedVersion,
+        org,
+        userEnv,
+        spinner,
+      )
+      if (!coanaDir.ok) {
+        return coanaDir
+      }
+      version = coanaDir.data.version
+      scriptPath = coanaCliWrapperPath(coanaDir.data.dir)
     }
-    const { dir, version } = coanaDir.data
     if (minimumVersion && semver.lt(version, minimumVersion)) {
       return {
         ok: false,
@@ -649,17 +665,22 @@ export async function spawnCoana(
         cause: `It needs Coana ${minimumVersion} or newer. Pin that or a newer version with --reach-version or --fix-version, or leave the version unpinned.`,
       }
     }
-    scriptPath = coanaCliWrapperPath(dir)
     coanaLabel = `Coana ${version}`
     coana = { atLeast: minimum => semver.gte(version, minimum) }
   }
   await beforeSpawn?.(coana)
 
-  // A local path may name a native binary.
-  const isBinary = !scriptPath.endsWith('.js') && !scriptPath.endsWith('.mjs')
   let nodePath: string | undefined
   const spawnedAtMs = Date.now()
   try {
+    if (!scriptPath) {
+      const result = await withEmbeddedCoana((node, wrapper) =>
+        spawn(node, [wrapper, ...args], { cwd, env, spinner, stdio }),
+      )
+      return { ok: true, data: String(result.stdout) }
+    }
+    // A local path may name a native binary.
+    const isBinary = !scriptPath.endsWith('.js') && !scriptPath.endsWith('.mjs')
     const executable = isBinary
       ? scriptPath
       : runningInSea

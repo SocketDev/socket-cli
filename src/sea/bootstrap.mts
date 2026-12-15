@@ -1,10 +1,12 @@
 /** Load the complete root Socket distribution relative to the SEA VFS main. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
+import { withEmbeddedCoana } from './coana.mts'
 import {
   cleanupBundledTool,
   getBundledTool,
@@ -16,6 +18,7 @@ import { digestVfs } from './vfs-digest.mts'
 // The builder records its inputs in the bootstrap, outside the archive being tested.
 declare const INLINED_SEA_SMOKE_TEST: null | {
   digest: string
+  coanaVersion?: string
   nodeVersion?: string
   sfwVersion?: string
   uvVersion?: string
@@ -57,6 +60,12 @@ async function smokeTest(): Promise<void> {
     } finally {
       await fs.rm(cache, { recursive: true, force: true })
     }
+  }
+  if (seaSmokeTest.coanaVersion) {
+    const { stdout } = await withEmbeddedCoana((node, wrapper) =>
+      promisify(execFile)(node, [wrapper, '--version'], { timeout: 15_000 }),
+    )
+    assert.equal(stdout.trim(), seaSmokeTest.coanaVersion)
   }
   if (seaSmokeTest.sfwVersion) {
     const versions = await Promise.all([

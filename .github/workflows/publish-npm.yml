@@ -481,6 +481,22 @@ jobs:
           DIST_DIRECTORY: ${{ runner.temp }}/launcher
         run: node .github/scripts/download-release-artifacts.mts
 
+      - name: Fetch the pinned Coana core
+        if: github.ref == 'refs/heads/v1.x'
+        env:
+          GH_TOKEN: ${{ secrets.COANA_RELEASE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set COANA_RELEASE_READ_TOKEN with read access to Coana releases."
+            exit 1
+          fi
+          version=$(node -p 'require("./package.json").socket.build.dependencies.coana.version')
+          dest="$RUNNER_TEMP/coana-core"
+          gh release download "v$version" --repo coana-tech/coana-package-manager --pattern cli.tar.gz --dir "$dest"
+          printf 'SOCKET_SEA_COANA_ARCHIVE=%s/cli.tar.gz\n' "$dest" >> "$GITHUB_ENV"
+
       - name: Build and test the SEA
         env:
           NODE_OPTIONS: ${{ runner.os == 'macOS' && '--max-old-space-size=4096' || '' }}

@@ -1,4 +1,6 @@
 /* eslint-disable no-await-in-loop -- Retry attempts must run sequentially. */
+import { setTimeout } from 'node:timers/promises'
+
 import { errorMessage } from '../utils/errors.mts'
 
 const MAX_ATTEMPTS = 3
@@ -20,6 +22,7 @@ type DownloadBytesOptions = {
     | Omit<NonNullable<Parameters<typeof fetch>[1]>, 'signal'>
     | undefined
   maxBytes?: number | undefined
+  signal?: AbortSignal | undefined
   timeoutMs?: number | undefined
   acceptedStatuses?: readonly number[] | undefined
 }
@@ -68,8 +71,16 @@ export function failedDownload(
   )
 }
 
-export async function waitBeforeRetry(attempt: number): Promise<void> {
-  await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS[attempt - 1]!))
+export async function waitBeforeRetry(
+  attempt: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  try {
+    await setTimeout(RETRY_DELAYS[attempt - 1], undefined, { signal })
+  } catch (error) {
+    signal?.throwIfAborted()
+    throw error
+  }
 }
 
 /** Fetch bytes with bounded retries for transient transport failures only. */
@@ -79,16 +90,19 @@ export async function downloadBytes(
     acceptedStatuses,
     fetchOptions,
     maxBytes,
+    signal,
     timeoutMs = 120_000,
   }: DownloadBytesOptions = {},
 ): Promise<Buffer> {
   let lastError: unknown
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    signal?.throwIfAborted()
     let response: Response | undefined
     try {
+      const timeout = AbortSignal.timeout(timeoutMs)
       response = await fetch(url, {
         ...fetchOptions,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
       const statusAccepted = acceptedStatuses
         ? acceptedStatuses.includes(response.status)
@@ -144,17 +158,19 @@ export async function downloadBytes(
       } finally {
         reader.releaseLock()
       }
+      signal?.throwIfAborted()
       return Buffer.concat(chunks, total)
     } catch (error) {
       if (response) {
         await cancelBody(response)
       }
+      signal?.throwIfAborted()
       lastError = error
       if (!isRetryable(error) || attempt === MAX_ATTEMPTS) {
         throw failedDownload(url, attempt, error)
       }
     }
-    await waitBeforeRetry(attempt)
+    await waitBeforeRetry(attempt, signal)
   }
   throw failedDownload(url, MAX_ATTEMPTS, lastError)
 }

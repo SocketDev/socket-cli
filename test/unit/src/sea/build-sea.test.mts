@@ -500,6 +500,65 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('starts other payload staging while the Node runtime is pending', async () => {
+    const { options } = await createBuildFixture()
+    let uvStarted = false
+    await main({
+      ...options,
+      pinnedNode: async () => {
+        await new Promise<void>(resolve => setImmediate(resolve))
+        expect(uvStarted).toBe(true)
+        return await options.pinnedNode()
+      },
+      stageUv: async () => {
+        uvStarted = true
+        return await options.stageUv()
+      },
+    })
+  })
+
+  it('cancels other downloads on the first staging failure', async () => {
+    const { options, output } = await createBuildFixture()
+    let markStarted!: () => void
+    const started = new Promise<void>(resolve => {
+      markStarted = resolve
+    })
+    let uvCancelled = false
+    await expect(
+      main({
+        ...options,
+        stageSocketPatch: async () => {
+          await started
+          throw new Error('socket patch failed')
+        },
+        stageUv: async (_stage, _platform, _arch, uvOptions) => {
+          const { signal } = uvOptions ?? {}
+          expect(signal).toBeInstanceOf(AbortSignal)
+          markStarted()
+          return await new Promise<never>((_resolve, reject) => {
+            signal?.addEventListener(
+              'abort',
+              () => {
+                uvCancelled = true
+                reject(signal.reason)
+              },
+              { once: true },
+            )
+          })
+        },
+      }),
+    ).rejects.toMatchObject({
+      errors: [
+        expect.objectContaining({
+          message:
+            'SEA preparation failed: socket-patch payload: socket patch failed',
+        }),
+      ],
+    })
+    expect(uvCancelled).toBe(true)
+    expect(await fs.readdir(output)).toEqual([])
+  })
+
   it('requires the license file from the staged Node runtime', async () => {
     const { options, output, runtimeDirectory } = await createBuildFixture()
     await fs.unlink(path.join(runtimeDirectory, 'node-LICENSE'))

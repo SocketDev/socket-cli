@@ -11,18 +11,22 @@ const {
   apiFetch,
   cleanupBundledTool,
   getBundledTool,
+  hasEmbeddedCoana,
   isSea,
   resolveDefaultApiToken,
   sendApiRequest,
   spawn,
+  withEmbeddedCoana,
 } = vi.hoisted(() => ({
   cleanupBundledTool: vi.fn(),
   getBundledTool: vi.fn(),
+  hasEmbeddedCoana: vi.fn(() => false),
   isSea: vi.fn(() => false),
   apiFetch: vi.fn(),
   sendApiRequest: vi.fn(),
   resolveDefaultApiToken: vi.fn(),
   spawn: vi.fn(),
+  withEmbeddedCoana: vi.fn(),
 }))
 
 vi.mock('../../../../../src/commands/ci/fetch-default-org-slug.mts', () => ({
@@ -31,6 +35,10 @@ vi.mock('../../../../../src/commands/ci/fetch-default-org-slug.mts', () => ({
 vi.mock('../../../../../src/utils/api.mts', () => ({
   apiFetch,
   sendApiRequest,
+}))
+vi.mock('../../../../../src/sea/coana.mts', () => ({
+  hasEmbeddedCoana,
+  withEmbeddedCoana,
 }))
 vi.mock('../../../../../src/sea/runtime.mts', () => ({
   cleanupBundledTool,
@@ -236,6 +244,44 @@ describe('spawnCoana local executable', () => {
       message: 'Socket authentication failed',
       cause: 'login required',
     })
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('runs the bundled pin without fetching the Coana core', async () => {
+    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+    isSea.mockReturnValueOnce(true)
+    hasEmbeddedCoana.mockReturnValueOnce(true)
+    withEmbeddedCoana.mockImplementationOnce(run =>
+      run('/embedded/node', '/embedded/cli-wrapper.mjs'),
+    )
+
+    await expect(spawnCoana(['run', '.'], 'socket-org')).resolves.toEqual({
+      ok: true,
+      data: 'Coana output',
+    })
+    expect(sendApiRequest).not.toHaveBeenCalled()
+    expect(spawn).toHaveBeenCalledWith(
+      '/embedded/node',
+      ['/embedded/cli-wrapper.mjs', 'run', '.'],
+      expect.objectContaining({
+        env: expect.objectContaining({
+          SOCKET_CLI_API_TOKEN: 'resolved-token',
+          SOCKET_ORG_SLUG: 'socket-org',
+        }),
+      }),
+    )
+  })
+
+  it('reports a missing SEA core before requesting credentials or downloading', async () => {
+    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+    isSea.mockReturnValueOnce(true)
+
+    await expect(spawnCoana(['run', '.'], 'socket-org')).resolves.toEqual({
+      ok: false,
+      message: 'This Socket CLI build is missing the Coana core.',
+    })
+    expect(resolveDefaultApiToken).not.toHaveBeenCalled()
+    expect(sendApiRequest).not.toHaveBeenCalled()
     expect(spawn).not.toHaveBeenCalled()
   })
 

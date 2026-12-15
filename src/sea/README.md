@@ -35,7 +35,7 @@ Build on the target OS and architecture. The builder supports `darwin`, `linux`,
 
 The builder creates a private temporary copy of the distribution. It does not replace the checkout's `dist` or `external` directories. It writes the executable and manifest to `build/sea`. Use `--output-dir` or `SOCKET_CLI_SEA_OUTPUT_DIR` to select another directory; the command-line option takes precedence.
 
-The builder stages independent payloads in parallel. It waits for all staging jobs before cleanup.
+The builder gets files in parallel. If a step fails, it stops the other downloads and waits for staging to stop before it cleans up.
 
 The builder caches downloads in `~/.cache/socket-sea/downloads` and checks each cache hit against its pinned digest. It fetches Node's `SHASUMS256.txt` on every build.
 
@@ -52,7 +52,17 @@ The bundled `cdxgen` generates SBOMs from npm lockfile v3 and Yarn Classic proje
 
 Rollup creates a notice inventory from each bundled dependency graph. Some pinned packages omit their license text from npm; exact package-version entries in `.config/rollup.cdxgen-sea.config.mjs` and `src/sea/rollup-provenance.mjs` supply the missing text. A dependency bump cannot reuse a mismatched entry, so the inventory records a missing-text obligation. README files are not used as license text or shipped as notice documents.
 
-The Node CLI and SEA download Coana from the Socket API on a cache miss. The SEA bundles Node to run Coana. SEA builds need no Coana credentials. Python and JVM runtimes and the .NET SDK remain external.
+Python and JVM runtimes and the .NET SDK remain external.
+
+### Coana
+
+Every SEA release ships the same Coana core. Coana checks the OS before it runs. Its scan tools work on Linux and macOS.
+
+Coana checks the cache first. It gets Spar when a reachability scan needs it. It gets the facts tools for JVM and .NET SBOMs. The npm v1.x CLI gets the core when it needs a copy.
+
+For a local build, set `SOCKET_SEA_COANA_ARCHIVE` to the pinned release’s `cli.tar.gz`. The build checks its size and hash against `package.json`. Local builds can skip the archive. Coana commands need it.
+
+The release job uses `COANA_RELEASE_READ_TOKEN` to fetch the archive. The token needs read access to Coana releases.
 
 ## Manifest
 
