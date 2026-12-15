@@ -25,7 +25,7 @@ import { toFilterConfig } from './filter-config.mts'
 import { logger } from './logger.mts'
 import { getOwn } from './objects.mts'
 import { extractPurlsFromPnpmLockfile } from './pnpm.mts'
-import { setupSdk } from './sdk.mts'
+import { setupPurlClient, setupSdk } from './sdk.mts'
 import { addArtifactToAlertsMap } from './socket-package-alert.mts'
 import { isNonEmptyString } from './strings.mts'
 
@@ -55,6 +55,7 @@ export async function getAlertsMapFromPnpmLockfile(
 }
 
 export type GetAlertsMapFromPurlsOptions = {
+  allowPublic?: boolean | undefined
   apiToken?: string | undefined
   consolidate?: boolean | undefined
   filter?: AlertFilter | undefined
@@ -96,7 +97,9 @@ export async function getAlertsMapFromPurls(
 
   spinner?.start(getText())
 
-  const sockSdkCResult = await setupSdk({ apiToken })
+  const sockSdkCResult = opts.allowPublic
+    ? await setupPurlClient({ apiToken })
+    : await setupSdk({ apiToken })
   if (!sockSdkCResult.ok) {
     spinner?.stop()
     throw new Error('Auth error: Run `socket login` first.')

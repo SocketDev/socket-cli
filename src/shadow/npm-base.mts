@@ -6,7 +6,6 @@ import constants, {
   NODE_MODULES,
   NPM,
   NPX,
-  SOCKET_PUBLIC_API_TOKEN,
 } from '../constants.mts'
 import {
   isNpmAuditFlag,
@@ -17,8 +16,9 @@ import {
 import { cmdFlagsToString, isNpmLockfileScanCommand } from '../utils/cmd.mts'
 import { isDebug } from '../utils/debug.mts'
 import { findUp } from '../utils/fs.mts'
+import { getNpmCliCommand } from '../utils/npm-paths.mts'
 import { getOwn } from '../utils/objects.mts'
-import { resolvePublicApiToken } from '../utils/sdk.mts'
+import { getDefaultApiToken, resolveDefaultApiToken } from '../utils/sdk.mts'
 import { installNpmLinks, installNpxLinks } from '../utils/shadow-links.mts'
 import { spawn } from '../utils/spawn.mts'
 
@@ -122,17 +122,16 @@ export default async function shadowNpmBase(
     useAudit || !(await findUp(NODE_MODULES, { cwd, onlyDirectories: true }))
       ? []
       : ['--no-audit']
-  const command = rawBinArgs[0]
   const needsSocketApiToken =
     binName === NPX
       ? rawBinArgs.length > 0 &&
         !rawBinArgs.some(arg =>
           ['--help', '-h', '--version', '-v'].includes(arg),
         )
-      : isNpmLockfileScanCommand(command ?? '')
+      : isNpmLockfileScanCommand(getNpmCliCommand(args) ?? '')
   const shadowApiToken = needsSocketApiToken
-    ? await resolvePublicApiToken()
-    : SOCKET_PUBLIC_API_TOKEN
+    ? await resolveDefaultApiToken()
+    : getDefaultApiToken()
 
   const stdio = ensureIpcInStdio(getOwn(spawnOpts, 'stdio'))
 

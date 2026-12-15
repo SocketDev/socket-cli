@@ -4,7 +4,10 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { resolveBinPathToJsEntry } from '../../../../src/utils/npm-paths.mts'
+import {
+  getNpmCliCommand,
+  resolveBinPathToJsEntry,
+} from '../../../../src/utils/npm-paths.mts'
 
 // A bash wrapper of the shape mise writes so it can run `mise reshim` after a
 // global install. It carries none of the `NPM_CLI_JS=` markers npm's own shim
@@ -90,5 +93,18 @@ describe('resolveBinPathToJsEntry', () => {
     writeFileSync(binPath, MISE_NPM_WRAPPER, 'utf8')
 
     expect(resolveBinPathToJsEntry(binPath, 'npm-cli.js')).toBe(binPath)
+  })
+})
+
+describe('getNpmCliCommand', () => {
+  it.each([
+    [['install', '-g', 'example'], 'install'],
+    [['-g', 'install', 'example'], 'install'],
+    [['--prefix', 'update', 'install', 'example'], 'install'],
+    [['--prefix=project', 'ci'], 'ci'],
+    [['--', 'install', 'example'], 'install'],
+    [['-g', '--version'], undefined],
+  ])('finds the command in %j', (args, expected) => {
+    expect(getNpmCliCommand(args)).toBe(expected)
   })
 })

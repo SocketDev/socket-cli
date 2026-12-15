@@ -29,7 +29,11 @@ import { Agent as HttpsAgent } from 'node:https'
 
 import { HttpProxyAgent, HttpsProxyAgent } from 'hpagent'
 
-import { SocketSdk, createUserAgentFromPkgJson } from '@socketsecurity/sdk'
+import {
+  SocketPurlClient,
+  SocketSdk,
+  createUserAgentFromPkgJson,
+} from '@socketsecurity/sdk'
 
 import { getExtraCaCerts } from './api-transport.mts'
 import { getConfigValueOrUndef, isConfigFromFlag } from './config.mts'
@@ -264,18 +268,12 @@ export type SetupSdkOptions = {
   apiToken?: string | undefined
 }
 
-export async function setupSdk(
-  options?: SetupSdkOptions | undefined,
-): Promise<CResult<SocketSdk>> {
-  const opts = { __proto__: null, ...options } as SetupSdkOptions
-  let apiToken: string | undefined
+async function resolveSdkApiToken(
+  options: SetupSdkOptions,
+): Promise<CResult<string | undefined>> {
   try {
-    apiToken =
-      opts.apiToken ??
-      (await resolveDefaultApiToken({
-        apiBaseUrl: opts.apiBaseUrl,
-        apiProxy: opts.apiProxy,
-      }))
+    const data = options.apiToken ?? (await resolveDefaultApiToken(options))
+    return { ok: true, data }
   } catch (error) {
     return {
       ok: false,
@@ -283,21 +281,59 @@ export async function setupSdk(
       cause: errorMessage(error),
     }
   }
+}
 
-  if (!apiToken) {
+export async function setupSdk(
+  options?: SetupSdkOptions | undefined,
+): Promise<CResult<SocketSdk>> {
+  const opts = { __proto__: null, ...options } as SetupSdkOptions
+  const token = await resolveSdkApiToken(opts)
+  if (!token.ok) {
+    return token
+  }
+  if (!token.data) {
     return {
       ok: false,
       message: 'Auth Error',
       cause: 'You need to provide an API token. Run `socket login` first.',
     }
   }
+  return {
+    ok: true,
+    data: new SocketSdk(token.data, getSdkOptions(opts)),
+  }
+}
 
+export async function setupPurlClient(
+  options: SetupSdkOptions,
+): Promise<CResult<Pick<SocketSdk, 'batchPackageStream'>>> {
+  const opts = { __proto__: null, ...options } as SetupSdkOptions
+  const token = await resolveSdkApiToken(opts)
+  if (!token.ok) {
+    return token
+  }
+  const sdkOptions = getSdkOptions(opts)
+  return {
+    ok: true,
+    data:
+      token.data && token.data !== constants.SOCKET_PUBLIC_API_TOKEN
+        ? new SocketSdk(token.data, sdkOptions)
+        : new SocketPurlClient(sdkOptions),
+  }
+}
+
+function getSdkOptions(opts: SetupSdkOptions): SocketSdkOptions {
   let { apiProxy } = opts
   if (!isUrl(apiProxy)) {
     apiProxy = getDefaultProxyUrl()
   }
 
   const { apiBaseUrl = getDefaultApiBaseUrl() } = opts
+  // Passing the stock API URL as an override also sends PURL requests to v0.
+  const sdkBaseUrl =
+    apiBaseUrl?.replace(/\/$/, '') === constants.API_V0_URL.slice(0, -1)
+      ? undefined
+      : apiBaseUrl
 
   // Load extra CA certificates for SSL_CERT_FILE support when
   // NODE_EXTRA_CA_CERTS was not set at process startup.
@@ -327,7 +363,7 @@ export async function setupSdk(
       : {}),
     httpAgent,
     httpsAgent,
-    ...(apiBaseUrl ? { baseUrl: apiBaseUrl } : {}),
+    ...(sdkBaseUrl ? { baseUrl: sdkBaseUrl } : {}),
     // SDK v4 validates the request timeout to be within [5000, 300000] ms and
     // throws otherwise. Only forward a truthy timeout; when unset (0) omit it
     // so the SDK applies its own default instead of rejecting the value. A
@@ -409,10 +445,5 @@ export async function setupSdk(
     )
   }
 
-  const sdk = new SocketSdk(apiToken, sdkOptions)
-
-  return {
-    ok: true,
-    data: sdk,
-  }
+  return sdkOptions
 }

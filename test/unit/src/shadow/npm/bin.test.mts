@@ -8,7 +8,7 @@ import shadowNpmBin from '../../../../../src/shadow/npm/bin.mts'
 const mockInstallNpmLinks = vi.hoisted(() => vi.fn())
 const mockSpawn = vi.hoisted(() => vi.fn())
 const mockFindUp = vi.hoisted(() => vi.fn())
-const mockResolvePublicApiToken = vi.hoisted(() => vi.fn())
+const mockResolveDefaultApiToken = vi.hoisted(() => vi.fn())
 
 vi.mock('../../../../../src/utils/shadow-links.mts', () => ({
   installNpmLinks: mockInstallNpmLinks,
@@ -24,7 +24,8 @@ vi.mock('../../../../../src/utils/fs.mts', async importOriginal => ({
 }))
 
 vi.mock('../../../../../src/utils/sdk.mts', () => ({
-  resolvePublicApiToken: mockResolvePublicApiToken,
+  getDefaultApiToken: () => undefined,
+  resolveDefaultApiToken: mockResolveDefaultApiToken,
 }))
 
 vi.mock('../../../../../src/constants.mts', async importOriginal => {
@@ -62,7 +63,7 @@ describe('shadowNpmBin', () => {
     // Default mock implementations.
     mockInstallNpmLinks.mockResolvedValue('/usr/bin/npm')
     mockFindUp.mockResolvedValue(null)
-    mockResolvePublicApiToken.mockResolvedValue('public-token')
+    mockResolveDefaultApiToken.mockResolvedValue('test-token')
     mockSpawn.mockReturnValue({
       process: {
         send: vi.fn(),
@@ -117,7 +118,7 @@ describe('shadowNpmBin', () => {
   })
 
   it('should not resolve OAuth for local npm commands', async () => {
-    mockResolvePublicApiToken.mockRejectedValue(
+    mockResolveDefaultApiToken.mockRejectedValue(
       new Error('The saved session expired.'),
     )
 
@@ -127,13 +128,13 @@ describe('shadowNpmBin', () => {
     await expect(shadowNpmBin(['run', 'test'])).resolves.toHaveProperty(
       'spawnPromise',
     )
-    expect(mockResolvePublicApiToken).not.toHaveBeenCalled()
+    expect(mockResolveDefaultApiToken).not.toHaveBeenCalled()
   })
 
   it('should resolve OAuth for npm install scans', async () => {
     await shadowNpmBin(['install'])
 
-    expect(mockResolvePublicApiToken).toHaveBeenCalledOnce()
+    expect(mockResolveDefaultApiToken).toHaveBeenCalledOnce()
   })
 
   it('should handle readonly array correctly', async () => {

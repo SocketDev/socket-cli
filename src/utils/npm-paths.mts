@@ -99,6 +99,29 @@ function getNpmBinPathDetails(): ReturnType<typeof findBinPathDetailsSync> {
   return _npmBinPathDetails
 }
 
+export function getNpmCliCommand(args: readonly string[]): string | undefined {
+  const npmPath = getNpmDirPath()
+  const npmBin = getNpmBinPath()
+  // Use the selected npm's rules so flags consume the same values in both processes.
+  const requireNpm = getNpmRequire()
+  const NpmConfig = requireNpm('@npmcli/config')
+  const legacyDefinitions = path.join(npmPath, 'lib/utils/config/index.js')
+  const { definitions, flatten, shorthands } = requireNpm(
+    existsSync(legacyDefinitions)
+      ? legacyDefinitions
+      : '@npmcli/config/lib/definitions',
+  )
+  const config = new NpmConfig({
+    argv: [process.execPath, npmBin, ...args],
+    definitions,
+    flatten,
+    npmPath,
+    shorthands,
+  })
+  config.loadCLI()
+  return config.parsedArgv.remain[0]
+}
+
 let _npmDirPath: string | undefined
 export function getNpmDirPath() {
   if (_npmDirPath === undefined) {
