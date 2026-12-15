@@ -18,6 +18,7 @@
     "../scripts/paths/**/*.mts",
     "../scripts/assets/**/*.mts",
     "../src/sea/download-cache.mts",
+    "../src/sea/firewall-tools.mts",
     "../scripts/setup/**/*.mts",
     "../scripts/release/packages.mts",
     "../scripts/refresh/**/*.mts",

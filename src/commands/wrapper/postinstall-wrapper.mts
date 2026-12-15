@@ -12,19 +12,10 @@ export async function postinstallWrapper() {
   let updatedTabCompletion = false
   try {
     const details = getBashrcDetails('') // Note: command is not relevant, we just want the config path
-    if (details.ok) {
-      if (fs.existsSync(details.data.targetPath)) {
-        // Replace the file with the one from this installation
-        const result = updateInstalledTabCompletionScript(
-          details.data.targetPath,
-        )
-        if (result.ok) {
-          // This will work no matter what alias(es) were registered since that
-          // is controlled by bashrc and they all share the same tab script.
-          logger.success('Updated the installed Socket tab completion script')
-          updatedTabCompletion = true
-        }
-      }
+    if (details.ok && fs.existsSync(details.data.targetPath)) {
+      updateInstalledTabCompletionScript(details.data)
+      logger.success('Updated the installed Socket tab completion script')
+      updatedTabCompletion = true
     }
   } catch (e) {
     debugFn('warn', 'Tab completion setup failed (non-fatal)')

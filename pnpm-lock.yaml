@@ -367,6 +367,9 @@ importers:
       '@opentui/solid':
         specifier: 0.9.12
         version: 0.9.12(solid-js@1.9.20)(supports-color@7.2.0)(typescript@5.9.3)(web-tree-sitter@0.25.10)
+      '@optique/core':
+        specifier: 1.4.0
+        version: 1.4.0
       '@pnpm/dependency-path':
         specifier: 1001.1.0
         version: 1001.1.0
@@ -1975,6 +1978,10 @@ packages:
     resolution: {integrity: sha512-kZQ+DyEcq3rbhWVjpmL4e8i8MEQpzCoE7W3IJ9OGVc7XHna2hJfUlYr+4AVFuPwQrFncGHsT6bI5n4LeFMXIAA==}
     peerDependencies:
       solid-js: ^1.9.12
+
+  '@optique/core@1.4.0':
+    resolution: {integrity: sha512-ERjwixdopjgnHDX/E+nC/549QXWjWr7hnerw0v9+jdtYZBE9wq7uiPraE82ZDa0jLFECxO9umPz2wwaPG09z/g==}
+    engines: {bun: '>=1.2.0', deno: '>=2.3.0', node: '>=20.0.0'}
 
   '@oxc-parser/binding-android-arm-eabi@0.152.0':
     resolution: {integrity: sha512-393VtirINkae4XHBTkq/yQxhOwEr4V+r0et37P2fp+sYZSdYgZTRDPo5Um8vBh0QjMZ+RmaMy4PP0qwr4cTMwA==}
@@ -7966,6 +7973,8 @@ snapshots:
       - supports-color
       - typescript
       - web-tree-sitter
+
+  '@optique/core@1.4.0': {}
 
   '@oxc-parser/binding-android-arm-eabi@0.152.0':
     optional: true

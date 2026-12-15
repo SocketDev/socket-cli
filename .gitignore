@@ -490,7 +490,6 @@
 !/src/commands/install/handle-install-completion.mts
 !/src/commands/install/output-install-completion.mts
 !/src/commands/install/setup-tab-completion.mts
-!/src/commands/install/socket-completion.bash
 !/src/commands/json/cmd-json.mts
 !/src/commands/json/cmd-json.test.mts
 !/src/commands/json/handle-cmd-json.mts

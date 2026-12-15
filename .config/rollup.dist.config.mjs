@@ -12,7 +12,6 @@ import { nodeResolve } from '@rollup/plugin-node-resolve'
 import fastGlob from 'fast-glob'
 import trash from 'trash'
 
-import { sheetFilename, sheetUrl } from '../src/utils/terminal/header/sheet.mts'
 import baseConfig, {
   EXTERNAL_PACKAGES,
   getBuildPackageName,
@@ -25,6 +24,7 @@ import { normalizePath } from '../scripts/lib/path.js'
 import { escapeRegExp } from '../scripts/lib/regexps.js'
 import { naturalCompare } from '../scripts/lib/sorts.js'
 import { spawnAsync } from '../scripts/lib/spawn.js'
+import { generateBashCompletion } from '../scripts/refresh/completion.mts'
 import socketModifyPlugin from '../scripts/rollup/socket-modify-plugin.js'
 import {
   getPackageName,
@@ -46,6 +46,7 @@ import {
 import { seaWorkerTypeScript } from '../src/sea/rollup-workers.mts'
 import { validateNativeBinary } from '../src/sea/stage/native-binary.mts'
 import { selectOpenTuiLibrary } from '../src/sea/stage/opentui.mts'
+import { sheetFilename, sheetUrl } from '../src/utils/terminal/header/sheet.mts'
 
 const {
   CONSTANTS,
@@ -113,15 +114,6 @@ async function copyCoanaCache() {
 async function copyInitGradle() {
   const filepath = path.join(constants.srcPath, 'commands/manifest/init.gradle')
   const destPath = path.join(constants.distPath, 'init.gradle')
-  await fs.copyFile(filepath, destPath)
-}
-
-async function copyBashCompletion() {
-  const filepath = path.join(
-    constants.srcPath,
-    'commands/install/socket-completion.bash',
-  )
-  const destPath = path.join(constants.distPath, 'socket-completion.bash')
   await fs.copyFile(filepath, destPath)
 }
 
@@ -563,7 +555,12 @@ export default async () => {
               copyCoanaCache(),
               copyInitGradle(),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
-              copyBashCompletion(),
+              generateBashCompletion(seaBuild).then(script =>
+                fs.writeFile(
+                  path.join(distPath, 'socket-completion.bash'),
+                  script,
+                ),
+              ),
               ...(seaBuild ? [] : [updatePackageJson(buildEnv)]),
               // Remove dist/vendor.js.map file.
               trash([path.join(distPath, `${VENDOR}.js.map`)]),
