@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import micromatch from 'micromatch'
+
 import { isFullCommitHash } from '../../utils/git.mts'
 import {
   filterBySupportedScanFiles,
@@ -19,10 +21,12 @@ export type CiManifestChangeCheck =
  * Git or classification uncertainty always falls back to a regular scan.
  */
 export async function checkCiManifestChanges({
+  additionalIgnores = [],
   baseCommitHash,
   cwd,
   supportedFiles,
 }: {
+  additionalIgnores?: string[]
   baseCommitHash: string | undefined
   cwd: string
   supportedFiles: SocketSdkSuccessResult<'getSupportedFiles'>['data']
@@ -92,7 +96,12 @@ export async function checkCiManifestChanges({
       changedFiles,
       supportedFiles,
     )
-    return changedManifests.length
+    const needsScan = changedManifests.some(
+      file =>
+        !additionalIgnores.length ||
+        !micromatch.some(file, additionalIgnores, { dot: true }),
+    )
+    return needsScan
       ? { decision: 'scan', reason: 'supported-manifest-changed' }
       : { decision: 'skip', changedFiles }
   } catch {

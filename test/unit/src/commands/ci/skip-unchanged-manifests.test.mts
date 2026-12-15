@@ -226,3 +226,23 @@ it('requires each discovered manifest to be tracked and regular before skipping'
     false,
   )
 })
+
+it.each([
+  ['vendor/package.json', 'skip'],
+  ['vendor/lib/package-lock.json', 'skip'],
+  ['src/vendor/package.json', 'scan'],
+  ['package.json', 'scan'],
+] as const)('checks the root glob against %s', async (file, decision) => {
+  mockSpawn
+    .mockResolvedValueOnce({ stdout: '' } as never)
+    .mockResolvedValueOnce({
+      stdout: `:100644 100644 abc def M\0${file}\0`,
+    } as never)
+  const result = await checkCiManifestChanges({
+    additionalIgnores: ['vendor/**'],
+    baseCommitHash,
+    cwd: '/repo',
+    supportedFiles,
+  })
+  expect(result.decision).toBe(decision)
+})

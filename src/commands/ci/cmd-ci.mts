@@ -17,7 +17,9 @@ import {
 } from '../scan/manifest-discovery-flags.mts'
 import { resolveReachAdvisories } from '../scan/reach-advisories.mts'
 import {
+  excludePathsFlag,
   hasReachModifiers,
+  parseExcludePaths,
   parseReachFlags,
   reachFlag,
   reachabilityFlags,
@@ -43,6 +45,11 @@ const config: CliCommandConfig = {
   hidden: false,
   flags: {
     ...commonFlags,
+    excludePaths: {
+      ...excludePathsFlag['excludePaths']!,
+      description:
+        'Skip files in scans and reach checks. Globs start at each --sub-path or the repo root.',
+    },
     ...diffReportFlags,
     ...gitlabReportFlags,
     ...submittedFilesFlags,
@@ -230,7 +237,7 @@ async function run(
 
   const reportFiles = parseCiReportFlags(cli.flags)
   const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
-  const reach = parseReachFlags(cli.flags)
+  const reach = parseReachFlags(cli.flags, parseExcludePaths(cli.flags))
   if (!reach.runReachabilityAnalysis && hasReachModifiers(cli.flags)) {
     throw new InputError('Add --reach to use --reach-* options.')
   }
