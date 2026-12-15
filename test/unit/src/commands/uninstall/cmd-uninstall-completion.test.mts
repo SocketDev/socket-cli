@@ -22,7 +22,7 @@ describe('socket uninstall completion', async () => {
           Usage
             $ socket uninstall completion [options] [COMMAND_NAME=socket]
 
-          Remove Bash tab completion from this shell and ~/.bashrc.
+          Remove Bash tab completion.
           If you use an alias, pass its name.
 
           Options

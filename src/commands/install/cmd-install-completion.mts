@@ -21,7 +21,7 @@ const config: CliCommandConfig = {
     Usage
       $ ${command} [options] [NAME=socket]
 
-    Set up Bash tab completion in this shell and ~/.bashrc.
+    Set up Bash tab completion.
     If you use an alias, pass its name.
 
     Options

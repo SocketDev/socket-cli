@@ -2,20 +2,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import constants from '../../constants.mts'
-import { getBashrcDetails } from '../../utils/completion.mts'
+import {
+  bashDropInPath,
+  bashSourceCommand,
+  getBashrcDetails,
+  installBashDropIn,
+} from '../../utils/completion.mts'
 
 import type { CResult } from '../../types.mts'
 
 export async function setupTabCompletion(targetName: string): Promise<
   CResult<{
-    actions: string[]
-    bashrcPath: string
-    bashrcUpdated: boolean
-    completionCommand: string
-    foundBashrc: boolean
-    sourcingCommand: string
-    targetName: string
-    targetPath: string
+    bashrcLoader: boolean
+    dropIn?: string
+    loadCommand: string
   }>
 > {
   const result = getBashrcDetails(targetName)
@@ -23,57 +23,45 @@ export async function setupTabCompletion(targetName: string): Promise<
     return result
   }
 
-  const { completionCommand, sourcingCommand, targetPath, toAddToBashrc } =
-    result.data
+  const { completionCommand, sourcingCommand, toAddToBashrc } = result.data
 
   updateInstalledTabCompletionScript(result.data)
 
-  let bashrcUpdated = false
-
-  // Add to ~/.bashrc if not already there
   const bashrcPath = constants.homePath
     ? path.join(constants.homePath, '.bashrc')
     : ''
-
-  const foundBashrc = Boolean(bashrcPath && fs.existsSync(bashrcPath))
-
-  if (foundBashrc) {
-    const content = fs.readFileSync(bashrcPath, 'utf8')
-    const { legacyBashrcContent } = result.data
-    if (content.includes(legacyBashrcContent)) {
-      let replacement = content.includes(toAddToBashrc) ? '' : toAddToBashrc
-      const updated = content.replaceAll(legacyBashrcContent, () => {
-        const loader = replacement
-        replacement = ''
-        return loader
-      })
-      fs.writeFileSync(bashrcPath, updated, 'utf8')
-      bashrcUpdated = true
-    } else if (!content.includes(toAddToBashrc)) {
-      const separator = content && !content.endsWith('\n') ? '\n' : ''
-      fs.appendFileSync(bashrcPath, separator + toAddToBashrc)
-      bashrcUpdated = true
-    }
+  const content =
+    bashrcPath && fs.statSync(bashrcPath, { throwIfNoEntry: false })?.isFile()
+      ? fs.readFileSync(bashrcPath, 'utf8')
+      : ''
+  const { legacyBashrcContent } = result.data
+  const hasCurrentLoader = content.includes(toAddToBashrc)
+  const hasLegacyLoader = content.includes(legacyBashrcContent)
+  if (hasLegacyLoader) {
+    let replacement = hasCurrentLoader ? '' : toAddToBashrc
+    const updated = content.replaceAll(legacyBashrcContent, () => {
+      const loader = replacement
+      replacement = ''
+      return loader
+    })
+    fs.writeFileSync(bashrcPath, updated, 'utf8')
   }
 
+  // Keep an existing profile loader for shells without Bash Completion.
+  const bashrcLoader = hasCurrentLoader || hasLegacyLoader
+  const dropIn = bashrcLoader ? undefined : bashDropInPath(targetName)
+  const installedDropIn =
+    dropIn && (await installBashDropIn(dropIn, result.data))
+      ? dropIn
+      : undefined
   return {
     ok: true,
     data: {
-      actions: [
-        `Installed the tab completion script in ${targetPath}`,
-        bashrcUpdated
-          ? 'Added tab completion loader to ~/.bashrc'
-          : foundBashrc
-            ? 'Tab completion already found in ~/.bashrc'
-            : 'No ~/.bashrc found so tab completion was not completely installed',
-      ],
-      bashrcPath,
-      bashrcUpdated,
-      completionCommand,
-      foundBashrc,
-      sourcingCommand,
-      targetName,
-      targetPath,
+      bashrcLoader,
+      ...(installedDropIn ? { dropIn: installedDropIn } : {}),
+      loadCommand: installedDropIn
+        ? bashSourceCommand(installedDropIn)
+        : `${sourcingCommand} && ${completionCommand}`,
     },
   }
 }
@@ -85,14 +73,21 @@ export function updateInstalledTabCompletionScript({
   sourcePath: string
   targetPath: string
 }) {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true })
-  const content = fs.readFileSync(sourcePath, 'utf8')
-  fs.writeFileSync(
-    targetPath,
-    content.replaceAll(
+  const directory = path.dirname(targetPath)
+  const content = fs
+    .readFileSync(sourcePath, 'utf8')
+    .replaceAll(
       '%SOCKET_VERSION_TOKEN%',
       constants.ENV.INLINED_SOCKET_CLI_VERSION_HASH,
-    ),
-    'utf8',
-  )
+    )
+  fs.mkdirSync(directory, { recursive: true })
+  // Bash may source this file during an upgrade. Publish it in one rename.
+  const temporaryDirectory = fs.mkdtempSync(path.join(directory, '.setup-'))
+  try {
+    const temporaryPath = path.join(temporaryDirectory, 'completion.bash')
+    fs.writeFileSync(temporaryPath, content, 'utf8')
+    fs.renameSync(temporaryPath, targetPath)
+  } finally {
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true })
+  }
 }

@@ -20,6 +20,11 @@ The `-g` flag installs Socket globally. Node version managers such as
 is missing after switching versions, run `npm install -g socket` with that Node
 version active.
 
+### Bash tab completion
+
+Run `socket install completion` to add a file Bash Completion can load.
+The command also prints what to run to load it by hand.
+
 ### Native release candidate
 
 The native release candidate runs without Node.js. The installer requires
@@ -39,9 +44,8 @@ The installer verifies the binary's SHA-256 checksum and installs it to
 `~/.local/bin/socket`. Make sure `~/.local/bin` is on your `PATH`. You can also
 download a native binary from [GitHub Releases](https://github.com/SocketDev/socket-cli/releases).
 
-The native installer sets up tab completion if your shell loads user files
-through Bash Completion. It also refreshes existing Socket completion on upgrade.
-You can run `socket install completion` to set it up in other Bash shells.
+The native installer sets up Bash completion on a fresh install and refreshes
+existing Socket completion on upgrade.
 
 Run `socket --help` to browse commands or `socket --help-text` to print all help.
 Use `-n` or `--no-interactive` to skip prompts and menus. Neither means yes.

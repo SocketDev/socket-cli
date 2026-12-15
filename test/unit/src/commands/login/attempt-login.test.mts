@@ -382,13 +382,19 @@ describe('attemptLogin', () => {
     mocks.password.mockResolvedValue('api-token')
     mocks.confirm.mockResolvedValue(true)
     mocks.select.mockResolvedValue(true)
-    mocks.setupTabCompletion.mockResolvedValueOnce({ ok: true })
+    mocks.setupTabCompletion.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        dropIn: '/tmp/bash-completion/completions/socket',
+        loadCommand: "source '/tmp/bash-completion/completions/socket'",
+      },
+    })
 
     await attemptLogin(undefined, undefined, true)
     expect(mocks.select).toHaveBeenCalledTimes(1)
     expect(mocks.setupTabCompletion).toHaveBeenCalledWith('socket')
-    expect(mocks.logger.success).toHaveBeenCalledWith(
-      'Tab completion will be enabled after restarting your terminal',
+    expect(mocks.logger.log).toHaveBeenCalledWith(
+      "source '/tmp/bash-completion/completions/socket'",
     )
   })
 

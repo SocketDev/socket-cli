@@ -1,12 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { isSeaBuild } from '../../build-target.mts'
 import constants from '../../constants.mts'
 import {
+  bashDropInPath,
   getBashrcDetails,
-  isManagedNativeBashDropIn,
-  nativeBashDropIn,
+  isManagedBashDropIn,
 } from '../../utils/completion.mts'
 
 import type { CResult } from '../../types.mts'
@@ -21,9 +20,8 @@ export async function teardownTabCompletion(
 
   const { legacyBashrcContent, toAddToBashrc } = result.data
 
-  const dropIn =
-    targetName === 'socket' && isSeaBuild() ? nativeBashDropIn() : undefined
-  const removedDropIn = !!dropIn && isManagedNativeBashDropIn(dropIn)
+  const dropIn = bashDropInPath(targetName)
+  const removedDropIn = !!dropIn && isManagedBashDropIn(dropIn)
   if (removedDropIn) {
     fs.unlinkSync(dropIn)
   }
@@ -32,7 +30,7 @@ export async function teardownTabCompletion(
     ? path.join(constants.homePath, '.bashrc')
     : ''
   const content =
-    bashrc && fs.existsSync(bashrc)
+    bashrc && fs.statSync(bashrc, { throwIfNoEntry: false })?.isFile()
       ? fs.readFileSync(bashrc, 'utf8')
       : undefined
   const updated = content
@@ -57,10 +55,7 @@ export async function teardownTabCompletion(
   return {
     ok: true,
     data: { action: content === undefined ? 'not found' : 'missing', left },
-    message:
-      content === undefined
-        ? '~/.bashrc not found, skipping'
-        : `Completion was not found in ~/.bashrc${left.length ? ' (you may need to manually edit your .bashrc to clean this up...)' : ''}`,
+    message: 'No Socket completion entry found for this command.',
   }
 }
 

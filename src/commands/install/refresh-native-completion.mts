@@ -7,12 +7,11 @@ import {
 } from './setup-tab-completion.mts'
 import constants from '../../constants.mts'
 import {
+  bashDropInPath,
   getBashrcDetails,
-  isManagedNativeBashDropIn,
-  nativeBashDropIn,
-  nativeBashDropInMarker,
+  installBashDropIn,
+  isManagedBashDropIn,
 } from '../../utils/completion.mts'
-import { writeAtomicallyWithoutOverwrite } from '../../utils/write-new-file.mts'
 
 import type { NativeCompletionMode } from '../../paths/completion.mts'
 
@@ -31,8 +30,8 @@ export async function refreshNativeCompletion(
   if (installed && !installed.isFile()) {
     return
   }
-  const dropIn = nativeBashDropIn()
-  const hasDropIn = !!dropIn && isManagedNativeBashDropIn(dropIn)
+  const dropIn = bashDropInPath('socket')
+  const hasDropIn = !!dropIn && isManagedBashDropIn(dropIn)
   if (mode === 'refresh') {
     if (hasDropIn || installed) {
       updateInstalledTabCompletionScript(completion)
@@ -57,14 +56,6 @@ export async function refreshNativeCompletion(
     !fs.lstatSync(dropIn, { throwIfNoEntry: false })
   ) {
     updateInstalledTabCompletionScript(completion)
-    const quotedExecutable = executable.replace(/["$`\\]/g, '\\$&')
-    const loader = `${nativeBashDropInMarker}if [[ "$(type -P socket)" -ef "${quotedExecutable}" ]]; then
-    ${completion.sourcingCommand}
-    ${completion.completionCommand}
-fi
-`
-    await writeAtomicallyWithoutOverwrite(dropIn, async temporary => {
-      await fs.promises.writeFile(temporary, loader, { mode: 0o644 })
-    })
+    await installBashDropIn(dropIn, completion, executable)
   }
 }

@@ -28,6 +28,7 @@ import {
   setupSdk,
 } from '../../utils/sdk.mts'
 import { socketDocsLink } from '../../utils/terminal-link.mts'
+import { outputInstallCompletion } from '../install/output-install-completion.mts'
 import { setupTabCompletion } from '../install/setup-tab-completion.mts'
 import { fetchOrganization } from '../organization/fetch-organization-list.mts'
 
@@ -160,9 +161,7 @@ async function attemptApiTokenLogin(
     logger.log('Setting up tab completion...')
     const setupCResult = await setupTabCompletion('socket')
     if (setupCResult.ok) {
-      logger.success(
-        'Tab completion will be enabled after restarting your terminal',
-      )
+      await outputInstallCompletion(setupCResult)
     } else {
       logger.fail(
         'Failed to install tab completion script. Try `socket install completion` later.',

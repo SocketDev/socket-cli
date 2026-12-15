@@ -72,17 +72,17 @@ fi
     }
     await install(true, 'nativecli')
     expect(await readFile(rc, 'utf8')).not.toContain(oldScript)
-    await install(false, 'npmcli')
-    // Reinstalling over the previous npm loader updates it in place.
+    vi.stubEnv('SOCKET_SEA_BUILD', 'false')
+    const npmDetails = getBashrcDetails('npmcli')
+    if (!npmDetails.ok) {
+      throw new Error(npmDetails.message)
+    }
     const installed = await readFile(rc, 'utf8')
-    const legacy = installed.replace(
-      'complete -o filenames -F _socket_completion',
-      'complete -F _socket_completion',
+    await writeFile(rc, installed + npmDetails.data.legacyBashrcContent)
+    await install(false, 'npmcli')
+    expect(await readFile(rc, 'utf8')).toBe(
+      installed + npmDetails.data.toAddToBashrc,
     )
-    expect(legacy).not.toBe(installed)
-    await writeFile(rc, legacy)
-    await setupTabCompletion('npmcli')
-    expect(await readFile(rc, 'utf8')).toBe(installed)
     const output = execFileSync(
       'bash',
       [
@@ -165,6 +165,19 @@ it.skipIf(process.platform === 'win32')(
         { encoding: 'utf8' },
       ),
     ).toContain('_socket_sea_completion')
+
+    const otherBin = path.join(home, 'other-bin')
+    await mkdir(otherBin)
+    await writeFile(path.join(otherBin, 'socket'), '', { mode: 0o755 })
+    execFileSync('bash', [
+      '--noprofile',
+      '--norc',
+      '-c',
+      'PATH="$1:$PATH"; source "$2"; ! complete -p socket 2>/dev/null',
+      'bash',
+      otherBin,
+      dropIn,
+    ])
     await writeFile(source, '# Updated completion\n')
     await refreshNativeCompletion('upgrade', executable)
     const details = getBashrcDetails('socket')
@@ -225,5 +238,75 @@ it.skipIf(process.platform === 'win32')(
     await expect(readFile(options.targetPath, 'utf8')).resolves.toBe(
       '# Native completion\n',
     )
+  },
+)
+
+it.skipIf(process.platform === 'win32')(
+  'installs manual drop-ins for each build without replacing custom registrations',
+  async ({ onTestFinished }) => {
+    const home = await mkdtemp(path.join(tmpdir(), "socket's completion-"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+      return rm(home, { recursive: true, force: true })
+    })
+    const userDir = path.join(home, 'bash-completion')
+    vi.stubEnv('BASH_COMPLETION_USER_DIR', userDir)
+    paths.homePath = home
+    paths.socketAppDataPath = path.join(home, 'socket', 'settings')
+    paths.distPath = path.join(home, 'dist')
+    await mkdir(paths.distPath)
+    await writeFile(path.join(paths.distPath, 'socket-completion.bash'), '')
+    const rc = path.join(home, '.bashrc')
+    const profile = '# Custom profile\n'
+    await writeFile(rc, profile)
+
+    const install = async (targetName: string, native: boolean) => {
+      vi.stubEnv('SOCKET_SEA_BUILD', String(native))
+      const result = await setupTabCompletion(targetName)
+      if (!result.ok) {
+        throw new Error(result.message)
+      }
+      return result.data
+    }
+
+    const npm = path.join(userDir, 'completions', 'socket')
+    const native = path.join(userDir, 'completions', 'sd')
+    expect((await install('socket', false)).dropIn).toBe(npm)
+    expect((await install('sd', true)).dropIn).toBe(native)
+    expect((await install('sd', true)).dropIn).toBe(native)
+    expect((await install('socket', true)).dropIn).toBeUndefined()
+    const output = execFileSync(
+      'bash',
+      [
+        '--noprofile',
+        '--norc',
+        '-c',
+        'source "$1"; source "$2"; complete -p socket sd',
+        'bash',
+        npm,
+        native,
+      ],
+      { encoding: 'utf8' },
+    )
+    expect(output).toContain('_socket_completion socket')
+    expect(output).toContain('_socket_sea_completion sd')
+
+    await teardownTabCompletion('socket')
+    expect(await readFile(npm, 'utf8')).toContain('npm Bash completion')
+    const custom = path.join(userDir, 'completions', 'custom')
+    await writeFile(custom, '# Custom completion\n')
+    expect((await install('custom', true)).dropIn).toBeUndefined()
+    await teardownTabCompletion('custom')
+    expect(await readFile(custom, 'utf8')).toBe('# Custom completion\n')
+    expect((await install('./sd', true)).dropIn).toBeUndefined()
+    expect((await install('..', true)).dropIn).toBeUndefined()
+
+    expect(await teardownTabCompletion('sd')).toMatchObject({
+      data: { action: 'removed' },
+    })
+    await expect(readFile(native, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    expect(await readFile(rc, 'utf8')).toBe(profile)
   },
 )

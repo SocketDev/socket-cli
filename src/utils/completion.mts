@@ -3,6 +3,8 @@ import path from 'node:path'
 
 import { isSeaBuild } from '../build-target.mts'
 import constants from '../constants.mts'
+import { isErrnoException } from './errors.mts'
+import { writeAtomicallyWithoutOverwrite } from './write-new-file.mts'
 import { completionNames } from '../paths/completion.mts'
 
 import type { CResult } from '../types.mts'
@@ -58,7 +60,7 @@ export function getBashrcDetails(targetCommandName: string): CResult<{
     ok: true,
     data: {
       sourcePath,
-      sourcingCommand: `source "${quotedPath}"`,
+      sourcingCommand: bashSourceCommand(completionScriptPath),
       completionCommand,
       toAddToBashrc: bashrcLoader(
         targetCommandName,
@@ -92,9 +94,20 @@ fi
 `
 }
 
-export const nativeBashDropInMarker = '# Socket CLI native Bash completion\n'
+function bashDropInMarker() {
+  const build = isSeaBuild() ? 'native' : 'npm'
+  return `# Socket CLI ${build} Bash completion\n`
+}
 
-export function nativeBashDropIn() {
+export function bashSourceCommand(file: string) {
+  return `source ${bashQuote(file)}`
+}
+
+export function bashDropInPath(targetName: string) {
+  // Bash discovers files by command name. Paths use manual registration.
+  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$/.test(targetName)) {
+    return undefined
+  }
   const { homePath } = constants
   if (!homePath) {
     return undefined
@@ -110,13 +123,52 @@ export function nativeBashDropIn() {
       'bash-completion',
     )
   return path.isAbsolute(completionDir)
-    ? path.join(completionDir, 'completions', 'socket')
+    ? path.join(completionDir, 'completions', targetName)
     : undefined
 }
 
-export function isManagedNativeBashDropIn(file: string): boolean {
+export function isManagedBashDropIn(file: string): boolean {
   return (
     fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true &&
-    fs.readFileSync(file, 'utf8').startsWith(nativeBashDropInMarker)
+    fs.readFileSync(file, 'utf8').startsWith(bashDropInMarker())
   )
+}
+
+export async function installBashDropIn(
+  dropIn: string,
+  {
+    completionCommand,
+    sourcingCommand,
+  }: {
+    sourcingCommand: string
+    completionCommand: string
+  },
+  executable?: string,
+): Promise<boolean> {
+  if (!fs.lstatSync(dropIn, { throwIfNoEntry: false })) {
+    const register = `${sourcingCommand} && ${completionCommand}`
+    // Automatic setup only applies when this native binary owns socket.
+    const loader = executable
+      ? `if [[ "$(type -P socket)" -ef ${bashQuote(executable)} ]]; then
+    ${register}
+fi`
+      : register
+    try {
+      await writeAtomicallyWithoutOverwrite(dropIn, temporary =>
+        fs.promises.writeFile(temporary, `${bashDropInMarker()}${loader}\n`, {
+          mode: 0o644,
+        }),
+      )
+      return true
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== 'EEXIST') {
+        throw error
+      }
+    }
+  }
+  return isManagedBashDropIn(dropIn)
+}
+
+function bashQuote(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`
 }
