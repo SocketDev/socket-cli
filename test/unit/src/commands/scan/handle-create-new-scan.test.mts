@@ -398,6 +398,72 @@ describe('handleCreateNewScan excludePaths', () => {
     },
   )
 
+  it('makes the ecosystems of packages in a Bazel target tree facts-only too', async () => {
+    const { runBazelFacts } = await import(
+      '../../../../../src/commands/manifest/run-manifest-facts.mts'
+    )
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-bazel-scan-'))
+    const targetPath = path.join(cwd, 'bazel.socket.facts.json')
+    try {
+      // A Python binary running a Java tool of the workspace's own.
+      writeFileSync(
+        targetPath,
+        JSON.stringify({
+          components: [
+            {
+              type: 'maven',
+              namespace: 'tools',
+              name: 'gen',
+              id: '//tools:gen',
+              firstParty: true,
+              internal: true,
+            },
+            {
+              type: 'maven',
+              namespace: 'com.google.guava',
+              name: 'guava',
+              version: '33.3.1-jre',
+              id: 'com.google.guava:guava:jar:33.3.1-jre',
+            },
+            {
+              type: 'pypi',
+              name: 'requests',
+              version: '2.32.3',
+              id: 'pkg:pypi/requests@2.32.3',
+            },
+          ],
+          projects: [{ id: '//app:main', type: 'pypi', children: [1, 2] }],
+          dependencies: [
+            { component: 1 },
+            { component: 0, children: [0] },
+            { component: 2 },
+          ],
+        }),
+      )
+      vi.mocked(runBazelFacts).mockResolvedValueOnce({
+        targetPath,
+        factsPath: targetPath,
+        projects: [],
+      })
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          targets: [cwd],
+          bazel: { root: cwd, targets: ['//app:main'] },
+          reach: {
+            ...makeReachabilityOptions(),
+            runReachabilityAnalysis: true,
+          },
+        }),
+      )
+      expect(mockPerformReachabilityAnalysis).toHaveBeenCalledWith(
+        expect.objectContaining({ factsOnlyTypes: ['maven', 'pypi'] }),
+      )
+    } finally {
+      rmSync(cwd, { force: true, recursive: true })
+    }
+  })
+
   it('uploads only generated scan files and cleans them up after uploading', async () => {
     const cleanup = vi.fn()
     const files = [

@@ -173,11 +173,16 @@ export type HandleCreateNewScanConfig = {
   workspace?: string | undefined
 }
 
-async function bazelProjectTypes(factsPath: string): Promise<PURL_Type[]> {
+// A target's tree can hold another ecosystem's packages, as a Python binary
+// running a Java tool holds Maven ones.
+async function bazelFactsTypes(factsPath: string): Promise<PURL_Type[]> {
   const facts = (await readJson(factsPath)) as {
+    components?: Array<{ type: PURL_Type }>
     projects?: Array<{ type: PURL_Type }>
   }
-  return arrayUnique((facts.projects ?? []).map(p => p.type)).sort()
+  return arrayUnique(
+    [...(facts.projects ?? []), ...(facts.components ?? [])].map(p => p.type),
+  ).sort()
 }
 
 async function createNewScan(
@@ -280,7 +285,7 @@ async function createNewScan(
       generatedFiles.add(result.targetPath)
       bazelFacts = [result.targetPath]
       if (reach.runReachabilityAnalysis) {
-        const types = await bazelProjectTypes(result.targetPath)
+        const types = await bazelFactsTypes(result.targetPath)
         if (isFactsOnlyTypes(types)) {
           factsOnlyTypes = types
         }
