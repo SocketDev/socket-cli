@@ -344,19 +344,12 @@ describe('handleCreateNewScan excludePaths', () => {
   )
 
   it.each([
-    {
-      name: 'every ecosystem of the Bazel targets',
-      requested: [],
-      expected: ['gem', 'maven', 'swift'],
-    },
-    {
-      name: 'the requested ecosystems of the Bazel targets',
-      requested: ['gem', 'maven', 'npm'],
-      expected: ['gem', 'maven'],
-    },
+    { name: 'no ecosystems', requested: [] },
+    { name: 'some of their ecosystems', requested: ['cargo', 'maven', 'npm'] },
+    { name: 'none of their ecosystems', requested: ['npm'] },
   ] as const)(
-    'asks Coana for reachability of $name, all of them facts-only',
-    async ({ expected, requested }) => {
+    'passes Coana the requested ecosystems as given when they name $name, with every Bazel target ecosystem facts-only',
+    async ({ requested }) => {
       const { runBazelFacts } = await import(
         '../../../../../src/commands/manifest/run-manifest-facts.mts'
       )
@@ -367,9 +360,9 @@ describe('handleCreateNewScan excludePaths', () => {
           targetPath,
           JSON.stringify({
             projects: [
-              { id: '//app:swift', type: 'swift' },
+              { id: '//app:go', type: 'golang' },
               { id: '//app:lib', type: 'maven' },
-              { id: '//app:ruby', type: 'gem' },
+              { id: '//app:rust', type: 'cargo' },
               { id: '//app:other', type: 'maven' },
             ],
           }),
@@ -393,9 +386,9 @@ describe('handleCreateNewScan excludePaths', () => {
         )
         expect(mockPerformReachabilityAnalysis).toHaveBeenCalledWith(
           expect.objectContaining({
-            factsOnlyTypes: ['gem', 'maven', 'swift'],
+            factsOnlyTypes: ['cargo', 'golang', 'maven'],
             reachabilityOptions: expect.objectContaining({
-              reachEcosystems: expected,
+              reachEcosystems: requested,
             }),
           }),
         )
