@@ -173,36 +173,13 @@ export type HandleCreateNewScanConfig = {
   workspace?: string | undefined
 }
 
-// The ecosystems of Bazel targets Coana analyses for reachability.
-const BAZEL_REACHABLE_TYPES: ReadonlySet<string> = new Set([
-  'maven',
-  'npm',
-  'pypi',
-])
-const isBazelReachable = (type: string): type is PURL_Type =>
-  BAZEL_REACHABLE_TYPES.has(type)
-
-// The ecosystems among the facts' targets that reachability analyses; the
-// others' targets are scanned for their dependencies alone.
-async function bazelReachableTypes(factsPath: string): Promise<PURL_Type[]> {
+// The ecosystems of the facts' targets. Coana reports the targets it cannot
+// analyze for reachability.
+async function bazelProjectTypes(factsPath: string): Promise<PURL_Type[]> {
   const facts = (await readJson(factsPath)) as {
-    projects?: Array<{ id: string; type: string }>
+    projects?: Array<{ type: PURL_Type }>
   }
-  const reachable = new Set<PURL_Type>()
-  const others: string[] = []
-  for (const { id, type } of facts.projects ?? []) {
-    if (isBazelReachable(type)) {
-      reachable.add(type)
-    } else {
-      others.push(id)
-    }
-  }
-  if (others.length) {
-    logger.warn(
-      `Reachability analysis does not support these Bazel targets yet, so the scan holds their dependencies without it: ${others.join(', ')}`,
-    )
-  }
-  return [...reachable].sort()
+  return arrayUnique((facts.projects ?? []).map(p => p.type)).sort()
 }
 
 async function createNewScan(
@@ -307,14 +284,14 @@ async function createNewScan(
       generatedFiles.add(result.targetPath)
       bazelFacts = [result.targetPath]
       if (reach.runReachabilityAnalysis) {
-        const reachable = await bazelReachableTypes(result.targetPath)
+        const types = await bazelProjectTypes(result.targetPath)
         // Empty reachEcosystems means every ecosystem, so none left analyses
         // none.
         const reachEcosystems = reach.reachEcosystems.length
-          ? reach.reachEcosystems.filter(t => reachable.includes(t))
-          : reachable
-        if (isFactsOnlyTypes(reachable)) {
-          factsOnlyTypes = reachable
+          ? reach.reachEcosystems.filter(t => types.includes(t))
+          : types
+        if (isFactsOnlyTypes(types)) {
+          factsOnlyTypes = types
         }
         reach = {
           ...reach,

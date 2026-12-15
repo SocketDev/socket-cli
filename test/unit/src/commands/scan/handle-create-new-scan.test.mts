@@ -343,50 +343,67 @@ describe('handleCreateNewScan excludePaths', () => {
     },
   )
 
-  it('limits Bazel reachability analysis to supported target ecosystems', async () => {
-    const { runBazelFacts } = await import(
-      '../../../../../src/commands/manifest/run-manifest-facts.mts'
-    )
-    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-bazel-scan-'))
-    const targetPath = path.join(cwd, 'bazel.socket.facts.json')
-    try {
-      writeFileSync(
-        targetPath,
-        JSON.stringify({
-          projects: [
-            { id: '//app:lib', type: 'maven' },
-            { id: '//app:other', type: 'unsupported' },
-          ],
-        }),
+  it.each([
+    {
+      name: 'every ecosystem of the Bazel targets',
+      requested: [],
+      expected: ['gem', 'maven', 'swift'],
+    },
+    {
+      name: 'the requested ecosystems of the Bazel targets',
+      requested: ['gem', 'maven', 'npm'],
+      expected: ['gem', 'maven'],
+    },
+  ] as const)(
+    'asks Coana for reachability of $name, all of them facts-only',
+    async ({ expected, requested }) => {
+      const { runBazelFacts } = await import(
+        '../../../../../src/commands/manifest/run-manifest-facts.mts'
       )
-      vi.mocked(runBazelFacts).mockResolvedValueOnce({
-        targetPath,
-        factsPath: targetPath,
-        projects: [],
-      })
-      await handleCreateNewScan(
-        createConfig({
-          cwd,
-          targets: [cwd],
-          bazel: { root: cwd, targets: ['//app:all'] },
-          reach: {
-            ...makeReachabilityOptions(),
-            runReachabilityAnalysis: true,
-            reachEcosystems: ['maven', 'npm'],
-          },
-        }),
-      )
-      expect(mockPerformReachabilityAnalysis).toHaveBeenCalledWith(
-        expect.objectContaining({
-          reachabilityOptions: expect.objectContaining({
-            reachEcosystems: ['maven'],
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-bazel-scan-'))
+      const targetPath = path.join(cwd, 'bazel.socket.facts.json')
+      try {
+        writeFileSync(
+          targetPath,
+          JSON.stringify({
+            projects: [
+              { id: '//app:swift', type: 'swift' },
+              { id: '//app:lib', type: 'maven' },
+              { id: '//app:ruby', type: 'gem' },
+              { id: '//app:other', type: 'maven' },
+            ],
           }),
-        }),
-      )
-    } finally {
-      rmSync(cwd, { force: true, recursive: true })
-    }
-  })
+        )
+        vi.mocked(runBazelFacts).mockResolvedValueOnce({
+          targetPath,
+          factsPath: targetPath,
+          projects: [],
+        })
+        await handleCreateNewScan(
+          createConfig({
+            cwd,
+            targets: [cwd],
+            bazel: { root: cwd, targets: ['//app:all'] },
+            reach: {
+              ...makeReachabilityOptions(),
+              runReachabilityAnalysis: true,
+              reachEcosystems: [...requested],
+            },
+          }),
+        )
+        expect(mockPerformReachabilityAnalysis).toHaveBeenCalledWith(
+          expect.objectContaining({
+            factsOnlyTypes: ['gem', 'maven', 'swift'],
+            reachabilityOptions: expect.objectContaining({
+              reachEcosystems: expected,
+            }),
+          }),
+        )
+      } finally {
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    },
+  )
 
   it('uploads only generated scan files and cleans them up after uploading', async () => {
     const cleanup = vi.fn()
