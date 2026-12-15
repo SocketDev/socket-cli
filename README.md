@@ -128,6 +128,8 @@ All aliases support the flags and arguments of the commands they alias.
 
 - `socket ci` - Alias for `socket scan create --report` (creates report and exits with error if unhealthy)
 
+Use Socket Python CLI? [Try Socket CLI in one CI job](docs/migration/python-cli/README.md).
+
 ### Choosing scan manifests
 
 Use `socket scan create . --excluded-ecosystems npm,pypi` to skip manifest
