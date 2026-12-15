@@ -91,3 +91,32 @@ if [ -f "${scriptPath}" ]; then
 fi
 `
 }
+
+export const nativeBashDropInMarker = '# Socket CLI native Bash completion\n'
+
+export function nativeBashDropIn() {
+  const { homePath } = constants
+  if (!homePath) {
+    return undefined
+  }
+  const dataHome = process.env['XDG_DATA_HOME']
+  const userDir = process.env['BASH_COMPLETION_USER_DIR']?.split(':')[0]
+  const completionDir =
+    userDir ||
+    path.join(
+      dataHome && path.isAbsolute(dataHome)
+        ? dataHome
+        : path.join(homePath, '.local', 'share'),
+      'bash-completion',
+    )
+  return path.isAbsolute(completionDir)
+    ? path.join(completionDir, 'completions', 'socket')
+    : undefined
+}
+
+export function isManagedNativeBashDropIn(file: string): boolean {
+  return (
+    fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true &&
+    fs.readFileSync(file, 'utf8').startsWith(nativeBashDropInMarker)
+  )
+}

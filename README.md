@@ -39,6 +39,10 @@ The installer verifies the binary's SHA-256 checksum and installs it to
 `~/.local/bin/socket`. Make sure `~/.local/bin` is on your `PATH`. You can also
 download a native binary from [GitHub Releases](https://github.com/SocketDev/socket-cli/releases).
 
+The native installer sets up tab completion if your shell loads user files
+through Bash Completion. It also refreshes existing Socket completion on upgrade.
+You can run `socket install completion` to set it up in other Bash shells.
+
 Run `socket --help` to browse commands or `socket --help-text` to print all help.
 Use `-n` or `--no-interactive` to skip prompts and menus. Neither means yes.
 CI and agents do this by default. Agents also get full text help.

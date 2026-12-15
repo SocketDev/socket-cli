@@ -492,6 +492,7 @@
 !/src/commands/install/cmd-install.test.mts
 !/src/commands/install/handle-install-completion.mts
 !/src/commands/install/output-install-completion.mts
+!/src/commands/install/refresh-native-completion.mts
 !/src/commands/install/setup-tab-completion.mts
 !/src/commands/json/cmd-json.mts
 !/src/commands/json/cmd-json.test.mts

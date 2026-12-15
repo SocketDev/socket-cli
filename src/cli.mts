@@ -6,8 +6,13 @@ import meow from 'meow'
 import { messageWithCauses, stackWithCauses } from 'pony-cause'
 
 import { isSeaBuild } from './build-target.mts'
+import { refreshNativeCompletion } from './commands/install/refresh-native-completion.mts'
 import { commandsForBuild, rootAliases } from './commands.mts'
 import constants from './constants.mts'
+import {
+  isNativeCompletionMode,
+  nativeCompletionRefreshArg,
+} from './paths/completion.mts'
 import {
   nativeUpdateCheckArg,
   refreshNativeUpdate,
@@ -46,6 +51,14 @@ void (async () => {
       constants.ENV.INLINED_SOCKET_CLI_VERSION,
       constants.socketAppDataPath,
     )
+    return
+  }
+
+  if (isSeaBuild() && process.argv[2] === nativeCompletionRefreshArg) {
+    const mode = process.argv[3]
+    if (isNativeCompletionMode(mode)) {
+      await refreshNativeCompletion(mode)
+    }
     return
   }
 

@@ -3,7 +3,6 @@ import path from 'node:path'
 
 import constants from '../../constants.mts'
 import { getBashrcDetails } from '../../utils/completion.mts'
-import { debugFn } from '../../utils/debug.mts'
 
 import type { CResult } from '../../types.mts'
 
@@ -27,15 +26,6 @@ export async function setupTabCompletion(targetName: string): Promise<
   const { completionCommand, sourcingCommand, targetPath, toAddToBashrc } =
     result.data
 
-  // Target dir is something like ~/.local/share/socket/settings/completion (linux)
-  const targetDir = path.dirname(targetPath)
-  debugFn('notice', 'target: path + dir', targetPath, targetDir)
-
-  if (!fs.existsSync(targetDir)) {
-    debugFn('notice', 'create: target dir')
-    fs.mkdirSync(targetDir, { recursive: true })
-  }
-
   updateInstalledTabCompletionScript(result.data)
 
   let bashrcUpdated = false
@@ -51,8 +41,12 @@ export async function setupTabCompletion(targetName: string): Promise<
     const content = fs.readFileSync(bashrcPath, 'utf8')
     const { legacyBashrcContent } = result.data
     if (content.includes(legacyBashrcContent)) {
-      const replacement = content.includes(toAddToBashrc) ? '' : toAddToBashrc
-      const updated = content.replaceAll(legacyBashrcContent, () => replacement)
+      let replacement = content.includes(toAddToBashrc) ? '' : toAddToBashrc
+      const updated = content.replaceAll(legacyBashrcContent, () => {
+        const loader = replacement
+        replacement = ''
+        return loader
+      })
       fs.writeFileSync(bashrcPath, updated, 'utf8')
       bashrcUpdated = true
     } else if (!content.includes(toAddToBashrc)) {
@@ -91,6 +85,7 @@ export function updateInstalledTabCompletionScript({
   sourcePath: string
   targetPath: string
 }) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true })
   const content = fs.readFileSync(sourcePath, 'utf8')
   fs.writeFileSync(
     targetPath,

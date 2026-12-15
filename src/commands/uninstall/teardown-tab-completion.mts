@@ -1,8 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { isSeaBuild } from '../../build-target.mts'
 import constants from '../../constants.mts'
-import { getBashrcDetails } from '../../utils/completion.mts'
+import {
+  getBashrcDetails,
+  isManagedNativeBashDropIn,
+  nativeBashDropIn,
+} from '../../utils/completion.mts'
 
 import type { CResult } from '../../types.mts'
 
@@ -16,45 +21,46 @@ export async function teardownTabCompletion(
 
   const { legacyBashrcContent, toAddToBashrc } = result.data
 
-  // Remove from ~/.bashrc if found
+  const dropIn =
+    targetName === 'socket' && isSeaBuild() ? nativeBashDropIn() : undefined
+  const removedDropIn = !!dropIn && isManagedNativeBashDropIn(dropIn)
+  if (removedDropIn) {
+    fs.unlinkSync(dropIn)
+  }
+
   const bashrc = constants.homePath
     ? path.join(constants.homePath, '.bashrc')
     : ''
-
-  if (bashrc && fs.existsSync(bashrc)) {
-    const content = fs.readFileSync(bashrc, 'utf8')
-
-    const newContent = content
-      .replaceAll(toAddToBashrc, '')
-      .replaceAll(legacyBashrcContent, '')
-    if (newContent !== content) {
-      fs.writeFileSync(bashrc, newContent, 'utf8')
-
-      return {
-        ok: true,
-        data: {
-          action: 'removed',
-          left: findRemainingCompletionSetups(newContent),
-        },
-        message: 'Removed completion from ~/.bashrc',
-      }
-    } else {
-      const left = findRemainingCompletionSetups(content)
-      return {
-        ok: true,
-        data: {
-          action: 'missing',
-          left,
-        },
-        message: `Completion was not found in ~/.bashrc${left.length ? ' (you may need to manually edit your .bashrc to clean this up...)' : ''}`,
-      }
-    }
-  } else {
+  const content =
+    bashrc && fs.existsSync(bashrc)
+      ? fs.readFileSync(bashrc, 'utf8')
+      : undefined
+  const updated = content
+    ?.replaceAll(toAddToBashrc, '')
+    .replaceAll(legacyBashrcContent, '')
+  const left = findRemainingCompletionSetups(updated ?? '')
+  if (updated !== undefined && updated !== content) {
+    fs.writeFileSync(bashrc, updated, 'utf8')
     return {
-      ok: true, // Eh. I think this makes most sense.
-      data: { action: 'not found', left: [] },
-      message: '~/.bashrc not found, skipping',
+      ok: true,
+      data: { action: 'removed', left },
+      message: 'Removed completion from ~/.bashrc',
     }
+  }
+  if (removedDropIn) {
+    return {
+      ok: true,
+      data: { action: 'removed', left },
+      message: 'Removed the Bash completion file',
+    }
+  }
+  return {
+    ok: true,
+    data: { action: content === undefined ? 'not found' : 'missing', left },
+    message:
+      content === undefined
+        ? '~/.bashrc not found, skipping'
+        : `Completion was not found in ~/.bashrc${left.length ? ' (you may need to manually edit your .bashrc to clean this up...)' : ''}`,
   }
 }
 
