@@ -9,7 +9,6 @@ user-invocable: true
 
 Check for an open `coana-<version>` PR first. Use it if one exists.
 
-For a manual bump, read the [release steps](references/pin-and-snapshots.md).
-Run `pnpm run bump:coana <manifest.json>` from the Socket CLI checkout. The
-command updates the Coana pin in `package.json`, the changelog, and help
-snapshots. Socket CLI maintains the cache helper separately.
+Follow the [release steps](references/pin-and-snapshots.md).
+Use the full `manifest.json`. The bump saves the pin and any cache rules.
+It also updates the changelog and help snapshots.

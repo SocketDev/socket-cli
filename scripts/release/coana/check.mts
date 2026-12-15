@@ -18,15 +18,23 @@ import {
 import { isMainModule } from '../../lib/is-main-module.mts'
 import { runMain } from '../../lib/run-main.mts'
 
-function git(root: string, args: readonly string[]): string {
+export function git(root: string, args: readonly string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' })
 }
 
-function readBaseFile(root: string, base: string, filename: string): string {
+export function readBaseFile(
+  root: string,
+  base: string,
+  filename: string,
+): string {
   return git(root, ['show', `${base}:${filename}`])
 }
 
-function assertDerivedFile(root: string, filename: string, expected: string) {
+export function assertDerivedFile(
+  root: string,
+  filename: string,
+  expected: string,
+) {
   if (!Buffer.from(expected).equals(readRegularFile(root, filename))) {
     throw new Error(
       `${filename} differs from the generated Coana release update.`,

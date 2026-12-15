@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { checkCoanaRelease } from '../../../../../scripts/release/coana/check.mts'
+import {
+  assertDerivedFile,
+  checkCoanaRelease,
+  git,
+  readBaseFile,
+} from '../../../../../scripts/release/coana/check.mts'
 import { SNAPSHOTS } from '../../../../../scripts/release/coana/inputs.mts'
 import {
   CACHE,
+  CACHE_BYTES,
   CHANGELOG,
   METADATA,
   NEW_VERSION,
@@ -117,4 +123,15 @@ describe('Coana release input guard', () => {
       `${snapshot} differs`,
     )
   })
+})
+
+it('checks generated files against the committed base', () => {
+  const { commitBase, root, write } = fixture()
+  commitBase()
+  expect(git(root, ['status', '--porcelain'])).toBe('')
+  write(CACHE, 'changed')
+  const original = readBaseFile(root, 'HEAD', CACHE)
+  expect(original).toBe(CACHE_BYTES)
+  expect(() => assertDerivedFile(root, CACHE, original)).toThrow('differs')
+  assertDerivedFile(root, CACHE, 'changed')
 })

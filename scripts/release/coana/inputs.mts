@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { parseCacheSpec } from './cache/spec.mts'
 import {
   SNAPSHOT_DEPENDENCIES,
   swapVersionInSnapshot,
@@ -47,7 +48,7 @@ export function parseMetadata(parsed: unknown, filename: string) {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error(`${filename} must contain a metadata object.`)
   }
-  const { sha256, size, version } = parsed as Record<string, unknown>
+  const { cache, sha256, size, version } = parsed as Record<string, unknown>
   if (typeof version !== 'string' || !RELEASE_VERSION.test(version)) {
     throw new Error(`${filename} version must be a plain X.Y.Z release.`)
   }
@@ -57,10 +58,17 @@ export function parseMetadata(parsed: unknown, filename: string) {
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
     throw new Error(`${filename} size must be a positive safe integer.`)
   }
-  if (Object.keys(parsed).length !== 3) {
+  const hasCache = Object.hasOwn(parsed, 'cache')
+  if (Object.keys(parsed).length !== (hasCache ? 4 : 3)) {
     throw new Error(`${filename} has unexpected metadata fields.`)
   }
-  return { version, sha256, size }
+  const pin = { version, sha256, size }
+  return hasCache
+    ? {
+        ...pin,
+        cache: parseCacheSpec(cache),
+      }
+    : pin
 }
 
 export function isUpgrade(version: string, previous: string): boolean {
@@ -76,6 +84,7 @@ export function isUpgrade(version: string, previous: string): boolean {
 export function parseReleasePin(contents: string) {
   const release = JSON.parse(contents) as {
     schemaVersion?: unknown
+    cache?: unknown
     version?: unknown
     components?: { cli?: { sha256?: unknown; size?: unknown } }
   }
@@ -85,6 +94,7 @@ export function parseReleasePin(contents: string) {
   return parseMetadata(
     {
       version: release.version,
+      ...(Object.hasOwn(release, 'cache') ? { cache: release.cache } : {}),
       sha256: release.components?.cli?.sha256,
       size: release.components?.cli?.size,
     },

@@ -216,6 +216,7 @@
     "@vitest/coverage-v8": "5.1.1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
+    "ata-validator": "1.66.2",
     "blessed": "0.1.81",
     "blessed-contrib": "4.11.0",
     "browserslist": "4.29.6",

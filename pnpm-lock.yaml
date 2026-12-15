@@ -487,6 +487,9 @@ importers:
       ajv-formats:
         specifier: 3.0.1
         version: 3.0.1(ajv@8.20.0)
+      ata-validator:
+        specifier: 1.66.2
+        version: 1.66.2(yaml@2.8.1)
       blessed:
         specifier: 0.1.81
         version: 0.1.81(patch_hash=cab33a0881f68052e914af0948c3b5964e8dafe16980ba0027cbe6d9d216082d)
@@ -732,6 +735,45 @@ packages:
     resolution: {integrity: sha512-AhMd7hwEVRJCu3ZuAaF2Snmw7o/9x+2F222qycIQaUNbVvwW+++ns3WjcQnIRMkhXRao6Oczx09A2/rFiRShfg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  '@ata-validator/native-darwin-arm64@1.66.2':
+    resolution: {integrity: sha512-bzak1kDR0KaTdmUBY7plq57SHkop19IILay2WTpxdlY1U/UvSgin4olOZoRIgXIf1ih8Qko+KjxlTiz7lrQ+hg==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@ata-validator/native-darwin-x64@1.66.2':
+    resolution: {integrity: sha512-c9+yP0Ll09a3FzQjSA1zgpD+jXS3o3DyTEKQqdp3U1ATYCiI5RTGfxTq49lwL7RfQuUrM+zIdD1oyfGavn0NKA==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@ata-validator/native-linux-arm64-gnu@1.66.2':
+    resolution: {integrity: sha512-bfuewn1LLMINHMC92B8G1vrB8EsuBlGf2/5kvmthpshFynlAw1hUF3QVaZT4MJS1JhMTmDZUwtCiv1hQEPlVAA==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@ata-validator/native-linux-arm64-musl@1.66.2':
+    resolution: {integrity: sha512-OmkJ+DHXyc1Keydhmi2KauY/jtInp2UxYVY/w+UwcyfqtBNnTkcip1iUsKAlHnnrf78zoawZ59kaM+sVPHSDqQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@ata-validator/native-linux-x64-gnu@1.66.2':
+    resolution: {integrity: sha512-gZQ+xHpNQLIxVCaNbBGuvODntTw6v8RWy31BXCPNcX+8AAdH9kszbMJfUIefSfe61vhIycaRRnFIinNAWdm0bQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@ata-validator/native-linux-x64-musl@1.66.2':
+    resolution: {integrity: sha512-rydDTyYHuw0b+jUwbAgGbAIqsn2ThTpC+6DmMtNLS12deqcXJOm1gAPB/8u8gVVoODhRyYabbas+G9oldwFnig==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@ata-validator/native-win32-x64@1.66.2':
+    resolution: {integrity: sha512-ShOcPM+PdZ/KuEoZkqfezBBxeVYIk/nZt7X60PYdWVnBlEqndZ+rWsbZ5pHAXVmthn6a/z3bqEGX6d4D2yxvaA==}
+    cpu: [x64]
+    os: [win32]
 
   '@azure/abort-controller@2.2.0':
     resolution: {integrity: sha512-fNAjWnA/nZ2jz31kxR/AqRaUT8ewHBw/WuBIosK0moMy1C9e5ValbDfFdIxJzVOOYaYkV/b2F1S4H/aHiqfVQg==}
@@ -3465,6 +3507,16 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
+
+  ata-validator@1.66.2:
+    resolution: {integrity: sha512-GITGGKN5pBw9GMk4UWoDsMuzMhlQt9SIh0od7LXDrdGOawLJ66NjtrlSnEmjvU6a9veYw521JrgkEfMwog9+vg==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
+    peerDependencies:
+      yaml: 2.8.1
+    peerDependenciesMeta:
+      yaml:
+        optional: true
 
   babel-plugin-jsx-dom-expressions@0.40.14:
     resolution: {integrity: sha512-5RDcd9lN4eVJyvIrkV7xwuGT+EYVTnWmqO9A8alGRVVLY95aA/U0cNGWv3ThWeI+/ufe2MMS6lILyuWsHmFBgA==}
@@ -6409,6 +6461,27 @@ snapshots:
       '@appthreat/atom-common': 1.1.0
     optional: true
 
+  '@ata-validator/native-darwin-arm64@1.66.2':
+    optional: true
+
+  '@ata-validator/native-darwin-x64@1.66.2':
+    optional: true
+
+  '@ata-validator/native-linux-arm64-gnu@1.66.2':
+    optional: true
+
+  '@ata-validator/native-linux-arm64-musl@1.66.2':
+    optional: true
+
+  '@ata-validator/native-linux-x64-gnu@1.66.2':
+    optional: true
+
+  '@ata-validator/native-linux-x64-musl@1.66.2':
+    optional: true
+
+  '@ata-validator/native-win32-x64@1.66.2':
+    optional: true
+
   '@azure/abort-controller@2.2.0':
     dependencies:
       tslib: 2.8.1
@@ -9131,6 +9204,17 @@ snapshots:
       js-tokens: 10.0.0
 
   asynckit@0.4.0: {}
+
+  ata-validator@1.66.2(yaml@2.8.1):
+    optionalDependencies:
+      '@ata-validator/native-darwin-arm64': 1.66.2
+      '@ata-validator/native-darwin-x64': 1.66.2
+      '@ata-validator/native-linux-arm64-gnu': 1.66.2
+      '@ata-validator/native-linux-arm64-musl': 1.66.2
+      '@ata-validator/native-linux-x64-gnu': 1.66.2
+      '@ata-validator/native-linux-x64-musl': 1.66.2
+      '@ata-validator/native-win32-x64': 1.66.2
+      yaml: 2.8.1
 
   babel-plugin-jsx-dom-expressions@0.40.14(@babel/core@7.29.7(supports-color@7.2.0)):
     dependencies:
