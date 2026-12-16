@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util'
+
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const mockMeow = vi.hoisted(() => vi.fn())
@@ -46,6 +48,7 @@ import {
   meowOrExit,
   meowWithSubcommands,
 } from '../../../../src/utils/meow-with-subcommands.mts'
+import { headerRows } from '../../../../src/utils/terminal/header/art.mts'
 
 const importMeta = { url: 'file:///socket-cli-test.mts' } as ImportMeta
 
@@ -661,7 +664,7 @@ describe('subcommand dispatch', () => {
           expect(header).toContain('\x1b[38;2;153;152;159m·\x1b[39m')
           expect(header.split('\n')).toHaveLength(3)
         }
-        expect(header).toMatch(/[\u2801-\u28ff]/u)
+        expect(stripVTControlCharacters(header)).toContain(headerRows[0])
         expect(Boolean(constants.spinner.workingHeader?.visible())).toBe(
           tracksHeader,
         )
@@ -722,25 +725,40 @@ describe('subcommand dispatch', () => {
     }
   })
 
-  it('renders the header without token origin when no token source is configured', async () => {
-    constants.ENV.VITEST = false
-    constants.ENV.SOCKET_CLI_API_TOKEN = ''
-    mockGetConfigValueOrUndef.mockReturnValue(undefined)
+  it.each([
+    [false, '(not set)'],
+    [true, 'none'],
+  ] as const)(
+    'omits the token origin for isTTY=%s when none is configured',
+    async (isTTY, missingOrg) => {
+      constants.ENV.VITEST = false
+      constants.ENV.SOCKET_CLI_API_TOKEN = ''
+      mockGetConfigValueOrUndef.mockReturnValue(undefined)
+      vi.stubEnv('TERM', 'xterm')
+      const stderr = vi
+        .spyOn(process, 'stderr', 'get')
+        .mockReturnValue(
+          Object.create(process.stderr, { isTTY: { value: isTTY } }),
+        )
+      onTestFinished(() => {
+        stderr.mockRestore()
+        vi.unstubAllEnvs()
+      })
 
-    await meowWithSubcommands({
-      name: 'tool',
-      argv: [],
-      importMeta,
-      subcommands: {},
-    })
+      await meowWithSubcommands({
+        name: 'tool',
+        argv: [],
+        importMeta,
+        subcommands: {},
+      })
 
-    const header = String(mockLogger.error.mock.calls[0]?.[0]).replaceAll(
-      new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'),
-      '',
-    )
-    expect(header).toContain('token: sk-test***, org: (not set)')
-    expect(header).not.toContain('(env)')
-  })
+      const header = stripVTControlCharacters(
+        String(mockLogger.error.mock.calls[0]?.[0]),
+      )
+      expect(header).toContain(`token: sk-test***, org: ${missingOrg}`)
+      expect(header).not.toContain('(env)')
+    },
+  )
 
   it('applies the explicit API token to configuration before command dispatch', async () => {
     constants.ENV.SOCKET_CLI_API_TOKEN = 'environment-token'

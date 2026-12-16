@@ -12,10 +12,13 @@ import {
 } from '@opentui/core'
 
 import { watchModifier } from './modifiers.mts'
+import { animatedTextLogo } from './text-logo.mts'
 import {
   copyFeedbackMs,
   headerLayers,
   headerLogoGap,
+  headerRows,
+  headerTextColumns,
 } from '../../utils/terminal/header/art.mts'
 import { detectTerminalFps } from '../../utils/terminal/header/cadence.mts'
 import { headerLabels } from '../../utils/terminal/header/metadata.mts'
@@ -25,17 +28,24 @@ import { isMac } from '../../utils/terminal/session.mts'
 import type { getHelpLogo } from '../../utils/terminal/header/render.mts'
 import type { CliRenderer, MouseEvent, TextChunk } from '@opentui/core'
 
-// Translate the foreground and bold styles emitted by the CLI header.
+// Translate the foreground, background, and bold styles emitted by the CLI header.
 function styledHeader(header: string): StyledText {
   // eslint-disable-next-line no-control-regex -- Split SGR styles from their text.
   const spans = header.split(/\x1b\[([0-9;]*)m/u)
   const chunks: TextChunk[] = []
   let fg: RGBA | undefined
+  let bg: RGBA | undefined
   let attributes = 0
   for (let i = 0; i < spans.length; i += 2) {
     const text = stripVTControlCharacters(spans[i]!)
     if (text) {
-      chunks.push({ __isChunk: true, text, attributes, ...(fg && { fg }) })
+      chunks.push({
+        __isChunk: true,
+        text,
+        attributes,
+        ...(fg && { fg }),
+        ...(bg && { bg }),
+      })
     }
     const style = spans[i + 1]
     if (!style) {
@@ -44,6 +54,11 @@ function styledHeader(header: string): StyledText {
     if (style.startsWith('38;2;')) {
       const [, , r, g, b] = style.split(';').map(Number)
       fg = RGBA.fromInts(r!, g!, b!)
+    } else if (style.startsWith('48;2;')) {
+      const [, , r, g, b] = style.split(';').map(Number)
+      bg = RGBA.fromInts(r!, g!, b!)
+    } else if (style === '49') {
+      bg = undefined
     } else if (style === '39') {
       fg = undefined
     } else if (style === '1' || style === '22') {
@@ -51,6 +66,7 @@ function styledHeader(header: string): StyledText {
     } else if (style === '0') {
       attributes = 0
       fg = undefined
+      bg = undefined
     } else if (style === '90') {
       fg = RGBA.fromIndex(8)
     } else if (/^3[0-7]$/u.test(style)) {
@@ -98,11 +114,21 @@ export function helpDetails(
     line.includes(command + ' ' + headerLabels.dot + ' cwd:'),
   )
   if (row >= 0) {
-    const start = lines[row]!.indexOf(command)
+    const line = lines[row]!
+    const start = Array.from(line.slice(0, line.indexOf(command))).length
+    const commandRow = () => {
+      const { lineSources, lineWidthCols } = label.lineInfo
+      const visualRow = lineSources.indexOf(row)
+      return (lineWidthCols[visualRow] ?? 0) >= start + command.length
+        ? visualRow
+        : -1
+    }
     const overCommand = (event: MouseEvent) => {
+      const visualRow = commandRow()
       const col = event.x - label.x
       return (
-        event.y - label.y === row &&
+        visualRow >= 0 &&
+        event.y - label.y === visualRow &&
         col >= start &&
         col < start + command.length
       )
@@ -147,8 +173,13 @@ export function helpDetails(
       }
       decorated = underline
       const x = label.x + start
-      const y = label.y + row
-      if (x + command.length > renderer.width || y >= renderer.height) {
+      const visualRow = commandRow()
+      const y = label.y + visualRow
+      if (
+        visualRow < 0 ||
+        x + command.length > renderer.width ||
+        y >= renderer.height
+      ) {
         return
       }
       // OpenTUI skips unchanged cells (such as the 'o' in both 'socket' and
@@ -210,6 +241,51 @@ export function helpDetails(
     }
   }
   return label
+}
+
+export function addHelpTextLogo(
+  renderer: CliRenderer,
+  panel: BoxRenderable,
+  details: string,
+  command: string,
+  localClipboard: boolean,
+) {
+  const context = renderer.root.ctx
+  const header = new BoxRenderable(context, {
+    width: '100%',
+    minHeight: headerRows.length,
+    flexDirection: 'row',
+    flexShrink: 0,
+    gap: 1,
+  })
+  let previous = animatedTextLogo(0)
+  const logo = new TextRenderable(context, {
+    content: styledHeader(previous),
+    width: headerTextColumns,
+    height: headerRows.length,
+    selectable: false,
+    flexShrink: 0,
+  })
+  header.add(logo)
+  const label = helpDetails(renderer, details, command, localClipboard, panel)
+  label.flexShrink = 1
+  header.add(label)
+  panel.add(header)
+
+  const started = performance.now()
+  // Text colors change at cell resolution. Let OpenTUI repaint the logo
+  // with the rest of the screen and skip work while resize has it hidden.
+  const timer = setInterval(() => {
+    if (!panel.visible || renderer.isDestroyed) {
+      return
+    }
+    const frame = animatedTextLogo(performance.now() - started)
+    if (frame !== previous) {
+      previous = frame
+      logo.content = styledHeader(frame)
+    }
+  }, 50)
+  renderer.once('destroy', () => clearInterval(timer))
 }
 
 export function addHelpLogo(

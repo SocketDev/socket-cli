@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-/* global Element, HTMLSpanElement, document, getComputedStyle, requestAnimationFrame */
+/* global Element, HTMLCanvasElement, HTMLSpanElement, document, getComputedStyle, requestAnimationFrame */
 // Paint the native PTY's cells and Kitty RGBA placements at fixed cell metrics.
 // Chromium draws both sets of glyphs so font rasterizers cannot mask layout bugs.
 import { promises as fs } from 'node:fs'
@@ -127,6 +127,24 @@ export async function createHelpComparison(
       })
       expect(padding[0]).toBeGreaterThanOrEqual(8)
       expect(padding[1]).toBe(padding[0])
+      const logoGap = () =>
+        designer.locator('.help-preview .head').evaluate(head => {
+          const mark = head.querySelector(
+            '.logo-slot:not([hidden]), .text-fallback-logo:not([hidden])',
+          )!
+          return (
+            head.querySelector('.meta')!.getBoundingClientRect().left -
+            mark.getBoundingClientRect().right
+          )
+        })
+      const imageGap = await logoGap()
+      expect(imageGap).toBeGreaterThan(0)
+      await designer
+        .getByRole('button', { name: 'Text fallback', exact: true })
+        .click()
+      const logo = designer.locator('canvas.text-fallback-logo')
+      expect(await logo.isVisible()).toBe(true)
+      expect(await logoGap()).toBeCloseTo(imageGap, 0)
       await designer.close()
       const scrollModes = await page
         .locator('html, body, #console .shell, #console .head, #list')

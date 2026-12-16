@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Socket · Logo motion</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #151514;
+    --panel: #1b1a19;
+    --canvas: #141313;
+    --ink: #f7f3ef;
+    --muted: #b0a8a1;
+    --line: #3b3532;
+    --accent: #eac8fb;
+    font-family: "Geist", "Avenir Next", system-ui, sans-serif;
+    background: var(--page);
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1248px; margin: auto; padding: 56px 32px 40px; }
+  header {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 18px; margin: 0 0 28px;
+  }
+  h1 { font-size: clamp(27px, 4vw, 42px); letter-spacing: -.052em; margin: 0; }
+  h2 { font-size: 16px; letter-spacing: -.015em; margin: 0; }
+  header a { color: var(--muted); font-size: 13px; text-underline-offset: 4px; }
+  [hidden] { display: none !important; }
+  .options { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+  .options .buttons { flex-wrap: wrap; }
+  .layers { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+  .layers label { display: flex; align-items: center; }
+  .layers input { width: 16px; height: 16px; min-height: 0; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  #comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  #comparison figcaption { min-height: auto; }
+  #samples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  figure:first-child { border-color: #827087; }
+  figure { margin: 0; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  figcaption { min-height: 100px; padding: 17px 16px 16px; }
+  figcaption p { font-size: 13px; color: var(--muted); line-height: 1.45; margin: 5px 0 0; }
+  .screen {
+    display: grid; place-items: center; min-height: 170px;
+    padding: 20px; border-top: 1px solid var(--line); background: var(--canvas);
+    border-radius: 0 0 8px 8px;
+  }
+  .screen canvas { display: block; width: 100%; max-width: 350px; height: auto; image-rendering: pixelated; }
+  .transport {
+    display: grid; grid-template-columns: auto minmax(115px, 1fr) auto auto;
+    gap: 16px; align-items: end; margin-top: 16px; padding: 14px 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  }
+  .buttons { display: flex; gap: 8px; }
+  button, select {
+    font: inherit; font-size: 13px; color: var(--ink); background: #252222;
+    border: 1px solid var(--line); border-radius: 5px; min-height: 44px;
+    padding: 0 13px; cursor: pointer;
+  }
+  button:hover, select:hover { background: #332b32; }
+  #play { min-width: 73px; background: #f0e8ef; color: #211621; border-color: #f0e8ef; }
+  #play:hover { background: var(--accent); }
+  label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+  input { width: 100%; accent-color: var(--accent); margin: 0; min-height: 44px; }
+  .gain { width: 100px; }
+  .timeline span { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  output { font-family: "SFMono-Regular", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  @media (max-width: 830px) {
+    main { padding: 32px 20px; }
+    #comparison, #samples { grid-template-columns: 1fr; }
+    .screen { min-height: 150px; }
+    figcaption { min-height: auto; }
+  }
+  @media (max-width: 530px) {
+    header { align-items: flex-start; flex-direction: column; gap: 8px; }
+    .transport { grid-template-columns: 1fr 1fr; }
+    .timeline { grid-row: 1; grid-column: 1 / -1; }
+    .gain { width: auto; }
+  }
+</style>
+<main>
+  <header>
+    <h1>Logo motion</h1>
+    <a href="https://socket-cli.localhost/designer/header.html#text">Back to header designer</a>
+  </header>
+  <div class="options">
+    <div class="buttons" role="group" aria-label="Preview view">
+      <button type="button" data-view="comparison" aria-pressed="true">Compare</button>
+      <button type="button" data-view="samples" aria-pressed="false">Variations</button>
+    </div>
+    <div class="layers" role="group" aria-label="Animation layers">
+      <label><input type="checkbox" data-layer="shieldParticles" checked>Shield particles</label>
+      <label><input type="checkbox" data-layer="shieldGleam" checked>Shield gleam</label>
+      <label><input type="checkbox" data-layer="wordGleam" checked>Word gleam</label>
+      <label id="word-particle-toggle" hidden><input type="checkbox" data-layer="wordParticles" checked>Word particles</label>
+    </div>
+  </div>
+  <section id="comparison" aria-label="Text animation comparison">
+    <figure>
+      <figcaption><h2>Approved text motion</h2></figcaption>
+      <div class="screen">
+        <canvas data-mode="drift" role="img" aria-label="Text logo with particle drift"></canvas>
+      </div>
+    </figure>
+    <figure>
+      <figcaption><h2>Text motion from the SVG</h2></figcaption>
+      <div class="screen">
+        <canvas data-mode="drift" data-motion="mapped" role="img" aria-label="Text logo animated from SVG particle tracks"></canvas>
+      </div>
+    </figure>
+  </section>
+  <section id="samples" aria-label="Gleam variations" hidden>
+    <figure>
+      <figcaption>
+        <h2>Particle drift</h2>
+        <p>Pairs of purple particles drift outward, with a beat between pairs.</p>
+      </figcaption>
+      <div class="screen">
+        <canvas data-mode="drift" role="img" aria-label="Socket logo with drifting purple shimmer"></canvas>
+      </div>
+    </figure>
+    <figure>
+      <figcaption>
+        <h2>Soft sweep</h2>
+        <p>Soft purple glow. Diagonal light across the letters.</p>
+      </figcaption>
+      <div class="screen">
+        <canvas data-mode="soft" role="img" aria-label="Socket logo with a soft lavender sweep"></canvas>
+      </div>
+    </figure>
+    <figure>
+      <figcaption>
+        <h2>Slanted streak</h2>
+        <p>A steeper, brighter streak with a stronger violet edge.</p>
+      </figcaption>
+      <div class="screen">
+        <canvas data-mode="streak" role="img" aria-label="Socket logo with a narrow diagonal gleam"></canvas>
+      </div>
+    </figure>
+  </section>
+  <section class="transport" aria-label="Playback controls">
+    <div class="buttons">
+      <button id="play" type="button">Play</button>
+      <button id="rest" type="button">Rest frame</button>
+    </div>
+    <label class="timeline">
+      <span>Playhead <output id="time" for="phase"></output></span>
+      <input id="phase" type="range" min="0" step="1" value="850">
+    </label>
+    <label>
+      Speed
+      <select id="speed">
+        <option value=".5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.5">1.5×</option>
+      </select>
+    </label>
+    <label class="gain">
+      Intensity
+      <input id="gain" type="range" min="0" max="100" value="94">
+    </label>
+  </section>
+</main>
+<script type="module" src="./motion.mjs"></script>
+</html>

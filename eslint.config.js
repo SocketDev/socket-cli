@@ -268,6 +268,7 @@ module.exports = [
             'scripts/test/*/*.mts',
             'scripts/refresh/*.mts',
             'scripts/refresh/header/*.mts',
+            'scripts/refresh/header/motion-preview/generate.mts',
             'test/utils/*.mts',
           ],
           defaultProject: 'tsconfig.json',

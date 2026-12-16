@@ -8,7 +8,10 @@ import { expect, it, vi } from 'vitest'
 import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
 import { REDACTED } from '../../../../src/constants/redaction.mts'
 import { createSystemAppearanceReader } from '../../../../src/utils/terminal/appearance.mts'
-import { headerRows } from '../../../../src/utils/terminal/header/art.mts'
+import {
+  headerCellHasBolt,
+  headerRows,
+} from '../../../../src/utils/terminal/header/art.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 import { createHelpComparison } from '../../../lib/termless/help-preview.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
@@ -24,6 +27,44 @@ if (!binary) {
 describeTuiSnapshots('sea', [binary], rows =>
   createNativeTerminalFixture(rows, process.env, 120),
 )
+
+it('shows the two-color sextant logo when graphics are unavailable', async () => {
+  const { cwd, terminal } = await createNativeTerminalFixture(
+    32,
+    process.env,
+    120,
+  )
+  try {
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('NO_COLOR', undefined)
+    await terminal.spawn([binary, '--help', '--config', '{}'], {
+      cwd,
+      env: {
+        ...openTuiTerminalEnv,
+        TERM_PROGRAM: 'xterm',
+        FORCE_COLOR: '3',
+        NO_MOTION: '1',
+        NO_UPDATE_NOTIFIER: '1',
+      },
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  const boltRow = 1
+  const line = headerRows[boltRow].trimEnd()
+  await terminal.waitFor(line, 10_000)
+  const start = terminal.findText(line)!
+  const boltColumn = Array.from(line).findIndex((_, col) =>
+    headerCellHasBolt(boltRow, col),
+  )
+  expect(boltColumn).toBeGreaterThanOrEqual(0)
+  expect(terminal.cell(start.row, start.col + boltColumn).bg).toMatchObject({
+    r: 247,
+    g: 243,
+    b: 239,
+  })
+  await quitTerminal(terminal)
+}, 15_000)
 
 it('prints full help and exits in an agent TTY', async () => {
   const { cwd, terminal } = await createNativeTerminalFixture(
@@ -209,7 +250,8 @@ it('shimmers while the audit request is pending and stops when the table opens',
     }
     const groups = Array.from(topRow.matchAll(/\S+/gu), match =>
       Array.from(match[0], (_, offset) => {
-        const column = col + match.index + offset
+        const column =
+          col + Array.from(topRow.slice(0, match.index)).length + offset
         return { color: readColor(column), column }
       }),
     )
@@ -589,7 +631,10 @@ async function checkHelpHover(terminal: HelpTerminal) {
 
 it('copies the help command only with the platform modifier and keeps row hover working', async () => {
   const terminal = await openInteractiveHelp()
-  const command = terminal.findText('socket --help')!
+  const match = terminal.findText('socket --help')!
+  const line = terminal.screen.getText().split('\n')[match.row]!
+  // Termless finds text by JS string offset. Each logo glyph takes one cell.
+  const command = { ...match, col: Array.from(line.slice(0, match.col)).length }
   const mac = process.platform === 'darwin'
   // iTerm encodes Command as SGR Meta (8). Other platforms use Control (16).
   const modifier = mac ? 8 : 16

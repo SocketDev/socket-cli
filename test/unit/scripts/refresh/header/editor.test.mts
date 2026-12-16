@@ -29,8 +29,10 @@ import {
   countdownSeconds,
   createCountdown,
   decodeResetHistory,
+  editorDesignKeys,
   readEditorState,
   readPreviewChoice,
+  resetEditorDesign,
   writeEditorState,
 } from '../../../../../scripts/refresh/header/editor-state.mts'
 import {
@@ -87,6 +89,56 @@ it('restores stored toggles including false values that override preview default
   expect(readPreviewChoice(restored ?? {}, 'missing', true)).toBe(true)
   values.set('preferences', 'invalid JSON')
   expect(readEditorState('preferences', storage)).toBeUndefined()
+})
+
+function createTestStorage(entries: Array<[string, string]>) {
+  const values = new Map(entries)
+  return {
+    getItem: (key: string) => values.get(key),
+    removeItem: (key: string) => values.delete(key),
+    setItem: (key: string, value: string) => values.set(key, value),
+  }
+}
+
+it('clears the draft and design overrides without losing preview choices', () => {
+  const local = createTestStorage([
+    [editorDesignKeys.draft, 'edited text and layout'],
+    [editorDesignKeys.brushClear, 'undo'],
+    [editorDesignKeys.brushHistory, 'brush marks'],
+    [editorDesignKeys.resetHistory, 'undo'],
+    [editorDesignKeys.savedPath, 'old design.json'],
+    ['theme', 'light'],
+  ])
+  const session = createTestStorage([
+    [editorDesignKeys.particles, 'on'],
+    [editorDesignKeys.particles + '.word', 'off'],
+  ])
+  const preferences = {
+    'text-fallback': true,
+    'panel-guides': false,
+    'gleam-speed': 75,
+    'original-shield': true,
+    'particles-word': false,
+  }
+
+  resetEditorDesign(
+    preferences,
+    () => local,
+    () => session,
+  )
+
+  expect(preferences).toEqual({ 'text-fallback': true, 'panel-guides': false })
+  expect(local.getItem(editorDesignKeys.preferences)).toBe(
+    JSON.stringify(preferences),
+  )
+  expect(local.getItem(editorDesignKeys.draft)).toBeUndefined()
+  expect(local.getItem(editorDesignKeys.brushClear)).toBeUndefined()
+  expect(local.getItem(editorDesignKeys.brushHistory)).toBeUndefined()
+  expect(local.getItem(editorDesignKeys.resetHistory)).toBeUndefined()
+  expect(local.getItem(editorDesignKeys.savedPath)).toBeUndefined()
+  expect(session.getItem(editorDesignKeys.particles)).toBeUndefined()
+  expect(session.getItem(editorDesignKeys.particles + '.word')).toBeUndefined()
+  expect(local.getItem('theme')).toBe('light')
 })
 
 it('restores reset history through the same design validation as a saved design', async () => {

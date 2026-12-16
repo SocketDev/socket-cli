@@ -1,4 +1,5 @@
 import { autoFill, brushCell, fillAt, readBrush } from './brush.mts'
+import { parseBlockWordmark, parseSextantShield } from './text-fallback.mts'
 
 // These functions also run in the standalone editor. Coordinates use the official SVG's viewBox.
 export const parts = ['word', 'bolt', 'shield'] as const
@@ -59,6 +60,8 @@ export interface Design {
   wordOutlineWidth?: number
   wordStyle?: ShieldStyle
   layout: keyof typeof layouts
+  blockFallback: string[]
+  textShield: string[]
   particles: { shield: ParticleSettings; word: ParticleSettings }
   word: DotSettings
   bolt: DotSettings
@@ -110,6 +113,7 @@ function parseParticles(
 export function parseDesign(input: string): Design {
   const design = JSON.parse(input) as Omit<Design, 'particles'> & {
     particles?: Design['particles'] | ParticleSettings
+    sextantShield?: unknown
   }
   if (
     !design ||
@@ -276,6 +280,8 @@ export function parseDesign(input: string): Design {
   }
   return {
     layout: design.layout,
+    blockFallback: parseBlockWordmark(design.blockFallback),
+    textShield: parseSextantShield(design.textShield ?? design.sextantShield),
     particles: parseParticles(design.particles),
     ...(design.gleam === undefined ? {} : { gleam }),
     ...outlines,

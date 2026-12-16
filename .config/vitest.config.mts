@@ -27,6 +27,8 @@ export default {
       // Exclude E2E tests from regular test runs.
       '**/*.e2e.test.mts',
       'test/e2e/**',
+      // Designer browser tests run in the asset lane.
+      'test/unit/scripts/refresh/header/editor-motion.test.mts',
       // Process-level CLI tests run in the serialized integration lane.
       '**/*.integration.test.mts',
       // Native process tests require the explicitly built SEA artifact.

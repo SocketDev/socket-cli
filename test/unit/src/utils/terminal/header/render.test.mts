@@ -401,19 +401,24 @@ it.each([
   },
 )
 
-const colorsOf = (row: string) =>
-  [...row.matchAll(/\[38;2;([\d;]+)m([\u2801-\u28ff ]+)/gu)].flatMap(
-    ([, color, cells]) => [...cells!].map(cell => (cell === ' ' ? '' : color)),
+const colorsOf = (row: string) => {
+  // eslint-disable-next-line no-control-regex -- The bolt adds ANSI backgrounds.
+  const foreground = row.replaceAll(/\x1b\[(?:48;2;\d+;\d+;\d+|49)m/gu, '')
+  return [
+    ...foreground.matchAll(/\[38;2;([\d;]+)m([ ▀-▟\u{1fb00}-\u{1fb3b}]+)/gu),
+  ].flatMap(([, color, cells]) =>
+    Array.from(cells!, cell => (cell === ' ' ? '' : color)),
   )
+}
 
-it('sweeps the Braille header from the shield to the final t', () => {
+it('sweeps the sextant header from the shield to the final t', () => {
   const { writes } = stubTerminal('xterm')
   const header = trackWorkingHeader(renderTerminalHeader(details))!
   const resting = colorsOf(headerRow(0, true))
   for (const [elapsed, left, right] of [
     [800, 0, 6],
     [1120, 10, 17],
-    [1520, 24, 27],
+    [1440, 24, 28],
   ] as const) {
     expect(header.render('Loading', elapsed)).toBe(true)
     const painted = colorsOf(writes.at(-1)!.split('\x1b[1B')[0]!)

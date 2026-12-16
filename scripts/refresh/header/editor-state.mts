@@ -5,6 +5,57 @@ interface EditorStorage {
   setItem(key: string, value: string): void
 }
 
+export const editorDesignKeys = {
+  brushClear: 'socket-cli.header-editor.brush-clear.v1',
+  brushHistory: 'socket-cli.header-editor.brush-history.v1',
+  draft: 'socket-cli.header-editor.sliders.v1',
+  particles: 'socket-cli.header-editor.particles.v1',
+  preferences: 'socket-cli.header-editor.preferences.v1',
+  resetHistory: 'socket-cli.header-editor.reset-history.v2',
+  savedPath: 'socket-cli.header-editor.saved-path.v1',
+} as const
+
+interface ResetStorage {
+  removeItem(key: string): void
+  setItem(key: string, value: string): void
+}
+
+export function resetEditorDesign(
+  preferences: Record<string, unknown>,
+  local: () => ResetStorage,
+  session: () => ResetStorage,
+) {
+  // Panel, theme and preview choices are separate from the design.
+  for (const key of Object.keys(preferences)) {
+    if (/^(?:gleam|original|particles)(?:-|$)/u.test(key)) {
+      delete preferences[key]
+    }
+  }
+  try {
+    const storage = local()
+    for (const key of [
+      editorDesignKeys.draft,
+      editorDesignKeys.brushClear,
+      editorDesignKeys.brushHistory,
+      editorDesignKeys.resetHistory,
+      editorDesignKeys.savedPath,
+    ]) {
+      storage.removeItem(key)
+    }
+    storage.setItem(editorDesignKeys.preferences, JSON.stringify(preferences))
+  } catch {
+    // A standalone designer can run with storage blocked.
+  }
+  try {
+    const storage = session()
+    for (const suffix of ['', '.shield', '.word']) {
+      storage.removeItem(editorDesignKeys.particles + suffix)
+    }
+  } catch {
+    // Older drafts may have saved particle choices separately.
+  }
+}
+
 export function readEditorState(key: string, storage: () => EditorStorage) {
   try {
     const raw = storage().getItem(key)

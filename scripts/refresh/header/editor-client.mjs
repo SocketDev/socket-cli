@@ -58,17 +58,22 @@ import {
   countdownSeconds,
   createCountdown,
   decodeResetHistory,
+  editorDesignKeys,
   readPreviewChoice,
   readEditorState as readStoredState,
+  resetEditorDesign,
   writeEditorState as writeStoredState,
 } from './editor-state.mts'
+import { mountTextFallback } from './editor-text.mts'
 import {
   guidePixels,
   pixelUnit,
   showPixelValue,
   showSliderValue,
 } from './editor-values.mjs'
+import { mapShieldParticles, mapWordParticles } from './text-motion.mts'
 import { animationTiming, gleamSweep, mapGleamPhase } from './timing.mts'
+import { mapBoltLight } from '../../../src/utils/terminal/header/bolt-projection.mts'
 import {
   headerFps,
   headerImageColumns,
@@ -145,9 +150,10 @@ export function label(x, y, value) {
     <use href="#pixel-unit" x="${width / 2 - 0.42}em" y="-.72em" width=".96em" height=".7em"/>
   </g>`
 }
-export function paintDotGleam(dots, position) {
+export function paintDotGleam(dots, position, shear = 0, centerY = 0) {
   for (const { channels, column, dot, pale } of dots) {
-    const weight = gleamWeight(column, position)
+    const yOffset = shear ? (dot.cy.baseVal.value - centerY) * shear : 0
+    const weight = gleamWeight(column + yOffset, position)
     if (weight) {
       dot.style.fill =
         'rgb(' +
@@ -432,8 +438,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   for (const id of layoutIds) {
     layoutSelect.add(new Option(layouts[id].name, id))
   }
-  const storageKey = 'socket-cli.header-editor.sliders.v1'
-  const preferencesKey = 'socket-cli.header-editor.preferences.v1'
+  const storageKey = editorDesignKeys.draft
+  const preferencesKey = editorDesignKeys.preferences
   const preferences = readEditorState(preferencesKey) ?? {}
   const changeHandlers = new Map()
   document.body.addEventListener('change', event =>
@@ -614,7 +620,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   const shieldControls = document.getElementById('shield-controls')
   const wordControls = document.getElementById('word-controls')
   const save = document.getElementById('save')
-  const resetHistoryKey = 'socket-cli.header-editor.reset-history.v2'
+  const resetHistoryKey = editorDesignKeys.resetHistory
   const pendingResets = new Map()
   let pendingDesign = false
   function persistDesign() {
@@ -622,7 +628,11 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     try {
       if (
         !previewParts.some(hasShapeChanges) &&
-        settings.layout === saved.layout
+        settings.layout === saved.layout &&
+        settings.blockFallback.every(
+          (row, i) => row === saved.blockFallback[i],
+        ) &&
+        settings.textShield.every((row, i) => row === saved.textShield[i])
       ) {
         localStorage.removeItem(storageKey)
       } else {
@@ -685,10 +695,16 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     )
   }
   const gleamGroups = new Map()
+  const wordGleam = document.getElementById('word-gleam')
+  const originalWordGleam = document.getElementById('original-word-gleam')
+  const wordGleamCenter = word.y + word.height / 2
+  const wordShear = -wordGleam.gradientTransform.baseVal.getItem(0).matrix.c
+  const wordGleamOffset = -wordShear * wordGleamCenter
   const speedPanels = partControls('gleam-speed')
   const speedInputs = partControls('gleam-rate')
   const speedOutputs = partControls('gleam-rate-value')
-  let baseSweep
+  let baseSweep, sourceSplit
+  const textTracks = { shield: [], word: [] }
   function gleamRates() {
     const rates = {}
     for (const part of previewParts) {
@@ -704,6 +720,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       fields,
     )
     baseSweep = timing.base
+    sourceSplit = timing.splitColumn / (headerColumns - 1)
     return timing.sweep
   }
   let timer, gleamFrame, started, sweepStarted, sweep
@@ -772,25 +789,35 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     gradient.setAttribute('x1', x - 3 * columnWidth)
     gradient.setAttribute('x2', x + 3 * columnWidth)
   }
+  const span = word.x + word.width - shield.x
+  const editedColumnWidth = span / (headerColumns - 1)
+  const originalColumnWidth = () =>
+    (headerLogo.viewBox.baseVal.width - 2) / (headerColumns - 1)
+  function boltLightAt(position) {
+    const columnWidth = isOriginal('shield')
+      ? originalColumnWidth()
+      : editedColumnWidth
+    const scale = layouts[settings.layout].scale
+    return projectBoltLight(
+      boltAperture,
+      (shield.x + position * columnWidth) / scale,
+    )
+  }
   function paintGleam(elapsed) {
     const position = gleamPosition(elapsed)
     const wordPosition = gleams.word.checked ? position : NaN
     const shieldPosition = gleams.shield.checked ? position : NaN
-    const width = (word.x + word.width - shield.x) / (headerColumns - 1)
-    const originalWidth =
-      (headerLogo.viewBox.baseVal.width - 2) / (headerColumns - 1)
+    const width = editedColumnWidth
+    const originalWidth = originalColumnWidth()
 
+    const wordWidth = isOriginal('word') ? originalWidth : width
     moveGleam(
-      document.getElementById('word-gleam'),
+      wordGleam,
       wordPosition,
-      isOriginal('word') ? originalWidth : width,
-      wordOffset(settings.layout),
+      wordWidth,
+      wordOffset(settings.layout) + wordGleamOffset,
     )
-    moveGleam(
-      document.getElementById('original-word-gleam'),
-      wordPosition,
-      originalWidth,
-    )
+    moveGleam(originalWordGleam, wordPosition, originalWidth, wordGleamOffset)
     moveGleam(
       document.getElementById('original-gleam'),
       shieldPosition,
@@ -808,8 +835,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       shieldPosition,
       shieldWidth / shieldScale,
     )
-    const boltX = (shield.x + shieldPosition * shieldWidth) / shieldScale
-    const light = projectBoltLight(boltAperture, boltX)
+    const light = boltLightAt(shieldPosition)
     if (light) {
       boltLight.setAttribute('opacity', light.opacity.toFixed(3))
       boltWindow.setAttribute('x1', light.left.toFixed(3))
@@ -838,7 +864,11 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       }
     }
     for (const { dots, part } of gleamGroups.values()) {
-      paintDotGleam(dots, part === 'word' ? wordPosition : shieldPosition)
+      if (part === 'word') {
+        paintDotGleam(dots, wordPosition, wordShear / width, wordGleamCenter)
+      } else {
+        paintDotGleam(dots, shieldPosition)
+      }
     }
   }
   function stopGleam() {
@@ -850,6 +880,9 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const { duration } = sweep
     const phase = gleamCyclePhase(now - sweepStarted, duration)
     paintGleam(mapGleamPhase(phase, sweep, baseSweep))
+    if (!textTracks.shield.length && !textTracks.word.length) {
+      paintTextFallback(now)
+    }
     if (clock.paused) {
       return
     }
@@ -869,7 +902,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       document.getElementById('animate-' + part),
     ]),
   )
-  const particlePreferenceKey = 'socket-cli.header-editor.particles.v1'
+  const particlePreferenceKey = editorDesignKeys.particles
   const particleChoices = {}
   for (const part of Object.keys(particlePanels)) {
     if (typeof preferences['particles-' + part] === 'boolean') {
@@ -914,8 +947,71 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     ]),
   )
   let particleFrame, particleEpoch, restoreShield, wordGeometry
+  const textFallback = mountTextFallback({
+    onShow: () => paintTextFallback(),
+    wordShear,
+    imageSlot: slot,
+    settings,
+    initialText:
+      ['#text', '#sextants'].includes(location.hash) ||
+      (preferences['logo-mode'] === undefined
+        ? previewPreference('block-fallback') ||
+          previewPreference('text-fallback')
+        : preferences['logo-mode'] !== 'image'),
+    onModeChange: text =>
+      setEditorPreference('logo-mode', text ? 'text' : 'image'),
+  })
+  function paintTextFallback(now = clock.read()) {
+    if (!textFallback.visible || document.hidden) {
+      return
+    }
+    const playingGleam = gleamEnabled() && sweepStarted !== undefined
+    const phase = playingGleam
+      ? gleamCyclePhase(now - sweepStarted, sweep.duration)
+      : sweep.duration
+    const activity = Math.max(
+      0,
+      Math.min(1, phase / 120, (sweep.duration - phase) / 120),
+    )
+    const particle = part => {
+      const { offset, rate } = particleTiming[part]
+      const tracks = editingGaps ? [] : textTracks[part]
+      return {
+        tracks,
+        phase:
+          tracks.length && particleEpoch !== undefined
+            ? particleMotionPhase(now - particleEpoch, rate, offset)
+            : undefined,
+      }
+    }
+    const shieldParticles = particle('shield')
+    const wordParticles = particle('word')
+    const position = gleamPosition(mapGleamPhase(phase, sweep, baseSweep))
+    textFallback.paint(
+      position / (headerColumns - 1),
+      activity,
+      sourceSplit,
+      shieldParticles,
+      wordParticles,
+      {
+        shieldGleam: playingGleam && gleams.shield.checked,
+        shieldParticles: shieldParticles.phase !== undefined,
+        wordParticles: wordParticles.phase !== undefined,
+        wordGleam: playingGleam && gleams.word.checked,
+      },
+      isOriginal('shield'),
+      mapBoltLight(shield, boltLightAt(position)),
+    )
+  }
+  function mapTextParticles(part, tracks) {
+    textTracks[part] =
+      part === 'shield'
+        ? mapShieldParticles(fields.shield, tracks)
+        : mapWordParticles(fields.word, tracks)
+  }
   function addParticleLayer(target, build, markup, part, dotted = false) {
     const tracks = build()
+    mapTextParticles(part, tracks)
     if (dotted && tracks.length > 750) {
       // Thousands of individual SVG nodes are expensive to update in five previews.
       // Draw a single path per opacity level when the dot grid is dense.
@@ -988,13 +1084,15 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     updateTiming()
   }
   function advanceParticles(timestamp) {
-    const elapsed = Math.max(0, clock.frame(timestamp) - particleEpoch)
+    const now = clock.frame(timestamp)
+    const elapsed = Math.max(0, now - particleEpoch)
     for (let layer = 0; layer < particleLayers.length; layer++) {
       const entry = particleLayers[layer]
       const { offset, rate } = particleTiming[entry.part]
       const phase = particleMotionPhase(elapsed, rate, offset)
       if (dirtyPaths.has(entry.part)) {
         entry.tracks = entry.build()
+        mapTextParticles(entry.part, entry.tracks)
       }
       const boundary =
         entry.part === 'word' && wordStyle.value !== 'rim'
@@ -1018,6 +1116,9 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       }
     }
     dirtyPaths.clear()
+    if (textTracks.shield.length || textTracks.word.length) {
+      paintTextFallback(now)
+    }
     if (!clock.paused) {
       particleFrame = requestAnimationFrame(advanceParticles)
     }
@@ -1039,6 +1140,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   function syncParticles() {
     cancelAnimationFrame(particleFrame)
     particleLayers.length = 0
+    textTracks.shield = []
+    textTracks.word = []
     dirtyPaths.clear()
     restoreShield?.()
     restoreShield = undefined
@@ -1127,6 +1230,9 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       !wordParticles.querySelector('mask')
     ) {
       indexDots(wordParticles, 1, 'word')
+    }
+    if (!active.shield && !active.word) {
+      paintTextFallback()
     }
     if (!active.shield && !active.word) {
       if (clock.paused && editingGaps) {
@@ -1266,6 +1372,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       }
       paintGleam(-1)
     }
+    paintTextFallback()
   }
   function syncOriginal() {
     syncUnderlays()
@@ -2037,7 +2144,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   const saveEndpoint = document.documentElement.dataset.saveEndpoint
   const saveStatus = document.getElementById('save-status')
   const command = document.getElementById('rebuild-command')
-  const savedPathKey = 'socket-cli.header-editor.saved-path.v1'
+  const savedPathKey = editorDesignKeys.savedPath
   function showSavedPath(file) {
     const argument = /^[a-zA-Z0-9_./-]+$/.test(file)
       ? file
@@ -2097,6 +2204,22 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     save.removeAttribute('data-saved')
     saveStatus.textContent = ''
   }
+  document.getElementById('reset-design').addEventListener('click', () => {
+    if (!window.confirm('Reset the image and text logo to the defaults?')) {
+      return
+    }
+    flushStroke()
+    pendingResets.clear()
+    brush.endPendingClears(parts)
+    pendingDesign = false
+    resetEditorDesign(
+      preferences,
+      () => localStorage,
+      () => sessionStorage,
+    )
+    history.replaceState(null, '', location.pathname + location.search)
+    location.reload()
+  })
   save.onclick = async () => {
     clearTimeout(saveFeedbackTimer)
     clearSaveFeedback()
