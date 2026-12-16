@@ -36,6 +36,19 @@ const config: CliCommandConfig = {
       default: false,
       description: 'Run `socket manifest auto` before the scan.',
     },
+    branch: {
+      type: 'string',
+      description: 'Set the scan branch.',
+    },
+    commitSha: {
+      type: 'string',
+      description: 'Set the scan commit.',
+    },
+    defaultBranch: {
+      type: 'boolean',
+      description:
+        'Mark the default branch. Use --no-default-branch to keep the current head.',
+    },
     disableBlocking: {
       type: 'boolean',
       default: false,
@@ -139,6 +152,27 @@ async function run(
     return
   }
 
+  const branch = cli.flags['branch'] as string | undefined
+  const commitSha = cli.flags['commitSha'] as string | undefined
+  if (branch !== undefined && !branch.trim()) {
+    logger.fail('Pass a branch name to --branch.')
+    setCiExitCode('usage')
+    return
+  }
+  if (commitSha !== undefined && !commitSha.trim()) {
+    logger.fail('Pass a commit SHA to --commit-sha.')
+    setCiExitCode('usage')
+    return
+  }
+  if (
+    argv.includes('--default-branch') &&
+    argv.includes('--no-default-branch')
+  ) {
+    logger.fail('Use either --default-branch or --no-default-branch.')
+    setCiExitCode('usage')
+    return
+  }
+
   const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
   if (dryRun) {
     logger.log(constants.DRY_RUN_BAILING_NOW)
@@ -166,6 +200,13 @@ async function run(
     jsonFormat === 'python-v1',
     Boolean(cli.flags['strictBlocking']),
     {
+      ref: {
+        branch,
+        commitSha,
+        defaultBranch: argv.includes('--no-default-branch')
+          ? false
+          : (cli.flags['defaultBranch'] as boolean | undefined),
+      },
       authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,

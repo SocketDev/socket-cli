@@ -101,6 +101,28 @@ const cleanOutcome = { blocking: false, incomplete: false, reportUrl: null }
 beforeEach(() => {
   vi.clearAllMocks()
   process.exitCode = 0
+  for (const key of [
+    'BITBUCKET_BRANCH',
+    'BITBUCKET_COMMIT',
+    'BITBUCKET_PR_ID',
+    'BUILDKITE',
+    'BUILDKITE_BRANCH',
+    'BUILDKITE_COMMIT',
+    'BUILDKITE_PULL_REQUEST',
+    'BUILD_REASON',
+    'CI_COMMIT_BRANCH',
+    'CI_DEFAULT_BRANCH',
+    'CI_MERGE_REQUEST_IID',
+    'CI_MERGE_REQUEST_SOURCE_BRANCH_NAME',
+    'CI_PIPELINE_SOURCE',
+    'DEFAULT_BRANCH',
+    'GITHUB_EVENT_NAME',
+    'GITHUB_HEAD_REF',
+    'GITHUB_REF',
+    'SYSTEM_PULLREQUEST_PULLREQUESTID',
+  ]) {
+    vi.stubEnv(key, undefined)
+  }
   vi.stubEnv('GITHUB_REPOSITORY', 'SocketDev/socket-cli')
   vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com')
   mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = ''
@@ -125,6 +147,19 @@ async function reportDiff() {
 }
 
 describe('CI scan orchestration', () => {
+  it.each([
+    ['GITHUB_EVENT_NAME', 'pull_request'],
+    ['GITHUB_EVENT_NAME', 'pull_request_target'],
+    ['CI_PIPELINE_SOURCE', 'merge_request_event'],
+    ['BUILD_REASON', 'PullRequest'],
+  ])('keeps the head on %s=%s without a PR number', async (key, value) => {
+    vi.stubEnv(key, value)
+    await handleCi(true)
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultBranch: false, pendingHead: false }),
+    )
+  })
+
   it('returns a Python-compatible usage error on a branch pipeline', async () => {
     await handleCi(true, true)
     expect(mocks.setCiExitCode).toHaveBeenCalledWith('usage')
@@ -133,6 +168,20 @@ describe('CI scan orchestration', () => {
       error: { message: expect.stringContaining('pull request comparison') },
     })
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('uses the scan branch in Python JSON', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      provider: 'github',
+    })
+    vi.stubEnv('GITHUB_HEAD_REF', 'side')
+    vi.stubEnv('GITHUB_SHA', 'abc123')
+    await handleCi(true, true, false, { ref: { branch: 'refs/heads/release' } })
+    expect(mocks.handleCreateNewScan.mock.calls[0]![0]).toMatchObject({
+      branchName: 'release',
+      pythonJsonContext: { branch: 'release' },
+    })
   })
 
   it('reports an organization lookup failure and stops before scanning', async () => {
@@ -208,7 +257,8 @@ describe('CI scan orchestration', () => {
     expect(scanOptions).toMatchObject({
       baselineScanId: 'base',
       branchName: 'feature/test',
-      pendingHead: true,
+      defaultBranch: false,
+      pendingHead: false,
       prIgnoreCommands: [],
       pullRequest: 42,
     })
