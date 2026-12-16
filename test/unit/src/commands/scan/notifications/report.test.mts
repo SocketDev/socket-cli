@@ -92,6 +92,66 @@ describe('notification reachability', () => {
     ])
   })
 
+  it('matches facts for vulnerabilities without a GHSA by their SVD ID', () => {
+    const scan = [
+      {
+        type: 'npm',
+        name: 'example',
+        version: '1.0.0',
+        alerts: [
+          {
+            type: 'cve',
+            severity: 'high',
+            action: 'error',
+            props: { cveId: 'CVE-2026-1', svdId: 'svd-1' },
+          },
+        ],
+      },
+    ] as SocketArtifact[]
+    const report = createScanNotificationReport(scan, {
+      decision: 'fail',
+      reachabilityEnabled: true,
+      reachabilityFacts: {
+        components: [
+          {
+            type: 'npm',
+            name: 'example',
+            version: '1.0.0',
+            vulnerabilities: [
+              { ghsaId: '', svdId: 'svd-1' },
+              { ghsaId: '', svdId: 'svd-2' },
+            ],
+            reachability: [
+              {
+                ghsa_id: '',
+                svd_id: 'svd-1',
+                reachability: [{ type: 'reachable' }],
+              },
+              {
+                ghsa_id: '',
+                svd_id: 'svd-2',
+                reachability: [{ type: 'unreachable' }],
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(report.findings).toEqual([
+      expect.objectContaining({
+        advisoryId: 'CVE-2026-1',
+        reachability: 'reachable',
+      }),
+    ])
+    expect(
+      report.reachabilityFindings?.map(finding => [
+        finding.advisoryId,
+        finding.reachability,
+      ]),
+    ).toEqual([['svd-2', 'unreachable']])
+  })
+
   it('bounds reachable traces and skips incomplete frames and components', () => {
     const report = createScanNotificationReport([], {
       decision: 'pass',

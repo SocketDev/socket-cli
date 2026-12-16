@@ -332,16 +332,16 @@ describe('coana facts-file utils', () => {
 
     const expectedErrors = [
       {
+        advisoryId: 'GHSA-aaaa-bbbb-cccc',
         componentName: 'lodash',
         componentVersion: '4.17.21',
-        ghsaId: 'GHSA-aaaa-bbbb-cccc',
         subprojectPath: '.',
         workspacePath: 'packages/web',
       },
       {
+        advisoryId: 'GHSA-xxxx-yyyy-zzzz',
         componentName: 'axios',
         componentVersion: '1.4.0',
-        ghsaId: 'GHSA-xxxx-yyyy-zzzz',
         subprojectPath: 'services/gateway',
         workspacePath: 'packages/api',
       },
@@ -351,6 +351,36 @@ describe('coana facts-file utils', () => {
       const file = writePlain('errors-plain.json', errorComponentsBody)
 
       expect(extractReachabilityErrors(file)).toEqual(expectedErrors)
+    })
+
+    it('names an error without a GHSA by its SVD ID', () => {
+      const file = writePlain('errors-svd.json', {
+        components: [
+          {
+            name: 'pretix',
+            version: '2026.9.0',
+            reachability: [
+              {
+                ghsa_id: '',
+                svd_id: 'svd-1',
+                reachability: [
+                  { type: 'error', subprojectPath: '.', workspacePath: '.' },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+
+      expect(extractReachabilityErrors(file)).toEqual([
+        {
+          advisoryId: 'svd-1',
+          componentName: 'pretix',
+          componentVersion: '2026.9.0',
+          subprojectPath: '.',
+          workspacePath: '.',
+        },
+      ])
     })
 
     it('returns empty array for missing file', () => {

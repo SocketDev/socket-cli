@@ -55,7 +55,7 @@ export async function outputScanReach(
     )
     for (const err of errors) {
       logger.warn(
-        `  - ${err.ghsaId} in ${err.componentName}@${err.componentVersion} (${getFullWorkspacePath(err.subprojectPath, err.workspacePath)})`,
+        `  - ${err.advisoryId} in ${err.componentName}@${err.componentVersion} (${getFullWorkspacePath(err.subprojectPath, err.workspacePath)})`,
       )
     }
   }

@@ -15,9 +15,11 @@ const manifest = z.union([
     name: z.optional(text),
   }),
 ])
+// Coana writes an empty GHSA ID for vulnerabilities Socket names by SVD ID.
 const vulnerability = z.object({
   ghsaId: z.nullish(text),
   cveId: z.nullish(text),
+  svdId: z.nullish(text),
   reachabilityData: z.nullish(
     z.object({ undeterminableReachability: z.optional(z.boolean()) }),
   ),
@@ -36,6 +38,7 @@ const component = z.object({
       z.object({
         ghsa_id: z.optional(text),
         cve_id: z.optional(text),
+        svd_id: z.optional(text),
         reachability: z.array(z.object({ type: text })),
       }),
     ),
@@ -103,6 +106,7 @@ type Instance = {
   advisory: string
   cveId: string | null
   ghsaId: string | null
+  svdId: string | null
   purl: string
   state: string
   severity: string
@@ -202,8 +206,8 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
     const manifests = [...indexLocations(locations).values()]
     const reach = new Map<string, Set<string>>()
     for (const entry of comp.reachability ?? []) {
-      const ids = [entry.ghsa_id, entry.cve_id].filter((id): id is string =>
-        Boolean(id),
+      const ids = [entry.ghsa_id, entry.cve_id, entry.svd_id].filter(
+        (id): id is string => Boolean(id),
       )
       if (!ids.length) {
         throw new InputError(
@@ -223,7 +227,7 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
       }
     }
     for (const vuln of comp.vulnerabilities) {
-      const advisory = vuln.ghsaId || vuln.cveId
+      const advisory = vuln.ghsaId || vuln.cveId || vuln.svdId
       if (!advisory) {
         throw new InputError(`Missing vulnerability ID for ${purl}.`)
       }
@@ -232,6 +236,7 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
       const states = new Set([
         ...(reach.get(vuln.ghsaId ?? '') ?? []),
         ...(reach.get(vuln.cveId ?? '') ?? []),
+        ...(reach.get(vuln.svdId ?? '') ?? []),
       ])
       if (!states.size) {
         states.add(
@@ -265,6 +270,7 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
         advisory,
         ghsaId: vuln.ghsaId ?? null,
         cveId: vuln.cveId ?? null,
+        svdId: vuln.svdId ?? null,
         purl,
         locations: manifests,
         state,
@@ -294,6 +300,7 @@ export function createReachabilitySarif(
             purl: item.purl,
             ghsaId: item.ghsaId,
             cveId: item.cveId,
+            svdId: item.svdId,
           },
         })
       }
@@ -328,6 +335,7 @@ export function createReachabilitySarif(
         purls: [...new Set(group.map(instance => instance.purl))].sort(),
         cveId: item.cveId,
         ghsaId: item.ghsaId,
+        svdId: item.svdId,
       },
     })
   }

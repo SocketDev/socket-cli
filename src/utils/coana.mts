@@ -154,9 +154,9 @@ export function isReachabilityReportPath(
 }
 
 export type ReachabilityError = {
+  advisoryId: string
   componentName: string
   componentVersion: string
-  ghsaId: string
   subprojectPath: string
   workspacePath: string
 }
@@ -170,6 +170,7 @@ export function extractReachabilityErrors(
           name?: string
           reachability?: Array<{
             ghsa_id?: string
+            svd_id?: string
             reachability?: Array<{
               subprojectPath?: string
               type?: string
@@ -189,16 +190,19 @@ export function extractReachabilityErrors(
     if (!Array.isArray(component.reachability)) {
       continue
     }
-    for (const ghsaEntry of component.reachability) {
-      if (!Array.isArray(ghsaEntry.reachability)) {
+    for (const advisoryEntry of component.reachability) {
+      if (!Array.isArray(advisoryEntry.reachability)) {
         continue
       }
-      for (const entry of ghsaEntry.reachability) {
+      for (const entry of advisoryEntry.reachability) {
         if (entry.type === 'error') {
           errors.push({
+            // Coana writes an empty ghsa_id for vulnerabilities without a GHSA.
+            advisoryId: String(
+              advisoryEntry.ghsa_id || advisoryEntry.svd_id || '',
+            ),
             componentName: String(component.name ?? ''),
             componentVersion: String(component.version ?? ''),
-            ghsaId: String(ghsaEntry.ghsa_id ?? ''),
             subprojectPath: String(entry.subprojectPath ?? ''),
             workspacePath: String(entry.workspacePath ?? ''),
           })

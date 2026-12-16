@@ -250,6 +250,29 @@ describe('full-scan SARIF', () => {
       ],
     })
   })
+  it('reports a vulnerability without a GHSA by its SVD ID', () => {
+    const svdId = 'svd-5649cc74-444b-4ee7-9db9-7399a383354f'
+    const comp = {
+      ...component('1', 'reachable'),
+      vulnerabilities: [{ ghsaId: '', svdId }],
+      reachability: [
+        { ghsa_id: '', svd_id: svdId, reachability: [{ type: 'reachable' }] },
+      ],
+    }
+    const report = createReachabilitySarif(
+      { components: [comp] },
+      'alert',
+      'reachable',
+    )
+    expect(validateSarif(report), JSON.stringify(validateSarif.errors)).toBe(
+      true,
+    )
+    expect(report.runs[0]!.results).toHaveLength(1)
+    expect(report.runs[0]!.results[0]).toMatchObject({
+      ruleId: `pkg:npm/%40example/lib:${svdId}`,
+      properties: { reachability: 'reachable', svdId },
+    })
+  })
   it('distinguishes empty facts from invalid facts and unknown verdict strings', () => {
     expect(
       createReachabilitySarif({ components: [] }, 'instance', 'all').runs[0]!

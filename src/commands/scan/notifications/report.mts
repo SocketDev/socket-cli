@@ -12,6 +12,7 @@ export type NotificationFinding = {
   action: string
   url?: string | undefined
   advisoryId?: string | undefined
+  svdId?: string | undefined
   purl?: string | undefined
   introducedBy?: Array<[string, string]> | undefined
   manifests?: string | undefined
@@ -67,6 +68,10 @@ function advisoryId(props: Record<string, unknown>): string | undefined {
   return undefined
 }
 
+function svdIdOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
 function findingsFromArtifacts(
   artifacts: SocketArtifact[],
 ): NotificationFinding[] {
@@ -91,6 +96,7 @@ function findingsFromArtifacts(
         purl: typeof props['purl'] === 'string' ? props['purl'] : packagePurl,
         url: typeof props['url'] === 'string' ? props['url'] : undefined,
         advisoryId: advisoryId(props),
+        svdId: svdIdOf(props['svdId']),
       })
     }
   }
@@ -278,8 +284,12 @@ function applyReachabilityFacts(
       if (!vulnerability) {
         continue
       }
+      // Coana writes an empty GHSA ID and an SVD ID for vulnerabilities without
+      // a GHSA.
+      const svdId = svdIdOf(vulnerability['svdId'])
       const advisory =
         normalizedAdvisory(vulnerability['ghsaId']) ??
+        svdId ??
         normalizedAdvisory(vulnerability['cveId'])
       if (!advisory) {
         continue
@@ -289,7 +299,8 @@ function applyReachabilityFacts(
         .find(
           item =>
             normalizedAdvisory(item?.['ghsa_id']) === advisory ||
-            normalizedAdvisory(item?.['cve_id']) === advisory,
+            normalizedAdvisory(item?.['cve_id']) === advisory ||
+            (svdId !== undefined && svdIdOf(item?.['svd_id']) === svdId),
         )
       const reachItems = Array.isArray(entry?.['reachability'])
         ? entry['reachability']
@@ -351,8 +362,12 @@ function applyReachabilityFacts(
     if (!packagePurl) {
       continue
     }
-    for (const id of finding.advisoryId?.split(',') ?? []) {
-      const identity = `${packagePurl}\0${normalizedAdvisory(id)}`
+    const ids = (finding.advisoryId?.split(',') ?? []).map(normalizedAdvisory)
+    if (finding.svdId) {
+      ids.push(finding.svdId)
+    }
+    for (const id of ids) {
+      const identity = `${packagePurl}\0${id}`
       const matched = byIdentity.get(identity)
       if (matched) {
         finding.reachability = matched.state
@@ -427,6 +442,7 @@ export function createDiffNotificationReport(
     action: alert.action ?? 'unknown',
     url: alert.url ?? undefined,
     advisoryId: advisoryId(alert.props),
+    svdId: svdIdOf(alert.props?.['svdId']),
     purl: alert.purl ?? undefined,
     introducedBy: alert.introduced_by,
     manifests: alert.manifests,
