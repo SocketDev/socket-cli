@@ -8,6 +8,12 @@ export const headerShieldColumns = 5
 export const headerWordmarkColumn = headerShieldColumns + 1
 export const headerWordmarkOffset = headerShieldColumns - 4
 export const headerTextColumns = headerColumns + headerWordmarkOffset
+export function headerInkWidth(rows: readonly string[]) {
+  return Math.max(
+    headerWordmarkColumn + 1,
+    ...rows.map(row => Array.from(row.trimEnd()).length),
+  )
+}
 export const headerBoltColor = '247;243;239'
 const shieldColors = [
   '255;0;170',

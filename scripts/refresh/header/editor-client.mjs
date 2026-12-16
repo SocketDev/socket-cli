@@ -73,11 +73,11 @@ import {
 } from './editor-values.mjs'
 import { mapShieldParticles, mapWordParticles } from './text-motion.mts'
 import { animationTiming, gleamSweep, mapGleamPhase } from './timing.mts'
-import { mapBoltLight } from '../../../src/utils/terminal/header/bolt-projection.mts'
 import {
   headerFps,
   headerImageColumns,
 } from '../../../src/utils/terminal/header/art.mts'
+import { mapBoltLight } from '../../../src/utils/terminal/header/bolt-projection.mts'
 
 export const readEditorState = key => readStoredState(key, () => localStorage)
 export const writeEditorState = (key, value) =>
@@ -791,6 +791,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   }
   const span = word.x + word.width - shield.x
   const editedColumnWidth = span / (headerColumns - 1)
+  const hasTextParticles = () =>
+    textTracks.shield.length > 0 || textTracks.word.length > 0
   const originalColumnWidth = () =>
     (headerLogo.viewBox.baseVal.width - 2) / (headerColumns - 1)
   function boltLightAt(position) {
@@ -880,7 +882,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const { duration } = sweep
     const phase = gleamCyclePhase(now - sweepStarted, duration)
     paintGleam(mapGleamPhase(phase, sweep, baseSweep))
-    if (!textTracks.shield.length && !textTracks.word.length) {
+    if (!hasTextParticles()) {
       paintTextFallback(now)
     }
     if (clock.paused) {
@@ -1116,7 +1118,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       }
     }
     dirtyPaths.clear()
-    if (textTracks.shield.length || textTracks.word.length) {
+    if (hasTextParticles()) {
       paintTextFallback(now)
     }
     if (!clock.paused) {
@@ -1233,8 +1235,6 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     }
     if (!active.shield && !active.word) {
       paintTextFallback()
-    }
-    if (!active.shield && !active.word) {
       if (clock.paused && editingGaps) {
         return
       }

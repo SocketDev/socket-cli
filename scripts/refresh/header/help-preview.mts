@@ -60,7 +60,7 @@ export async function renderFavicons() {
 }
 
 export async function bundleHeaderClient(
-  entry: 'editor-client.mjs' | 'help-preview.mjs' | 'motion-preview/motion.mjs',
+  entry: 'editor-client.mjs' | 'help-preview.mjs',
 ) {
   const bundle = await rollup({
     input: fileURLToPath(new URL(entry, import.meta.url)),

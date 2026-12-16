@@ -1,9 +1,10 @@
-/* global HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement */
+/* global HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
 /* eslint-disable no-await-in-loop -- The test advances one browser playhead in order. */
 
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
 
+import { editorDesignKeys } from '../../../../../scripts/refresh/header/editor-state.mts'
 import { buildLogoEditor } from '../../../../../scripts/refresh/header/editor.mts'
 import {
   headerBoltColor,
@@ -144,6 +145,37 @@ it('uses the designer playback and effect toggles in text fallback mode', async 
   expect(new URL(page.url()).hash).toBe('')
   await page.reload()
   expect(await logo.isVisible()).toBe(false)
+}, 30_000)
+
+it('keeps the shield gleam visible when the text wordmark is blank', async () => {
+  const page = await browser.newPage()
+  onTestFinished(() => page.close())
+  await page.addInitScript(key => {
+    // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Runs in Chromium.
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ blockFallback: ['', '', ''], gleam: { shield: 1 } }),
+    )
+  }, editorDesignKeys.draft)
+  await page.route('https://designer.test/header', route =>
+    route.fulfill({ contentType: 'text/html', body: html }),
+  )
+  await page.clock.install({ time: new Date(0) })
+  await page.clock.pauseAt(new Date(1000))
+  await page.goto('https://designer.test/header#text')
+  const logo = page.getByRole('img', { name: 'Socket text logo' })
+  const frames = new Set<string>()
+  for (let i = 0; i < 8; i++) {
+    const pixels = await logo.evaluate((canvas: HTMLCanvasElement, columns) => {
+      const context = canvas.getContext('2d')!
+      const width = Number(canvas.dataset['tileColumnWidth']) * columns
+      const data = context.getImageData(0, 0, width, canvas.height / 3).data
+      return data.join(',')
+    }, headerShieldColumns)
+    frames.add(pixels)
+    await page.clock.fastForward(75)
+  }
+  expect(frames.size).toBeGreaterThan(1)
 }, 30_000)
 
 async function frames(angle: number, css = '', speed?: string) {

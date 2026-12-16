@@ -1,4 +1,5 @@
 import {
+  headerInkWidth,
   headerRow,
   headerRows,
   headerShieldColumns,
@@ -12,9 +13,7 @@ import {
   textMotionFrame,
 } from '../../utils/terminal/header/text-motion.mts'
 
-const width = Math.max(
-  ...headerRows.map(row => Array.from(row.trimEnd()).length),
-)
+const width = headerInkWidth(headerRows)
 const wordSlant = (textMotion.wordShear * 2 * headerRows.length) / width
 const handoff = (headerShieldColumns + headerWordmarkColumn) / (2 * width)
 const layers = {

@@ -91,7 +91,7 @@ export function mapShieldParticles(shield: Field, tracks: readonly Particle[]) {
     ) {
       return []
     }
-    return [{ track, from, to }]
+    return [{ track, from, to, score: 0 }]
   })
 
   const targets = [
@@ -101,15 +101,14 @@ export function mapShieldParticles(shield: Field, tracks: readonly Particle[]) {
     { from: [-0.33, -0.46], to: [-0.71, -0.63], delay: 0.73 },
   ]
   const selected = targets.slice(0, candidates.length).map(target => {
-    const score = (candidate: (typeof candidates)[number]) => {
+    for (const candidate of candidates) {
       const gap = Math.abs(candidate.track.delay - target.delay)
-      return (
+      candidate.score =
         pointDistance(candidate.from, target.from) +
         pointDistance(candidate.to, target.to) +
         4 * Math.min(gap, 1 - gap)
-      )
     }
-    candidates.sort((a, b) => score(a) - score(b))
+    candidates.sort((a, b) => a.score - b.score)
     return candidates.shift()!.track
   })
 

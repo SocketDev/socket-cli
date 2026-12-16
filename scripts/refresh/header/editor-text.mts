@@ -10,9 +10,9 @@ import {
   headerBoltColor,
   headerCellColor,
   headerCellHasBolt,
+  headerInkWidth,
   headerShieldColumns,
   headerWordmarkColumn,
-  headerWordmarkOffset,
 } from '../../../src/utils/terminal/header/art.mts'
 import {
   projectTextMotion,
@@ -103,11 +103,7 @@ export function mountTextFallback({
   const boundary = (tileRow: number, rows: number) =>
     Math.round((tileRow * rowHeight * scale) / rows) / scale
   const rows = textLogoRows(settings.textShield, settings.blockFallback)
-  const previewColumns = Math.max(
-    headerWordmarkColumn,
-    headerWordmarkOffset,
-    ...rows.map(row => Array.from(row.trimEnd()).length),
-  )
+  const previewColumns = headerInkWidth(rows)
   const width = previewColumns * columnWidth
   const wordSlant = (wordShear * height) / width
   logo.width = width * scale
@@ -119,7 +115,6 @@ export function mountTextFallback({
     ...lighting,
     particles: lighting.originalParticles,
   }
-  logo.dataset['motionLighting'] = JSON.stringify(lighting)
   logoContext.scale(scale, scale)
 
   const shieldTileRows = 3
@@ -160,7 +155,10 @@ export function mountTextFallback({
   const top = Math.min(...shield.map(tile => tile.y))
   const bottom = Math.max(...shield.map(tile => tile.y + tile.height))
   const word = tiles.filter(tile => tile.kind === 'word')
-  const wordLeft = Math.min(...word.map(tile => tile.x))
+  // A custom design can leave the wordmark blank.
+  const wordLeft = word.length
+    ? Math.min(...word.map(tile => tile.x))
+    : headerWordmarkColumn * columnWidth
   const wordRight = Math.max(...word.map(tile => tile.x + halfWidth))
   const wordTop = Math.min(...word.map(tile => tile.y))
   const wordBottom = Math.max(...word.map(tile => tile.y + tile.height))
