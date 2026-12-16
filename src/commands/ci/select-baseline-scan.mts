@@ -10,6 +10,7 @@ export type SelectBaselineScanConfig = {
   commitHash: string
   orgSlug: string
   repo: string
+  scanType?: string | undefined
 }
 
 const ANCESTOR_WALK_MAX_DEPTH = 100
@@ -54,9 +55,14 @@ function getNextScanPage(
 export function findBaselineScan(
   scans: FullScanItem[],
   commitHash: string,
+  scanType?: string,
 ): FullScanItem | undefined {
   return scans.find(
-    scan => scan.commit_hash === commitHash && isUsableScan(scan),
+    scan =>
+      scan.commit_hash === commitHash &&
+      // Some older responses omit the type. Trust the query in that case.
+      (!scanType || !scan.scan_type || scan.scan_type === scanType) &&
+      isUsableScan(scan),
   )
 }
 
@@ -99,6 +105,7 @@ async function scanForCommit({
   commitHash,
   orgSlug,
   repo,
+  scanType,
 }: SelectBaselineScanConfig): Promise<CResult<FullScanItem | undefined>> {
   let page = 1
   for (let pageCount = 0; pageCount < SCAN_LOOKUP_MAX_PAGES; pageCount += 1) {
@@ -112,12 +119,17 @@ async function scanForCommit({
       page,
       perPage: SCAN_LOOKUP_PAGE_SIZE,
       repo,
+      scanType,
       sort: 'created_at',
     })
     if (!scansCResult.ok) {
       return scansCResult
     }
-    const scan = findBaselineScan(scansCResult.data.results, commitHash)
+    const scan = findBaselineScan(
+      scansCResult.data.results,
+      commitHash,
+      scanType,
+    )
     if (scan) {
       return { ok: true, data: scan }
     }
