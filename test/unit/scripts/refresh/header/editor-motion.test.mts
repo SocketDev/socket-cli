@@ -1,9 +1,12 @@
 /* global HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
 /* eslint-disable no-await-in-loop -- The test advances one browser playhead in order. */
 
+import { readFile } from 'node:fs/promises'
+
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
 
+import { designPath } from '../../../../../scripts/refresh/header/artwork.mts'
 import { editorDesignKeys } from '../../../../../scripts/refresh/header/editor-state.mts'
 import { buildLogoEditor } from '../../../../../scripts/refresh/header/editor.mts'
 import {
@@ -150,15 +153,31 @@ it('uses the designer playback and effect toggles in text fallback mode', async 
 it('keeps the shield gleam visible when the text wordmark is blank', async () => {
   const page = await browser.newPage()
   onTestFinished(() => page.close())
-  await page.addInitScript(key => {
-    // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Runs in Chromium.
-    window.localStorage.setItem(
-      key,
-      JSON.stringify({ blockFallback: ['', '', ''], gleam: { shield: 1 } }),
-    )
-  }, editorDesignKeys.draft)
+  const saved = JSON.parse(await readFile(designPath, 'utf8'))
+  const draft = JSON.stringify({
+    ...saved,
+    blockFallback: ['', '', ''],
+    gleam: { shield: 1 },
+  })
+  await page.addInitScript(
+    ({ design, keys }) => {
+      // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Runs in Chromium.
+      const storage = window.localStorage
+      storage.setItem(keys.draft, design)
+      storage.setItem(
+        keys.preferences,
+        JSON.stringify({ 'particles-shield': false, 'particles-word': false }),
+      )
+    },
+    { design: draft, keys: editorDesignKeys },
+  )
+  // Isolate the shield sweep from the bolt's spill light.
+  const editor = html.replace(
+    '<style id="logo-motion-style">',
+    '$&#bolt-light-color stop { stop-opacity: 0 !important; }',
+  )
   await page.route('https://designer.test/header', route =>
-    route.fulfill({ contentType: 'text/html', body: html }),
+    route.fulfill({ contentType: 'text/html', body: editor }),
   )
   await page.clock.install({ time: new Date(0) })
   await page.clock.pauseAt(new Date(1000))
