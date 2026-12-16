@@ -1,4 +1,8 @@
 import { handleScanReport } from './handle-scan-report.mts'
+import {
+  DEFAULT_GITLAB_SECURITY_FILE,
+  gitlabReportFlags,
+} from './report-flags.mts'
 import constants from '../../constants.mts'
 import {
   commonFlags,
@@ -52,16 +56,7 @@ async function run(
         default: constants.FOLD_SETTING_NONE,
         description: `Group alerts (default '${constants.FOLD_SETTING_NONE}')`,
       },
-      enableGitlabSecurity: {
-        type: 'boolean',
-        default: false,
-        description: 'Write a GitLab Dependency Scanning report',
-      },
-      gitlabSecurityFile: {
-        type: 'string',
-        default: 'gl-dependency-scanning-report.json',
-        description: 'Output path for the GitLab Dependency Scanning report',
-      },
+      ...gitlabReportFlags,
       interactive: {
         type: 'boolean',
         default: true,
@@ -201,7 +196,7 @@ async function run(
     reportLevel,
     enableGitlabSecurity: !!enableGitlabSecurity,
     gitlabSecurityFile: String(
-      gitlabSecurityFile || 'gl-dependency-scanning-report.json',
+      gitlabSecurityFile || DEFAULT_GITLAB_SECURITY_FILE,
     ),
   })
 }

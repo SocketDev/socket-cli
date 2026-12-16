@@ -1,7 +1,9 @@
-import path from 'node:path'
-
-import { resolveCompanionPaths } from './companion-artifacts.mts'
 import { handleDiffScan } from './handle-diff-scan.mts'
+import {
+  diffReportFlags,
+  hasDuplicatePaths,
+  parseDiffReportFlags,
+} from './report-flags.mts'
 import constants, { FLAG_JSON, FLAG_MARKDOWN } from '../../constants.mts'
 import {
   commonFlags,
@@ -48,40 +50,7 @@ async function run(
     flags: {
       ...commonFlags,
       ...outputFlags,
-      saveReport: {
-        type: 'boolean',
-        description:
-          'Save the JSON report, summary, report link, and CycloneDX SBOM',
-      },
-      legalFormat: {
-        type: 'string',
-        description: 'Choose the legal export format: socket or fossa',
-      },
-      legal: {
-        type: 'boolean',
-        description:
-          'Save the Socket legal bundle, including the package license inventory',
-      },
-      jsonFile: {
-        type: 'string',
-        description: 'Save the Python-compatible diff JSON to this file',
-      },
-      summaryFile: {
-        type: 'string',
-        description: 'Save the comparison summary to this file',
-      },
-      reportLinkFile: {
-        type: 'string',
-        description: 'Save the report URL to this file when available',
-      },
-      sbomFile: {
-        type: 'string',
-        description: 'Export the head scan as CycloneDX JSON to this file',
-      },
-      licenseFile: {
-        type: 'string',
-        description: 'Save the Socket license inventory to this file',
-      },
+      ...diffReportFlags,
       depth: {
         type: 'number',
         default: 2,
@@ -173,41 +142,11 @@ async function run(
     sarif: boolean
     jsonFormat: string
   }
-  const legalFormat = String(cli.flags['legalFormat'] ?? '')
-  const fossa = legalFormat === 'fossa'
-  const companionPaths = resolveCompanionPaths(
-    Boolean(
-      cli.flags['saveReport'] || cli.flags['legal'] || legalFormat === 'socket',
-    ) && !fossa,
-    {
-      jsonFile: cli.flags['jsonFile'] as string | undefined,
-      summaryFile: cli.flags['summaryFile'] as string | undefined,
-      reportLinkFile: cli.flags['reportLinkFile'] as string | undefined,
-      sbomFile: cli.flags['sbomFile'] as string | undefined,
-    },
-  )
-  if (fossa) {
-    companionPaths.jsonFile ??= 'fossa-analyze.json'
-    companionPaths.summaryFile ??= 'fossa-test.txt'
-    companionPaths.reportLinkFile ??= 'fossa-link.txt'
-  }
-  const licensesFile = cli.flags['licenseFile']
-    ? String(cli.flags['licenseFile'])
-    : fossa
-      ? 'fossa-sbom.json'
-      : cli.flags['legal'] || legalFormat === 'socket'
-        ? 'socket-license.json'
-        : undefined
-  const destinations = Object.values(companionPaths).filter(
-    (dest): dest is string => Boolean(dest),
-  )
-  if (licensesFile) {
-    destinations.push(licensesFile)
-  }
+  const { companionPaths, destinations, fossa, legalFormat, licensesFile } =
+    parseDiffReportFlags(cli.flags)
   if (file && file !== '-') {
     destinations.push(file)
   }
-  const distinct = new Set(destinations.map(dest => path.resolve(dest)))
   const pythonJsonFormat = jsonFormat === 'python-v1'
 
   const interactive = !!cli.flags['interactive']
@@ -241,7 +180,7 @@ async function run(
     },
     {
       nook: true,
-      test: destinations.length === distinct.size,
+      test: !hasDuplicatePaths(destinations),
       message: 'Choose a different path for each report output.',
       fail: 'duplicate output path',
     },

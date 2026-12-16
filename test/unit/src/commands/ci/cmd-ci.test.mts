@@ -75,14 +75,27 @@ describe('socket ci', async () => {
             --default-branch    Mark the default branch. Use --no-default-branch to keep the current head.
             --disable-blocking  Exit 0 for findings and system errors. Usage errors still fail.
             --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
+            --enable-gitlab-security  Write a GitLab Dependency Scanning report
             --excluded-ecosystems  Skip manifest types, even named files. Use a JSON array, commas or repeated flags. Conflicts with --uv-members and --bazel.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
+            --gitlab-security-file  Output path for the GitLab Dependency Scanning report
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
             --include-dirs      Scan skipped folder names at any depth. Repeat or use commas. Ignore rules and --exclude-paths still apply.
             --include-module-folders  Search node_modules, bower_components and jspm_packages. Exclusions still apply.
+            --json-file         Save the Python-compatible diff JSON to this file
             --json-format       Use python-v1 JSON for a PR or an explicit base.
+            --legal             Save the Socket legal bundle, including the package license inventory
+            --legal-format      Choose the legal export format: socket or fossa
+            --license-file      Save the Socket license inventory to this file
+            --report-link-file  Save the report URL to this file when available
+            --sarif-file        Save PR findings as SARIF.
+            --save-manifest-tar  Save submitted manifest and generated input files to a compressed tar.gz archive.
+            --save-report       Save the JSON report, summary, report link, and CycloneDX SBOM
+            --save-submitted-files-list  Write a JSON file listing submitted manifest paths relative to the scan root.
+            --sbom-file         Export the head scan as CycloneDX JSON to this file
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
             --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
+            --summary-file      Save the comparison summary to this file
             --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
 
           Check the build with the default org for your API token.

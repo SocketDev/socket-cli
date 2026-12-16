@@ -1,0 +1,167 @@
+import constants from '../../constants.mts'
+import { setCiExitCode } from '../../utils/ci-exit-code.mts'
+import { InputError, errorMessage } from '../../utils/errors.mts'
+import { logger } from '../../utils/logger.mts'
+import {
+  writeArtifactFiles,
+  writeCompanionArtifacts,
+} from '../scan/companion-artifacts.mts'
+import { createDiffScanSarif } from '../scan/diff-sarif.mts'
+import { fetchScanData } from '../scan/fetch-report-data.mts'
+import { createGitLabDependencyReport } from '../scan/gitlab-dependency-report.mts'
+import { writeSocketLegalArtifacts } from '../scan/legal-artifacts.mts'
+import {
+  DEFAULT_GITLAB_SECURITY_FILE,
+  hasDuplicatePaths,
+  parseDiffReportFlags,
+} from '../scan/report-flags.mts'
+
+import type { SocketArtifact } from '../../utils/alert/artifact.mts'
+import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
+import type { PythonDiffJson } from '../scan/python-diff-json.mts'
+
+export type CiReportFiles = NonNullable<ReturnType<typeof parseCiReportFlags>>
+
+export function parseCiReportFlags(flags: Record<string, unknown>) {
+  const { companionPaths, destinations, fossa, legalFormat, licensesFile } =
+    parseDiffReportFlags(flags)
+  if (legalFormat && legalFormat !== 'socket' && !fossa) {
+    throw new InputError('--legal-format must be socket or fossa.')
+  }
+  const sarifFile = flags['sarifFile'] as string | undefined
+  const gitlabSecurityFile =
+    flags['enableGitlabSecurity'] || flags['gitlabSecurityFile']
+      ? String(flags['gitlabSecurityFile'] || DEFAULT_GITLAB_SECURITY_FILE)
+      : undefined
+  const saveSubmittedFilesList = flags['saveSubmittedFilesList'] as
+    | string
+    | undefined
+  const saveManifestTar = flags['saveManifestTar'] as string | undefined
+  const needsDiff = destinations.length > 0 || !!sarifFile
+  for (const file of [
+    sarifFile,
+    gitlabSecurityFile,
+    saveSubmittedFilesList,
+    saveManifestTar,
+  ]) {
+    if (file) {
+      destinations.push(file)
+    }
+  }
+  if (hasDuplicatePaths(destinations)) {
+    throw new InputError('Choose a different path for each report output.')
+  }
+  if (!destinations.length) {
+    return undefined
+  }
+  return {
+    companionPaths,
+    licensesFile,
+    fossa,
+    sarifFile,
+    gitlabSecurityFile,
+    saveSubmittedFilesList,
+    saveManifestTar,
+    needsDiff,
+    legalMode: Boolean(flags['legal'] || legalFormat),
+  }
+}
+
+// Each export has its own failure boundary. A failed export must not hide
+// the policy verdict or prevent other files from being saved.
+async function saveCiReport(write: () => Promise<void>): Promise<void> {
+  try {
+    await write()
+  } catch (error) {
+    logger.fail(`Could not save CI reports: ${errorMessage(error)}`)
+    if (!process.exitCode) {
+      setCiExitCode('infrastructure')
+    }
+  }
+}
+
+export function writeCiGitLabReport(
+  file: string,
+  scan: SocketArtifact[],
+): Promise<void> {
+  return saveCiReport(() => {
+    const gitlab = createGitLabDependencyReport(
+      scan,
+      constants.ENV.INLINED_SOCKET_CLI_VERSION,
+    )
+    return writeArtifactFiles([
+      { path: file, content: `${JSON.stringify(gitlab, null, 2)}\n` },
+    ])
+  })
+}
+
+export async function writeCiReports(
+  paths: CiReportFiles | undefined,
+  report: PythonDiffJson,
+  orgSlug = '',
+  diff?: DiffScanData['diff_scan'],
+  strictBlocking = false,
+): Promise<void> {
+  if (!paths) {
+    return
+  }
+  const { companionPaths, fossa, gitlabSecurityFile, licensesFile, sarifFile } =
+    paths
+  if (!diff || report.comparison_status !== 'complete') {
+    // Do not publish a partial comparison as a clean scan.
+    await saveCiReport(() =>
+      writeCompanionArtifacts(report, orgSlug, {
+        jsonFile: companionPaths.jsonFile,
+        summaryFile: companionPaths.summaryFile,
+      }),
+    )
+    return
+  }
+
+  const writes: Array<Promise<void>> = []
+  if (sarifFile) {
+    writes.push(
+      saveCiReport(() => {
+        const sarif = createDiffScanSarif(diff, strictBlocking)
+        return writeArtifactFiles([
+          { path: sarifFile, content: `${JSON.stringify(sarif, null, 2)}\n` },
+        ])
+      }),
+    )
+  }
+  if (!licensesFile) {
+    writes.push(
+      saveCiReport(() =>
+        writeCompanionArtifacts(report, orgSlug, companionPaths),
+      ),
+    )
+  }
+  if (gitlabSecurityFile || licensesFile) {
+    // Fetch the head once. Both exports need the same package list.
+    await saveCiReport(async () => {
+      if (!report.head_scan_id) {
+        throw new Error('Cannot export a scan without a head scan ID.')
+      }
+      const result = await fetchScanData(orgSlug, report.head_scan_id, {
+        includeLicensePolicy: !!licensesFile,
+      })
+      if (!result.ok) {
+        throw new Error(result.cause || result.message)
+      }
+      const { scan } = result.data
+      if (gitlabSecurityFile) {
+        writes.push(writeCiGitLabReport(gitlabSecurityFile, scan))
+      }
+      if (licensesFile) {
+        await writeSocketLegalArtifacts(
+          report,
+          orgSlug,
+          { ...companionPaths, licensesFile },
+          fossa ? 'fossa' : 'socket',
+          scan,
+        )
+      }
+    })
+  }
+  await Promise.all(writes)
+}

@@ -163,6 +163,7 @@ export async function writeSocketLegalArtifacts(
   orgSlug: string,
   paths: LegalArtifactPaths,
   format: 'socket' | 'fossa' = 'socket',
+  scan?: SocketArtifact[],
 ): Promise<void> {
   if (!report.head_scan_id) {
     throw new Error('Cannot export a license inventory without a head scan ID.')
@@ -172,32 +173,29 @@ export async function writeSocketLegalArtifacts(
       'A complete scan comparison is required for FOSSA findings.',
     )
   }
-  const scanResult = await fetchScanData(orgSlug, report.head_scan_id, {
-    includeLicensePolicy: true,
-  })
-  if (!scanResult.ok) {
-    throw new Error(
-      `Could not fetch package license data for scan ${report.head_scan_id}: ${scanResult.cause || scanResult.message}`,
-    )
+  if (!scan) {
+    const scanResult = await fetchScanData(orgSlug, report.head_scan_id, {
+      includeLicensePolicy: true,
+    })
+    if (!scanResult.ok) {
+      throw new Error(
+        `Could not fetch package license data for scan ${report.head_scan_id}: ${scanResult.cause || scanResult.message}`,
+      )
+    }
+    scan = scanResult.data.scan
   }
-  const metadataResult = await fetchLicenseMetadata(
-    orgSlug,
-    scanResult.data.scan,
-  )
+  const metadataResult = await fetchLicenseMetadata(orgSlug, scan)
   if (!metadataResult.ok) {
     throw new Error(
       `Could not fetch package license metadata: ${metadataResult.cause || metadataResult.message}`,
     )
   }
-  const licenseMap = buildSocketLicenseArtifact(
-    scanResult.data.scan,
-    metadataResult.data,
-  )
+  const licenseMap = buildSocketLicenseArtifact(scan, metadataResult.data)
   if (format === 'fossa') {
     const { buildFossaArtifacts, collectFossaFindings } = await import(
       './fossa-compat.mts'
     )
-    const packages = scanResult.data.scan.flatMap(artifact => {
+    const packages = scan.flatMap(artifact => {
       const pkg = artifact.id ? licenseMap[artifact.id] : undefined
       return pkg
         ? [
@@ -214,7 +212,7 @@ export async function writeSocketLegalArtifacts(
       ...report,
       unchanged_alerts: [
         ...report.unchanged_alerts,
-        ...mapFullScanAlerts(scanResult.data.scan),
+        ...mapFullScanAlerts(scan),
       ],
     })
     const { analyze, attribution } = buildFossaArtifacts(

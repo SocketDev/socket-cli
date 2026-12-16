@@ -11,6 +11,7 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { confirm } from '../../utils/prompts.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
 import type { Spinner } from '../../utils/spinner.mts'
@@ -22,6 +23,7 @@ export type ReachabilityFallback = {
 }
 
 export type CreateNewScanOptions = {
+  reportFiles?: CiReportFiles | undefined
   failureKind?: 'api' | 'infrastructure' | undefined
   interactive?: boolean | undefined
   outputKind?: OutputKind | undefined
@@ -49,6 +51,16 @@ export async function outputCreateNewScan(
 
   if (!result.ok) {
     setCiExitCode(failureKind, result.code ?? 1)
+    if (options?.reportFiles) {
+      await writeCiReports(
+        options.reportFiles,
+        createPythonDiffJsonFailure(
+          result.message,
+          result.cause,
+          pythonJsonContext,
+        ),
+      )
+    }
   }
 
   const wasSpinning = !!spinner?.isSpinning

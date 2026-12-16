@@ -1,4 +1,5 @@
 import { handleCi } from './handle-ci.mts'
+import { parseCiReportFlags } from './report-files.mts'
 import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import {
@@ -13,6 +14,11 @@ import {
   manifestDiscoveryFlags,
   parseManifestDiscoveryFlags,
 } from '../scan/manifest-discovery-flags.mts'
+import {
+  diffReportFlags,
+  gitlabReportFlags,
+  submittedFilesFlags,
+} from '../scan/report-flags.mts'
 import {
   resolveWorkspaceScan,
   workspaceScanFlags,
@@ -29,6 +35,13 @@ const config: CliCommandConfig = {
   hidden: false,
   flags: {
     ...commonFlags,
+    ...diffReportFlags,
+    ...gitlabReportFlags,
+    ...submittedFilesFlags,
+    sarifFile: {
+      type: 'string',
+      description: 'Save PR findings as SARIF.',
+    },
     ...manifestDiscoveryFlags,
     ...workspaceScanFlags,
     autoManifest: {
@@ -204,6 +217,7 @@ async function run(
     return
   }
 
+  const reportFiles = parseCiReportFlags(cli.flags)
   const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
   if (dryRun) {
     logger.log(constants.DRY_RUN_BAILING_NOW)
@@ -243,6 +257,7 @@ async function run(
       baseScanId: baseScanId?.trim(),
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,
+      reportFiles,
       workspaceScan,
     },
   )

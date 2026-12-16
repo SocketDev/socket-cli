@@ -1,5 +1,6 @@
 import { fetchScanData } from './fetch-report-data.mts'
 import { outputScanReport } from './output-scan-report.mts'
+import { DEFAULT_GITLAB_SECURITY_FILE } from './report-flags.mts'
 
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -51,7 +52,6 @@ export async function handleScanReport({
     short,
     notificationContext,
     enableGitlabSecurity: enableGitlabSecurity ?? false,
-    gitlabSecurityFile:
-      gitlabSecurityFile ?? 'gl-dependency-scanning-report.json',
+    gitlabSecurityFile: gitlabSecurityFile ?? DEFAULT_GITLAB_SECURITY_FILE,
   })
 }

@@ -26,6 +26,7 @@ import {
   reachMemoryLimitToMb,
 } from './reachability-units.mts'
 import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
+import { submittedFilesFlags } from './report-flags.mts'
 import { suggestOrgSlug } from './suggest-org-slug.mts'
 import { suggestTarget } from './suggest_target.mts'
 import { validateReachabilityTarget } from './validate-reachability-target.mts'
@@ -204,16 +205,7 @@ const generalFlags: MeowFlags = {
     description: 'Update Alerts on the default branch (default true).',
     aliases: ['pendingHead'],
   },
-  saveSubmittedFilesList: {
-    type: 'string',
-    description:
-      'Write a JSON file listing submitted manifest paths relative to the scan root.',
-  },
-  saveManifestTar: {
-    type: 'string',
-    description:
-      'Save submitted manifest and generated input files to a compressed tar.gz archive.',
-  },
+  ...submittedFilesFlags,
   tmp: {
     type: 'boolean',
     default: false,
