@@ -10,11 +10,9 @@ import { SNAPSHOT_DEPENDENCIES } from '../../refresh/snapshots/dependencies.mts'
 const SNAPSHOTS = SNAPSHOT_DEPENDENCIES.coana.snapshots
 
 export const METADATA = 'package.json'
-export const CACHE = 'src/utils/coana/cache-cli.mjs'
 export const OLD_VERSION = '15.9.9'
 export const NEW_VERSION = '15.10.0'
 export const CHANGELOG = '# Changelog\n\n## [Unreleased]\n\n### Changed\n\n'
-export const CACHE_BYTES = 'export {}\n'
 export const BASE_METADATA = {
   version: OLD_VERSION,
   sha256: 'a'.repeat(64),
@@ -60,7 +58,6 @@ export function fixture() {
   function commitBase(snapshotText = `<text>${OLD_VERSION}   </text>\n`) {
     git('init', '--quiet', '--template=')
     writeMetadata()
-    write(CACHE, CACHE_BYTES)
     write('CHANGELOG.md', CHANGELOG + note(OLD_VERSION))
     for (const snapshot of SNAPSHOTS) {
       write(snapshot, snapshotText)

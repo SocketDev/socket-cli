@@ -22,7 +22,6 @@ vi.mock('node:module', async importOriginal => {
 })
 
 import { SEA_CAPABILITIES_PATH } from '../../../../src/sea/paths/archive.mts'
-import { SEA_COANA_CACHE_PATH } from '../../../../src/sea/paths/coana-cache.mts'
 import { seaNativeToolPaths } from '../../../../src/sea/paths/native-tools.mts'
 import {
   assertEmbeddedToolAvailable,
@@ -247,7 +246,7 @@ describe('standalone SEA runtime adapters', () => {
   })
 
   it('inherits the caller’s terminal streams and leaves them open', async () => {
-    await writeFixture(SEA_COANA_CACHE_PATH, echoWorker)
+    await stageSynp(echoWorker)
     const input = Readable.from(['inherited input'])
     const stdout = new PassThrough()
     const stderr = new PassThrough()
@@ -261,7 +260,7 @@ describe('standalone SEA runtime adapters', () => {
       stderr as typeof process.stderr,
     )
 
-    await expect(runEmbeddedJsTool('coana-cache', [])).resolves.toEqual({
+    await expect(runEmbeddedJsTool('synp', [])).resolves.toEqual({
       code: 0,
       signal: null,
     })
@@ -271,16 +270,13 @@ describe('standalone SEA runtime adapters', () => {
     expect(stderr.writableEnded).toBe(false)
   })
 
-  it('rejects unknown tools, cwd changes, and missing Worker entrypoints', async () => {
-    await expect(runEmbeddedJsTool('unknown', [])).rejects.toThrow(
-      "Embedded JavaScript tool 'unknown' is not allowlisted",
-    )
+  it('rejects cwd changes and missing Worker entrypoints', async () => {
+    await stageCapabilities(['synp'])
     await expect(
-      runEmbeddedJsTool('coana-cache', [], {
+      runEmbeddedJsTool('synp', [], {
         cwd: path.dirname(process.cwd()),
       }),
     ).rejects.toThrow('cannot change cwd in a VFS Worker')
-    await stageCapabilities(['synp'])
     await expect(
       runEmbeddedJsTool('synp', [], { stdio: 'inherit', cwd: process.cwd() }),
     ).rejects.toThrow(
@@ -291,9 +287,10 @@ describe('standalone SEA runtime adapters', () => {
   it('returns an abort outcome without starting a Worker for an already-aborted signal', async () => {
     const controller = new AbortController()
     controller.abort(Object.assign(new Error('stopped'), { code: 'SIGTERM' }))
+    await stageCapabilities(['synp'])
 
     await expect(
-      runEmbeddedJsTool('coana-cache', [], { signal: controller.signal }),
+      runEmbeddedJsTool('synp', [], { signal: controller.signal }),
     ).resolves.toEqual({ code: null, signal: 'SIGTERM', cancelled: true })
   })
 })

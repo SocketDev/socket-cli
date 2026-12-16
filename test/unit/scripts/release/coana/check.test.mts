@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  assertDerivedFile,
-  checkCoanaRelease,
-  git,
-  readBaseFile,
-} from '../../../../../scripts/release/coana/check.mts'
+import { checkCoanaRelease } from '../../../../../scripts/release/coana/check.mts'
 import { SNAPSHOTS } from '../../../../../scripts/release/coana/inputs.mts'
 import {
-  CACHE,
-  CACHE_BYTES,
   CHANGELOG,
   METADATA,
   NEW_VERSION,
@@ -83,11 +76,13 @@ describe('Coana release input guard', () => {
     )
   })
 
-  it('rejects changes to the Socket CLI cache helper', async () => {
+  it('rejects changes outside the release files', async () => {
     const { prepareRelease, write } = fixture()
     const release = prepareRelease()
-    write(CACHE, '// Modified cache helper\n')
-    await expect(checkCoanaRelease(release)).rejects.toThrow(CACHE)
+    write('src/constants.mts', '// An unrelated edit\n')
+    await expect(checkCoanaRelease(release)).rejects.toThrow(
+      'src/constants.mts',
+    )
   })
 
   it('rejects extra changelog edits', async () => {
@@ -123,15 +118,4 @@ describe('Coana release input guard', () => {
       `${snapshot} differs`,
     )
   })
-})
-
-it('checks generated files against the committed base', () => {
-  const { commitBase, root, write } = fixture()
-  commitBase()
-  expect(git(root, ['status', '--porcelain'])).toBe('')
-  write(CACHE, 'changed')
-  const original = readBaseFile(root, 'HEAD', CACHE)
-  expect(original).toBe(CACHE_BYTES)
-  expect(() => assertDerivedFile(root, CACHE, original)).toThrow('differs')
-  assertDerivedFile(root, CACHE, 'changed')
 })

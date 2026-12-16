@@ -2,19 +2,17 @@
  * Unit tests for launching the Coana CLI.
  *
  * Test Coverage:
- * - spawnCoana: runs cli-wrapper.mjs from the cache with the caller's args,
+ * - spawnCoana: downloads cli-wrapper.mjs and runs it with the caller's args,
  *   cwd and environment, sets the variables Coana reads, leaves the user's
  *   API token variables out, and surfaces a failing run's output. Downloads
  *   through the mirror that SOCKET_COANA_MIRROR_URL names.
  *
  * Testing Approach:
- * A fake cli-wrapper.mjs is installed into a temporary cache with the real
- * coana-cache.mjs, so nothing is mocked. This needs dist/coana-cache.mjs, which
- * the build copies there.
+ * The Socket API and the download are stubbed to serve a tarball holding a fake
+ * cli-wrapper.mjs, which runs for real.
  *
  * Related Files:
  * - utils/coana/release.mts (implementation)
- * - src/utils/coana/cache-cli.mjs (the cache helper)
  */
 
 import { createHash } from 'node:crypto'
@@ -27,6 +25,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -39,12 +38,11 @@ import constants, {
 } from '../../../../src/constants.mts'
 import {
   COANA_CLI_WRAPPER_FILENAME,
-  coanaCacheDistPath,
   coanaCliWrapperPath,
 } from '../../../../src/paths/coana.mts'
 import * as seaRuntime from '../../../../src/sea/runtime.mts'
 import * as api from '../../../../src/utils/api.mts'
-import { spawnCoana } from '../../../../src/utils/coana/release.mts'
+import { forTest, spawnCoana } from '../../../../src/utils/coana/release.mts'
 import {
   overrideCachedConfig,
   resetConfigForTesting,
@@ -54,9 +52,8 @@ import {
   getDefaultApiBaseUrl,
   resolveDefaultApiToken,
 } from '../../../../src/utils/sdk.mts'
-import { spawn } from '../../../../src/utils/spawn.mts'
 
-const CACHE_SCRIPT = coanaCacheDistPath(constants.distPath)
+const DOWNLOAD_URL = 'https://example.test/coana.tar.gz'
 const VERSION = '1.2.3'
 
 // Prints what it was run with, or fails the way Coana does for some errors.
@@ -94,7 +91,6 @@ function signedUrl(signature: string): string {
 }
 
 describe('spawnCoana', () => {
-  const savedXdgCacheHome = process.env['XDG_CACHE_HOME']
   let tarball: Buffer
   let tarballSha256: string
   let tmpDir: string
@@ -115,20 +111,6 @@ describe('spawnCoana', () => {
     tmpDir = await fs.realpath(
       await fs.mkdtemp(path.join(os.tmpdir(), 'socket-coana-release-')),
     )
-    process.env['XDG_CACHE_HOME'] = path.join(tmpDir, 'cache')
-    // An install moves the files out of its extracted dir.
-    await Promise.all(
-      [VERSION, COANA_CLI_VERSION].map(async version => {
-        const extracted = path.join(tmpDir, `extracted-${version}`)
-        await fs.mkdir(extracted)
-        await fs.writeFile(coanaCliWrapperPath(extracted), FAKE_CLI_WRAPPER)
-        await spawn(
-          'node',
-          [CACHE_SCRIPT, 'install', version, 'cli', 'a'.repeat(64), extracted],
-          { stdio: 'pipe' },
-        )
-      }),
-    )
     const fixture = path.join(tmpDir, 'download-fixture')
     const archive = path.join(tmpDir, 'coana.tar.gz')
     await fs.mkdir(fixture)
@@ -140,66 +122,54 @@ describe('spawnCoana', () => {
     tarballSha256 = createHash('sha256').update(tarball).digest('hex')
   })
 
+  beforeEach(() => {
+    forTest.coanaCliDirs.clear()
+    vi.spyOn(api, 'sendApiRequest').mockImplementation(async (_path, options) =>
+      artifactsResponse(
+        (options as { body: { version: string } }).body.version,
+        DOWNLOAD_URL,
+      ),
+    )
+    // A body can be read only once, so each download gets a new Response.
+    vi.spyOn(api, 'apiFetch').mockImplementation(
+      async () => new Response(new Uint8Array(tarball)),
+    )
+  })
+
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllEnvs()
   })
 
   afterAll(async () => {
-    if (savedXdgCacheHome === undefined) {
-      delete process.env['XDG_CACHE_HOME']
-    } else {
-      process.env['XDG_CACHE_HOME'] = savedXdgCacheHome
-    }
     await fs.rm(tmpDir, { force: true, recursive: true })
   })
 
-  it('runs the cached cli-wrapper.mjs with the args and cwd', async () => {
+  it('runs the downloaded cli-wrapper.mjs with the args and cwd', async () => {
     const run = await runFake({ cwd: tmpDir })
 
     expect(run.args).toEqual(['run', '.'])
     expect(run.cwd).toBe(tmpDir)
   })
 
-  it('downloads and runs Coana on the first SEA invocation', async () => {
-    const version = '1.2.4'
-    const url = 'https://example.test/coana.tar.gz'
-    const sea = vi.spyOn(seaRuntime, 'isSea').mockReturnValue(true)
+  it('downloads Coana in a SEA build for a version it does not embed', async () => {
+    vi.spyOn(seaRuntime, 'isSea').mockReturnValue(true)
     const node = vi
       .spyOn(seaRuntime, 'getBundledTool')
       .mockResolvedValue(process.execPath)
-    const cache = vi
-      .spyOn(seaRuntime, 'runEmbeddedJsTool')
-      .mockResolvedValueOnce({ code: 4, signal: null })
-      .mockImplementation(async (_id, args, options) => {
-        const result = await spawn(process.execPath, [CACHE_SCRIPT, ...args], {
-          env: options?.env,
-          stdio: 'pipe',
-        })
-        return { code: 0, signal: null, stdout: result.stdout }
-      })
-    const request = vi
-      .spyOn(api, 'sendApiRequest')
-      .mockResolvedValue(artifactsResponse(version, url))
-    const download = vi
-      .spyOn(api, 'apiFetch')
-      .mockResolvedValue(new Response(new Uint8Array(tarball)))
-    try {
-      const options = { coanaVersion: version, cwd: tmpDir }
-      expect((await runFake(options)).args).toEqual(['run', '.'])
-      expect((await runFake(options)).args).toEqual(['run', '.'])
-      expect(request).toHaveBeenCalledOnce()
-      expect(request).toHaveBeenCalledWith('orgs/acme/coana-cli/artifacts', {
-        body: { components: ['cli'], version },
-        method: 'POST',
-      })
-      expect(download).toHaveBeenCalledOnce()
-      expect(download).toHaveBeenCalledWith(url, expect.anything())
-      expect(node).toHaveBeenCalledWith('node')
-    } finally {
-      for (const spy of [sea, node, cache, request, download]) {
-        spy.mockRestore()
-      }
-    }
+    vi.spyOn(seaRuntime, 'cleanupBundledTool').mockResolvedValue()
+
+    const run = await runFake({ coanaVersion: '1.2.4', cwd: tmpDir })
+
+    expect(run.args).toEqual(['run', '.'])
+    expect(api.sendApiRequest).toHaveBeenCalledOnce()
+    expect(api.sendApiRequest).toHaveBeenCalledWith(
+      'orgs/acme/coana-cli/artifacts',
+      { body: { components: ['cli'], version: '1.2.4' }, method: 'POST' },
+    )
+    expect(api.apiFetch).toHaveBeenCalledOnce()
+    expect(api.apiFetch).toHaveBeenCalledWith(DOWNLOAD_URL, expect.anything())
+    expect(node).toHaveBeenCalledWith('node')
   })
 
   it('strips npm_package_* env vars to avoid E2BIG in big monorepos', async () => {
@@ -332,7 +302,7 @@ describe('spawnCoana', () => {
     const MIRROR_URL = 'https://mirror.test/socket-coana-cli'
 
     /**
-     * Runs Coana from an empty cache. The Socket API answers with `signedUrls`
+     * Runs Coana. The Socket API answers with `signedUrls`
      * in turn. Downloads fail with `failures` in turn, a status or a thrown
      * error, then answer with the tarball.
      */
@@ -345,21 +315,14 @@ describe('spawnCoana', () => {
       mirrorUrl?: string
       signedUrls: string[]
     }) {
-      vi.stubEnv(
-        'XDG_CACHE_HOME',
-        await fs.mkdtemp(path.join(tmpDir, 'mirror-cache-')),
-      )
       vi.stubEnv('SOCKET_COANA_MIRROR_URL', mirrorUrl)
       const request = vi
-        .spyOn(api, 'sendApiRequest')
+        .mocked(api.sendApiRequest)
         .mockRejectedValue(new Error('Unexpected request'))
       for (const url of signedUrls) {
         request.mockResolvedValueOnce(artifactsResponse(VERSION, url))
       }
-      // A body can be read only once, so each download gets a new Response.
-      const download = vi
-        .spyOn(api, 'apiFetch')
-        .mockImplementation(async () => new Response(new Uint8Array(tarball)))
+      const download = vi.mocked(api.apiFetch)
       for (const failure of failures) {
         if (typeof failure === 'number') {
           download.mockResolvedValueOnce(
@@ -379,10 +342,6 @@ describe('spawnCoana', () => {
         result,
       }
     }
-
-    afterEach(() => {
-      vi.restoreAllMocks()
-    })
 
     it("replaces the bucket's prefix with the mirror's URL and keeps the signature", async () => {
       const { downloads, result } = await runFromMirror({
@@ -438,21 +397,6 @@ describe('spawnCoana', () => {
         expect.any(String),
         expect.objectContaining({ timeout: 60_000 }),
       )
-    })
-
-    it('ignores an invalid value and a URL outside the bucket when the resolved version is cached', async () => {
-      vi.stubEnv('SOCKET_COANA_MIRROR_URL', 'http://mirror.test/')
-      vi.spyOn(api, 'sendApiRequest').mockResolvedValue(
-        artifactsResponse(VERSION, 'https://example.test/coana.tar.gz'),
-      )
-      const download = vi
-        .spyOn(api, 'apiFetch')
-        .mockRejectedValue(new Error('Unexpected download'))
-
-      const run = await runFake({ coanaVersion: '^1.2.0' })
-
-      expect(run.args).toEqual(['run', '.'])
-      expect(download).not.toHaveBeenCalled()
     })
 
     it.for([

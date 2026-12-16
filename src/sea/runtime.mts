@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 
 import { SEA_CAPABILITIES_PATH } from './paths/archive.mts'
-import { SEA_COANA_CACHE_PATH } from './paths/coana-cache.mts'
 import { seaNativeToolPaths } from './paths/native-tools.mts'
 
 import type { SeaNativeTool } from './paths/native-tools.mts'
@@ -70,9 +69,10 @@ type SeaGlobal = typeof globalThis & { __socketSeaVfsRoot?: string }
 // absent files remain unavailable and fail closed here.
 const embeddedJsToolEntrypoints = Object.freeze({
   cdxgen: 'tools/cdxgen/sea-worker.js',
-  'coana-cache': SEA_COANA_CACHE_PATH,
   synp: 'tools/synp/bin/synp.js',
 })
+
+type EmbeddedJsTool = keyof typeof embeddedJsToolEntrypoints
 
 function getVfsRoot(): string {
   const root = (globalThis as SeaGlobal).__socketSeaVfsRoot
@@ -142,7 +142,7 @@ export function getEmbeddedVfsPath(relativePath: string): string {
 
 /** Fail closed unless the build manifest explicitly advertises this tool. */
 export function assertEmbeddedToolAvailable(
-  id: 'cdxgen' | 'synp',
+  id: EmbeddedJsTool,
   capability?: 'manifest-cdxgen-npm-lock-v3' | 'manifest-cdxgen-yarn-classic',
 ): void {
   if (!isSea()) {
@@ -316,7 +316,7 @@ export async function cleanupBundledTool(filename: string): Promise<void> {
 }
 
 export async function runEmbeddedJsTool(
-  id: string,
+  id: EmbeddedJsTool,
   args: readonly string[],
   options: EmbeddedToolRunOptions = {},
 ): Promise<EmbeddedToolRunResult> {
@@ -325,12 +325,7 @@ export async function runEmbeddedJsTool(
       `Embedded JavaScript tool '${id}' is available only in the standalone Socket build`,
     )
   }
-  if (!Object.hasOwn(embeddedJsToolEntrypoints, id)) {
-    throw new Error(`Embedded JavaScript tool '${id}' is not allowlisted`)
-  }
-  if (id === 'cdxgen' || id === 'synp') {
-    assertEmbeddedToolAvailable(id)
-  }
+  assertEmbeddedToolAvailable(id)
   if (options.signal?.aborted) {
     return {
       code: null,
@@ -351,10 +346,7 @@ export async function runEmbeddedJsTool(
     )
   }
 
-  const entrypoint = path.join(
-    getVfsRoot(),
-    embeddedJsToolEntrypoints[id as keyof typeof embeddedJsToolEntrypoints],
-  )
+  const entrypoint = path.join(getVfsRoot(), embeddedJsToolEntrypoints[id])
   if (!existsSync(entrypoint)) {
     throw new Error(
       `Embedded JavaScript tool '${id}' is unavailable because its VFS entrypoint is not bundled for this target.`,

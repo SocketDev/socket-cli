@@ -16,7 +16,6 @@ import baseConfig, {
   EXTERNAL_PACKAGES,
   getBuildPackageName,
 } from './rollup.base.config.mjs'
-import packageJson from '../package.json' with { type: 'json' }
 import constants from '../scripts/constants.js'
 import { isDirEmptySync } from '../scripts/lib/fs.js'
 import { hasKeys } from '../scripts/lib/objects.js'
@@ -26,7 +25,6 @@ import { escapeRegExp } from '../scripts/lib/regexps.js'
 import { naturalCompare } from '../scripts/lib/sorts.js'
 import { spawnAsync } from '../scripts/lib/spawn.js'
 import { generateBashCompletion } from '../scripts/refresh/completion.mts'
-import { copyCoanaCache } from '../scripts/release/coana/cache/build.mts'
 import socketModifyPlugin from '../scripts/rollup/socket-modify-plugin.js'
 import {
   getPackageName,
@@ -543,11 +541,6 @@ export default async () => {
         {
           async writeBundle() {
             await Promise.all([
-              copyCoanaCache(
-                constants.srcPath,
-                constants.distPath,
-                packageJson.socket.build.dependencies.coana,
-              ),
               copyInitGradle(),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
               generateBashCompletion(seaBuild).then(script =>

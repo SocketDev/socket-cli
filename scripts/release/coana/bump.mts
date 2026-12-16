@@ -96,8 +96,8 @@ export async function bumpCoanaRelease({
   return { previousVersion, updated: true }
 }
 
-export async function main(args = process.argv.slice(2)) {
-  const [manifest, ...extra] = args
+async function main() {
+  const [manifest, ...extra] = process.argv.slice(2)
   if (!manifest || extra.length) {
     throw new Error('Pass the path to the Coana release manifest.json.')
   }

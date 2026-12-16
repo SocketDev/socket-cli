@@ -2,17 +2,11 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { withEmbeddedCoana } from './coana.mts'
-import {
-  cleanupBundledTool,
-  getBundledTool,
-  isSea,
-  runEmbeddedJsTool,
-} from './runtime.mts'
+import { cleanupBundledTool, getBundledTool } from './runtime.mts'
 import { digestVfs } from './vfs-digest.mts'
 
 // The builder records its inputs in the bootstrap, outside the archive being tested.
@@ -42,25 +36,6 @@ async function smokeTest(): Promise<void> {
     seaSmokeTest.digest,
     'Embedded VFS differs from build inputs',
   )
-  if (isSea()) {
-    const cache = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'socket-coana-smoke-'),
-    )
-    try {
-      const result = await runEmbeddedJsTool(
-        'coana-cache',
-        ['lookup', '0.0.0', 'cli'],
-        { env: { XDG_CACHE_HOME: cache }, stdio: 'pipe' },
-      )
-      assert.equal(
-        result.code,
-        4,
-        result.stderr || 'Expected a Coana cache miss',
-      )
-    } finally {
-      await fs.rm(cache, { recursive: true, force: true })
-    }
-  }
   if (seaSmokeTest.coanaVersion) {
     const { stdout } = await withEmbeddedCoana((node, wrapper) =>
       promisify(execFile)(node, [wrapper, '--version'], { timeout: 15_000 }),
