@@ -5,6 +5,7 @@ import {
   setCiExitCode,
   setCiExitCodePolicy,
 } from '../../utils/ci-exit-code.mts'
+import { isFullCommitHash } from '../../utils/git.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagListOutput } from '../../utils/output-formatting.mts'
@@ -35,6 +36,15 @@ const config: CliCommandConfig = {
       // Dev tools in CI environments are not likely to be set up, so this is safer.
       default: false,
       description: 'Run `socket manifest auto` before the scan.',
+    },
+    baseCommitSha: {
+      type: 'string',
+      description:
+        'Compare with the latest scan for this commit or its nearest scanned parent.',
+    },
+    baseScanId: {
+      type: 'string',
+      description: 'Compare with this full scan ID.',
     },
     branch: {
       type: 'string',
@@ -81,7 +91,7 @@ const config: CliCommandConfig = {
     },
     jsonFormat: {
       type: 'string',
-      description: 'Use python-v1 JSON for pull request comparisons only.',
+      description: 'Use python-v1 JSON for a PR or an explicit base.',
     },
   },
   help: (command, _config) => `
@@ -134,6 +144,27 @@ async function run(
     disableBlocking: Boolean(cli.flags['disableBlocking']),
     exitCodeOnApiError,
   })
+
+  const baseScanId = cli.flags['baseScanId']
+  const baseCommitSha = cli.flags['baseCommitSha']
+  if (baseScanId !== undefined && baseCommitSha !== undefined) {
+    logger.fail('Use either --base-scan-id or --base-commit-sha.')
+    setCiExitCode('usage')
+    return
+  }
+  if (
+    baseScanId !== undefined &&
+    (typeof baseScanId !== 'string' || !baseScanId.trim())
+  ) {
+    logger.fail('Pass a full scan ID to --base-scan-id.')
+    setCiExitCode('usage')
+    return
+  }
+  if (baseCommitSha !== undefined && !isFullCommitHash(baseCommitSha)) {
+    logger.fail('Pass a full Git commit SHA to --base-commit-sha.')
+    setCiExitCode('usage')
+    return
+  }
 
   const workspaceScan = resolveWorkspaceScan(cli.flags, process.cwd())
   if (workspaceScan && cli.input.length) {
@@ -208,6 +239,8 @@ async function run(
           : (cli.flags['defaultBranch'] as boolean | undefined),
       },
       authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
+      baseCommitSha: baseCommitSha?.toLowerCase(),
+      baseScanId: baseScanId?.trim(),
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,
       workspaceScan,

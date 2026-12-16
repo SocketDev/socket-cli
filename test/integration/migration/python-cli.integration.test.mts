@@ -59,6 +59,8 @@ beforeAll(async () => {
       body = { diff_scan: { id: 'diff' } }
     } else if (req.method === 'GET' && route === '/orgs/team/diff-scans/diff') {
       body = { diff_scan: diff }
+    } else if (req.method === 'GET' && route === '/orgs/team/full-scans') {
+      body = { results: [] }
     } else if (req.method === 'GET' && route === '/orgs/team/supported-files') {
       body = { npm: { manifest: { pattern: 'package.json' } } }
     } else {
@@ -178,7 +180,7 @@ it.each([
   },
 )
 
-it('skips the scan when a pull request only changes source code', async () => {
+async function createSourceOnlyPR() {
   const git = (...args: string[]) =>
     execFileSync(
       'git',
@@ -204,7 +206,7 @@ it('skips the scan when a pull request only changes source code', async () => {
   git('add', 'index.js')
   git('commit', '-qm', 'Change source')
   const head = git('rev-parse', 'HEAD')
-  const result = await run(['ci', '--json-format', 'python-v1'], {
+  const env = {
     GITHUB_API_URL: apiBaseUrl,
     SOCKET_CLI_GITHUB_TOKEN: 'test-token',
     GITHUB_REF: 'refs/pull/1/merge',
@@ -213,7 +215,13 @@ it('skips the scan when a pull request only changes source code', async () => {
     GITHUB_BASE_SHA: base,
     GITHUB_HEAD_REF: 'source-change',
     GITHUB_SHA: head,
-  })
+  }
+  return { base, env, head }
+}
+
+it('skips the scan when a pull request only changes source code', async () => {
+  const { env, head } = await createSourceOnlyPR()
+  const result = await run(['ci', '--json-format', 'python-v1'], env)
   expect(result.code, result.stderr + result.stdout).toBe(0)
   expect(JSON.parse(result.stdout)).toMatchObject({
     comparison_status: 'skipped',
@@ -223,4 +231,18 @@ it('skips the scan when a pull request only changes source code', async () => {
     commit_sha: head,
   })
   expect(calls).toEqual(['GET /orgs/team/supported-files'])
+})
+
+it('fails on a source-only PR when the chosen base has no scan', async () => {
+  const { base, env } = await createSourceOnlyPR()
+  const result = await run(
+    ['ci', '--json-format', 'python-v1', '--base-commit-sha', base],
+    env,
+  )
+  expect(result.code, result.stderr + result.stdout).toBe(3)
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    comparison_status: 'incomplete',
+    error: { cause: expect.stringContaining(base) },
+  })
+  expect(calls).toEqual(['GET /orgs/team/full-scans'])
 })

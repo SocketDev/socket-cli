@@ -50,6 +50,12 @@ const COMMON_DEFAULT_BRANCH_NAMES = [
   'default',
 ]
 
+export function isFullCommitHash(value: unknown): value is string {
+  return (
+    typeof value === 'string' && /^(?:[\da-f]{40}|[\da-f]{64})$/iu.test(value)
+  )
+}
+
 export async function getBaseBranch(cwd = process.cwd()): Promise<string> {
   const { GITHUB_BASE_REF, GITHUB_REF_NAME, GITHUB_REF_TYPE } = constants.ENV
   // 1. In a pull request, this is always the base branch.

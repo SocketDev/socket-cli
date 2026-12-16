@@ -94,6 +94,36 @@ it.each([undefined, {}])(
   },
 )
 
+it('does not skip an explicit scan ID based on the PR commit range', async () => {
+  const { handleCi } = await import(
+    '../../../../../src/commands/ci/handle-ci.mts'
+  )
+  await handleCi(false, false, false, { baseScanId: 'chosen' })
+  expect(mockFetchSupportedScanFileNames).not.toHaveBeenCalled()
+  expect(mockSelectBaselineScan).not.toHaveBeenCalled()
+  expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
+    expect.objectContaining({ baselineScanId: 'chosen' }),
+  )
+})
+
+it('compares a source-only PR with the scanned parent of an explicit base', async () => {
+  mockFetchSupportedScanFileNames.mockResolvedValue({
+    ok: true,
+    data: { npm: { manifest: { pattern: 'package.json' } } },
+  })
+  mockGetPackageFilesForScan.mockResolvedValue(['package.json'])
+  mockSelectBaselineScan.mockResolvedValue({ ok: true, data: { id: 'parent' } })
+
+  const { handleCi } = await import(
+    '../../../../../src/commands/ci/handle-ci.mts'
+  )
+  await handleCi(false, false, false, { baseCommitSha: 'b'.repeat(40) })
+
+  expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
+    expect.objectContaining({ baselineScanId: 'parent' }),
+  )
+})
+
 it('keeps normal baseline selection when no supported manifests are discoverable', async () => {
   mockFetchSupportedScanFileNames.mockResolvedValue({
     ok: true,

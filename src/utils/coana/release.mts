@@ -81,6 +81,7 @@ type CoanaSpawnOptions = {
   // The resolved Coana release must meet the minimum version for this command.
   minimumVersion?: string | undefined
   repoName?: string | undefined
+  silence?: boolean | undefined
   spinner?: Spinner | undefined
   stdio?: SpawnOptions['stdio'] | undefined
 }
@@ -306,7 +307,7 @@ async function findCoanaLog(sinceMs: number): Promise<string | undefined> {
 function getCoanaCliDir(
   versionSpec: string,
   org: CResult<string>,
-  spinner: Spinner | undefined,
+  { silence, spinner }: Pick<CoanaSpawnOptions, 'silence' | 'spinner'>,
 ): Promise<CResult<CoanaCliDir>> {
   return getOrInsert(coanaCliDirs, versionSpec, () =>
     downloadCoanaCli().then(result => {
@@ -350,7 +351,7 @@ function getCoanaCliDir(
       const previousText = spinning?.text
       if (spinning) {
         spinning.setText(downloading)
-      } else {
+      } else if (!silence) {
         logger.info(downloading)
       }
       let downloaded: CResult<CoanaCliDir> | undefined
@@ -505,13 +506,15 @@ export async function spawnCoana(
     env: spawnEnv,
     minimumVersion,
     repoName,
-    spinner,
+    silence,
+    spinner: suppliedSpinner,
     stdio = 'inherit',
   } = {
     __proto__: null,
     ...options,
   } as CoanaSpawnOptions
 
+  const spinner = silence ? undefined : suppliedSpinner
   const localPath = process.env['SOCKET_CLI_COANA_LOCAL_PATH']
   const runningInSea = isSea()
   const requestedVersion = coanaVersion || COANA_CLI_VERSION
@@ -537,7 +540,7 @@ export async function spawnCoana(
   }
   const org: CResult<string> = orgSlug
     ? { ok: true, data: orgSlug }
-    : await getDefaultOrgSlug()
+    : await getDefaultOrgSlug(silence)
   const socketCliVariables: Record<string, string | undefined> = {
     SOCKET_CALLER_USER_AGENT: getCliUserAgent(),
     SOCKET_CLI_API_BASE_URL: getDefaultApiBaseUrl(),
@@ -574,7 +577,10 @@ export async function spawnCoana(
   if (!scriptPath) {
     let version = COANA_CLI_VERSION
     if (!useEmbedded) {
-      const coanaDir = await getCoanaCliDir(requestedVersion, org, spinner)
+      const coanaDir = await getCoanaCliDir(requestedVersion, org, {
+        silence,
+        spinner,
+      })
       if (!coanaDir.ok) {
         return coanaDir
       }

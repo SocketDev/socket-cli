@@ -5,7 +5,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 
 import { c as createTar } from 'tar'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const {
   apiFetch,
@@ -56,6 +56,7 @@ vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
 import { getDefaultOrgSlug } from '../../../../../src/commands/ci/fetch-default-org-slug.mts'
 import { forTest, spawnCoana } from '../../../../../src/utils/coana/release.mts'
 import { withTmpDir } from '../../../../../src/utils/fs.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 import { Spinner } from '../../../../../src/utils/spinner.mts'
 
 const releaseArtifact = (url: string) => ({
@@ -285,46 +286,58 @@ describe('spawnCoana local executable', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('downloads the requested release and runs it', async () => {
-    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-    const archive = await createArchive()
-    const sha256 = createHash('sha256').update(archive).digest('hex')
-    const componentUrl = 'https://downloads.socket.dev/coana/cli.tgz'
-    spawn.mockResolvedValue({ stdout: 'downloaded Coana result' })
-    const artifact = releaseArtifact(componentUrl)
-    Object.assign(artifact.data.components.cli, {
-      sha256,
-      size: archive.length,
-    })
-    sendApiRequest.mockResolvedValue(artifact)
-    apiFetch.mockImplementation(async () => ({
-      ok: true,
-      status: 200,
-      body: Readable.from([archive]),
-    }))
+  it.each([false, true])(
+    'downloads and runs the requested release with silence=%s',
+    async silence => {
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+      onTestFinished(() => info.mockRestore())
+      vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+      const archive = await createArchive()
+      const sha256 = createHash('sha256').update(archive).digest('hex')
+      const componentUrl = 'https://downloads.socket.dev/coana/cli.tgz'
+      spawn.mockResolvedValue({ stdout: 'downloaded Coana result' })
+      const artifact = releaseArtifact(componentUrl)
+      Object.assign(artifact.data.components.cli, {
+        sha256,
+        size: archive.length,
+      })
+      sendApiRequest.mockResolvedValue(artifact)
+      apiFetch.mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        body: Readable.from([archive]),
+      }))
 
-    await expect(
-      spawnCoana(['scan'], 'socket-org', { coanaVersion: '^20.0.0' }),
-    ).resolves.toEqual({ ok: true, data: 'downloaded Coana result' })
+      await expect(
+        spawnCoana(['scan'], 'socket-org', {
+          coanaVersion: '^20.0.0',
+          silence,
+        }),
+      ).resolves.toEqual({ ok: true, data: 'downloaded Coana result' })
 
-    expect(sendApiRequest).toHaveBeenCalledWith(
-      'orgs/socket-org/coana-cli/artifacts',
-      {
-        body: { components: ['cli'], version: '^20.0.0' },
-        method: 'POST',
-      },
-    )
-    expect(apiFetch).toHaveBeenCalledWith(
-      componentUrl,
-      expect.objectContaining({ headers: expect.any(Object) }),
-    )
-    expect(spawn).toHaveBeenCalledOnce()
-    const wrapper: string = spawn.mock.calls[0]![1][0]
-    expect(path.basename(wrapper)).toBe('cli-wrapper.mjs')
-    await expect(
-      fs.readFile(path.join(path.dirname(wrapper), 'cli.js'), 'utf8'),
-    ).resolves.toBe('coana package entrypoint')
-  })
+      expect(info.mock.calls).toEqual(
+        silence ? [] : [['Downloading the Coana CLI 20.1.0...']],
+      )
+
+      expect(sendApiRequest).toHaveBeenCalledWith(
+        'orgs/socket-org/coana-cli/artifacts',
+        {
+          body: { components: ['cli'], version: '^20.0.0' },
+          method: 'POST',
+        },
+      )
+      expect(apiFetch).toHaveBeenCalledWith(
+        componentUrl,
+        expect.objectContaining({ headers: expect.any(Object) }),
+      )
+      expect(spawn).toHaveBeenCalledOnce()
+      const wrapper: string = spawn.mock.calls[0]![1][0]
+      expect(path.basename(wrapper)).toBe('cli-wrapper.mjs')
+      await expect(
+        fs.readFile(path.join(path.dirname(wrapper), 'cli.js'), 'utf8'),
+      ).resolves.toBe('coana package entrypoint')
+    },
+  )
 
   it('restores the download status when a complete tarball fails its checksum', async () => {
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
