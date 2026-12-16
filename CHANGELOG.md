@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.24.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.24.0) - 2026-12-16
 
 ### Changed
 - Updated the Coana CLI to v `15.16.2`.
