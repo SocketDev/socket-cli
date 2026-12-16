@@ -999,9 +999,14 @@ it.skipIf(process.platform === 'win32')(
       // normalizer buffers it while waiting for a possible fixture path.
       { normalize: false },
     )
-    const rc = path.join(cwd, '.bashrc')
+    const bashrc = path.join(cwd, '.bashrc')
+    const profile = 'PS1="ready> "\n'
+    const userDir = path.join(cwd, 'bash-completion')
+    const socketDropIn = path.join(userDir, 'completions', 'socket')
+    const aliasDropIn = path.join(userDir, 'completions', 'sd')
     const env = {
       ...process.env,
+      BASH_COMPLETION_USER_DIR: userDir,
       HOME: cwd,
       XDG_DATA_HOME: cwd,
       XDG_CONFIG_HOME: cwd,
@@ -1011,14 +1016,21 @@ it.skipIf(process.platform === 'win32')(
     }
     const run = (action: string, ...args: string[]) =>
       promisify(execFile)(binary, [action, 'completion', ...args], { cwd, env })
-    await writeFile(rc, 'PS1="ready> "')
+    await writeFile(bashrc, profile)
+    const socketInstall = await run('install')
+    const installed = await readFile(socketDropIn, 'utf8')
     await run('install')
-    const installed = await readFile(rc, 'utf8')
-    await run('install')
-    expect(await readFile(rc, 'utf8')).toBe(installed)
+    expect(await readFile(socketDropIn, 'utf8')).toBe(installed)
     await expect(run('install', 'bad;name')).rejects.toThrow()
-    expect(await readFile(rc, 'utf8')).toBe(installed)
-    await run('install', 'sd')
+    const aliasInstall = await run('install', 'sd')
+    expect(await readFile(bashrc, 'utf8')).toBe(profile)
+
+    // Use the commands printed for immediate registration in a clean Bash shell.
+    const rc = path.join(cwd, 'completion-test.bashrc')
+    const loadCommands = [socketInstall, aliasInstall].map(({ stdout }) =>
+      stdout.trimEnd().split('\n').at(-1),
+    )
+    await writeFile(rc, profile + loadCommands.join('\n') + '\n')
     await mkdir(path.join(cwd, 'example-project'))
     await writeFile(path.join(cwd, 'example.txt'), '')
     await writeFile(path.join(cwd, 'defaults.toml'), '')
@@ -1065,9 +1077,15 @@ it.skipIf(process.platform === 'win32')(
       terminal.type('\x15')
     }
     await run('uninstall', 'sd')
-    expect(await readFile(rc, 'utf8')).toBe(installed)
+    await expect(readFile(aliasDropIn)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    expect(await readFile(socketDropIn, 'utf8')).toBe(installed)
     await run('uninstall')
-    expect(await readFile(rc, 'utf8')).toBe('PS1="ready> "\n')
+    await expect(readFile(socketDropIn)).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    expect(await readFile(bashrc, 'utf8')).toBe(profile)
   },
   30000,
 )

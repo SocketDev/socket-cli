@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -135,6 +136,32 @@ if [ "$source" = latest ]; then cat "$fixture/status"; fi
     expect(result.stdout).toContain('Installed Socket CLI ' + latest)
     expect(readFileSync(installed, 'utf8')).toBe(binary)
     expect(statSync(installed).mode & 0o111).toBe(0o111)
+  })
+
+  it('refreshes completion after a verified upgrade', () => {
+    const payload =
+      '#!/bin/sh\nprintf "%s\\n" "$*" > "$fixture/completion-hook"\n# --internal-refresh-bash-completion\n'
+    writeFileSync(path.join(fixture, 'binary'), payload)
+    writeRelease('latest', latest, {
+      assets: [
+        {
+          ...uploadedAsset,
+          digest:
+            'sha256:' + createHash('sha256').update(payload).digest('hex'),
+        },
+      ],
+    })
+    mkdirSync(path.dirname(installed))
+    writeFileSync(installed, 'previous installation')
+    const shim = path.join(fixture, 'bin', 'socket')
+    // Resolve socket to the newly installed file even when the test runner
+    // already has another build in its PATH.
+    symlinkSync(installed, shim)
+    const result = runInstaller()
+    expect(result.status, result.stderr).toBe(0)
+    expect(readFileSync(path.join(fixture, 'completion-hook'), 'utf8')).toBe(
+      '--internal-refresh-bash-completion upgrade\n',
+    )
   })
 
   it('uses the embedded pin while the relay route is rolling out', () => {

@@ -130,9 +130,20 @@ install_socket() (
     actual=$(shasum -a 256 < "$binary_file")
   fi
   [ "sha256:${actual%% *}" = "$digest" ] || fail 'Binary failed its SHA-256 check.'
+  mode=install
+  if [ -e "$executable" ]; then mode=upgrade; fi
   chmod 755 "$binary_file"
   mv -f "$binary_file" "$executable"
   echo "Installed Socket CLI ${tag#v} at $executable"
+
+  # Older pinned binaries do not handle this installer hook.
+  if LC_ALL=C grep -aFq -- '--internal-refresh-bash-completion' "$executable"; then
+    active_socket=$(command -v socket || true)
+    if [ -n "$active_socket" ] && ! [ "$active_socket" -ef "$executable" ]; then
+      mode=refresh
+    fi
+    "$executable" --internal-refresh-bash-completion "$mode" >/dev/null 2>&1 || true
+  fi
 )
 
 install_socket
