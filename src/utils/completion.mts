@@ -9,15 +9,19 @@ import { completionNames } from '../paths/completion.mts'
 
 import type { CResult } from '../types.mts'
 
-export function getBashrcDetails(targetCommandName: string): CResult<{
+interface BashrcDetails {
   completionCommand: string
-  legacyBashrcContent: string
+  legacyBashrcLoaders: string[]
   sourcePath: string
   sourcingCommand: string
   toAddToBashrc: string
-  targetName: string
   targetPath: string
-}> {
+}
+
+export function getBashrcDetails(
+  targetCommandName: string,
+  requireSource = true,
+): CResult<BashrcDetails> {
   // The target is written to .bashrc. Accept names and paths, never shell code.
   if (
     targetCommandName &&
@@ -29,7 +33,7 @@ export function getBashrcDetails(targetCommandName: string): CResult<{
     }
   }
   const sourcePath = path.join(constants.distPath, 'socket-completion.bash')
-  if (!fs.existsSync(sourcePath)) {
+  if (requireSource && !fs.existsSync(sourcePath)) {
     return {
       ok: false,
       message: 'Tab Completion script not found',
@@ -46,7 +50,8 @@ export function getBashrcDetails(targetCommandName: string): CResult<{
     }
   }
 
-  const { file, provider } = completionNames(isSeaBuild())
+  const native = isSeaBuild()
+  const { file, provider } = completionNames(native)
   // Bash 3.2 needs filename handling at registration time. Optique toggles
   // it per suggestion when the shell has compopt.
   const completionCommand = `complete -o filenames -F _${provider} ${targetCommandName}`
@@ -67,16 +72,53 @@ export function getBashrcDetails(targetCommandName: string): CResult<{
         quotedPath,
         completionCommand,
       ),
-      // Old npm and native builds shared the same script and Bash function.
-      legacyBashrcContent: bashrcLoader(
-        targetCommandName,
-        path.join(completionDir, legacy.file),
-        `complete -F _${legacy.provider} ${targetCommandName}`,
-      ),
-      targetName: targetCommandName,
+      // Older installs used either the shared loader or a build-specific one.
+      legacyBashrcLoaders: [
+        bashrcLoader(
+          targetCommandName,
+          path.join(completionDir, legacy.file),
+          `complete -F _${legacy.provider} ${targetCommandName}`,
+        ),
+        ...(native
+          ? [
+              bashrcLoader(
+                targetCommandName,
+                quotedPath,
+                `complete -F _${provider} ${targetCommandName}`,
+              ),
+            ]
+          : []),
+      ],
       targetPath: completionScriptPath,
     },
   }
+}
+
+export function readBashrc() {
+  const { homePath } = constants
+  const file = homePath ? path.join(homePath, '.bashrc') : ''
+  const content =
+    file && fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+      ? fs.readFileSync(file, 'utf8')
+      : undefined
+  return { file, content }
+}
+
+export function migrateBashrcLoaders(
+  content: string,
+  { legacyBashrcLoaders, toAddToBashrc }: BashrcDetails,
+) {
+  let found = content.includes(toAddToBashrc)
+  for (const loader of legacyBashrcLoaders) {
+    content = content.replaceAll(loader, () => {
+      if (found) {
+        return ''
+      }
+      found = true
+      return toAddToBashrc
+    })
+  }
+  return { content, found }
 }
 
 function bashrcLoader(

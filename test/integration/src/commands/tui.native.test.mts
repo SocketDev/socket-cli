@@ -980,7 +980,7 @@ it.skipIf(process.platform === 'win32')(
     const aliasInstall = await run('install', 'sd')
     expect(await readFile(bashrc, 'utf8')).toBe(profile)
 
-    // Load the drop-ins using the commands printed for a clean Bash shell.
+    // Use the commands printed for immediate registration in a clean Bash shell.
     const rc = path.join(cwd, 'completion-test.bashrc')
     const loadCommands = [socketInstall, aliasInstall].map(({ stdout }) =>
       stdout.trimEnd().split('\n').at(-1),

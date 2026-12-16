@@ -23,7 +23,8 @@ version active.
 ### Bash tab completion
 
 Run `socket install completion` to add a file Bash Completion can load.
-The command also prints what to run to load it by hand.
+The command also prints what to run to register completion in your current
+shell, including on systems without Bash Completion.
 
 ### Native release candidate
 

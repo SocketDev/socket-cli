@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -78,7 +78,7 @@ fi
       throw new Error(npmDetails.message)
     }
     const installed = await readFile(rc, 'utf8')
-    await writeFile(rc, installed + npmDetails.data.legacyBashrcContent)
+    await writeFile(rc, installed + npmDetails.data.legacyBashrcLoaders[0]!)
     await install(false, 'npmcli')
     expect(await readFile(rc, 'utf8')).toBe(
       installed + npmDetails.data.toAddToBashrc,
@@ -166,6 +166,12 @@ it.skipIf(process.platform === 'win32')(
       ),
     ).toContain('_socket_sea_completion')
 
+    const manual = await setupTabCompletion('socket')
+    expect(manual.ok).toBe(true)
+    if (manual.ok) {
+      expect(manual.data.loadCommand).toContain('&& complete ')
+    }
+
     const otherBin = path.join(home, 'other-bin')
     await mkdir(otherBin)
     await writeFile(path.join(otherBin, 'socket'), '', { mode: 0o755 })
@@ -187,9 +193,16 @@ it.skipIf(process.platform === 'win32')(
     expect(await readFile(details.data.targetPath, 'utf8')).toBe(
       '# Updated completion\n',
     )
+    const first = await stat(details.data.targetPath)
+    await refreshNativeCompletion('upgrade', executable)
+    const second = await stat(details.data.targetPath)
+    expect(second.ino).toBe(first.ino)
+
+    await rm(source)
     expect(await teardownTabCompletion('socket')).toMatchObject({
       data: { action: 'removed' },
     })
+    await writeFile(source, '# Updated completion\n')
     await refreshNativeCompletion('upgrade', executable)
     await expect(readFile(dropIn, 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
@@ -225,13 +238,14 @@ it.skipIf(process.platform === 'win32')(
       throw new Error('Missing test completion script')
     }
     const options = setup.data
-    const other = alias.data.legacyBashrcContent
+    const other = alias.data.legacyBashrcLoaders[0]!
     const rc = path.join(home, '.bashrc')
-    const old = options.legacyBashrcContent
-    await writeFile(rc, old + other + old)
+    const [old, native] = options.legacyBashrcLoaders as [string, string]
+    expect(native).toContain('complete -F _socket_sea_completion socket')
+    await writeFile(rc, old + other + native + old)
 
     await refreshNativeCompletion('refresh')
-    expect(await readFile(rc, 'utf8')).toBe(old + other + old)
+    expect(await readFile(rc, 'utf8')).toBe(old + other + native + old)
 
     await refreshNativeCompletion('upgrade')
     expect(await readFile(rc, 'utf8')).toBe(options.toAddToBashrc + other)

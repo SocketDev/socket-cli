@@ -15,8 +15,10 @@ export async function outputUninstallCompletion(
   }
 
   logger.log(result.message)
-  logger.log('Run this in Bash to clear completion from this shell:')
-  logger.log(`  complete -r ${targetName}`)
+  if (result.data.action === 'removed') {
+    logger.log('Run this in Bash to clear completion from this shell:')
+    logger.log(`  complete -r ${targetName}`)
+  }
   if (result.data.left.length) {
     logger.log('Other Socket completion entries in ~/.bashrc:')
     for (const name of result.data.left) {

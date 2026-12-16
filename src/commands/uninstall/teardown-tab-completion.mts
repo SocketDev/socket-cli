@@ -1,11 +1,10 @@
 import fs from 'node:fs'
-import path from 'node:path'
 
-import constants from '../../constants.mts'
 import {
   bashDropInPath,
   getBashrcDetails,
   isManagedBashDropIn,
+  readBashrc,
 } from '../../utils/completion.mts'
 
 import type { CResult } from '../../types.mts'
@@ -13,12 +12,12 @@ import type { CResult } from '../../types.mts'
 export async function teardownTabCompletion(
   targetName: string,
 ): Promise<CResult<{ action: string; left: string[] }>> {
-  const result = getBashrcDetails(targetName)
+  const result = getBashrcDetails(targetName, false)
   if (!result.ok) {
     return result
   }
 
-  const { legacyBashrcContent, toAddToBashrc } = result.data
+  const { legacyBashrcLoaders, toAddToBashrc } = result.data
 
   const dropIn = bashDropInPath(targetName)
   const removedDropIn = !!dropIn && isManagedBashDropIn(dropIn)
@@ -26,19 +25,14 @@ export async function teardownTabCompletion(
     fs.unlinkSync(dropIn)
   }
 
-  const bashrc = constants.homePath
-    ? path.join(constants.homePath, '.bashrc')
-    : ''
-  const content =
-    bashrc && fs.statSync(bashrc, { throwIfNoEntry: false })?.isFile()
-      ? fs.readFileSync(bashrc, 'utf8')
-      : undefined
-  const updated = content
-    ?.replaceAll(toAddToBashrc, '')
-    .replaceAll(legacyBashrcContent, '')
+  const { content, file } = readBashrc()
+  const updated = legacyBashrcLoaders.reduce(
+    (text, loader) => text?.replaceAll(loader, ''),
+    content?.replaceAll(toAddToBashrc, ''),
+  )
   const left = findRemainingCompletionSetups(updated ?? '')
   if (updated !== undefined && updated !== content) {
-    fs.writeFileSync(bashrc, updated, 'utf8')
+    fs.writeFileSync(file, updated, 'utf8')
     return {
       ok: true,
       data: { action: 'removed', left },

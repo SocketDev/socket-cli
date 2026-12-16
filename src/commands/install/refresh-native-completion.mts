@@ -1,16 +1,14 @@
 import fs from 'node:fs'
-import path from 'node:path'
 
-import {
-  setupTabCompletion,
-  updateInstalledTabCompletionScript,
-} from './setup-tab-completion.mts'
+import { updateInstalledTabCompletionScript } from './setup-tab-completion.mts'
 import constants from '../../constants.mts'
 import {
   bashDropInPath,
   getBashrcDetails,
   installBashDropIn,
   isManagedBashDropIn,
+  migrateBashrcLoaders,
+  readBashrc,
 } from '../../utils/completion.mts'
 
 import type { NativeCompletionMode } from '../../paths/completion.mts'
@@ -31,24 +29,31 @@ export async function refreshNativeCompletion(
     return
   }
   const dropIn = bashDropInPath('socket')
-  const hasDropIn = !!dropIn && isManagedBashDropIn(dropIn)
   if (mode === 'refresh') {
-    if (hasDropIn || installed) {
+    if (installed || (dropIn && isManagedBashDropIn(dropIn))) {
       updateInstalledTabCompletionScript(completion)
     }
     return
   }
 
-  const bashrc = path.join(constants.homePath, '.bashrc')
-  const content = fs.statSync(bashrc, { throwIfNoEntry: false })?.isFile()
-    ? fs.readFileSync(bashrc, 'utf8')
-    : ''
-  if (
-    content.includes(completion.toAddToBashrc) ||
-    (mode === 'upgrade' && content.includes(completion.legacyBashrcContent))
+  const bashrc = readBashrc()
+  const original = bashrc.content ?? ''
+  const profile =
+    mode === 'upgrade'
+      ? migrateBashrcLoaders(original, completion)
+      : {
+          content: original,
+          found: original.includes(completion.toAddToBashrc),
+        }
+  if (profile.found) {
+    updateInstalledTabCompletionScript(completion)
+    if (profile.content !== original) {
+      fs.writeFileSync(bashrc.file, profile.content, 'utf8')
+    }
+  } else if (
+    (mode === 'upgrade' && installed) ||
+    (dropIn && isManagedBashDropIn(dropIn))
   ) {
-    await setupTabCompletion('socket')
-  } else if (hasDropIn || (mode === 'upgrade' && installed)) {
     updateInstalledTabCompletionScript(completion)
   } else if (
     mode === 'install' &&

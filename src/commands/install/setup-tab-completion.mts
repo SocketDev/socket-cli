@@ -4,9 +4,10 @@ import path from 'node:path'
 import constants from '../../constants.mts'
 import {
   bashDropInPath,
-  bashSourceCommand,
   getBashrcDetails,
   installBashDropIn,
+  migrateBashrcLoaders,
+  readBashrc,
 } from '../../utils/completion.mts'
 
 import type { CResult } from '../../types.mts'
@@ -23,32 +24,21 @@ export async function setupTabCompletion(targetName: string): Promise<
     return result
   }
 
-  const { completionCommand, sourcingCommand, toAddToBashrc } = result.data
+  const { completionCommand, sourcingCommand } = result.data
 
   updateInstalledTabCompletionScript(result.data)
 
-  const bashrcPath = constants.homePath
-    ? path.join(constants.homePath, '.bashrc')
-    : ''
-  const content =
-    bashrcPath && fs.statSync(bashrcPath, { throwIfNoEntry: false })?.isFile()
-      ? fs.readFileSync(bashrcPath, 'utf8')
-      : ''
-  const { legacyBashrcContent } = result.data
-  const hasCurrentLoader = content.includes(toAddToBashrc)
-  const hasLegacyLoader = content.includes(legacyBashrcContent)
-  if (hasLegacyLoader) {
-    let replacement = hasCurrentLoader ? '' : toAddToBashrc
-    const updated = content.replaceAll(legacyBashrcContent, () => {
-      const loader = replacement
-      replacement = ''
-      return loader
-    })
-    fs.writeFileSync(bashrcPath, updated, 'utf8')
+  const bashrc = readBashrc()
+  const original = bashrc.content ?? ''
+  const { content, found: bashrcLoader } = migrateBashrcLoaders(
+    original,
+    result.data,
+  )
+  if (content !== original) {
+    fs.writeFileSync(bashrc.file, content, 'utf8')
   }
 
   // Keep an existing profile loader for shells without Bash Completion.
-  const bashrcLoader = hasCurrentLoader || hasLegacyLoader
   const dropIn = bashrcLoader ? undefined : bashDropInPath(targetName)
   const installedDropIn =
     dropIn && (await installBashDropIn(dropIn, result.data))
@@ -59,9 +49,7 @@ export async function setupTabCompletion(targetName: string): Promise<
     data: {
       bashrcLoader,
       ...(installedDropIn ? { dropIn: installedDropIn } : {}),
-      loadCommand: installedDropIn
-        ? bashSourceCommand(installedDropIn)
-        : `${sourcingCommand} && ${completionCommand}`,
+      loadCommand: `${sourcingCommand} && ${completionCommand}`,
     },
   }
 }
@@ -80,6 +68,12 @@ export function updateInstalledTabCompletionScript({
       '%SOCKET_VERSION_TOKEN%',
       constants.ENV.INLINED_SOCKET_CLI_VERSION_HASH,
     )
+  if (
+    fs.lstatSync(targetPath, { throwIfNoEntry: false })?.isFile() &&
+    fs.readFileSync(targetPath, 'utf8') === content
+  ) {
+    return
+  }
   fs.mkdirSync(directory, { recursive: true })
   // Bash may source this file during an upgrade. Publish it in one rename.
   const temporaryDirectory = fs.mkdtempSync(path.join(directory, '.setup-'))
