@@ -40,6 +40,7 @@ import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
+import { directoryGlob } from '../../utils/glob.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import {
@@ -178,6 +179,7 @@ export type HandleCreateNewScanConfig = {
   saveManifestTar?: string | undefined
   targets: string[]
   workspaceScan?: boolean | undefined
+  workspaceRelativeExcludes?: boolean | undefined
   tmp: boolean
   workspace?: string | undefined
 }
@@ -232,6 +234,7 @@ async function createNewScan(
     targets,
     tmp,
     workspace,
+    workspaceRelativeExcludes = false,
     workspaceScan = false,
   }: HandleCreateNewScanConfig,
   scanFiles: string[] | undefined,
@@ -263,6 +266,12 @@ async function createNewScan(
   let discardedFactsPaths: string[] | undefined
   let leftOutFailed = false
   let reachabilityFallback: ReachabilityFallback | undefined
+  const fromScanRoot = (patterns: string[]) =>
+    workspaceRelativeExcludes && patterns.length
+      ? targets.flatMap(target =>
+          patterns.map(pattern => directoryGlob(target, pattern)),
+        )
+      : patterns
 
   // Coana's reachability run reads what facts generation keeps in the work
   // dir, so it lives until the analysis below is done.
@@ -314,7 +323,7 @@ async function createNewScan(
           context: factsContext,
           cwd,
           directories: workspaceScan ? targets : undefined,
-          excludePaths: reach.excludePaths,
+          excludePaths: fromScanRoot(reach.excludePaths),
           fallsBackToRegularScan: reach.reachFallbackToRegularScan,
           hints,
           excludedEcosystems: manifestDiscovery?.excludedEcosystems,
@@ -369,7 +378,7 @@ async function createNewScan(
         const autoManifestResult = await generateAutoManifest({
           context: factsContext,
           cwd: generationRoot,
-          excludeBase: cwd,
+          excludeBase: workspaceRelativeExcludes ? generationRoot : cwd,
           detected,
           excludePaths: reach.excludePaths,
           hints,
@@ -427,7 +436,8 @@ async function createNewScan(
       applyFullExcludePaths({
         cwd,
         reachabilityOptions: reach,
-        target: targets[0]!,
+        // CI globs start at each workspace root, as does the reach check.
+        target: workspaceRelativeExcludes ? '.' : targets[0]!,
       })
 
     const packagePaths =
@@ -436,7 +446,9 @@ async function createNewScan(
       (await withoutDiscardedFacts(
         await getPackageFilesForScan(scanTargets, supportedFiles, {
           ...manifestDiscovery,
-          additionalIgnores: additionalScaIgnores,
+          // Escape literal workspace names after glob normalization so names
+          // like [web] keep their escapes.
+          additionalIgnores: fromScanRoot(additionalScaIgnores),
           config: socketConfig,
           cwd,
           ...(workspaceScan && { literalPaths: true }),

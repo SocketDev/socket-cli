@@ -38,6 +38,7 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
 import {
@@ -286,7 +287,11 @@ export async function handleCi(
       silence: true,
     })
     if (supportedFilesCResult.ok) {
+      const additionalIgnores = reach.excludePaths.flatMap(
+        excludePathToScanIgnores,
+      )
       const check = await checkCiManifestChanges({
+        additionalIgnores,
         baseCommitHash: pullRequestContext.baseCommitHash,
         cwd,
         supportedFiles: supportedFilesCResult.data,
@@ -298,6 +303,7 @@ export async function handleCi(
             ['.'],
             supportedFilesCResult.data,
             {
+              additionalIgnores,
               cwd,
               config: socketYmlResult.ok
                 ? socketYmlResult.data?.parsed
@@ -619,6 +625,7 @@ async function runCiScan({
     reportLevel: constants.REPORT_LEVEL_ERROR,
     targets: workspaceScan?.targets ?? ['.'],
     workspaceScan: !!workspaceScan,
+    workspaceRelativeExcludes: !!workspaceScan,
     // Don't set 'tmp' when 'pendingHead' is true.
     tmp: false,
   })

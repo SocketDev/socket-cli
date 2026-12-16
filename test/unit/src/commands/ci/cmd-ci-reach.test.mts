@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cmdCI } from '../../../../../src/commands/ci/cmd-ci.mts'
 import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
+import { normalizePath } from '../../../../../src/utils/path.mts'
 
 const { analyze, compare, listFullScans, manifestChanges, upload } = vi.hoisted(
   () => ({
@@ -42,12 +43,17 @@ vi.mock('../../../../../src/commands/ci/skip-unchanged-manifests.mts', () => ({
 vi.mock(
   '../../../../../src/commands/scan/fetch-supported-scan-file-names.mts',
   () => ({
-    fetchSupportedScanFileNames: async () => ({ ok: true, data: {} }),
+    fetchSupportedScanFileNames: async () => ({
+      ok: true,
+      data: {
+        npm: {
+          manifest: { pattern: 'package.json' },
+          lock: { pattern: 'package-lock.json' },
+        },
+      },
+    }),
   }),
 )
-vi.mock('../../../../../src/utils/path-resolve.mts', () => ({
-  getPackageFilesForScan: async () => ['package.json', 'package-lock.json'],
-}))
 vi.mock(
   '../../../../../src/commands/scan/perform-reachability-analysis.mts',
   () => ({
@@ -75,8 +81,14 @@ const regularBase = {
 const reachBase = { ...regularBase, id: 'base', scan_type: 'socket_tier1' }
 
 let cwd: string
+let manifests: string[]
 beforeEach(async () => {
   cwd = await mkdtemp(path.join(tmpdir(), 'socket-ci-reach-'))
+  // File discovery returns glob paths with forward slashes on Windows too.
+  manifests = ['package.json', 'package-lock.json'].map(name =>
+    normalizePath(path.join(cwd, name)),
+  )
+  await Promise.all(manifests.map(file => writeFile(file, '{}')))
   vi.spyOn(process, 'cwd').mockReturnValue(cwd)
   vi.stubEnv('GITHUB_REF', 'refs/pull/42/merge')
   vi.stubEnv('GITHUB_BASE_REF', 'main')
@@ -190,7 +202,7 @@ it.each([
     )
     expect(analyze).toHaveBeenCalledWith(
       expect.objectContaining({
-        packagePaths: ['package.json', 'package-lock.json'],
+        packagePaths: expect.arrayContaining(manifests),
         reachabilityOptions: expect.objectContaining({
           reachMinSeverity: 'high',
           reachIncompleteAnalysisAsError: true,
@@ -198,7 +210,7 @@ it.each([
       }),
     )
     expect(upload).toHaveBeenCalledWith(
-      ['package.json', 'package-lock.json', facts + '.br'],
+      expect.arrayContaining([...manifests, facts + '.br']),
       'team',
       expect.objectContaining({ scanType: 'socket_tier1' }),
       expect.anything(),
@@ -221,7 +233,7 @@ it('still reports alerts if reach fails with blocking off', async () => {
   const alert = mockReport('error')
   const report = await checkPullRequest('--disable-blocking')
   expect(upload).toHaveBeenCalledWith(
-    ['package.json', 'package-lock.json'],
+    expect.arrayContaining(manifests),
     'team',
     expect.objectContaining({ scanType: 'socket' }),
     expect.anything(),
@@ -312,3 +324,38 @@ it('rejects two workspace roots instead of checking only the first', async () =>
     ),
   ).rejects.toThrow('Use only one --sub-path with --reach.')
 })
+
+it.each(['.', 'apps/web', 'apps/[web]'])(
+  'skips vendor files for discovery and reach in %s',
+  async root => {
+    const dir = path.join(cwd, root)
+    await rm(path.join(cwd, 'package-lock.json'))
+    await mkdir(path.join(dir, 'vendor'), { recursive: true })
+    await Promise.all(
+      ['package.json', 'vendor/package.json'].map(file =>
+        writeFile(path.join(dir, file), '{}'),
+      ),
+    )
+    const facts = path.join(cwd, '.socket.facts.json')
+    analyze.mockImplementation(async () => {
+      await writeFile(facts, '{}')
+      return { ok: true, data: { reachabilityReport: facts } }
+    })
+    mockReport('warn')
+    const flags =
+      root === '.' ? [] : ['--workspace-name', 'web', '--sub-path', root]
+    await checkPullRequest('--exclude-paths', 'vendor/**', ...flags)
+    expect(analyze).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: root,
+        reachabilityOptions: expect.objectContaining({
+          reachExcludePaths: ['vendor/**'],
+        }),
+      }),
+    )
+    const files = upload.mock.calls[0]![0] as string[]
+    expect(
+      files.map(file => path.relative(cwd, path.resolve(cwd, file))),
+    ).toEqual([path.join(root, 'package.json'), '.socket.facts.json.br'])
+  },
+)
