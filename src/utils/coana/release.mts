@@ -367,7 +367,7 @@ function getCoanaCliDir(
         // A later call tries again, so a failed attempt's files would pile up
         // until the process exits.
         if (!downloaded?.ok) {
-          await fs.rm(dir, { force: true, recursive: true })
+          await fs.rm(dir, { force: true, recursive: true }).catch(() => {})
         }
       }
     } catch (e) {
@@ -444,7 +444,10 @@ function removeOnExit(dir: string): void {
   if (!tmpDirs.length) {
     process.once('exit', () => {
       for (const tmpDir of tmpDirs) {
-        rmSync(tmpDir, { force: true, recursive: true })
+        // A throw here would fail a command that succeeded.
+        try {
+          rmSync(tmpDir, { force: true, recursive: true })
+        } catch {}
       }
     })
   }
