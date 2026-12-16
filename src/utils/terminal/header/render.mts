@@ -7,13 +7,13 @@ import {
   gleamDuration,
   gleamInterval,
   gleamPosition,
-  headerColumns,
   headerFps,
   headerImageColumns,
   headerInkColumns,
   headerLayers,
   headerRow,
   headerRows,
+  headerTextColumns,
   particleCrops,
   spriteCrop,
   useCompactSheet,
@@ -41,7 +41,7 @@ const imageRows = Math.ceil(
 )
 const restingFrame = -1
 const inlineDetailColumn = headerImageColumns + 2
-const dottedPadding = ' '.repeat(headerColumns + 1)
+const textPadding = ' '.repeat(headerTextColumns + 1)
 const inlinePadding = ' '.repeat(inlineDetailColumn)
 const { frameEnds } = sprites
 const graphicDuration = sprites.loopStartMs ?? frameEnds.at(-1) ?? 0
@@ -58,13 +58,13 @@ export function supportsHeaderColor(env = process.env): boolean {
   return !('NO_COLOR' in env) && Boolean(process.stderr.hasColors?.(1 << 24))
 }
 
-function formatDottedHeader(details: HeaderDetails, color: boolean): string {
-  // The dotted logo still needs all three rows beside two lines of text.
+function formatTextHeader(details: HeaderDetails, color: boolean): string {
+  // The text logo still needs all three rows beside two lines of text.
   const lines = details.length < headerHeight ? [...details, ''] : details
   return lines
     .map((detail, row) => {
       const prefix =
-        row < headerHeight ? headerRow(row, color) + ' ' : dottedPadding
+        row < headerHeight ? headerRow(row, color) + ' ' : textPadding
       return prefix + detail
     })
     .join('\n')
@@ -448,7 +448,7 @@ export function renderTerminalHeader(
   env = process.env,
 ): string {
   if (mode === 'help' || !supportsInlineHeader(details, env)) {
-    return formatDottedHeader(details, supportsHeaderColor(env))
+    return formatTextHeader(details, supportsHeaderColor(env))
   }
 
   const lines = details.map(detail => inlinePadding + detail)
@@ -520,7 +520,7 @@ function textFrameIndex(phase: number) {
   return phase < gleamDuration ? Math.floor(phase / 65) : restingFrame
 }
 
-function dottedMark(position?: number) {
+function textMark(position?: number) {
   return headerRows
     .map((_row, i) => headerRow(i, true, position))
     .join('\x1b[1B\r')
@@ -530,7 +530,7 @@ function countBannerRows(header: string) {
   if (header.includes(graphicsStart)) {
     return imageRows
   }
-  return headerHeight + header.split('\n' + dottedPadding).length - 1
+  return headerHeight + header.split('\n' + textPadding).length - 1
 }
 
 // A spinner adds a blank status line below the banner. Help animates in place
@@ -558,9 +558,13 @@ export function trackWorkingHeader(
         !(graphic
           ? line.startsWith(inlinePadding) && isHeaderText(line)
           : row >= headerHeight
-            ? line.startsWith(dottedPadding) && isHeaderText(line)
-            : /^[\u2801-\u28ff][\u2801-\u28ff ]* [ -~│·]+$/u.test(line)) ||
-        line.length >= columns,
+            ? line.startsWith(textPadding) && isHeaderText(line)
+            : line.startsWith(headerRows[row]! + ' ') &&
+              isHeaderText(
+                Array.from(line)
+                  .slice(headerTextColumns + 1)
+                  .join(''),
+              )) || Array.from(line).length >= columns,
     )
   ) {
     return undefined
@@ -666,7 +670,7 @@ export function trackWorkingHeader(
         const phase = time % gleamInterval
         const frame = textFrameIndex(phase)
         if (frame !== lastFrame) {
-          output += repaintMark(dottedMark(gleamPosition(phase)), rowsUp)
+          output += repaintMark(textMark(gleamPosition(phase)), rowsUp)
           lastFrame = frame
         }
       }
@@ -684,7 +688,7 @@ export function trackWorkingHeader(
         write(
           graphic
             ? repaintInlineImage(rowsUp)
-            : repaintMark(dottedMark(), rowsUp),
+            : repaintMark(textMark(), rowsUp),
         )
       }
       if (graphic) {

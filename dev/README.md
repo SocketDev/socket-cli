@@ -81,7 +81,9 @@ Open [the designer](https://socket-cli.localhost/designer/header.html) or
 2. [The generator](../scripts/refresh/header/gleam.mts) draws the frames.
    It packs the pixels in `sprites.generated.png`. The small JSON file
    holds frame times, crop points, the still logo and light masks.
-   A mask tells the gleam which pixels to light.
+   A mask tells the gleam which pixels to light. The same command writes
+   the text logo and its motion data. Set SVG light colors in the
+   designer’s `logo-motion-style` block so the text logo picks them up.
 3. Run `pnpm run logo:edit` to build both pages at once. They share
    [one sample header](../scripts/refresh/header/help-meta.html) and the
    SEA version. Only the designer edits the art. The help mockup plays

@@ -1,37 +1,13 @@
+import {
+  boltLightCenterX,
+  projectBoltLight,
+} from '../../../src/utils/terminal/header/bolt-projection.mts'
+
+export { projectBoltLight }
+
 // The projected copies overlap inside one mask. They model a single sheet of
 // light spreading as it leaves the whole aperture.
 export const boltProjectionDepths = Array.from({ length: 11 }, (_, i) => i / 10)
-
-interface BoltBounds {
-  height: number
-  width: number
-  x: number
-  y: number
-}
-
-export function projectBoltLight(
-  { height, width, x: left, y: top }: BoltBounds,
-  x: number,
-) {
-  const fringe = width * 0.46
-  const progress = (x - left + fringe) / (width + 2 * fringe)
-  if (!(progress > 0 && progress < 1)) {
-    return undefined
-  }
-  const intensity = Math.sin(Math.PI * progress) ** 0.75
-  const travel = Math.sin(Math.PI * (progress - 0.5)) * width * 1.48
-  return {
-    centerX: left + width / 2,
-    centerY: top + height / 2,
-    expansion: 0.42 + 0.32 * intensity,
-    travel,
-    radiusX: width * 1.08 + Math.abs(travel),
-    radiusY: height * 0.91,
-    opacity: 0.94 * intensity,
-    left: x - width * 0.68,
-    right: x + width * 0.68,
-  }
-}
 
 export function boltProjectionTransform(
   {
@@ -51,7 +27,7 @@ export function boltProjectionTransform(
 export function boltLightGradientTransform(
   light: NonNullable<ReturnType<typeof projectBoltLight>>,
 ) {
-  return `translate(${(light.centerX + light.travel * 0.18).toFixed(3)} ${light.centerY}) scale(${light.radiusX.toFixed(3)} ${light.radiusY})`
+  return `translate(${boltLightCenterX(light).toFixed(3)} ${light.centerY}) scale(${light.radiusX.toFixed(3)} ${light.radiusY})`
 }
 
 export function renderBoltLightDefinitions(

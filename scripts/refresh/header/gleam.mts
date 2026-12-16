@@ -7,6 +7,8 @@ import { decodePngRgba, encodePng } from '@termless/core'
 
 import { designPath, prepareHeaderArtwork, readLogo } from './artwork.mts'
 import { parseDesign } from './design.mts'
+import { textMotionSource } from './motion-asset.mts'
+import { headerRowsSource } from './text-fallback.mts'
 import { animationTiming, mapGleamPhase } from './timing.mts'
 import {
   frameSchedule,
@@ -440,7 +442,21 @@ export async function refreshHeaderGleam(check = false, config?: string) {
     end,
     suffix: short.slice(end),
   }
-  outputs.push([sheetUrl, animation])
+  outputs.push(
+    [sheetUrl, animation],
+    [
+      new URL('src/utils/terminal/header/fallback.generated.mts', root),
+      headerRowsSource(design.textShield, design.blockFallback),
+    ],
+    [
+      new URL('src/utils/terminal/header/text-motion.generated.json', root),
+      textMotionSource(
+        design,
+        artwork,
+        await readFile(new URL('dev/designer/header.html', root), 'utf8'),
+      ),
+    ],
+  )
   outputs.push([
     new URL(headerSprites, root),
     JSON.stringify(

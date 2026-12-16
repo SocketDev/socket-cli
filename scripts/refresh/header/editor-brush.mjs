@@ -13,6 +13,7 @@ import {
   cancelWindowMs,
   countdownSeconds,
   createCountdown,
+  editorDesignKeys,
   readPendingAction,
 } from './editor-state.mts'
 import { showPixelValue, showSliderValue } from './editor-values.mjs'
@@ -203,7 +204,7 @@ export function mountBrushControls({
   for (const view of panels) {
     showGapOverlay(view, preferences['show-gaps-' + view.family] === true)
   }
-  const historyKey = 'socket-cli.header-editor.brush-history.v1'
+  const historyKey = editorDesignKeys.brushHistory
   const storedHistory = readEditorState(historyKey)
   const historyByPart = Object.fromEntries(
     parts.map(part => [
@@ -216,7 +217,7 @@ export function mountBrushControls({
   function persistBrushHistory() {
     writeEditorState(historyKey, historyByPart)
   }
-  const clearKey = 'socket-cli.header-editor.brush-clear.v1'
+  const clearKey = editorDesignKeys.brushClear
   const storedClears = readEditorState(clearKey)
   const pendingClears = new Map()
   for (const part of parts) {

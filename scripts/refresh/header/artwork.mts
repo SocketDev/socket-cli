@@ -580,6 +580,7 @@ export async function prepareHeaderArtwork(source: string, design: Design) {
     .toBuffer()
   return {
     fields,
+    particles: { shield: shieldTracks ?? [], word: wordTracks ?? [] },
     images: [full, pixelated, dotted] as const,
     frame: artwork,
     lightFrame,

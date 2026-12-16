@@ -883,14 +883,19 @@ export async function meowWithSubcommands(
       details && supportsInlineHeader(details, terminalEnv)
         ? getHelpLogo()
         : undefined
+    const animate = !noSpinner && !terminalEnv['NO_MOTION']
+    const textLogo = Boolean(
+      details && !graphics && animate && supportsHeaderColor(terminalEnv),
+    )
     const shown = await withNativeUi(ui =>
       ui.browseHelp(
         sections,
-        graphics ? details!.join('\n') : header?.text,
+        graphics || textLogo ? details!.join('\n') : header?.text,
         graphics,
-        !noSpinner && !terminalEnv['NO_MOTION'],
+        animate,
         helpCommand,
         terminalEnv,
+        textLogo,
       ),
     ).catch(() => false)
     if (shown) {

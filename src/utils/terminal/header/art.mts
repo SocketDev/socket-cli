@@ -1,12 +1,29 @@
-// Match the dotted wordmark on a two-by-four grid per terminal cell.
-// Ordinary spaces keep the gaps blank in fonts that draw inactive Braille dots.
-export const headerRows = [
-  '⣴⣾⡄⣦ ⣴⠛⠻⠆ ⣀⡀  ⣀⣀ ⣿ ⢀⡀ ⣀⡀ ⣀⣶⣀',
-  '⣿⢼⠗⣿ ⠙⠳⢦⡀⣾⠉⢹⡆⣾⠉⠙⠃⣿⣴⡋ ⣾⣭⣽⡆⠉⣿⠉',
-  '⠈⠘⡿⠁ ⠻⠶⠾⠃⠙⠶⠞⠁⠙⠶⠾⠃⠿⠈⠳⠄⠙⠶⠶⠂ ⠻⠶',
-] as const
+import { headerRows } from './fallback.generated.mts'
 
-export const headerColumns = headerRows[0].length
+export { headerRows }
+
+// Keep the vector gleam calibrated independently of the wider text shield.
+export const headerColumns = 28
+export const headerShieldColumns = 5
+export const headerWordmarkColumn = headerShieldColumns + 1
+export const headerWordmarkOffset = headerShieldColumns - 4
+export const headerTextColumns = headerColumns + headerWordmarkOffset
+export function headerInkWidth(rows: readonly string[]) {
+  return Math.max(
+    headerWordmarkColumn + 1,
+    ...rows.map(row => Array.from(row.trimEnd()).length),
+  )
+}
+export const headerBoltColor = '247;243;239'
+const shieldColors = [
+  '255;0;170',
+  '226;31;198',
+  '198;48;222',
+  '169;63;239',
+  '140;80;255',
+]
+const boltColumns = [[], [1, 2, 3], [2]]
+
 export const headerImageColumns = 40
 export const headerLogoGap = 4
 
@@ -35,7 +52,6 @@ const palette = [
   '255;255;255',
 ]
 
-const rgb = palette.map(shade => shade.split(';').map(Number))
 export const gleamDuration = 1000
 export const gleamInterval = 4000
 export const gleamRadius = 3
@@ -252,10 +268,25 @@ export function gleamChannel(
   return Math.round(tinted + (peak - tinted) * center)
 }
 
+function headerShade(row: number, column: number) {
+  return shades[row]!.charCodeAt(column) - 65
+}
+
+export function headerCellColor(row: number, column: number) {
+  return column < headerShieldColumns
+    ? shieldColors[column]!
+    : palette[headerShade(row, column - headerWordmarkOffset)]!
+}
+
+export function headerCellHasBolt(row: number, column: number) {
+  return boltColumns[row]?.includes(column) === true
+}
+
 export function headerRow(
   row: number,
   color: boolean,
   sweep = -Infinity,
+  paint?: (base: string, column: number, bolt: boolean) => string,
 ): string {
   const text = headerRows[row]!
   if (!color) {
@@ -263,19 +294,36 @@ export function headerRow(
   }
   let result = ''
   let previous = ''
-  for (let i = 0; i < text.length; i += 1) {
-    const index = shades[row]!.charCodeAt(i) - 65
+  let background = ''
+  for (const [i, glyph] of Array.from(text).entries()) {
+    const base = headerCellColor(row, i)
     const weight = gleamWeight(i, sweep)
     const shade = weight
-      ? rgb[index]!.map((value, channel) =>
-          gleamChannel(value, channel, weight, index >= 4 && index <= 7),
-        ).join(';')
-      : palette[index]!
-    if (shade !== previous) {
-      result += `\x1b[38;2;${shade}m`
-      previous = shade
+      ? base
+          .split(';')
+          .map((value, channel) =>
+            gleamChannel(
+              Number(value),
+              channel,
+              weight,
+              i >= headerWordmarkColumn,
+            ),
+          )
+          .join(';')
+      : base
+    const bolt = headerCellHasBolt(row, i)
+      ? (paint?.(headerBoltColor, i, true) ?? headerBoltColor)
+      : ''
+    if (bolt !== background) {
+      result += bolt ? `\x1b[48;2;${bolt}m` : '\x1b[49m'
+      background = bolt
     }
-    result += text[i]
+    const foreground = paint && glyph !== ' ' ? paint(shade, i, false) : shade
+    if (foreground !== previous) {
+      result += `\x1b[38;2;${foreground}m`
+      previous = foreground
+    }
+    result += glyph
   }
   return result + '\x1b[39m'
 }

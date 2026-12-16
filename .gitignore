@@ -1010,6 +1010,7 @@
 !/src/utils/terminal/header/*.mts
 !/src/utils/terminal/header/sprites.generated.json
 !/src/utils/terminal/header/sprites.generated.png
+!/src/utils/terminal/header/text-motion.generated.json
 !/src/utils/terminal/help/
 !/src/utils/terminal/help/*.mts
 !/src/utils/terminal/help/details.json

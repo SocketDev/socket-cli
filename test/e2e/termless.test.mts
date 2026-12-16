@@ -24,7 +24,10 @@ import {
   createRecording,
   expectTerminalAnimation,
 } from '../../scripts/test/termless/animation.mts'
-import { headerColumns } from '../../src/utils/terminal/header/art.mts'
+import {
+  headerRows,
+  headerTextColumns,
+} from '../../src/utils/terminal/header/art.mts'
 
 test('shows and cancels scan setup through the built socket CLI', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'socket-cli-'))
@@ -73,7 +76,7 @@ test('shows and cancels scan setup through the built socket CLI', async () => {
   })
 }, 60_000)
 
-test('captures the resting three-row dotted header with terminal colors', async () => {
+test('captures the resting three-row sextant header with terminal colors', async () => {
   const backend = createXtermBackend()
   const { version } = JSON.parse(
     await readFile(resolve('package.json'), 'utf8'),
@@ -137,11 +140,11 @@ test('captures the resting three-row dotted header with terminal colors', async 
   const firstRow = rows.findIndex(row => row.includes('<version>'))
   expect(firstRow).toBeGreaterThanOrEqual(0)
   for (const [offset, detail] of details.entries()) {
-    const row = rows[firstRow + offset]!
-    const logo = row.slice(0, headerColumns)
-    expect(logo).toMatch(/^[\u2801-\u28ff ]+$/u)
-    expect(logo[4]).toBe(' ')
-    expect(row.slice(headerColumns).trimEnd()).toBe(detail ? ` ${detail}` : '')
+    const cells = Array.from(rows[firstRow + offset]!)
+    expect(cells.slice(0, headerTextColumns).join('')).toBe(headerRows[offset])
+    expect(cells.slice(headerTextColumns).join('').trimEnd()).toBe(
+      detail ? ` ${detail}` : '',
+    )
   }
   const dots = await captureCheckpoint(terminal, 'dots', {
     firstRow,

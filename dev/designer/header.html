@@ -949,8 +949,22 @@
       place-items: center;
       max-inline-size: min(33%, 250px);
     }
+    .logo-mode { margin-block-end: var(--control-gap); }
+    .logo-slot[hidden] { display: none; }
+    .text-fallback-logo {
+      flex: none;
+      max-inline-size: 100%;
+      block-size: auto;
+    }
     #header-logo { aspect-ratio: auto; }
     .help-preview .head { gap: clamp(10px, 2cqi, 24px); }
+    .help-preview .head[data-text-logo] {
+      font-family: var(--text-logo-font);
+    }
+    .help-preview .head[data-text-logo] .meta {
+      font-size: inherit;
+      line-height: var(--text-logo-line-height);
+    }
     @container (max-width: 720px) {
       .help-preview .meta { flex: 1; min-inline-size: 0; white-space: normal; }
     }
@@ -1014,13 +1028,17 @@
         <mask id="word-rim-particle-surface" fill="white">
           <use href="#ref-word" stroke="white" stroke-width="WORD_RIM_STROKE" stroke-linejoin="round"/>
         </mask>
+        <style id="logo-motion-style">
+          #original-gleam stop { stop-color: #8653ef; }
+          #original-gleam stop[offset=".5"] { stop-color: #fffaff; }
+        </style>
         <linearGradient id="original-gleam" gradientUnits="userSpaceOnUse" x1="-110" x2="-100">
-          <stop stop-color="#8653ef" stop-opacity="0"/><stop offset=".32" stop-color="#8653ef" stop-opacity=".65"/>
-          <stop offset=".5" stop-color="#fffaff"/><stop offset=".68" stop-color="#8653ef" stop-opacity=".65"/>
-          <stop offset="1" stop-color="#8653ef" stop-opacity="0"/>
+          <stop stop-opacity="0"/><stop offset=".32" stop-opacity=".65"/>
+          <stop offset=".5"/><stop offset=".68" stop-opacity=".65"/>
+          <stop offset="1" stop-opacity="0"/>
         </linearGradient>
-        <linearGradient id="word-gleam" href="#original-gleam"/>
-        <linearGradient id="original-word-gleam" href="#original-gleam"/>
+        <linearGradient id="word-gleam" href="#original-gleam" gradientTransform="skewX(-37)"/>
+        <linearGradient id="original-word-gleam" href="#word-gleam"/>
         LOGO_GRADIENTS
         LOGO_OUTLINES
         BOLT_LIGHT_DEFINITIONS
@@ -1083,6 +1101,10 @@
       </aside>
       <main class="editor-main">
         <article class="preview-panel" aria-label="Console demo">
+          <div class="actions logo-mode" role="group" aria-label="Logo preview">
+            <button type="button" data-logo-mode="image" aria-pressed="true">Image</button>
+            <button type="button" data-logo-mode="text" aria-pressed="false">Text fallback</button>
+          </div>
           <div class="help-preview">HELP_PREVIEW</div>
           <details class="settings-group shape-section preview-options" data-panel="layout-columns">
             <summary>Layout &amp; Columns</summary>
@@ -1152,6 +1174,7 @@
           </details>
           <div class="actions design-actions">
             <button id="save" title="Save header design" disabled>Save design</button>
+            <button id="reset-design" type="button">Reset design</button>
             <span id="save-status" role="status"></span>
           </div>
         </section>
