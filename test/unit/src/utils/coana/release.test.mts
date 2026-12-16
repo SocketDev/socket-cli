@@ -44,7 +44,6 @@ vi.mock('../../../../../src/sea/runtime.mts', () => ({
   cleanupBundledTool,
   getBundledTool,
   isSea,
-  runEmbeddedJsTool: vi.fn(),
 }))
 vi.mock('../../../../../src/utils/sdk.mts', () => ({
   getCliUserAgent: vi.fn(() => 'socket-cli/test'),
@@ -55,7 +54,7 @@ vi.mock('../../../../../src/utils/sdk.mts', () => ({
 vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
 
 import { getDefaultOrgSlug } from '../../../../../src/commands/ci/fetch-default-org-slug.mts'
-import { spawnCoana } from '../../../../../src/utils/coana/release.mts'
+import { forTest, spawnCoana } from '../../../../../src/utils/coana/release.mts'
 import { withTmpDir } from '../../../../../src/utils/fs.mts'
 import { Spinner } from '../../../../../src/utils/spinner.mts'
 
@@ -96,6 +95,7 @@ async function createArchive(): Promise<Buffer> {
 describe('spawnCoana local executable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    forTest.coanaCliDirs.clear()
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '/local/coana.mjs')
     vi.stubEnv('npm_package_name', 'socket-cli')
     vi.stubEnv('SOCKET_CLI_API_TOKEN', 'user-token')
@@ -285,79 +285,45 @@ describe('spawnCoana local executable', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('resolves a cache miss by validating and installing the requested release', async () => {
+  it('downloads the requested release and runs it', async () => {
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'coana-release-test-'))
-    try {
-      const cacheDirectory = path.join(root, 'cache')
-      const archive = await createArchive()
-      const sha256 = createHash('sha256').update(archive).digest('hex')
-      const componentUrl = 'https://downloads.socket.dev/coana/cli.tgz'
+    const archive = await createArchive()
+    const sha256 = createHash('sha256').update(archive).digest('hex')
+    const componentUrl = 'https://downloads.socket.dev/coana/cli.tgz'
+    spawn.mockResolvedValue({ stdout: 'downloaded Coana result' })
+    const artifact = releaseArtifact(componentUrl)
+    Object.assign(artifact.data.components.cli, {
+      sha256,
+      size: archive.length,
+    })
+    sendApiRequest.mockResolvedValue(artifact)
+    apiFetch.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      body: Readable.from([archive]),
+    }))
 
-      spawn.mockImplementation(async (_executable, args: string[]) => {
-        if (args.includes('lookup')) {
-          throw Object.assign(new Error('not cached'), { code: 4 })
-        }
-        if (args.includes('install')) {
-          return { stdout: `${cacheDirectory}/cli` }
-        }
-        return { stdout: 'downloaded Coana result' }
-      })
-      sendApiRequest.mockResolvedValue({
-        ok: true,
-        data: {
-          version: '20.1.0',
-          components: {
-            cli: { sha256, size: archive.length, url: componentUrl },
-          },
-        },
-      })
-      apiFetch.mockResolvedValue({
-        ok: true,
-        status: 200,
-        body: Readable.from([archive]),
-      })
+    await expect(
+      spawnCoana(['scan'], 'socket-org', { coanaVersion: '^20.0.0' }),
+    ).resolves.toEqual({ ok: true, data: 'downloaded Coana result' })
 
-      await expect(
-        spawnCoana(['scan'], 'socket-org', { coanaVersion: '^20.0.0' }),
-      ).resolves.toEqual({ ok: true, data: 'downloaded Coana result' })
-
-      expect(sendApiRequest).toHaveBeenCalledWith(
-        'orgs/socket-org/coana-cli/artifacts',
-        {
-          body: { components: ['cli'], version: '^20.0.0' },
-          method: 'POST',
-        },
-      )
-      expect(apiFetch).toHaveBeenCalledWith(
-        componentUrl,
-        expect.objectContaining({ headers: expect.any(Object) }),
-      )
-      expect(spawn).toHaveBeenCalledTimes(3)
-      expect(spawn.mock.calls[1]?.[1]).toEqual([
-        expect.any(String),
-        'install',
-        '20.1.0',
-        'cli',
-        sha256,
-        expect.any(String),
-      ])
-
-      spawn.mockClear()
-      spawn.mockResolvedValue({ stdout: cacheDirectory })
-      await expect(
-        spawnCoana([], 'socket-org', {
-          coanaVersion: '20.1.0',
-          minimumVersion: '21.0.0',
-        }),
-      ).resolves.toMatchObject({
-        ok: false,
-        message: 'Coana 20.1.0 is too old for this command',
-      })
-      expect(spawn).toHaveBeenCalledOnce()
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
+    expect(sendApiRequest).toHaveBeenCalledWith(
+      'orgs/socket-org/coana-cli/artifacts',
+      {
+        body: { components: ['cli'], version: '^20.0.0' },
+        method: 'POST',
+      },
+    )
+    expect(apiFetch).toHaveBeenCalledWith(
+      componentUrl,
+      expect.objectContaining({ headers: expect.any(Object) }),
+    )
+    expect(spawn).toHaveBeenCalledOnce()
+    const wrapper: string = spawn.mock.calls[0]![1][0]
+    expect(path.basename(wrapper)).toBe('cli-wrapper.mjs')
+    await expect(
+      fs.readFile(path.join(path.dirname(wrapper), 'cli.js'), 'utf8'),
+    ).resolves.toBe('coana package entrypoint')
   })
 
   it('restores the download status when a complete tarball fails its checksum', async () => {
@@ -376,7 +342,6 @@ describe('spawnCoana local executable', () => {
       status: 200,
       body: Readable.from([archive]),
     })
-    spawn.mockRejectedValueOnce({ code: 4 })
 
     await expect(
       spawnCoana([], 'socket-org', { coanaVersion: '^20.0.0', spinner }),
@@ -386,38 +351,7 @@ describe('spawnCoana local executable', () => {
     })
     expect(setText).toHaveBeenCalledWith('Downloading the Coana CLI 20.1.0...')
     expect(spinner.text).toBe('Scanning')
-    expect(spawn).toHaveBeenCalledOnce()
-  })
-
-  it.each([
-    { code: 3, message: 'Cannot write to the Coana cache' },
-    { code: 1, message: 'The Coana cache failed' },
-  ])(
-    'reports a cache lookup failure with exit code $code',
-    async ({ code, message }) => {
-      vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-      spawn.mockRejectedValueOnce({ code, stderr: 'cache diagnostic' })
-      await expect(
-        spawnCoana([], 'socket-org', { coanaVersion: '20.1.0' }),
-      ).resolves.toMatchObject({
-        ok: false,
-        message,
-        cause: 'cache diagnostic',
-      })
-      expect(sendApiRequest).not.toHaveBeenCalled()
-    },
-  )
-
-  it('reports a helper startup failure before requesting release artifacts', async () => {
-    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-    spawn.mockRejectedValueOnce(new Error('cache helper could not start'))
-    await expect(
-      spawnCoana([], 'socket-org', { coanaVersion: '20.1.0' }),
-    ).resolves.toMatchObject({
-      ok: false,
-      cause: 'cache helper could not start',
-    })
-    expect(sendApiRequest).not.toHaveBeenCalled()
+    expect(spawn).not.toHaveBeenCalled()
   })
 
   it('explains why a download needs an organization before contacting the artifact host', async () => {
@@ -444,9 +378,6 @@ describe('spawnCoana local executable', () => {
     'renews an expired artifact URL for the exact release (renewal denied: %s)',
     async denied => {
       vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-      spawn.mockRejectedValue(
-        Object.assign(new Error('not cached'), { code: 4 }),
-      )
       const firstUrl = 'https://downloads.socket.dev/expired'
       const secondUrl = 'https://downloads.socket.dev/renewed'
       const failure = { ok: false, message: 'release access denied' }
@@ -482,7 +413,6 @@ describe('spawnCoana local executable', () => {
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
     const bytes = Buffer.from('archive exceeds metadata size')
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    spawn.mockRejectedValue(Object.assign(new Error('not cached'), { code: 4 }))
     sendApiRequest.mockResolvedValue({
       ok: true,
       data: {
@@ -509,12 +439,11 @@ describe('spawnCoana local executable', () => {
       message: 'Failed to get the Coana CLI ^20.0.0',
       cause: expect.stringContaining('larger than the expected'),
     })
-    expect(spawn).toHaveBeenCalledOnce()
+    expect(spawn).not.toHaveBeenCalled()
   })
 
   it('rejects malformed Coana artifact metadata before downloading', async () => {
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-    spawn.mockRejectedValue(Object.assign(new Error('not cached'), { code: 4 }))
     sendApiRequest.mockResolvedValue({
       ok: true,
       data: {

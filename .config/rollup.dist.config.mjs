@@ -32,10 +32,6 @@ import {
   normalizeId,
 } from '../scripts/utils/packages.js'
 import {
-  COANA_CACHE_SOURCE_PATH,
-  coanaCacheDistPath,
-} from '../src/paths/coana.mts'
-import {
   detectLinuxLibc,
   seaNativeToolPaths,
 } from '../src/sea/paths/native-tools.mts'
@@ -102,13 +98,6 @@ function relativeBlessedPath(filepath) {
       path.relative(path.dirname(filepath), constants.blessedPath),
     ) || '.'
   )
-}
-
-// The standalone cache helper runs with Node.
-async function copyCoanaCache() {
-  const filepath = path.join(constants.srcPath, COANA_CACHE_SOURCE_PATH)
-  const destPath = coanaCacheDistPath(constants.distPath)
-  await fs.copyFile(filepath, destPath)
 }
 
 async function copyInitGradle() {
@@ -552,7 +541,6 @@ export default async () => {
         {
           async writeBundle() {
             await Promise.all([
-              copyCoanaCache(),
               copyInitGradle(),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
               generateBashCompletion(seaBuild).then(script =>

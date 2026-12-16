@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { checkCoanaRelease } from '../../../../../scripts/release/coana/check.mts'
 import { SNAPSHOTS } from '../../../../../scripts/release/coana/inputs.mts'
 import {
-  CACHE,
   CHANGELOG,
   METADATA,
   NEW_VERSION,
@@ -77,11 +76,13 @@ describe('Coana release input guard', () => {
     )
   })
 
-  it('rejects changes to the Socket CLI cache helper', async () => {
+  it('rejects changes outside the release files', async () => {
     const { prepareRelease, write } = fixture()
     const release = prepareRelease()
-    write(CACHE, '// Modified cache helper\n')
-    await expect(checkCoanaRelease(release)).rejects.toThrow(CACHE)
+    write('src/constants.mts', '// An unrelated edit\n')
+    await expect(checkCoanaRelease(release)).rejects.toThrow(
+      'src/constants.mts',
+    )
   })
 
   it('rejects extra changelog edits', async () => {

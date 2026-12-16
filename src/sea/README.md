@@ -95,7 +95,7 @@ Terminal images trim unused rows while preserving internal spacing. Each animati
 
 Run `pnpm build:sea` on the target OS and CPU. The builder checks help and version output and runs `patch --version` where available. It generates SBOMs for npm and Yarn Classic fixtures.
 
-`socket sea smoke-test` verifies VFS integrity and checks that an empty Coana cache reports a miss. It checks the bundled Node and uv versions and removes the extracted executables. Run `pnpm test:sea` for the native suite.
+`socket sea smoke-test` verifies VFS integrity. It checks the bundled Node and uv versions and removes the extracted executables. Run `pnpm test:sea` for the native suite.
 
 The release workflow builds the five platform packages on their matching runners. Each runner installs the actual `socket` launcher tarball with its matching platform tarball in an empty consumer and runs help and version through the installed command. The launcher declares exact-version optional dependencies under `@socketsecurity/socket-cli-<platform>-<arch>`. Linux packages target glibc. The pinned Node release provides macOS arm64, Linux arm64/x64 and Windows arm64/x64 archives.
 

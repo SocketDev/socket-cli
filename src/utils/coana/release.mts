@@ -1,19 +1,15 @@
 /**
  * Coana CLI releases for Socket CLI.
- * Runs the Coana CLI from the cache that Coana and the Socket CLIs share, and
- * downloads it from the Socket API when the cache lacks it. "Launching Coana"
- * in coana-package-manager's packages/cli/docs/gcs-releases.md specifies the
- * steps.
+ * Runs the Coana CLI embedded in SEA builds, or downloads the requested release
+ * from the Socket API into a temporary directory that lasts until the process
+ * exits.
  *
  * Key Functions:
  * - spawnCoana: Run the Coana CLI for a version spec
- *
- * Cache:
- * - Only the packaged coana-cache.mjs reads or writes it
  */
 
 import { createHash } from 'node:crypto'
-import { promises as fs } from 'node:fs'
+import { promises as fs, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -27,22 +23,17 @@ import constants, {
   ERROR_UNABLE_RESOLVE_ORG,
   SOCKET_CLI_API_TOKEN_VARIABLES,
 } from '../../constants.mts'
-import {
-  COANA_CACHE_FILENAME,
-  coanaCacheDistPath,
-  coanaCliWrapperPath,
-} from '../../paths/coana.mts'
+import { coanaCliWrapperPath } from '../../paths/coana.mts'
 import { hasEmbeddedCoana, withEmbeddedCoana } from '../../sea/coana.mts'
 import {
   cleanupBundledTool,
   getBundledTool,
   isSea,
-  runEmbeddedJsTool,
 } from '../../sea/runtime.mts'
 import { apiFetch, sendApiRequest } from '../api.mts'
 import { debugDir, debugFn } from '../debug.mts'
 import { InputError, errorMessage } from '../errors.mts'
-import { withTmpDir } from '../fs.mts'
+import { getOrInsert } from '../get-or-insert.mts'
 import { logger } from '../logger.mts'
 import {
   getCliUserAgent,
@@ -62,11 +53,7 @@ type CoanaArtifacts = {
   version: string
 }
 
-type CoanaCacheResult = {
-  exitCode: number
-  stderr: string
-  stdout: string
-}
+type CoanaCliDir = { dir: string; version: string }
 
 type CoanaComponent = {
   sha256: string
@@ -98,7 +85,6 @@ type CoanaSpawnOptions = {
   stdio?: SpawnOptions['stdio'] | undefined
 }
 
-const CACHE_NOT_WRITABLE_EXIT_CODE = 3
 // SOCKET_COANA_MIRROR_URL replaces this prefix of the signed URLs.
 const COANA_BUCKET_URL = 'https://storage.googleapis.com/socket-coana-cli/'
 // Where Coana's subcommands write their full logs, in folders they create
@@ -115,27 +101,15 @@ const COMPONENT = 'cli'
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
 // Kernels stamp mtimes from a coarse clock that can trail Date.now() by a tick.
 const MTIME_CLOCK_SLACK_MS = 1_000
-const NOT_CACHED_EXIT_CODE = 4
 const SHA256_REGEXP = /^[0-9a-f]{64}$/
+// A command can run Coana several times, so each requested version spec is
+// downloaded once per process.
+const coanaCliDirs = new Map<string, Promise<CResult<CoanaCliDir>>>()
+const tmpDirs: string[] = []
 const TOKEN_VARIABLES: ReadonlySet<string> = new Set([
   ...SOCKET_CLI_API_TOKEN_VARIABLES,
   'SOCKET_CLI_CONFIG',
 ])
-
-function cacheResultToCResult(result: CoanaCacheResult): CResult<string> {
-  if (result.exitCode === 0) {
-    return { ok: true, data: result.stdout }
-  }
-  return {
-    ok: false,
-    message:
-      result.exitCode === CACHE_NOT_WRITABLE_EXIT_CODE
-        ? 'Cannot write to the Coana cache'
-        : 'The Coana cache failed',
-    cause:
-      result.stderr || `${COANA_CACHE_FILENAME} exited with ${result.exitCode}`,
-  }
-}
 
 /**
  * The user's `env` for Coana, without:
@@ -252,8 +226,7 @@ async function downloadComponent(
       cwd: destDir,
       filter: (_path, entry) =>
         entry.type === 'Directory' || entry.type === 'File',
-      // Run as root, tar would otherwise give the shared cache the archive's
-      // owners.
+      // Run as root, tar would otherwise give the files the archive's owners.
       preserveOwner: false,
       strict: true,
     })
@@ -265,6 +238,36 @@ async function downloadComponent(
     }
     return { ok: true }
   }
+}
+
+async function downloadRelease(
+  artifacts: CoanaArtifacts,
+  request: (versionSpec: string) => Promise<CResult<CoanaArtifacts>>,
+  downloadUrl: CoanaDownloadUrl,
+  destDir: string,
+): Promise<CResult<CoanaCliDir>> {
+  let current = artifacts
+  let url = downloadUrl(current.cli.url)
+  let download = await downloadComponent(url, current.cli, destDir)
+  // A 4xx means the signed URL expired or was otherwise refused.
+  if (!download.ok && download.status >= 400 && download.status < 500) {
+    // Pin the new request to the resolved version, which a range is not.
+    const renewed = await request(current.version)
+    if (!renewed.ok) {
+      return renewed
+    }
+    current = renewed.data
+    url = downloadUrl(current.cli.url)
+    download = await downloadComponent(url, current.cli, destDir)
+  }
+  if (!download.ok) {
+    return {
+      ok: false,
+      message: `Failed to download the Coana CLI ${current.version}`,
+      cause: `${url.host} responded with status ${download.status}.`,
+    }
+  }
+  return { ok: true, data: { dir: destDir, version: current.version } }
 }
 
 /**
@@ -300,120 +303,81 @@ async function findCoanaLog(sinceMs: number): Promise<string | undefined> {
   return newest
 }
 
-type CoanaCliDir = { dir: string; version: string }
-
-/**
- * The directory of the Coana CLI's `cli` component for `versionSpec`, an exact
- * version or a range, downloading it into the cache when the cache lacks it.
- * `env` reaches the cache script, which reads `XDG_CACHE_HOME` from it.
- */
-async function getCoanaCliDir(
+function getCoanaCliDir(
   versionSpec: string,
   org: CResult<string>,
-  env: NodeJS.ProcessEnv,
   spinner: Spinner | undefined,
 ): Promise<CResult<CoanaCliDir>> {
-  try {
-    const exactVersion = semver.valid(versionSpec)
-    if (exactVersion) {
-      const cached = await lookup(exactVersion)
-      if (cached) {
-        return cached
+  return getOrInsert(coanaCliDirs, versionSpec, () =>
+    downloadCoanaCli().then(result => {
+      if (!result.ok) {
+        coanaCliDirs.delete(versionSpec)
       }
-    }
-    if (!org.ok) {
-      // getDefaultOrgSlug puts some explanations in `data`.
-      const detail =
-        org.cause ?? (typeof org.data === 'string' ? org.data : undefined)
-      return {
-        ok: false,
-        message: ERROR_UNABLE_RESOLVE_ORG,
-        cause: `Downloading the Coana CLI ${versionSpec} needs one: ${org.message}${detail ? ` (${detail})` : ''}`,
-      }
-    }
-    const orgSlug = org.data
-    const request = (spec: string) => requestArtifacts(spec, orgSlug)
-    const artifacts = await request(exactVersion ?? versionSpec)
-    if (!artifacts.ok) {
-      return artifacts
-    }
-    if (artifacts.data.version !== exactVersion) {
-      const cached = await lookup(artifacts.data.version)
-      if (cached) {
-        return cached
-      }
-    }
-    const downloadUrl = parseCoanaMirror(env['SOCKET_COANA_MIRROR_URL'])
-    const downloading = `Downloading the Coana CLI ${artifacts.data.version}...`
-    const spinning = spinner?.isSpinning ? spinner : undefined
-    const previousText = spinning?.text
-    if (spinning) {
-      spinning.setText(downloading)
-    } else {
-      logger.info(downloading)
-    }
+      return result
+    }),
+  )
+
+  /**
+   * Download the Coana CLI's `cli` component for `versionSpec`, an exact
+   * version or a range, into a temporary directory that is removed when the
+   * process exits.
+   */
+  async function downloadCoanaCli(): Promise<CResult<CoanaCliDir>> {
     try {
-      return withVersion(
-        await installComponent(artifacts.data, request, downloadUrl, env),
-        artifacts.data.version,
-      )
-    } finally {
-      spinning?.setText(previousText)
-    }
-  } catch (e) {
-    return {
-      ok: false,
-      message: `Failed to get the Coana CLI ${versionSpec}`,
-      cause: errorMessage(e),
-    }
-  }
-
-  /** The cached directory of exact `version` or a failure; `undefined` when the cache lacks it. */
-  async function lookup(
-    version: string,
-  ): Promise<CResult<CoanaCliDir> | undefined> {
-    const result = await runCoanaCache(['lookup', version, COMPONENT], env)
-    return result.exitCode === NOT_CACHED_EXIT_CODE
-      ? undefined
-      : withVersion(cacheResultToCResult(result), version)
-  }
-}
-
-async function installComponent(
-  artifacts: CoanaArtifacts,
-  request: (versionSpec: string) => Promise<CResult<CoanaArtifacts>>,
-  downloadUrl: CoanaDownloadUrl,
-  env: NodeJS.ProcessEnv,
-): Promise<CResult<string>> {
-  return await withTmpDir('socket-coana-cli-', async extractDir => {
-    let current = artifacts
-    let url = downloadUrl(current.cli.url)
-    let download = await downloadComponent(url, current.cli, extractDir)
-    // A 4xx means the signed URL expired or was otherwise refused.
-    if (!download.ok && download.status >= 400 && download.status < 500) {
-      // Pin the new request to the resolved version, which a range is not.
-      const renewed = await request(current.version)
-      if (!renewed.ok) {
-        return renewed
+      if (!org.ok) {
+        // getDefaultOrgSlug puts some explanations in `data`.
+        const detail =
+          org.cause ?? (typeof org.data === 'string' ? org.data : undefined)
+        return {
+          ok: false,
+          message: ERROR_UNABLE_RESOLVE_ORG,
+          cause: `Downloading the Coana CLI ${versionSpec} needs one: ${org.message}${detail ? ` (${detail})` : ''}`,
+        }
       }
-      current = renewed.data
-      url = downloadUrl(current.cli.url)
-      download = await downloadComponent(url, current.cli, extractDir)
-    }
-    if (!download.ok) {
+      const orgSlug = org.data
+      const request = (spec: string) => requestArtifacts(spec, orgSlug)
+      const artifacts = await request(semver.valid(versionSpec) ?? versionSpec)
+      if (!artifacts.ok) {
+        return artifacts
+      }
+      const downloadUrl = parseCoanaMirror(
+        process.env['SOCKET_COANA_MIRROR_URL'],
+      )
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-coana-cli-'))
+      removeOnExit(dir)
+      const downloading = `Downloading the Coana CLI ${artifacts.data.version}...`
+      const spinning = spinner?.isSpinning ? spinner : undefined
+      const previousText = spinning?.text
+      if (spinning) {
+        spinning.setText(downloading)
+      } else {
+        logger.info(downloading)
+      }
+      let downloaded: CResult<CoanaCliDir> | undefined
+      try {
+        downloaded = await downloadRelease(
+          artifacts.data,
+          request,
+          downloadUrl,
+          dir,
+        )
+        return downloaded
+      } finally {
+        spinning?.setText(previousText)
+        // A later call tries again, so a failed attempt's files would pile up
+        // until the process exits.
+        if (!downloaded?.ok) {
+          await fs.rm(dir, { force: true, recursive: true })
+        }
+      }
+    } catch (e) {
       return {
         ok: false,
-        message: `Failed to download the Coana CLI ${current.version}`,
-        cause: `${url.host} responded with status ${download.status}.`,
+        message: `Failed to get the Coana CLI ${versionSpec}`,
+        cause: errorMessage(e),
       }
     }
-    return cacheResultToCResult(
-      await runCoanaCache(
-        ['install', current.version, COMPONENT, current.cli.sha256, extractDir],
-        env,
-      ),
-    )
-  })
+  }
 }
 
 function parseCoanaArtifacts(value: unknown): CoanaArtifacts | undefined {
@@ -476,6 +440,17 @@ function parseCoanaMirror(value: string | undefined): CoanaDownloadUrl {
   }
 }
 
+function removeOnExit(dir: string): void {
+  if (!tmpDirs.length) {
+    process.once('exit', () => {
+      for (const tmpDir of tmpDirs) {
+        rmSync(tmpDir, { force: true, recursive: true })
+      }
+    })
+  }
+  tmpDirs.push(dir)
+}
+
 async function requestArtifacts(
   versionSpec: string,
   orgSlug: string,
@@ -502,60 +477,11 @@ async function requestArtifacts(
   return { ok: true, data: artifacts }
 }
 
-/**
- * Run the vendored cache script, which prints only a directory to stdout.
- * Throws only when Node itself cannot be spawned.
- */
-async function runCoanaCache(
-  args: string[],
-  env: NodeJS.ProcessEnv,
-): Promise<CoanaCacheResult> {
-  if (isSea()) {
-    const result = await runEmbeddedJsTool('coana-cache', args, {
-      env,
-      stdio: 'pipe',
-    })
-    return {
-      exitCode: result.code ?? 1,
-      stderr: result.stderr?.trim() ?? '',
-      stdout: result.stdout?.trim() ?? '',
-    }
-  }
-  try {
-    const result = await spawn(
-      constants.execPath,
-      [coanaCacheDistPath(constants.distPath), ...args],
-      { env, stdio: 'pipe' },
-    )
-    return {
-      exitCode: 0,
-      stderr: String(result.stderr).trim(),
-      stdout: String(result.stdout).trim(),
-    }
-  } catch (e) {
-    const exitCode = (e as any)?.code
-    if (typeof exitCode !== 'number') {
-      throw e
-    }
-    return {
-      exitCode,
-      stderr: String((e as any)?.stderr ?? '').trim(),
-      stdout: String((e as any)?.stdout ?? '').trim(),
-    }
-  }
-}
-
-function withVersion(
-  dir: CResult<string>,
-  version: string,
-): CResult<CoanaCliDir> {
-  return dir.ok ? { ok: true, data: { dir: dir.data, version } } : dir
-}
+export const forTest = { coanaCliDirs }
 
 /**
- * Run the Coana CLI, downloading it into the cache that Coana and the Socket
- * CLIs share when the cache lacks the version. Returns a CResult with Coana's
- * stdout.
+ * Run the Coana CLI, downloading it into a temporary directory unless this SEA
+ * build embeds the requested version. Returns a CResult with Coana's stdout.
  *
  * Coana runs in the user's environment, less what coanaUserEnv leaves out, plus
  * the variables socket-cli sets for it. Coana passes its environment on to the
@@ -623,8 +549,7 @@ export async function spawnCoana(
         ? repoName
         : undefined,
   }
-  const userEnv = coanaUserEnv(process.env)
-  const env = { ...userEnv }
+  const env = coanaUserEnv(process.env)
   for (const { 0: name, 1: value } of Object.entries(socketCliVariables)) {
     // Unset ones leave the user's own, except SOCKET_CLI_API_TOKEN, which
     // coanaUserEnv removed: with no token from socket-cli, Coana gets none.
@@ -646,12 +571,7 @@ export async function spawnCoana(
   if (!scriptPath) {
     let version = COANA_CLI_VERSION
     if (!useEmbedded) {
-      const coanaDir = await getCoanaCliDir(
-        requestedVersion,
-        org,
-        userEnv,
-        spinner,
-      )
+      const coanaDir = await getCoanaCliDir(requestedVersion, org, spinner)
       if (!coanaDir.ok) {
         return coanaDir
       }

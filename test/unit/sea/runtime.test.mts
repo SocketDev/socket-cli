@@ -27,7 +27,6 @@ import {
   SEA_CAPABILITIES_PATH,
   SEA_RESOURCES_DIRECTORY,
 } from '../../../src/sea/paths/archive.mts'
-import { SEA_COANA_CACHE_PATH } from '../../../src/sea/paths/coana-cache.mts'
 import { seaNativeToolPaths } from '../../../src/sea/paths/native-tools.mts'
 import {
   assertEmbeddedToolAvailable,
@@ -38,6 +37,8 @@ import {
 } from '../../../src/sea/runtime.mts'
 
 type SeaGlobal = typeof globalThis & { __socketSeaVfsRoot?: string }
+
+const SYNP_CAPABILITIES = { available: ['synp'], unavailable: [] }
 
 describe('embedded SEA tool capabilities', () => {
   let root: string | undefined
@@ -69,6 +70,13 @@ describe('embedded SEA tool capabilities', () => {
         JSON.stringify(manifest),
       )
     }
+  }
+
+  async function stageSynpEntrypoint(): Promise<string> {
+    const entrypoint = path.join(root!, 'tools/synp/bin/synp.js')
+    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
+    await fs.writeFile(entrypoint, '')
+    return entrypoint
   }
 
   it('fails closed with the recorded reason even when the entrypoint exists', async () => {
@@ -123,10 +131,8 @@ describe('embedded SEA tool capabilities', () => {
   })
 
   it('runs an allowlisted Worker with isolated env, piped input, and captured output', async () => {
-    await setup()
-    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
-    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
-    await fs.writeFile(entrypoint, '')
+    await setup(SYNP_CAPABILITIES)
+    const entrypoint = await stageSynpEntrypoint()
     let workerInput = ''
     mockWorker.mockImplementation(function (filename, options) {
       const worker = new EventEmitter() as EventEmitter & {
@@ -157,7 +163,7 @@ describe('embedded SEA tool capabilities', () => {
       return worker
     })
 
-    const result = await runEmbeddedJsTool('coana-cache', ['--version'], {
+    const result = await runEmbeddedJsTool('synp', ['--version'], {
       env: { INCLUDED: 'yes', OMITTED: undefined },
       inheritEnv: false,
       ipc: { source: 'coverage-test' },
@@ -175,45 +181,36 @@ describe('embedded SEA tool capabilities', () => {
     expect(mockWorker).toHaveBeenCalledOnce()
   })
 
-  it('rejects unallowlisted tools, missing VFS entrypoints, and unsupported stdio', async () => {
-    await setup()
-    await expect(runEmbeddedJsTool('npm', [])).rejects.toThrow(
-      'not allowlisted',
-    )
-    await expect(runEmbeddedJsTool('coana-cache', [])).rejects.toThrow(
+  it('rejects missing VFS entrypoints and unsupported stdio', async () => {
+    await setup(SYNP_CAPABILITIES)
+    await expect(runEmbeddedJsTool('synp', [])).rejects.toThrow(
       'entrypoint is not bundled',
     )
-    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
-    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
-    await fs.writeFile(entrypoint, '')
+    await stageSynpEntrypoint()
     await expect(
-      runEmbeddedJsTool('coana-cache', [], { stdio: 'ipc' as never }),
+      runEmbeddedJsTool('synp', [], { stdio: 'ipc' as never }),
     ).rejects.toThrow('supports only inherit, ignore, or pipe')
     expect(mockWorker).not.toHaveBeenCalled()
   })
 
   it('rejects a different worker cwd and returns early for an already-aborted signal', async () => {
-    await setup()
-    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
-    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
-    await fs.writeFile(entrypoint, '')
+    await setup(SYNP_CAPABILITIES)
+    await stageSynpEntrypoint()
     await expect(
-      runEmbeddedJsTool('coana-cache', [], { cwd: path.dirname(root!) }),
+      runEmbeddedJsTool('synp', [], { cwd: path.dirname(root!) }),
     ).rejects.toThrow('cannot change cwd')
 
     const controller = new AbortController()
     controller.abort(Object.assign(new Error('cancelled'), { code: 'SIGTERM' }))
     await expect(
-      runEmbeddedJsTool('coana-cache', [], { signal: controller.signal }),
+      runEmbeddedJsTool('synp', [], { signal: controller.signal }),
     ).resolves.toEqual({ code: null, signal: 'SIGTERM', cancelled: true })
     expect(mockWorker).not.toHaveBeenCalled()
   })
 
   it('terminates an active Worker and reports a supported abort signal', async () => {
-    await setup()
-    const entrypoint = path.join(root!, SEA_COANA_CACHE_PATH)
-    await fs.mkdir(path.dirname(entrypoint), { recursive: true })
-    await fs.writeFile(entrypoint, '')
+    await setup(SYNP_CAPABILITIES)
+    await stageSynpEntrypoint()
     const worker = new EventEmitter() as EventEmitter & {
       stdin: PassThrough
       stdout: PassThrough
@@ -232,7 +229,7 @@ describe('embedded SEA tool capabilities', () => {
     })
     const controller = new AbortController()
 
-    const pending = runEmbeddedJsTool('coana-cache', [], {
+    const pending = runEmbeddedJsTool('synp', [], {
       signal: controller.signal,
       stdio: 'ignore',
     })

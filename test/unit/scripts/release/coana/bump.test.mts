@@ -7,8 +7,6 @@ import { describe, expect, it } from 'vitest'
 import { bumpCoanaRelease } from '../../../../../scripts/release/coana/bump.mts'
 import {
   BASE_METADATA,
-  CACHE,
-  CACHE_BYTES,
   METADATA,
   NEW_VERSION,
   OLD_VERSION,
@@ -25,7 +23,7 @@ function releaseManifest({ sha256, size, version } = BASE_METADATA) {
 }
 
 describe('preparing a Coana bump', () => {
-  it('updates the pin and leaves the cache helper unchanged', async () => {
+  it('updates the pin', async () => {
     const { commitBase, root } = fixture()
     commitBase()
     const pin = { version: NEW_VERSION, sha256: 'b'.repeat(64), size: 12_345 }
@@ -41,7 +39,6 @@ describe('preparing a Coana bump', () => {
       sea: { version: '2.1.1-rc.2' },
     })
     expect(manifest.socket.build.dependencies.coana).toEqual(pin)
-    expect(readFileSync(path.join(root, CACHE), 'utf8')).toBe(CACHE_BYTES)
     expect(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')).toContain(
       note(NEW_VERSION),
     )
