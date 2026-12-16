@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { resolveBazelManifestSettings } from '../../../../../../src/commands/manifest/bazel/bazel-socket-json-trust.mts'
 import { getDefaultSocketJson } from '../../../../../../src/utils/socket-json.mts'
 
-const repo = path.join(path.parse(process.cwd()).root, 'repo')
+let repo: string
 
 function resolve(
   config: Record<string, string> = {},
@@ -31,6 +31,14 @@ function resolve(
 }
 
 describe('resolveBazelManifestSettings', () => {
+  beforeEach(() => {
+    repo = mkdtempSync(path.join(os.tmpdir(), 'socket-bazel-settings-'))
+  })
+
+  afterEach(() => {
+    rmSync(repo, { force: true, recursive: true })
+  })
+
   it('uses safe defaults when socket.json has no Bazel settings', () => {
     expect(resolve()).toMatchObject({
       ok: true,
@@ -94,6 +102,7 @@ describe('resolveBazelManifestSettings', () => {
     expect(resolve({ out: '../outside' })).toMatchObject({
       ok: false,
       message: 'Refused a bazel output path chosen by socket.json',
+      cause: expect.stringContaining('Pass a trusted path with --out'),
     })
     expect(resolve({ out: '../outside' }, { out: 'inside' })).toMatchObject({
       ok: true,

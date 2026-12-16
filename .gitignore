@@ -988,6 +988,7 @@
 !/src/utils/serialize-result-json.mts
 !/src/utils/shadow-links.mts
 !/src/utils/socket-json.mts
+!/src/utils/socket-json-paths.mts
 !/src/utils/socket-json.test.mts
 !/src/utils/socket-package-alert.mts
 !/src/utils/socket-url.mts

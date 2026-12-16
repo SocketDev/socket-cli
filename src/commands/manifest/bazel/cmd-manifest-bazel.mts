@@ -56,7 +56,8 @@ const config: CliCommandConfig = {
     },
     out: {
       type: 'string',
-      description: `Output folder (default ${DEFAULT_BAZEL_MANIFEST_OUTPUT_DISPLAY_PATH}).`,
+      shortFlag: 'o',
+      description: `Output folder (default ${DEFAULT_BAZEL_MANIFEST_OUTPUT_DISPLAY_PATH}). Short form: -o.`,
     },
     perRepoTimeout: {
       type: 'number',

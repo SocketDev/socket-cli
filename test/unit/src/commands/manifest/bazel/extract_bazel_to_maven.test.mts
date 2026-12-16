@@ -93,6 +93,7 @@ import { parseShowExtensionOutput } from '../../../../../../src/commands/manifes
 import { detectWorkspaceMode } from '../../../../../../src/commands/manifest/bazel/workspace-detect.mts'
 import { findWorkspaceRoots } from '../../../../../../src/commands/manifest/bazel/workspace-walk.mts'
 import { logger } from '../../../../../../src/utils/logger.mts'
+import * as socketJsonPaths from '../../../../../../src/utils/socket-json-paths.mts'
 
 import type {
   CqueryRepoResult,
@@ -193,6 +194,35 @@ describe('extractBazelToMaven', () => {
     rmSync(tmp, { recursive: true, force: true })
   })
 
+  it('checks the auto output directory before starting Bazel', async () => {
+    const check = vi.spyOn(socketJsonPaths, 'checkSocketJsonPathInside')
+    check.mockReturnValueOnce({ ok: false, message: 'Cannot verify output' })
+    vi.mocked(provisionPythonShim).mockClear()
+    try {
+      const result = await extractBazelToMaven({
+        cwd: tmp,
+        out: 'generated',
+        outLayout: 'flat',
+        outSource: 'socket.json',
+        verbose: false,
+        bazelFlags: undefined,
+        bazelOutputBase: undefined,
+        bazelRc: undefined,
+        bin: undefined,
+      })
+      expect(result.status).toBe('hardFailure')
+      expect(check).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resolved: path.join(tmp, 'generated', '.socket-auto-manifest'),
+          setting: 'defaults.manifest.bazel.out',
+        }),
+      )
+      expect(provisionPythonShim).not.toHaveBeenCalled()
+    } finally {
+      check.mockRestore()
+    }
+  })
+
   it('cleans up the Python shim when the configured Bazel output root is unusable', async () => {
     const shimDir = mkdtempSync(path.join(tmp, 'shim-'))
     const blockedRoot = path.join(tmp, 'output-root')
@@ -229,7 +259,10 @@ describe('extractBazelToMaven', () => {
     }
   })
 
-  it('extracts a single Bzlmod workspace end-to-end', async () => {
+  it('writes a flat manifest to an explicitly selected output directory', async () => {
+    const cwd = path.join(tmp, 'workspace')
+    mkdirSync(cwd)
+    vi.mocked(findWorkspaceRoots).mockReturnValue([cwd])
     vi.mocked(runMetadataCqueryForRepo).mockResolvedValueOnce(
       mkResult({
         artifacts: [
@@ -244,9 +277,10 @@ describe('extractBazelToMaven', () => {
       bazelOutputBase: undefined,
       bazelRc: undefined,
       bin: undefined,
-      cwd: tmp,
+      cwd,
       out: tmp,
       outLayout: 'flat',
+      outSource: 'cli',
       verbose: false,
     })
     expect(result.status).toBe('complete')

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { parsePipRequirementsLine } from 'pip-requirements-js'
@@ -65,21 +65,24 @@ export async function convertCondaToRequirements(
       }
     }
   } else {
-    const filepath = path.join(cwd, filename)
+    const filepath = path.resolve(cwd, filename)
 
     if (verbose) {
       logger.info(`[VERBOSE] target: ${filepath}`)
     }
 
-    if (!existsSync(filepath)) {
+    try {
+      content = readFileSync(filepath, 'utf8')
+    } catch (error) {
       return {
         ok: false,
         message: 'Manifest Generation Failed',
-        cause: `The file was not found at ${filepath}`,
+        cause:
+          (error as NodeJS.ErrnoException).code === 'ENOENT'
+            ? `The file was not found at ${filepath}`
+            : errorMessage(error),
       }
     }
-
-    content = readFileSync(filepath, 'utf8')
 
     if (!content) {
       return {

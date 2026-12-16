@@ -633,7 +633,7 @@ async function askForEnabled(
 async function askForInputFile(defaultName = ''): Promise<string | undefined> {
   return await input({
     message:
-      '(--file) What should be the default file name to read? Should be an absolute path or relative to the cwd. Use `-` to read from stdin instead.' +
+      '(--file) Which file inside the project should Conda read? Use `-` to read from stdin.' +
       (defaultName ? ' (Backspace to leave default)' : ''),
     default: defaultName,
     required: false,
@@ -644,7 +644,7 @@ async function askForInputFile(defaultName = ''): Promise<string | undefined> {
 async function askForOutputFile(defaultName = ''): Promise<string | undefined> {
   return await input({
     message:
-      '(--out) What should be the default output file? Should be absolute path or relative to cwd.' +
+      '(--out) Where inside the project should the output file go?' +
       (defaultName ? ' (Backspace to leave default)' : ''),
     default: defaultName,
     required: false,

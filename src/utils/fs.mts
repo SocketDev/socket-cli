@@ -270,6 +270,24 @@ export async function withTmpDir<T>(
   }
 }
 
+// Stage on the same filesystem so replacing the output never opens its
+// previous directory entry.
+export async function replaceFileAtomically(
+  filePath: string,
+  write: (stagedPath: string) => Promise<void>,
+): Promise<void> {
+  const stagingDir = await fs.mkdtemp(
+    path.join(path.dirname(filePath), '.socket-output-'),
+  )
+  const stagedPath = path.join(stagingDir, 'output')
+  try {
+    await write(stagedPath)
+    await fs.rename(stagedPath, filePath)
+  } finally {
+    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 // Symlink-resolved absolute path when the target exists (e.g. macOS symlinks
 // /tmp -> /private/tmp); falls back to a plain resolve so a not-yet-existing
 // path still gets a usable absolute value instead of throwing.

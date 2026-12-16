@@ -29,7 +29,7 @@ describe('socket manifest scala', async () => {
             --facts             Write the resolved graph to sbt.socket.facts.json (default).
             --ignore-unresolved  Facts only. Warn and omit unresolved dependencies instead of failing.
             --include-configs   Facts only. Match sbt configs by case-sensitive glob. Default: compile,optional,provided,runtime,test.
-            --out               With --pom, set the pom.xml path. Facts always go in the project root.
+            --out               With --pom, set the POM path. Short form: -o. Facts go in the project root.
             --pom               Write pom.xml files instead of sbt facts.
             --sbt-opts          Additional options to pass on to sbt, as per \`sbt --help\`
             --skip-tooling      When generating facts: Skip build tools such as plugins and SDKs.
@@ -48,7 +48,7 @@ describe('socket manifest scala', async () => {
 
             $ socket manifest scala
             $ socket manifest scala --pom .
-            $ socket manifest scala ./proj --bin=/usr/bin/sbt --file=boot.sbt"
+            $ socket manifest scala ./proj --pom --out=scan-pom.xml"
       `,
       )
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
@@ -107,13 +107,13 @@ describe('socket manifest scala', async () => {
       'manifest',
       'scala',
       '--facts',
-      '--out',
+      '-o',
       'pom.xml',
       FLAG_DRY_RUN,
       FLAG_CONFIG,
       '{}',
     ],
-    'should reject --out when generating Socket facts',
+    'should reject -o when generating Socket facts',
     async cmd => {
       const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
       expect(stderr, 'rejects --out in facts mode').toContain(

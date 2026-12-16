@@ -22,7 +22,7 @@ vi.mock(
 vi.mock(
   '../../../../../src/commands/manifest/convert_sbt_to_maven.mts',
   () => ({
-    convertSbtToMaven: vi.fn(async () => undefined),
+    convertSbtToMaven: vi.fn(async () => true),
   }),
 )
 vi.mock(
@@ -43,7 +43,7 @@ vi.mock(
 vi.mock(
   '../../../../../src/commands/manifest/handle-manifest-conda.mts',
   () => ({
-    handleManifestConda: vi.fn(async () => undefined),
+    handleManifestConda: vi.fn(async () => true),
   }),
 )
 vi.mock('../../../../../src/utils/socket-json.mts', async importOriginal => ({
@@ -132,6 +132,7 @@ describe('generateAutoManifest — bazel branch', () => {
         cwd: '/tmp/repo',
         out: '/tmp/repo',
         outLayout: 'flat',
+        outSource: 'default',
       }),
     )
   })
@@ -352,6 +353,7 @@ describe('generateAutoManifest — bazel branch', () => {
       expect.objectContaining({
         out: './.socket-auto-manifest',
         outLayout: 'flat',
+        outSource: 'socket.json',
       }),
     )
   })
@@ -556,10 +558,9 @@ describe('generateAutoManifest — conda branch', () => {
     )
   })
 
-  it('aborts the run when the conda generator fails', async () => {
-    vi.mocked(handleManifestConda).mockImplementationOnce(async () => {
-      process.exitCode = 1
-    })
+  it('aborts when Conda fails even if the exit code is already set', async () => {
+    process.exitCode = 1
+    vi.mocked(handleManifestConda).mockResolvedValueOnce(false)
     await expect(
       generateAutoManifest({
         cwd: '/tmp/repo',
