@@ -1,0 +1,70 @@
+{
+  "version": "2.16.6",
+  "cases": [
+    {
+      "name": "pass",
+      "bucket": "unchanged",
+      "strict": false,
+      "expected": {
+        "files": ["package.json"],
+        "base": "base",
+        "alerts": [],
+        "failed": false,
+        "code": 0,
+        "link": "https://socket.dev/dashboard/org/team/sbom/head"
+      }
+    },
+    {
+      "name": "block",
+      "bucket": "added",
+      "strict": false,
+      "expected": {
+        "files": ["package.json"],
+        "base": "base",
+        "alerts": ["existing"],
+        "failed": true,
+        "code": 1,
+        "link": "https://socket.dev/dashboard/org/team/sbom/head"
+      }
+    },
+    {
+      "name": "strict",
+      "bucket": "unchanged",
+      "strict": true,
+      "expected": {
+        "files": ["package.json"],
+        "base": "base",
+        "alerts": ["existing"],
+        "failed": true,
+        "code": 1,
+        "link": "https://socket.dev/dashboard/org/team/sbom/head"
+      }
+    },
+    {
+      "name": "skip",
+      "bucket": null,
+      "strict": false,
+      "expected": {
+        "files": ["package.json"],
+        "base": null,
+        "alerts": [],
+        "failed": false,
+        "code": 0,
+        "link": "https://socket.dev/dashboard/org/team/sbom/head"
+      }
+    },
+    {
+      "name": "incomplete",
+      "bucket": null,
+      "strict": false,
+      "expected": {
+        "files": ["package.json"],
+        "base": "base",
+        "alerts": [],
+        "failed": null,
+        "code": 3,
+        "link": null
+      }
+    }
+  ]
+}
