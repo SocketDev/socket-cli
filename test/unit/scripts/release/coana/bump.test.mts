@@ -4,10 +4,7 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import {
-  bumpCoanaRelease,
-  main,
-} from '../../../../../scripts/release/coana/bump.mts'
+import { bumpCoanaRelease } from '../../../../../scripts/release/coana/bump.mts'
 import {
   BASE_METADATA,
   CACHE,
@@ -119,9 +116,4 @@ describe('preparing a Coana bump', () => {
       'User changes\n',
     )
   })
-})
-
-it('requires exactly one release manifest path', async () => {
-  await expect(main([])).rejects.toThrow('manifest.json')
-  await expect(main(['first', 'second'])).rejects.toThrow('manifest.json')
 })

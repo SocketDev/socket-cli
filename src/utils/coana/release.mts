@@ -503,7 +503,7 @@ async function requestArtifacts(
 }
 
 /**
- * Run Socket CLI’s cache helper, which prints only a directory to stdout.
+ * Run the vendored cache script, which prints only a directory to stdout.
  * Throws only when Node itself cannot be spawned.
  */
 async function runCoanaCache(

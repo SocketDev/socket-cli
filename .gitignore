@@ -378,8 +378,6 @@
 !/scripts/release/add-unreleased.mts
 !/scripts/release/coana/
 !/scripts/release/coana/*.mts
-!/scripts/release/coana/cache/
-!/scripts/release/coana/cache/*.mts
 !/scripts/release/availability.mts
 !/scripts/release/native-packages.mts
 !/scripts/release/native-launcher.cjs
@@ -1062,5 +1060,3 @@
 !/test/unit/scripts/release/
 !/test/unit/scripts/release/coana/
 !/test/unit/scripts/release/coana/*.test.mts
-!/test/unit/scripts/release/coana/cache/
-!/test/unit/scripts/release/coana/cache/*.test.mts

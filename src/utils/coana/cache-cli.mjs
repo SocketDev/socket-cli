@@ -1,7 +1,7 @@
 // Socket CLI cache helper. Keep the on-disk format compatible with Coana.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import {
   chmod,
   cp,
@@ -17,9 +17,8 @@ import {
 } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
-export async function populateDirAtomically(targetDir, populate) {
+async function populateDirAtomically(targetDir, populate) {
   if (existsSync(targetDir)) {
     return
   }
@@ -38,7 +37,7 @@ export async function populateDirAtomically(targetDir, populate) {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => {})
   }
 }
-export async function writeFileAtomically(path, data) {
+async function writeFileAtomically(path, data) {
   const tmpPath = `${path}.${randomUUID()}.tmp`
   try {
     await writeFile(tmpPath, data)
@@ -52,32 +51,14 @@ const SHA256 = /^[0-9a-f]{64}$/
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/
 const COMPONENT = /^[A-Za-z][0-9A-Za-z-]*$/
 const TEMP_DIR = /^\.[0-9a-f]{64}-/
-// The distribution build replaces this declaration for releases with cache rules.
-const cachePin = null
-export function cacheRules(version, pin = cachePin) {
-  return pin?.version === version ? pin : undefined
-}
-
-export function cacheLocation(rules, platform = process.platform) {
-  return (
-    rules?.locations[platform] ??
-    rules?.locations.default ?? {
-      env: ['XDG_CACHE_HOME'],
-      homePath: '.cache',
-    }
-  )
-}
-
-export function cacheRoot(rules) {
-  const location = cacheLocation(rules)
-  const root = rules?.root ?? 'socket/coana/v1'
-  for (const name of location.env) {
-    const base = process.env[name]
-    if (base && isAbsolute(base)) {
-      return join(base, root)
-    }
-  }
-  return join(homedir(), location.homePath, root)
+const ABANDONED_TEMP_DIR_MS = 24 * 60 * 6e4
+function cacheRoot() {
+  const xdgCacheHome = process.env.XDG_CACHE_HOME
+  const cacheHome =
+    xdgCacheHome && isAbsolute(xdgCacheHome)
+      ? xdgCacheHome
+      : join(homedir(), '.cache')
+  return join(cacheHome, 'socket', 'coana', 'v1')
 }
 const OUT_OF_SPACE_CODES = new Set(['ENOSPC', 'EDQUOT'])
 const NOT_WRITABLE_CODES = new Set([
@@ -86,26 +67,22 @@ const NOT_WRITABLE_CODES = new Set([
   'EROFS',
   ...OUT_OF_SPACE_CODES,
 ])
-export function within(dir, path) {
+function within(dir, path) {
   const fromDir = relative(dir, path)
   return !fromDir.startsWith('..') && !isAbsolute(fromDir)
 }
 
-export class CacheNotWritable extends Error {
-  constructor(outOfSpace, cause, rules) {
-    const location = cacheLocation(rules)
-    const remedy = location.env.length
-      ? ` Set ${location.env[0]} to a writable directory.`
-      : ''
+class CacheNotWritable extends Error {
+  constructor(outOfSpace, cause) {
     super(
       outOfSpace
-        ? `The disk holding the Coana cache in ${cacheRoot(rules)} is out of space (${cause.message}). Free some space.${remedy}`
-        : `Could not write to the Coana cache in ${cacheRoot(rules)} (${cause.message}).${remedy}`,
+        ? `The disk holding the Coana cache in ${cacheRoot()} is out of space (${cause.message}). Free some up, or set XDG_CACHE_HOME to a directory on another disk.`
+        : `Could not write to the Coana cache in ${cacheRoot()} (${cause.message}). Set XDG_CACHE_HOME to a writable directory.`,
       { cause },
     )
   }
   /** `e` as a {@link CacheNotWritable} when it is such a failure of a path in the cache. */
-  static from(e, rules) {
+  static from(e) {
     if (e instanceof CacheNotWritable) {
       return e
     }
@@ -124,53 +101,41 @@ export class CacheNotWritable extends Error {
       paths.length === 0
         ? outOfSpace
         : paths.some(
-            path =>
-              within(cacheRoot(rules), path) || within(path, cacheRoot(rules)),
+            path => within(cacheRoot(), path) || within(path, cacheRoot()),
           )
-    return ofCache ? new CacheNotWritable(outOfSpace, e, rules) : undefined
+    return ofCache ? new CacheNotWritable(outOfSpace, e) : undefined
   }
 }
-export class InvalidCacheKey extends Error {}
-export async function writing(f, rules) {
+class InvalidCacheKey extends Error {}
+async function writing(f) {
   try {
     return await f()
   } catch (e) {
-    throw CacheNotWritable.from(e, rules) ?? e
+    throw CacheNotWritable.from(e) ?? e
   }
 }
-export function objectDir(sha256, rules) {
-  if (!SHA256.test(sha256)) {
-    throw new InvalidCacheKey(`Invalid SHA-256: ${sha256}`)
-  }
-  return join(cacheRoot(rules), rules?.objects ?? 'objects', sha256)
+function objectDir(sha256) {
+  return join(cacheRoot(), 'objects', sha256)
 }
-export function versionSegment(version) {
+function versionSegment(version) {
   if (!VERSION.test(version)) {
     throw new InvalidCacheKey(`Invalid Coana version: ${version}`)
   }
   return version
 }
-export function indexFile(version, component) {
-  const rules = cacheRules(version)
+function indexFile(version, component) {
   if (!COMPONENT.test(component)) {
     throw new InvalidCacheKey(`Invalid component name: ${component}`)
   }
-  const template = rules?.lookup ?? 'versions/%VERSION%/%COMPONENT%'
-  return join(
-    cacheRoot(rules),
-    template
-      .replace('%VERSION%', versionSegment(version))
-      .replace('%COMPONENT%', component),
-  )
+  return join(cacheRoot(), 'versions', versionSegment(version), component)
 }
-export async function lookup(version, component) {
+async function lookup(version, component) {
   const index = indexFile(version, component)
   const sha256 = (await readFile(index, 'utf8').catch(() => '')).trim()
   if (!SHA256.test(sha256)) {
     return undefined
   }
-  const rules = cacheRules(version)
-  const dir = objectDir(sha256, rules)
+  const dir = objectDir(sha256)
   const isDirectory = await stat(dir).then(
     s => s.isDirectory(),
     () => false,
@@ -184,48 +149,47 @@ export async function lookup(version, component) {
     .catch(() => {})
   return dir
 }
-export async function install(version, component, sha256, populate) {
-  const rules = cacheRules(version)
-  const target = objectDir(sha256, rules)
+async function install(version, component, sha256, populate) {
+  if (!SHA256.test(sha256)) {
+    throw new InvalidCacheKey(`Invalid SHA-256: ${sha256}`)
+  }
   const index = indexFile(version, component)
-  await writing(() => mkdir(dirname(index), { recursive: true }), rules)
-  await writing(
-    () =>
-      populateDirAtomically(target, dir => {
-        void sweepAbandonedTempDirs(rules)
-        return populate(dir)
-      }),
-    rules,
+  const target = objectDir(sha256)
+  await writing(() => mkdir(dirname(index), { recursive: true }))
+  await writing(() =>
+    populateDirAtomically(target, dir => {
+      void sweepAbandonedTempDirs()
+      return populate(dir)
+    }),
   )
-  await writing(() => writeFileAtomically(index, sha256), rules)
+  await writing(() => writeFileAtomically(index, sha256))
   return target
 }
 const sweeps = new Map()
-export function sweepAbandonedTempDirs(rules) {
-  const objects = join(cacheRoot(rules), rules?.objects ?? 'objects')
+function sweepAbandonedTempDirs() {
+  const objects = join(cacheRoot(), 'objects')
   let sweep = sweeps.get(objects)
   if (sweep === undefined) {
-    sweep = removeAbandoned(objects)
+    sweep = removeAbandoned()
     sweeps.set(objects, sweep)
   }
   return sweep
+  async function removeAbandoned() {
+    const names = await readdir(objects).catch(() => [])
+    await Promise.all(
+      names
+        .filter(name => TEMP_DIR.test(name))
+        .map(async name => {
+          const dir = join(objects, name)
+          const age = await ageMs(dir)
+          if (age !== undefined && age > ABANDONED_TEMP_DIR_MS) {
+            await rm(dir, { recursive: true, force: true }).catch(() => {})
+          }
+        }),
+    )
+  }
 }
-
-export async function removeAbandoned(objects, maxAge = 86400000) {
-  const names = await readdir(objects).catch(() => [])
-  await Promise.all(
-    names
-      .filter(name => TEMP_DIR.test(name))
-      .map(async name => {
-        const dir = join(objects, name)
-        const age = await ageMs(dir)
-        if (age !== undefined && age > maxAge) {
-          await rm(dir, { recursive: true, force: true }).catch(() => {})
-        }
-      }),
-  )
-}
-export async function ageMs(path) {
+async function ageMs(path) {
   return stat(path).then(
     s => Date.now() - s.ctimeMs,
     () => undefined,
@@ -235,7 +199,7 @@ export async function ageMs(path) {
 const USAGE = `usage: coana-cache.mjs lookup <version> <component>
        coana-cache.mjs install <version> <component> <sha256> <extracted-dir>`
 const NOT_CACHED = 4
-export async function moveEntry(from, to) {
+async function moveEntry(from, to) {
   try {
     await rename(from, to)
   } catch (error) {
@@ -246,7 +210,7 @@ export async function moveEntry(from, to) {
   }
 }
 
-export async function moveInto(extractedDir, dir) {
+async function moveInto(extractedDir, dir) {
   for (const name of await readdir(extractedDir)) {
     // Keep cross-device copies serial to bound filesystem I/O.
     // eslint-disable-next-line no-await-in-loop
@@ -254,11 +218,7 @@ export async function moveInto(extractedDir, dir) {
   }
 }
 
-export async function main(
-  args,
-  stdout = process.stdout,
-  stderr = process.stderr,
-) {
+async function main(args) {
   const [command, ...rest] = args
   if (command === 'lookup' && rest.length === 2) {
     const [version, component] = rest
@@ -266,7 +226,7 @@ export async function main(
     if (dir === undefined) {
       return NOT_CACHED
     }
-    stdout.write(`${dir}\n`)
+    process.stdout.write(`${dir}\n`)
     return 0
   }
   if (command === 'install' && rest.length === 4) {
@@ -275,29 +235,16 @@ export async function main(
       moveInto(extracted, tmp),
     )
     await rm(extracted, { recursive: true, force: true }).catch(() => {})
-    stdout.write(`${dir}\n`)
+    process.stdout.write(`${dir}\n`)
     return 0
   }
-  stderr.write(`${USAGE}\n`)
+  process.stderr.write(`${USAGE}\n`)
   return 2
 }
-// The helper runs as a standalone file in Node and as a worker in SEA.
-export function isCacheEntry(entry = process.argv[1]) {
-  if (!entry) {
-    return false
+process.exitCode = await main(process.argv.slice(2)).catch(e => {
+  process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`)
+  if (e instanceof InvalidCacheKey) {
+    return 2
   }
-  try {
-    return pathToFileURL(realpathSync(entry)).href === import.meta.url
-  } catch {
-    return false
-  }
-}
-if (import.meta.main ?? isCacheEntry()) {
-  process.exitCode = await main(process.argv.slice(2)).catch(e => {
-    process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`)
-    if (e instanceof InvalidCacheKey) {
-      return 2
-    }
-    return e instanceof CacheNotWritable ? 3 : 1
-  })
-}
+  return e instanceof CacheNotWritable ? 3 : 1
+})
