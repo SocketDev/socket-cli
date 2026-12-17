@@ -115,6 +115,8 @@
 !/src/commands/optimize/
 !/src/commands/optimize/package-managers/
 !/src/commands/optimize/package-managers/**
+!/src/commands/optimize/sea/
+!/src/commands/optimize/sea/*.mts
 !/src/commands/organization/
 !/src/commands/organization/dependencies-filters.mts
 !/src/commands/package/

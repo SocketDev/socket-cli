@@ -1,9 +1,14 @@
-# Pinned CLI tools
+# Pick a skill
 
-| Tool | Pin | Delivery | Notes | Skill |
-| --- | --- | --- | --- | --- |
-| Coana CLI | `package.json → socket.build.dependencies.coana` | Downloaded from the Socket API on each run. | The native executable embeds the pinned Coana core and downloads other versions. | [bump-coana](../../bump-coana/SKILL.md) |
-| Socket Patch executable | `dependencies.@socketsecurity/socket-patch` in `package.json` | `src/sea/build-sea.mts` → `resources/socket-patch` | Built for targets with a matching locked platform package; the manifest records its digest. | [bump-socket-patch](../../bump-socket-patch/SKILL.md) |
-| `uv` executable | `src/sea/stage/uv-pins.json` | `src/sea/stage/uv.mts` → `tools/uv` | Target archives are checksum-verified; the manifest records each binary digest. | [bump-uv](../../bump-uv/SKILL.md) |
-| `cdxgen` JavaScript API | `devDependencies.@cyclonedx/cdxgen` in `package.json` | `.config/rollup.cdxgen-sea.config.mjs` and `src/sea/build-sea.mts` → `tools/cdxgen` | Generates SBOMs for npm and Yarn Classic. | [bump-cdxgen](../../bump-cdxgen/SKILL.md) |
-| `synp` JavaScript package | `devDependencies.synp` in `package.json` | `src/sea/stage/synp.mts` → `tools/synp` | Converts Yarn Classic lockfiles for cdxgen. | [bump-synp](../../bump-synp/SKILL.md) |
+Use the skill for the tool you want to change.
+
+| Tool | Where we set the version | Skill |
+| --- | --- | --- |
+| Coana CLI | `package.json` → `socket.build.dependencies.coana` | [bump-coana](../../bump-coana/SKILL.md) |
+| Socket Patch | `package.json` → `dependencies.@socketsecurity/socket-patch` | [bump-socket-patch](../../bump-socket-patch/SKILL.md) |
+| Node in the native CLI | `src/sea/.node-version` | [bump-node-sea](../../bump-node-sea/SKILL.md) |
+| `uv` | `src/sea/stage/uv-pins.json` | [bump-uv](../../bump-uv/SKILL.md) |
+| `cdxgen` | `package.json` → `devDependencies.@cyclonedx/cdxgen` | [bump-cdxgen](../../bump-cdxgen/SKILL.md) |
+| `synp` | `package.json` → `devDependencies.synp` | [bump-synp](../../bump-synp/SKILL.md) |
+
+Need to ship the CLI? Use [bump-socket](../../bump-socket/SKILL.md).

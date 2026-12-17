@@ -1254,17 +1254,17 @@
       }
     ],
     [
-      "pkg:npm/%40socketregistry/packageurl-js@1.7.0",
+      "pkg:npm/%40socketregistry/packageurl-js@1.7.1",
       {
         "categories": ["levelup"],
         "engines": {
-          "node": ">=18"
+          "node": ">=18.20.8"
         },
         "interop": ["cjs"],
         "license": "MIT",
         "name": "@socketregistry/packageurl-js",
         "package": "packageurl-js",
-        "version": "1.7.0"
+        "version": "1.7.1"
       }
     ],
     [
@@ -1858,17 +1858,17 @@
       }
     ],
     [
-      "pkg:npm/shell-quote@1.8.3",
+      "pkg:npm/shell-quote@1.12.0",
       {
         "categories": ["tuneup"],
         "engines": {
-          "node": ">=18"
+          "node": ">=24"
         },
         "interop": ["cjs"],
         "license": "MIT",
         "name": "shell-quote",
         "package": "shell-quote",
-        "version": "1.8.3"
+        "version": "1.12.0"
       }
     ]
   ]

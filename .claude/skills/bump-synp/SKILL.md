@@ -1,20 +1,15 @@
 ---
 name: bump-synp
-description: Update the pinned synp package staged into the native CLI VFS. Use when changing synp.
-user-invocable: true
+description: Updates synp. Use it to change the tool that reads Yarn Classic lockfiles.
 ---
 
-# Bump synp
+# Update synp
 
-Take the exact released version as `$ARGUMENTS`; ask if missing. Read
-[the VFS and notice reference](references/vfs-notices.md), update the exact dev
-dependency and lockfile with `pnpm add -D --save-exact "synp@$ARGUMENTS"`, then
-run `pnpm build:sea` to rebuild the SEA for the local OS and architecture.
-Run this check on macOS arm64 to include the synp payload.
-
-Keep the Yarn Classic capability unavailable while source provenance or notice
-obligations remain unresolved. Run the SEA builder and runtime tests, then
-inspect the manifest and confirm the capability remains unavailable:
+1. Check that `$ARGUMENTS` names one exact release. Ask if it's missing.
+2. Read [what to check for Yarn Classic](references/vfs-notices.md).
+3. Run `pnpm add -D --save-exact "synp@$ARGUMENTS"`.
+   Check the diff in `package.json` and `pnpm-lock.yaml`.
+4. Run the tests. Build on a supported host.
 
 ```sh
 pnpm run test:unit \
@@ -22,4 +17,7 @@ pnpm run test:unit \
 pnpm build:sea
 ```
 
-Create one signed conventional commit and a PR against `v1.x`.
+Find `synp-api` in `build/sea/*.manifest.json`.
+Flag gaps in the source or license list.
+Make one signed commit. Use the Conventional Commits format.
+Open a PR against `v1.x`.

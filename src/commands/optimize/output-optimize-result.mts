@@ -1,3 +1,4 @@
+import { isSeaBuild } from '../../build-target.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
@@ -54,7 +55,11 @@ export async function outputOptimizeResult(
       `${createActionMessage('Added', data.addedCount, data.addedInWorkspaces)} 🚀`,
     )
   }
-  if (!data.pkgJsonChanged) {
+  if (isSeaBuild() && (data.addedCount || data.updatedCount)) {
+    logger.log(
+      'Commit .socket/vendor/optimize/ with the changed dependency files. Run your package manager to install the replacements.',
+    )
+  } else if (!data.pkgJsonChanged) {
     logger?.log('Scan complete. No Socket.dev optimized overrides applied.')
   }
 

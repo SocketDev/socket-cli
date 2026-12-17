@@ -1,48 +1,31 @@
 ---
 name: bump-socket-patch
-description: Bump the pinned Socket Patch package and refresh its native CLI version snapshot. Use when updating @socketsecurity/socket-patch.
-user-invocable: true
+description: Updates @socketsecurity/socket-patch and its help screens. Use it to change the version of Socket Patch in the CLI.
 ---
 
-# Bump Socket Patch
+# Update Socket Patch
 
-Take the exact released version as `$ARGUMENTS`. Ask for it if missing. Read
-[the pin and SEA notes](references/pin-and-sea.md), then:
+1. Check that `$ARGUMENTS` names one exact release. Ask if it's missing.
+   Note the old version in `package.json`.
+2. Update the package and its note under `Unreleased`.
+   Leave the CLI version and release headings alone.
 
-1. Read the current exact `@socketsecurity/socket-patch` pin from
-   `package.json`.
-2. Update it with `pnpm add --save-exact "@socketsecurity/socket-patch@$ARGUMENTS"`.
-3. Refresh the native version screenshot without rebuilding:
+```sh
+pnpm add --save-exact "@socketsecurity/socket-patch@$ARGUMENTS"
+node scripts/release/add-unreleased.mts \
+  --replace-prefix 'Updated @socketsecurity/socket-patch to v' \
+  "Updated @socketsecurity/socket-patch to v$ARGUMENTS."
+```
 
-   ```sh
-   node scripts/refresh/snapshots/swap-version.mts --dep socket-patch --from <old-version>
-   ```
+3. [Refresh the screens and check the build](references/pin-and-sea.md).
+4. Run the tests.
 
-   If the helper reports no matching version or insufficient row space, use
-   `pnpm snapshots:refresh:dep socket-patch` with a native build.
-4. Add or replace the Unreleased entry:
+```sh
+pnpm run test:unit:snapshot-dependencies
+pnpm run test:unit test/unit/sea/build-sea.test.mts
+```
 
-   ```sh
-   node scripts/release/add-unreleased.mts \
-     --replace-prefix 'Updated @socketsecurity/socket-patch to v' \
-     "Updated @socketsecurity/socket-patch to v $ARGUMENTS."
-   ```
-
-   Never write a release heading or change the top-level CLI version.
-5. Run the snapshot checks and refresh the native snapshots:
-
-   ```sh
-   pnpm run test:unit:snapshot-dependencies
-   pnpm run test:unit test/unit/sea/build-sea.test.mts
-   pnpm snapshots:refresh:dep socket-patch
-   ```
-
-   Review any changed help snapshots. Inspect the generated
-   `build/sea/*.manifest.json` to confirm the target records the new patch
-   version and its executable/license payloads.
-6. Create one signed conventional commit and a PR against `v1.x` titled
-   `build(deps): update Socket Patch to v<version>`.
-
-Keep the change scoped to the package pin, lockfile, affected snapshots,
-changelog entry, and any verified redistribution metadata needed by that
-release.
+Keep the diff to this update. Make one signed commit.
+Use the Conventional Commits format.
+Open a PR against `v1.x` with the title
+`build(deps): update Socket Patch to v<version>`.

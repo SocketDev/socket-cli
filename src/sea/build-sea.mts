@@ -33,6 +33,7 @@ import { findLockedPackageIntegrity } from './pnpm-lock.mts'
 import { updateSeaReadmeVersion } from './readme-version.mts'
 import { stageCoana } from './stage/coana.mts'
 import { validateNativeBinary } from './stage/native-binary.mts'
+import { stageOverrides } from './stage/overrides.mts'
 import { stageSfw } from './stage/sfw.mts'
 import { stageSynp } from './stage/synp.mts'
 import { stageUv } from './stage/uv.mts'
@@ -891,6 +892,7 @@ type MainOptions = {
   acquireLock?: typeof acquireBuildLock
   stageCdxgenApi?: typeof stageCdxgenApi
   stageSynp?: typeof stageSynp
+  stageOverrides?: typeof stageOverrides
   stageSfw?: typeof stageSfw
   stageUv?: typeof stageUv
   stageSocketPatch?: typeof stageSocketPatch
@@ -1198,6 +1200,9 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         `pnpm-lock.yaml has no integrity for synp@${synpPayload.version}`,
       )
     }
+    const { stagedFiles: overrideFiles, ...overrides } = (
+      mainOptions.stageOverrides ?? stageOverrides
+    )(stage, repositoryRoot)
     const archive = path.join(stage, 'socket-vfs.zip')
     const bootstrap = path.join(stage, 'bootstrap.cjs')
     const seaConfig = path.join(stage, 'sea-config.json')
@@ -1262,7 +1267,13 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     assertPackageContents(
       stagedPaths
         .map(filename => filename.split(path.sep).join('/'))
-        .filter(filename => archivePaths.includes(filename.split('/')[0]!)),
+        // Only the native archive may contain the files we just packed.
+        // Keep checking every other path, including stray files in that folder.
+        .filter(
+          filename =>
+            archivePaths.includes(filename.split('/')[0]!) &&
+            !overrideFiles.has(filename),
+        ),
     )
     if ((mainOptions.archiveOutput ?? process.platform) === 'win32') {
       // Windows PowerShell's Compress-Archive may emit backslashes in ZIP
@@ -1471,7 +1482,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     if (coana) {
       payloads.push(coana)
     }
-    payloads.push(sfwPayload, freePayload)
+    payloads.push(sfwPayload, freePayload, overrides)
     payloads.push({
       id: 'uv',
       package: uvPayload.packageName,

@@ -20,6 +20,9 @@ The `-g` flag installs Socket globally. Node version managers such as
 is missing after switching versions, run `npm install -g socket` with that Node
 version active.
 
+Use Node.js 18.20.8 or later to run the CLI. To run `socket optimize` in an
+npm project, use npm 10.8.2 or later.
+
 ### Bash tab completion
 
 Run `socket install completion` to add a file Bash Completion can load.
@@ -286,6 +289,21 @@ npm install
 npm run build
 npm exec socket
 ```
+
+### Add an npm override
+
+In Claude Code, run [`/make-override`](.claude/skills/make-override/SKILL.md)
+with the npm package name and an optional version. The skill checks the
+license and guides you through writing the replacement and its tests.
+
+Run `pnpm run check:overrides` from the repo root to check the local packages.
+The native CLI packs these files when you build it. The npm CLI still uses
+published packages. With `--pin`, it picks the exact version in the
+[package list](src/utils/registry-manifest.json).
+See [how to use an override](docs/commands/optimize.md).
+
+Before you change a pin, [test the npm release](.claude/skills/make-override/references/checks.md#check-a-published-version)
+in a clean app.
 
 ### Check image assets
 

@@ -1,47 +1,36 @@
-# Socket CLI release lanes
+# Pick a release
 
-The workflow is `.github/workflows/publish-npm.yml`. It prepares a version PR
-first; publishing is a separate dispatch after that PR is merged.
+The `release-lane` input tells `publish-npm.yml` which packages to prep.
 
-| `release-lane` | npm packages | npm dist-tags |
+| Request | Set `LANE` to | What goes in the release |
 | --- | --- | --- |
-| `paired` (default) | Both lanes (nine tarballs) | `latest` and `rc-2.1.1` |
-| `v1.x` | `socket`, `@socketsecurity/cli`, `@socketsecurity/cli-with-sentry` | `latest` |
-| `v2-rc` | `socket` launcher and five exact-version platform packages | `rc-2.1.1` |
+| `v1` or stable | `v1.x` | `socket`, `@socketsecurity/cli`, and `@socketsecurity/cli-with-sentry` |
+| `native` | `v2-rc` | The `socket` launcher and one package per OS and CPU pair |
+| `paired` | `paired` | Both sets |
 
-The package list is enforced by `scripts/release/packages.mts`. The build
-matrix is defined in `scripts/build-package-matrix.mts`. Read the current RC from
-`socket.publish.sea.version` in `package.json`. The RC series and dist-tag
-come from `.config/release.json`. Never publish an RC as `latest` or promote
-this track to stable.
+See `scripts/release/packages.mts` for the full list.
+The native build is a release candidate (RC).
+Never tag it as `latest`.
 
-Use `isSeaBuild()` in `src/build-target.mts` to pick a view. The npm build uses
-Blessed and a still header. The native RC uses OpenTUI. Its header can move
-while the spinner runs.
-v1 ships its own wrappers and checks npm for updates when it starts. The RC checks GitHub for a new build for this OS and CPU.
-Use only prereleases that GitHub marks as immutable. Run package tools through
-`sfw` on `PATH` or the built-in copy if none is found.
-To read a built-in asset, first check that the app is a SEA with `isSea()`.
+## Check the plan
 
-The `release-pr` workflow derives the next patch or minor version for v1.x
-unless `release-as` is required for a breaking release. A dry run prints the
-proposed versions and the stable changelog, when selected. Set `dry-run=false`
-when the user asks to create the release preparation PR.
+- **Stable.** The workflow picks a patch or minor bump from the commits.
+  For a breaking change, stop for a human to choose `release-as`.
+  Check `socket.publish.npm.version` and the new changelog section.
+  Stable releases use `latest`.
+- **Native.** Check `socket.publish.sea.version`. Match the RC series
+  and npm tag to `.config/release.json`. An RC gets no changelog section.
+- **Paired.** Check both versions. Only the stable release gets a
+  changelog section.
 
-The source manifest stays private at `0.0.0`. Stable prep updates
-`socket.publish.npm.version`. The publish job copies that version into the
-npm package manifest and clears the private flag.
+Both fields are in `package.json`. Keep it private at `0.0.0`.
+If the log says the version is ready, look for the PR. Share its link.
 
-Keep changelog entries for stable releases. An RC-only preparation updates
-`socket.publish.sea.version` in `package.json` and leaves `CHANGELOG.md`
-untouched. A paired preparation adds a changelog section for the stable
-version only. GitHub finalizes native RCs with a version tag and no release
-notes.
+## After the PR merges
 
-After merging, dispatch `mode=publish` with the same `release-lane` on
-`v1.x`. Publishing selects the latest merged preparation for that lane.
-Use `v1.x` or `v2-rc` to stage one side of a merged paired preparation
-independently. Publishing requires explicit dist-tag support from pnpm and the
-expected dist-tag for every selected release. Approve the RC platform stages
-before the launcher.
-Each GitHub release is finalized after its npm packages become public.
+Publishing is a separate task. Use the same lane to stage the release.
+For a paired PR, you can stage each side on its own.
+Check each npm tag before you approve a stage. Approve the platform
+packages before the launcher. GitHub waits for all packages for that
+version to go public.
+See the [release steps](../../../../src/sea/README.md#release-recovery).

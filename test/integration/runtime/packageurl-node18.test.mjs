@@ -1,27 +1,34 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import process from 'node:process'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 
 test('runs on Node 18 without Array.prototype.toSorted', () => {
   assert.equal(process.versions.node.split('.')[0], '18')
   assert.equal(Array.prototype.toSorted, undefined)
 })
 
-test('exports PackageURL on Node 18', async () => {
-  const packageUrlModule = import('@socketregistry/packageurl-js')
-  await assert.doesNotReject(packageUrlModule)
-  const { PackageURL } = await packageUrlModule
-  assert.equal(typeof PackageURL, 'function')
+const cliRoot = process.argv[2]
+assert.ok(cliRoot, 'Pass the installed CLI package directory.')
+const dist = path.join(cliRoot, 'dist/packageurl-js/dist')
+const { PackageURL } = await import(
+  pathToFileURL(path.join(dist, 'index.js')).href
+)
+
+test('parses a qualifier-free PURL from the installed CLI on Node 18', () => {
+  const purl = 'pkg:npm/example@1.0.0'
+  assert.equal(PackageURL.fromString(purl).toString(), purl)
 })
 
 test('exports purlExists on Node 18', async () => {
-  const existsModule = import('@socketregistry/packageurl-js/exists')
-  await assert.doesNotReject(existsModule)
-  const { purlExists } = await existsModule
+  const { purlExists } = await import(
+    pathToFileURL(path.join(dist, 'exists.js')).href
+  )
   assert.equal(typeof purlExists, 'function')
 })
 
-test('sorts Package URL qualifiers on Node 18', async () => {
-  const { PackageURL } = await import('@socketregistry/packageurl-js')
+test('sorts Package URL qualifiers on Node 18', () => {
   const purl = new PackageURL('npm', '', 'example', '1.0.0', {
     z: 'last',
     a: 'first',

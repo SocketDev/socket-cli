@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -42,6 +43,65 @@ describe('native CLI behavior', () => {
       expect(result.stdout).not.toContain('--compact-header')
     },
   )
+
+  it('uses the built-in archive for npm and leaves the requested version alone', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-native-optimize-'))
+    try {
+      const manifest = JSON.stringify({
+        name: 'app',
+        version: '1.0.0',
+        dependencies: { hasown: '2.0.2' },
+      })
+      const filename = path.join(cwd, 'package.json')
+      const lock = path.join(cwd, 'package-lock.json')
+      await writeFile(filename, manifest)
+      await writeFile(
+        lock,
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': JSON.parse(manifest),
+            'node_modules/hasown': {
+              version: '2.0.2',
+              resolved: 'https://registry.npmjs.org/hasown/-/hasown-2.0.2.tgz',
+            },
+          },
+        }),
+      )
+      const optimize = (...args: string[]) => {
+        const result = spawnSync(binary!, ['optimize', '--json', ...args], {
+          cwd,
+          encoding: 'utf8',
+          timeout: 10000,
+          env: {
+            ...process.env,
+            SOCKET_CLI_CONFIG: '{}',
+            NO_UPDATE_NOTIFIER: '1',
+          },
+        })
+        expect(result.status, result.stderr || result.stdout).toBe(0)
+        return JSON.parse(result.stdout).data
+      }
+      expect(optimize('--dry-run').addedCount).toBe(1)
+      expect(await readdir(cwd)).not.toContain('.socket')
+      expect(optimize().addedCount).toBe(1)
+      const entry = JSON.parse(await readFile(lock, 'utf8')).packages[
+        'node_modules/hasown'
+      ]
+      const dir = '.socket/vendor/optimize'
+      const archives = await readdir(path.join(cwd, dir))
+      expect(archives).toHaveLength(1)
+      expect(entry.resolved).toBe(`file:${dir}/${archives[0]}`)
+      const bytes = await readFile(path.join(cwd, dir, archives[0]!))
+      expect(entry.integrity).toBe(
+        `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+      )
+      expect(await readFile(filename, 'utf8')).toBe(manifest)
+      expect(optimize('--dry-run').changes).toEqual([])
+    } finally {
+      await rm(cwd, { recursive: true, force: true })
+    }
+  })
 
   it('forwards package manager arguments and exit codes through sfw', async () => {
     const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-firewall-'))

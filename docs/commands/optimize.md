@@ -4,6 +4,8 @@ Add or update `@socketregistry` package overrides in the current project. The
 command requires a valid `package.json` and a nonempty lockfile. It updates
 the lockfile when needed.
 
+Use Node.js 18.20.8 or later. For an npm project, use npm 10.8.2 or later.
+
 ```sh
 socket optimize
 socket optimize ./path/to/project --pin
@@ -12,11 +14,45 @@ socket optimize --dry-run --json
 
 By default, overrides apply to production and development dependencies. Use
 `--prod` to limit them to production dependencies on supported package
-managers. Bun and Yarn Berry do not support `--prod`. Use `--pin` to pin
-overrides to the latest version.
+managers. Bun and Yarn Berry do not support `--prod`.
 
 Use `--dry-run` to see which files and overrides would change. Add `--json`
 to read those changes in a script.
+
+## Where packages come from
+
+The npm CLI uses packages from npm. Use `--pin` to pick the exact release
+in the CLI's package list.
+
+The native CLI has its own copy of each package. Each copy is pinned, so
+you can skip `--pin`. Your app keeps the same import names.
+
+Some built-in copies work with a set range of upstream versions. The
+native CLI checks the version in your lockfile and skips it if it falls
+outside that range.
+
+1. Run `socket optimize --dry-run` at the project root. Review the plan.
+2. Run `socket optimize`. It saves just the packages you need in
+   `.socket/vendor/optimize/`.
+3. Run your usual install and tests. Commit the new `.tgz` files with the
+   lockfile and any settings that changed. Check that Git includes them.
+   Your team and CI need those files to install the same code.
+
+| Package manager | What the native CLI changes |
+| --- | --- |
+| npm | `package-lock.json` or `npm-shrinkwrap.json`, or both. Use lockfile v2 or v3. |
+| Bun | `bun.lock`. Convert `bun.lockb` to text first. |
+| Yarn Classic | `yarn.lock`. |
+| Yarn Berry | `resolutions` in `package.json`. Yarn updates the lockfile. |
+| pnpm | `overrides` in `pnpm-workspace.yaml` for v11 and up, or `pnpm.overrides` in `package.json` for older versions. pnpm updates the lockfile. |
+
+For native `--prod` with pnpm older than 10.23, run your usual install
+first so Socket can read the production tree. Newer pnpm versions can
+read it from the lockfile.
+
+If you create a new lockfile, run `socket optimize` again.
+
+## Check pnpm overrides
 
 For pnpm 11 and later, Socket writes pnpm overrides in the root
 `pnpm-workspace.yaml`. Socket reads the dependency graph from the lockfile

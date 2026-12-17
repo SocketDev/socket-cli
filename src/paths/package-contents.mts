@@ -30,6 +30,10 @@ export function assertPackageContents(paths: Iterable<string>): void {
     const relative = filename.replace(/^package\//, '')
     const name = relative.split('/').pop()!
     return (
+      /(?:^|\/)(?:packages\/npm|resources\/optimize|commands\/optimize\/sea)\//.test(
+        relative,
+      ) ||
+      relative === 'dist/types/sea/paths/overrides.d.mts' ||
       name.endsWith('.map') ||
       (/\.[cm]?tsx?$/.test(name) && !/\.d\.[cm]?ts$/.test(name)) ||
       (isReadme(name) &&

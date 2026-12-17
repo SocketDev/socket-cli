@@ -1,13 +1,14 @@
-# cdxgen VFS and provenance
+# Check what ships with cdxgen
 
-- The pin is the `@cyclonedx/cdxgen` dev dependency in `package.json`; pnpm
-  records its graph in `pnpm-lock.yaml`.
-- `src/sea/build-sea.mts` bundles it through the Rollup config
-  `.config/rollup.cdxgen-sea.config.mjs` for darwin-arm64.
-- Exact-version license and source provenance entries live in
+The native CLI uses `cdxgen` to list the packages in a project.
+It reads npm v3 lockfiles. It uses `synp` for Yarn Classic.
+
+- Check the new version under `devDependencies` in `package.json`.
+- Some packages leave out their license text. Check
   `.config/rollup.cdxgen-sea.config.mjs` and `src/sea/rollup-provenance.mjs`.
-- `src/sea/README.md` records that cdxgen remains unavailable until source
-  provenance and notice obligations are resolved. A package bump alone does
-  not qualify it for use.
-- Validate with `test/unit/sea/build-sea.test.mts`,
-  `test/unit/sea/runtime.test.mts`, and a darwin-arm64 prototype build.
+  Use text from the exact release of each package.
+- Open `build/sea/*.manifest.json` for this build. Check the version,
+  `sourceInventory`, and `thirdPartyNotices.flaggedObligationCount`.
+  Review each flag in `tools/cdxgen/THIRD-PARTY-NOTICES.json` in the build.
+- Keep `sourceVerification` set to `unverified`. The build lists file
+  hashes. It does not match those files to the npm archives.
