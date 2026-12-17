@@ -4,9 +4,7 @@ import path from 'node:path'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { cleanupStaleBranch } from '../../../../../src/commands/fix/branch-cleanup.mts'
 import { coanaFix } from '../../../../../src/commands/fix/coana-fix.mts'
-import { gitRemoteBranchExists } from '../../../../../src/utils/git.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 import type { FixConfig } from '../../../../../src/commands/fix/types.mts'
@@ -24,6 +22,20 @@ const mockGitUnstagedModifiedFiles = vi.hoisted(() => vi.fn())
 const mockGitUntrackedFiles = vi.hoisted(() =>
   vi.fn(async () => ({ ok: true, data: [] })),
 )
+
+const mockPushFixBranch = vi.hoisted(() => vi.fn())
+const mockReadFixRemoteBranch = vi.hoisted(() => vi.fn())
+
+vi.mock('../../../../../src/commands/fix/checkout.mts', () => ({
+  createFixRemote: vi.fn(() => ({ env: {}, url: 'https://github.test/o/r' })),
+  pushFixBranch: mockPushFixBranch,
+  readFixRemoteBranch: mockReadFixRemoteBranch,
+  resetFixCheckout: vi.fn(),
+  withFixCheckout: async (
+    cwd: string,
+    run: (checkout: { cwd: string; revision: string; root: string }) => unknown,
+  ) => await run({ cwd, revision: 'revision', root: cwd }),
+}))
 
 vi.mock('../../../../../src/utils/coana/release.mts', () => ({
   spawnCoana: mockSpawnCoana,
@@ -56,32 +68,21 @@ vi.mock('../../../../../src/commands/fix/env-helpers.mts', () => ({
 
 vi.mock('../../../../../src/commands/fix/pull-request.mts', () => ({
   getSocketFixPrs: mockGetSocketFixPrs,
-  openSocketFixPr: vi.fn(),
+  openSocketFixPr: vi.fn(async () => ({
+    ok: true,
+    pr: { data: { number: 17, html_url: 'https://github.test/o/r/pull/17' } },
+  })),
 }))
 
 vi.mock('../../../../../src/utils/github.mts', () => ({
   enablePrAutoMerge: vi.fn(),
   fetchGhsaDetails: mockFetchGhsaDetails,
-  setGitRemoteGithubRepoUrl: vi.fn(),
 }))
 
 vi.mock('../../../../../src/utils/git.mts', () => ({
-  gitCheckoutBranch: vi.fn(() => Promise.resolve(true)),
   gitCommit: vi.fn(() => Promise.resolve(true)),
-  gitCreateBranch: vi.fn(() => Promise.resolve(true)),
-  gitDeleteBranch: vi.fn(() => Promise.resolve(true)),
-  gitPushBranch: vi.fn(() => Promise.resolve(true)),
-  gitRemoteBranchExists: vi.fn(() => Promise.resolve(false)),
-  gitResetAndClean: vi.fn(() => Promise.resolve(true)),
   gitUnstagedModifiedFiles: mockGitUnstagedModifiedFiles,
   gitUntrackedFiles: mockGitUntrackedFiles,
-}))
-
-vi.mock('../../../../../src/commands/fix/branch-cleanup.mts', () => ({
-  cleanupErrorBranches: vi.fn(),
-  cleanupFailedPrBranches: vi.fn(),
-  cleanupStaleBranch: vi.fn(() => Promise.resolve(true)),
-  cleanupSuccessfulPrLocalBranch: vi.fn(),
 }))
 
 // Discovery always uses `find-vulnerabilities --output-file`: mock Coana by
@@ -380,8 +381,8 @@ describe('socket fix --pr-limit behavior verification', () => {
         prLimit: 1,
       })
 
-      expect(result).toMatchObject({ ok: true, data: { fixedAll: true } })
-      expect(mockSpawnCoana).toHaveBeenCalledTimes(1)
+      expect(result).toMatchObject({ ok: false })
+      expect(mockSpawnCoana).not.toHaveBeenCalled()
     })
 
     it('should adjust prLimit based on existing open PRs', async () => {
@@ -457,18 +458,18 @@ describe('socket fix --pr-limit behavior verification', () => {
         prLimit: 1,
       })
 
-      expect(result).toMatchObject({ ok: true, data: { fixedAll: true } })
-      expect(gitRemoteBranchExists).not.toHaveBeenCalled()
-      expect(mockSpawnCoana).toHaveBeenCalledTimes(1)
+      expect(result).toMatchObject({ ok: true, data: { fixedAll: false } })
+      expect(mockPushFixBranch).not.toHaveBeenCalled()
+      expect(mockSpawnCoana).not.toHaveBeenCalled()
     })
 
-    it('cleans up a stale remote branch before creating the new fix branch', async () => {
+    it('replaces only the observed revision after a successful live PR check', async () => {
       mockGitUnstagedModifiedFiles
         .mockResolvedValueOnce({ ok: true, data: [] })
         .mockResolvedValueOnce({ ok: true, data: ['package-lock.json'] })
       mockFixOutput({ modifiedFiles: ['package-lock.json'] }, undefined)
       mockGetSocketFixPrs.mockResolvedValue([])
-      vi.mocked(gitRemoteBranchExists).mockResolvedValue(true)
+      mockReadFixRemoteBranch.mockResolvedValueOnce('stale-revision')
 
       await coanaFix({
         ...baseConfig,
@@ -476,10 +477,11 @@ describe('socket fix --pr-limit behavior verification', () => {
         prLimit: 1,
       })
 
-      expect(cleanupStaleBranch).toHaveBeenCalledWith(
+      expect(mockPushFixBranch).toHaveBeenCalledWith(
+        expect.anything(),
         'socket/fix/GHSA-1111-1111-1111',
-        'GHSA-1111-1111-1111',
         '/test/cwd',
+        'stale-revision',
       )
     })
   })

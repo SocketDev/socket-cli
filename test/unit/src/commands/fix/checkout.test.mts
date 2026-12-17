@@ -1,0 +1,165 @@
+import { Buffer } from 'node:buffer'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+
+import { expect, it } from 'vitest'
+
+import {
+  createFixRemote,
+  resetFixCheckout,
+  withFixCheckout,
+} from '../../../../../src/commands/fix/checkout.mts'
+import { withTmpDir } from '../../../../../src/utils/fs.mts'
+import { gitCommit } from '../../../../../src/utils/git.mts'
+import { spawn } from '../../../../../src/utils/spawn.mts'
+
+it('fixes a nested project in a disposable checkout using committed inputs', async () => {
+  await withTmpDir('socket-fix-test-', async root => {
+    const cwd = path.join(root, 'project')
+    const git = async (...args: string[]) =>
+      (await spawn('git', args, { cwd: root })).stdout
+    await mkdir(cwd)
+    await git('init')
+    await git('config', 'user.email', 'socket@example.test')
+    await git('config', 'user.name', 'Socket Test')
+    await git('config', 'commit.gpgsign', 'false')
+    await writeFile(path.join(root, 'other.txt'), 'original')
+    await writeFile(path.join(cwd, 'package.json'), '{}')
+    await git('add', '.')
+    await git('commit', '-m', 'Add project')
+    const revision = await git('rev-parse', 'HEAD')
+    await writeFile(path.join(root, 'other.txt'), 'staged')
+    await git('add', 'other.txt')
+    await writeFile(path.join(cwd, 'package.json'), '{"local":true}')
+    await writeFile(path.join(cwd, 'local.json'), 'local only')
+
+    await withFixCheckout(cwd, async checkout => {
+      expect(checkout.revision).toBe(revision)
+      expect(checkout.cwd).toBe(path.join(checkout.root, 'project'))
+      expect(
+        await readFile(path.join(checkout.cwd, 'package.json'), 'utf8'),
+      ).toBe('{}')
+      await expect(
+        readFile(path.join(checkout.cwd, 'local.json')),
+      ).rejects.toHaveProperty('code', 'ENOENT')
+      await spawn('git', ['config', 'commit.gpgsign', 'false'], {
+        cwd: checkout.root,
+      })
+      await writeFile(path.join(checkout.root, 'other.txt'), 'unrelated')
+      await spawn('git', ['add', 'other.txt'], { cwd: checkout.root })
+      await writeFile(path.join(checkout.cwd, 'package.json'), '{"fix":true}')
+      expect(
+        await gitCommit('Fix', ['package.json'], {
+          cwd: checkout.cwd,
+          email: 'socket@example.test',
+          user: 'Socket Test',
+        }),
+      ).toBe(true)
+      expect(
+        (
+          await spawn('git', ['show', '--name-only', '--format=', 'HEAD'], {
+            cwd: checkout.root,
+          })
+        ).stdout,
+      ).toBe('project/package.json')
+      await resetFixCheckout(checkout)
+      expect(
+        await readFile(path.join(checkout.cwd, 'package.json'), 'utf8'),
+      ).toBe('{}')
+    })
+
+    expect(await git('rev-parse', 'HEAD')).toBe(revision)
+    expect(await git('show', ':other.txt')).toBe('staged')
+    expect(await readFile(path.join(cwd, 'package.json'), 'utf8')).toBe(
+      '{"local":true}',
+    )
+    expect(await readFile(path.join(cwd, 'local.json'), 'utf8')).toBe(
+      'local only',
+    )
+  })
+})
+
+it('keeps initialized submodules at their recorded commits', async () => {
+  await withTmpDir('socket-fix-submodules-', async dir => {
+    const source = path.join(dir, 'source')
+    const parent = path.join(dir, 'parent')
+    const init = async (cwd: string) => {
+      await mkdir(cwd)
+      await spawn('git', ['init'], { cwd })
+      await writeFile(path.join(cwd, 'input.txt'), 'committed')
+      await gitCommit('Initial files', ['input.txt'], {
+        cwd,
+        email: 'socket@example.test',
+        user: 'Socket Test',
+      })
+    }
+    await init(source)
+    await init(parent)
+    const submodule = 'sub folder'
+    await spawn(
+      'git',
+      [
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        'add',
+        source,
+        submodule,
+      ],
+      { cwd: parent },
+    )
+    await gitCommit('Add submodule', ['.gitmodules', submodule], {
+      cwd: parent,
+      email: 'socket@example.test',
+      user: 'Socket Test',
+    })
+    const original = path.join(parent, submodule, 'input.txt')
+    await writeFile(original, 'working copy')
+
+    await withFixCheckout(parent, async checkout => {
+      const isolated = path.join(checkout.root, submodule, 'input.txt')
+      expect(await readFile(isolated, 'utf8')).toBe('committed')
+      await writeFile(isolated, 'changed during fix')
+      await resetFixCheckout(checkout)
+      expect(await readFile(isolated, 'utf8')).toBe('committed')
+    })
+    expect(await readFile(original, 'utf8')).toBe('working copy')
+  })
+})
+
+it.skipIf(process.platform === 'win32')(
+  'preserves whitespace at the end of the source repository path',
+  async () => {
+    await withTmpDir('socket-fix-test-', async dir => {
+      const source = path.join(dir, 'checkout ')
+      await mkdir(source)
+      await spawn('git', ['init'], { cwd: source })
+      await writeFile(path.join(source, 'package.json'), '{}')
+      expect(
+        await gitCommit('Add project', ['package.json'], {
+          cwd: source,
+          email: 'socket@example.test',
+          user: 'Socket Test',
+        }),
+      ).toBe(true)
+
+      await withFixCheckout(source, async ({ cwd }) => {
+        expect(await readFile(path.join(cwd, 'package.json'), 'utf8')).toBe(
+          '{}',
+        )
+      })
+    })
+  },
+)
+
+it('passes GitHub authentication in the Git environment instead of the URL', () => {
+  const token = 'fixture-token'
+  const { env, url } = createFixRemote({ owner: 'owner', repo: 'repo' }, token)
+  expect(new URL(url).pathname).toBe('/owner/repo.git')
+  expect(url).not.toContain(token)
+  expect(env['GIT_CONFIG_KEY_1']).toBe(`http.${url}.extraHeader`)
+  expect(env['GIT_CONFIG_VALUE_1']).toBe(
+    `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+  )
+  expect(env['GIT_CONFIG_VALUE_2']).toBe('false')
+})

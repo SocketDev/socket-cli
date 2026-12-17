@@ -34,5 +34,9 @@ the Git remote named `origin`. If any of the listed CI variables are missing,
 the command runs in local mode. Use `--autopilot` to enable auto-merge for
 pull requests the command opens.
 
+In CI, `socket fix` starts from the checked-out commit in a temporary Git
+checkout. Commit any manifests and lockfiles you want to use for fixes. For
+generated Socket facts, use [dynamic SBOM inference](../dynamic-sbom-inference-settings.md).
+
 Run `socket fix --help` for options to filter ecosystems and package managers,
 limit version changes, or choose how version ranges are updated.

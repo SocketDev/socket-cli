@@ -2,9 +2,7 @@ import { promises as fs } from 'node:fs'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { cleanupStaleBranch } from '../../../../../src/commands/fix/branch-cleanup.mts'
 import { coanaFix } from '../../../../../src/commands/fix/coana-fix.mts'
-import { logger } from '../../../../../src/utils/logger.mts'
 
 import type { FixConfig } from '../../../../../src/commands/fix/types.mts'
 
@@ -19,17 +17,22 @@ const mockFetchGhsaDetails = vi.hoisted(() => vi.fn())
 const mockGitUnstagedModifiedFiles = vi.hoisted(() => vi.fn())
 const mockGitUntrackedFiles = vi.hoisted(() => vi.fn())
 const mockGitCommit = vi.hoisted(() => vi.fn())
-const mockGitCheckoutBranch = vi.hoisted(() => vi.fn())
-const mockGitCreateBranch = vi.hoisted(() => vi.fn())
-const mockGitDeleteBranch = vi.hoisted(() => vi.fn())
-const mockGitPushBranch = vi.hoisted(() => vi.fn())
-const mockGitRemoteBranchExists = vi.hoisted(() => vi.fn())
-const mockGitResetAndClean = vi.hoisted(() => vi.fn())
 const mockOpenSocketFixPr = vi.hoisted(() => vi.fn())
 const mockEnablePrAutoMerge = vi.hoisted(() => vi.fn())
-const mockCleanupSuccessfulPrLocalBranch = vi.hoisted(() => vi.fn())
-const mockCleanupFailedPrBranches = vi.hoisted(() => vi.fn())
-const mockCleanupErrorBranches = vi.hoisted(() => vi.fn())
+
+const mockPushFixBranch = vi.hoisted(() => vi.fn())
+const mockReadFixRemoteBranch = vi.hoisted(() => vi.fn())
+
+vi.mock('../../../../../src/commands/fix/checkout.mts', () => ({
+  createFixRemote: vi.fn(() => ({ env: {}, url: 'https://github.test/o/r' })),
+  pushFixBranch: mockPushFixBranch,
+  readFixRemoteBranch: mockReadFixRemoteBranch,
+  resetFixCheckout: vi.fn(),
+  withFixCheckout: async (
+    cwd: string,
+    run: (checkout: { cwd: string; revision: string; root: string }) => unknown,
+  ) => await run({ cwd, revision: 'revision', root: cwd }),
+}))
 
 vi.mock('../../../../../src/utils/coana/release.mts', () => ({
   spawnCoana: mockSpawnCoana,
@@ -68,26 +71,12 @@ vi.mock('../../../../../src/commands/fix/pull-request.mts', () => ({
 vi.mock('../../../../../src/utils/github.mts', () => ({
   enablePrAutoMerge: mockEnablePrAutoMerge,
   fetchGhsaDetails: mockFetchGhsaDetails,
-  setGitRemoteGithubRepoUrl: vi.fn(),
 }))
 
 vi.mock('../../../../../src/utils/git.mts', () => ({
-  gitCheckoutBranch: mockGitCheckoutBranch,
   gitCommit: mockGitCommit,
-  gitCreateBranch: mockGitCreateBranch,
-  gitDeleteBranch: mockGitDeleteBranch,
-  gitPushBranch: mockGitPushBranch,
-  gitRemoteBranchExists: mockGitRemoteBranchExists,
-  gitResetAndClean: mockGitResetAndClean,
   gitUnstagedModifiedFiles: mockGitUnstagedModifiedFiles,
   gitUntrackedFiles: mockGitUntrackedFiles,
-}))
-
-vi.mock('../../../../../src/commands/fix/branch-cleanup.mts', () => ({
-  cleanupErrorBranches: mockCleanupErrorBranches,
-  cleanupFailedPrBranches: mockCleanupFailedPrBranches,
-  cleanupStaleBranch: vi.fn(() => Promise.resolve(true)),
-  cleanupSuccessfulPrLocalBranch: mockCleanupSuccessfulPrLocalBranch,
 }))
 
 type Worktree = { modified: string[]; untracked: string[] }
@@ -132,6 +121,7 @@ describe('socket fix PR mode commits', () => {
   function applyFix(
     changes: Worktree,
     modifiedFiles: string[] | undefined,
+    partial = false,
   ): void {
     mockSpawnCoana.mockImplementation(async (args: string[]) => {
       worktree = {
@@ -142,7 +132,13 @@ describe('socket fix PR mode commits', () => {
         args[args.indexOf('--output-file') + 1]!,
         JSON.stringify({ type: 'applied-fixes', fixes: {}, modifiedFiles }),
       )
-      return { ok: true, data: '' }
+      return partial
+        ? {
+            ok: false,
+            data: { code: 5 },
+            message: 'Some fixes were not applied',
+          }
+        : { ok: true, data: '' }
     })
   }
 
@@ -179,12 +175,26 @@ describe('socket fix PR mode commits', () => {
       data: worktree.untracked,
     }))
     mockGitCommit.mockResolvedValue(true)
-    mockGitCheckoutBranch.mockResolvedValue(true)
-    mockGitCreateBranch.mockResolvedValue(true)
-    mockGitDeleteBranch.mockResolvedValue(true)
-    mockGitPushBranch.mockResolvedValue(true)
-    mockGitRemoteBranchExists.mockResolvedValue(false)
-    mockGitResetAndClean.mockResolvedValue(true)
+    mockPushFixBranch.mockResolvedValue(undefined)
+    mockReadFixRemoteBranch.mockResolvedValue(undefined)
+    mockOpenSocketFixPr.mockResolvedValue({
+      ok: true,
+      pr: { data: { number: 17, html_url: 'https://github.test/o/r/pull/17' } },
+    })
+  })
+
+  it('reports a partial fix as incomplete when it opened a pull request', async () => {
+    applyFix(
+      { modified: ['package-lock.json'], untracked: [] },
+      ['package-lock.json'],
+      true,
+    )
+
+    const result = await coanaFix(baseConfig)
+
+    expect(result.ok).toBe(true)
+    expect(result.data?.fixedAll).toBe(false)
+    expect(mockOpenSocketFixPr).toHaveBeenCalledOnce()
   })
 
   it.each(['package-lock.json', 'pnpm-lock.yaml'])(
@@ -262,7 +272,7 @@ describe('socket fix PR mode commits', () => {
     expect(mockGitCommit).not.toHaveBeenCalled()
   })
 
-  it('returns created PR details, enables auto-merge, and removes its local branch', async () => {
+  it('returns created PR details and enables auto-merge', async () => {
     applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
       'app/build.gradle',
     ])
@@ -307,7 +317,7 @@ describe('socket fix PR mode commits', () => {
       number: 17,
       html_url: 'https://github.com/owner/repo/pull/17',
     })
-    expect(mockCleanupSuccessfulPrLocalBranch).toHaveBeenCalledOnce()
+    expect(mockPushFixBranch).toHaveBeenCalledOnce()
   })
 
   it('does not start branch operations when CI PR mode has no GitHub token', async () => {
@@ -325,86 +335,75 @@ describe('socket fix PR mode commits', () => {
 
     const result = await coanaFix(baseConfig)
 
-    expect(result).toMatchObject({ ok: true, data: { fixedAll: true } })
-    expect(mockGitCreateBranch).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ ok: false })
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
     expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
   })
 
-  it('resets the worktree and removes the local branch when pushing the fix fails', async () => {
+  it('returns a failure when pushing the fix fails', async () => {
     applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
       'app/build.gradle',
     ])
-    mockGitPushBranch.mockResolvedValueOnce(false)
+    mockPushFixBranch.mockRejectedValueOnce(new Error('push failed'))
 
-    const warn = vi.spyOn(logger, 'warn')
-    try {
-      await coanaFix({ ...baseConfig, silence: false })
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Push failed'))
-    } finally {
-      warn.mockRestore()
-    }
-
-    expect(mockGitResetAndClean).toHaveBeenCalledWith('main', baseConfig.cwd)
-    expect(mockGitCheckoutBranch).toHaveBeenCalledWith('main', baseConfig.cwd)
-    expect(mockGitDeleteBranch).toHaveBeenCalledOnce()
-    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
-  })
-
-  it('keeps the per-advisory PR check if the initial open PR count is unavailable', async () => {
-    applyFix({ modified: ['package.json'], untracked: [] }, ['package.json'])
-    mockGetSocketFixPrs
-      .mockRejectedValueOnce(new Error('count unavailable'))
-      .mockResolvedValueOnce([{ number: 17 }])
-    await coanaFix(baseConfig)
-    expect(mockSpawnCoana).toHaveBeenCalledOnce()
-    expect(mockGitCreateBranch).not.toHaveBeenCalled()
-    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
-  })
-
-  it('leaves a stale branch alone if cleanup declines the fix', async () => {
-    applyFix({ modified: ['package.json'], untracked: [] }, ['package.json'])
-    mockGitRemoteBranchExists.mockResolvedValueOnce(true)
-    vi.mocked(cleanupStaleBranch).mockResolvedValueOnce(false)
-    await coanaFix(baseConfig)
-    expect(cleanupStaleBranch).toHaveBeenCalledOnce()
-    expect(mockGitPushBranch).not.toHaveBeenCalled()
-  })
-
-  it('cleans the pushed branch when GitHub rejects a PR for validation errors', async () => {
-    applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
-      'app/build.gradle',
-    ])
-    mockOpenSocketFixPr.mockResolvedValueOnce({
+    expect(await coanaFix(baseConfig)).toMatchObject({
       ok: false,
-      reason: 'validation_error',
-      error: new Error('validation failed'),
-      details: 'No commits between branches',
+      cause: expect.stringContaining('push failed'),
     })
-
-    await coanaFix(baseConfig)
-
-    expect(mockCleanupFailedPrBranches).toHaveBeenCalledOnce()
-    expect(mockGitResetAndClean).toHaveBeenCalledWith('main', baseConfig.cwd)
-    expect(mockGitCheckoutBranch).toHaveBeenCalledWith('main', baseConfig.cwd)
+    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
   })
 
-  it('runs error cleanup when opening a PR throws after the branch is pushed', async () => {
+  it('stops before a fix when the open PR count is unavailable', async () => {
+    mockGetSocketFixPrs.mockRejectedValueOnce(new Error('count unavailable'))
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Could not count'),
+    })
+    expect(mockSpawnCoana).not.toHaveBeenCalled()
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+  })
+
+  it('leaves an existing branch alone when its PR status is unavailable', async () => {
+    mockReadFixRemoteBranch.mockResolvedValueOnce('current')
+    mockGetSocketFixPrs
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('lookup unavailable'))
+
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('lookup unavailable'),
+    })
+    expect(mockSpawnCoana).not.toHaveBeenCalled()
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+  })
+
+  it('leaves an existing branch alone when a PR opens during the fix', async () => {
+    mockReadFixRemoteBranch.mockResolvedValueOnce('current')
+    mockGetSocketFixPrs
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ number: 21 }])
     applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
       'app/build.gradle',
     ])
-    mockGitRemoteBranchExists
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true)
-    mockOpenSocketFixPr.mockRejectedValueOnce(new Error('network broke'))
 
-    await coanaFix(baseConfig)
+    expect(await coanaFix(baseConfig)).toMatchObject({ ok: true })
+    expect(mockGitCommit).toHaveBeenCalledOnce()
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
+  })
 
-    expect(mockCleanupErrorBranches).toHaveBeenCalledOnce()
-    expect(mockCleanupErrorBranches).toHaveBeenCalledWith(
-      expect.any(String),
-      baseConfig.cwd,
-      true,
-    )
-    expect(mockGitResetAndClean).toHaveBeenCalledWith('main', baseConfig.cwd)
+  it('returns an error when a PR attempt fails after pushing', async () => {
+    applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
+      'app/build.gradle',
+    ])
+    mockOpenSocketFixPr.mockRejectedValueOnce(new Error('network unavailable'))
+
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('network unavailable'),
+    })
+    expect(mockPushFixBranch).toHaveBeenCalledOnce()
+    expect(mockReadFixRemoteBranch).toHaveBeenCalledOnce()
   })
 })

@@ -33,6 +33,7 @@ const {
 })
 
 vi.mock('../../../../../src/commands/fix/git.mts', () => ({
+  getSocketFixBranchName: (id: string) => `socket/fix/${id}`,
   getSocketFixBranchPattern: (ghsaId?: string) =>
     new RegExp(`^socket/fix/(${ghsaId ?? '.+'})$`),
   getSocketFixPullRequestBody: (ids: string[]) => `fixes ${ids.join(', ')}`,
@@ -101,6 +102,7 @@ const matchingPr = {
   author: { login: 'socket-bot' },
   baseRefName: 'main',
   headRefName: 'socket/fix/GHSA-1234-5678',
+  isCrossRepository: false,
   mergeStateStatus: 'CLEAN',
   number: 41,
   state: 'OPEN',
@@ -204,6 +206,7 @@ describe('Socket fix pull request lookup and cleanup', () => {
         { ...matchingPr, number: 42, author: { login: 'someone-else' } },
         { ...matchingPr, number: 43, author: null },
         { ...matchingPr, number: 44, headRefName: 'feature/other' },
+        { ...matchingPr, number: 45, isCrossRepository: true },
       ]),
     )
 
@@ -219,7 +222,7 @@ describe('Socket fix pull request lookup and cleanup', () => {
       headRefName: 'socket/fix/GHSA-1234-5678',
     })
     expect(mockCacheFetch).toHaveBeenCalledWith(
-      'socket-cli-pr-graphql-snapshot-open-closed-merged-page-0',
+      expect.stringMatching(/^fix-prs-[a-f0-9]{64}$/u),
       expect.any(Function),
     )
   })
@@ -263,6 +266,32 @@ describe('Socket fix pull request lookup and cleanup', () => {
     expect(mockDebugDir).toHaveBeenCalledWith('error', expect.any(Error))
   })
 
+  it('bypasses cache and propagates a failed live lookup', async () => {
+    mockGraphql.mockRejectedValue(new Error('GraphQL unavailable'))
+    await expect(
+      getSocketFixPrs('SocketDev', 'socket-cli', {
+        fresh: true,
+        ghsaId: 'GHSA-1234-5678',
+      }),
+    ).rejects.toHaveProperty('message', 'GraphQL unavailable')
+    expect(mockCacheFetch).not.toHaveBeenCalled()
+    expect(mockGraphql.mock.calls[0]?.[1]).toMatchObject({
+      owner: 'SocketDev',
+      repo: 'socket-cli',
+      head: 'socket/fix/GHSA-1234-5678',
+    })
+  })
+
+  it('does not interpret missing repository data as an empty live lookup', async () => {
+    mockGraphql.mockResolvedValue({ repository: null })
+    await expect(
+      getSocketFixPrs('SocketDev', 'socket-cli', { fresh: true }),
+    ).rejects.toHaveProperty(
+      'message',
+      'Could not read the repository pull requests.',
+    )
+  })
+
   it('stops pagination at the safety limit when every GraphQL page has more results', async () => {
     mockGraphql.mockImplementation(async () =>
       graphqlPage([], { hasNextPage: true, endCursor: 'next' }),
@@ -298,7 +327,13 @@ describe('Socket fix pull request lookup and cleanup', () => {
       state: 'MERGED',
       mergeStateStatus: 'CLEAN',
     }
-    mockGraphql.mockResolvedValue(graphqlPage([stale, merged]))
+    mockGraphql.mockResolvedValue(
+      graphqlPage([
+        stale,
+        merged,
+        { ...merged, number: 43, isCrossRepository: true },
+      ]),
+    )
     mockDeleteRemoteBranch.mockResolvedValue(true)
     mockOctokit.repos.merge.mockResolvedValue({})
 
@@ -316,7 +351,9 @@ describe('Socket fix pull request lookup and cleanup', () => {
       head: matchingPr.baseRefName,
     })
     expect(mockWriteCache).toHaveBeenCalledOnce()
-    expect(mockDeleteRemoteBranch).toHaveBeenCalledWith(merged.headRefName)
+    expect(mockDeleteRemoteBranch).toHaveBeenCalledExactlyOnceWith(
+      merged.headRefName,
+    )
   })
 
   it('keeps cleanup nonfatal when stale merges fail or merged branches are unavailable', async () => {

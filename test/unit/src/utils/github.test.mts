@@ -17,10 +17,8 @@ const mockOctokit = vi.hoisted(() => ({
   paginate: vi.fn(),
   pulls: { list: vi.fn() },
 }))
-const mockSpawn = vi.hoisted(() => vi.fn())
 const mockDebugFn = vi.hoisted(() => vi.fn())
 const mockDebugDir = vi.hoisted(() => vi.fn())
-const mockIsDebug = vi.hoisted(() => vi.fn(() => false))
 
 vi.mock('@octokit/graphql', () => ({
   GraphqlResponseError: class GraphqlResponseError extends Error {
@@ -40,7 +38,6 @@ vi.mock('@octokit/rest', () => ({
     }
   },
 }))
-vi.mock('../../../../src/utils/spawn.mts', () => ({ spawn: mockSpawn }))
 vi.mock('../../../../src/utils/errors.mts', () => ({
   formatErrorWithDetail: vi.fn(
     (label: string, error: Error) => `${label}: ${error.message}`,
@@ -49,7 +46,6 @@ vi.mock('../../../../src/utils/errors.mts', () => ({
 vi.mock('../../../../src/utils/debug.mts', () => ({
   debugDir: mockDebugDir,
   debugFn: mockDebugFn,
-  isDebug: mockIsDebug,
 }))
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
@@ -72,7 +68,6 @@ import {
   getOctokit,
   getOctokitGraphql,
   prExistForBranch,
-  setGitRemoteGithubRepoUrl,
   upsertPullRequestComment,
   writeCache,
 } from '../../../../src/utils/github.mts'
@@ -81,7 +76,6 @@ let cacheDirectory = ''
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  mockIsDebug.mockReturnValue(false)
   cacheDirectory = await mkdtemp(path.join(os.tmpdir(), 'socket-github-cache-'))
   constants.githubCachePath = cacheDirectory
   constants.ENV.DISABLE_GITHUB_CACHE = false
@@ -333,65 +327,5 @@ describe('GitHub pull request operations', () => {
       owner: 'socketdev',
       repo: 'socket-cli',
     })
-  })
-})
-
-describe('GitHub origin configuration', () => {
-  it('sets the authenticated HTTPS origin with the provided repository and token', async () => {
-    mockSpawn.mockResolvedValue({ stdout: '' })
-
-    await expect(
-      setGitRemoteGithubRepoUrl(
-        'socketdev',
-        'socket-cli',
-        'token-123',
-        '/repo',
-      ),
-    ).resolves.toBe(true)
-    expect(mockSpawn).toHaveBeenCalledWith(
-      'git',
-      [
-        'remote',
-        'set-url',
-        'origin',
-        'https://x-access-token:token-123@github.test/socketdev/socket-cli',
-      ],
-      { cwd: '/repo', stdio: 'ignore' },
-    )
-  })
-
-  it('inherits stdio for the remote update when debug logging is enabled', async () => {
-    mockIsDebug.mockReturnValue(true)
-    mockSpawn.mockResolvedValue({ stdout: '' })
-
-    await expect(
-      setGitRemoteGithubRepoUrl('socketdev', 'socket-cli', 'token'),
-    ).resolves.toBe(true)
-    expect(mockSpawn).toHaveBeenCalledWith(
-      'git',
-      expect.any(Array),
-      expect.objectContaining({ stdio: 'inherit' }),
-    )
-  })
-
-  it('returns false for an invalid server URL and for a failed git remote update', async () => {
-    constants.ENV.GITHUB_SERVER_URL = 'not a URL'
-    await expect(
-      setGitRemoteGithubRepoUrl('socketdev', 'socket-cli', 'token'),
-    ).resolves.toBe(false)
-    expect(mockDebugFn).toHaveBeenCalledWith(
-      'error',
-      'invalid: GITHUB_SERVER_URL env var',
-    )
-
-    constants.ENV.GITHUB_SERVER_URL = 'https://github.test'
-    mockSpawn.mockRejectedValue(new Error('git failed'))
-    await expect(
-      setGitRemoteGithubRepoUrl('socketdev', 'socket-cli', 'token'),
-    ).resolves.toBe(false)
-    expect(mockDebugFn).toHaveBeenCalledWith(
-      'error',
-      expect.stringContaining('Git command failed'),
-    )
   })
 })

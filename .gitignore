@@ -470,6 +470,7 @@
 !/src/commands/fix/branch-cleanup.integration.test.mts
 !/src/commands/fix/branch-cleanup.mts
 !/src/commands/fix/branch-cleanup.test.mts
+!/src/commands/fix/checkout.mts
 !/src/commands/fix/cmd-fix.e2e.test.mts
 !/src/commands/fix/cmd-fix.integration.test.mts
 !/src/commands/fix/cmd-fix.mts
