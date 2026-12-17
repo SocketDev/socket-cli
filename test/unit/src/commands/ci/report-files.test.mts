@@ -11,6 +11,8 @@ import { checkCiManifestChanges } from '../../../../../src/commands/ci/skip-unch
 import { fetchCreateOrgFullScan } from '../../../../../src/commands/scan/fetch-create-org-full-scan.mts'
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 import { fetchScanData } from '../../../../../src/commands/scan/fetch-report-data.mts'
+import { createGitLabDependencyReport } from '../../../../../src/commands/scan/gitlab-dependency-report.mts'
+import { handlePrDiffScan } from '../../../../../src/commands/scan/handle-diff-scan.mts'
 import { queryApiSafeJson } from '../../../../../src/utils/api.mts'
 import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
@@ -58,6 +60,7 @@ vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
     ok: true,
     data: { bomFormat: 'CycloneDX' },
   })),
+  sendApiRequest: vi.fn(async () => ({ ok: true, data: '' })),
 }))
 vi.mock('../../../../../src/utils/git.mts', async importOriginal => ({
   ...(await importOriginal<
@@ -192,6 +195,115 @@ it.each([false, true])(
     )
   },
 )
+
+it('applies PR ignores to GitLab and FOSSA findings while retaining dependency inventory and finding IDs', async () => {
+  const alert = {
+    action: 'error',
+    type: 'criticalCVE',
+    severity: 'critical',
+  } as const
+  const ignored = {
+    id: 'ignore-id',
+    type: 'npm',
+    namespace: '@team',
+    name: 'ignored',
+    version: '1.0.0',
+    direct: true,
+    manifestFiles: [{ file: 'package-lock.json' }],
+    alerts: [{ ...alert, key: 'removed', props: { id: 'removed' } }],
+  } as const
+  const downgraded = {
+    id: 'downgrade-id',
+    type: 'npm',
+    name: 'downgraded',
+    version: '1.0.0',
+    direct: true,
+    manifestFiles: [{ file: 'package-lock.json' }],
+    alerts: [
+      {
+        ...alert,
+        key: 'retained',
+        actionAfterPullRequestIgnore: 'warn',
+        props: { id: 'retained' },
+      },
+    ],
+  } as const
+  const scan = [
+    ignored,
+    {
+      ...downgraded,
+      alerts: [{ ...alert, key: 'retained', props: { id: 'retained' } }],
+    },
+  ] as never
+  vi.mocked(fetchScanData).mockResolvedValueOnce({
+    ok: true,
+    data: { scan },
+  })
+  vi.mocked(fetchDiffScan).mockResolvedValueOnce({
+    ok: true,
+    data: {
+      diff_scan: {
+        id: 'diff',
+        before_full_scan: { id: 'base' },
+        after_full_scan: { id: 'head' },
+        artifacts: {
+          added: [downgraded],
+          updated: [],
+          replaced: [],
+          removed: [],
+          unchanged: [ignored],
+        },
+      },
+    },
+  } as never)
+
+  await handlePrDiffScan({
+    id1: 'base',
+    id2: 'head',
+    ignoreCommands: [
+      {
+        author: 'maintainer',
+        commentId: 1,
+        ignoreAll: false,
+        packageName: 'npm/@team/ignored',
+        version: '1.0.0',
+      },
+      {
+        author: 'maintainer',
+        commentId: 2,
+        ignoreAll: false,
+        packageName: 'npm/downgraded',
+        version: '*',
+      },
+    ],
+    orgSlug: 'team',
+    outputKind: 'json',
+    reportFiles: parseCiReportFlags({
+      gitlabSecurityFile: file('gitlab.json'),
+      legalFormat: 'fossa',
+      jsonFile: file('fossa.json'),
+      licenseFile: file('licenses.json'),
+      reportLinkFile: file('link.txt'),
+      summaryFile: file('summary.txt'),
+    }),
+  })
+
+  const originalGitlab = createGitLabDependencyReport(scan, 'test')
+  const gitlab = JSON.parse(await read('gitlab.json'))
+  expect(gitlab.vulnerabilities).toEqual([
+    (originalGitlab['vulnerabilities'] as unknown[])[1],
+  ])
+  expect(gitlab.dependency_files).toEqual(originalGitlab['dependency_files'])
+  expect(JSON.parse(await read('fossa.json')).vulnerability).toEqual([
+    expect.objectContaining({ id: 'retained' }),
+  ])
+  expect(JSON.parse(await read('licenses.json')).directDependencies).toEqual([
+    expect.objectContaining({ package: 'ignored' }),
+    expect.objectContaining({ package: 'downgraded' }),
+  ])
+  expect(await read('summary.txt')).toContain('Warning')
+  expect(process.exitCode).toBe(0)
+})
 
 it.each([
   { path: 'report.sarif', blocked: false, code: 3 },

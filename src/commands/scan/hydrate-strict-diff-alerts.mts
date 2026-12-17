@@ -8,7 +8,10 @@ import type {
   DiffScanData,
 } from './fetch-diff-scan.mts'
 import type { CResult } from '../../types.mts'
-import type { SocketArtifact } from '../../utils/alert/artifact.mts'
+import type {
+  SocketArtifact,
+  SocketArtifactAlert,
+} from '../../utils/alert/artifact.mts'
 
 type PackageName = Pick<DiffArtifact, 'type' | 'namespace' | 'name'>
 
@@ -33,7 +36,9 @@ function packageVersionKey(
   return JSON.stringify([packageNameKey(artifact), artifact.version ?? ''])
 }
 
-function findingKey(alert: DiffAlert): string {
+export function getDiffFindingKey(
+  alert: Pick<DiffAlert | SocketArtifactAlert, 'key' | 'props' | 'type'>,
+): string {
   const advisory = [alert.props?.['ghsaId'], alert.props?.['cveId']].find(
     value => typeof value === 'string' && value.trim(),
   )
@@ -76,12 +81,12 @@ function mergeCurrentAlerts(
 ): DiffArtifact {
   const existing = new Map<string, DiffAlert>()
   for (const alert of current) {
-    const key = findingKey(alert)
+    const key = getDiffFindingKey(alert)
     const previous = existing.get(key)
     existing.set(key, previous ? mergeFinding(previous, alert) : alert)
   }
   const alerts = artifact.alerts?.map(alert => {
-    const key = findingKey(alert)
+    const key = getDiffFindingKey(alert)
     const match = existing.get(key)
     if (!match) {
       return alert

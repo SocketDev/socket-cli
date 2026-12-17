@@ -169,6 +169,7 @@ export async function handlePrDiffScan({
       orgSlug,
       result.ok ? result.data?.diff_scan : undefined,
       strictBlocking,
+      originalVerdict.incomplete ? [] : ignoreCommands,
     )
   }
   if (result.ok) {

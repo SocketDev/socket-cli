@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto'
 
 import { getSocketDevPackageOverviewUrlFromPurl } from '../../utils/socket-url.mts'
 
-import type { SocketArtifact } from '../../utils/alert/artifact.mts'
+import type {
+  SocketArtifact,
+  SocketArtifactAlert,
+} from '../../utils/alert/artifact.mts'
 
 const GITLAB_NAMESPACE = Buffer.from('6ba7b8109dad11d180b400c04fd430c8', 'hex')
 
@@ -195,6 +198,9 @@ export function createGitLabDependencyReport(
   artifacts: SocketArtifact[],
   version: string,
   startTime = new Date(),
+  selectAlerts: (
+    artifact: SocketArtifact,
+  ) => SocketArtifactAlert[] = artifact => artifact.alerts ?? [],
 ): Record<string, unknown> {
   const vulnerabilities: GitLabVulnerability[] = []
   const dependencyFiles = new Map<
@@ -216,11 +222,15 @@ export function createGitLabDependencyReport(
 
   for (const sourceArtifact of artifacts) {
     const artifact = sourceArtifact as GitLabArtifact
+    if (!artifact.alerts?.length) {
+      continue
+    }
     const ecosystem = artifact.type || ''
     const packageName = artifact.name || 'unknown'
     const displayPackageName = getDisplayPackageName(ecosystem, artifact)
     const packageVersion = artifact.version || 'unknown'
-    for (const sourceAlert of artifact.alerts ?? []) {
+    const location = getLocation(artifact, artifactsById, displayPackageName)
+    for (const sourceAlert of selectAlerts(artifact)) {
       const alert = sourceAlert as GitLabAlert
       const namespace = artifact.namespace?.replace(/^\/+|\/+$/g, '') || ''
       const purl =
@@ -230,7 +240,6 @@ export function createGitLabDependencyReport(
       const coordinate = normalizedPurl.startsWith(`${ecosystem}/`)
         ? normalizedPurl.slice(ecosystem.length + 1)
         : normalizedPurl
-      const location = getLocation(artifact, artifactsById, displayPackageName)
       const id = getFindingId(
         ecosystem,
         coordinate,
@@ -259,29 +268,29 @@ export function createGitLabDependencyReport(
         location,
         ...(alert.suggestion ? { solution: alert.suggestion } : {}),
       })
+    }
 
-      if (location.file !== 'unknown') {
-        let dependencyFile = dependencyFiles.get(location.file)
-        if (!dependencyFile) {
-          dependencyFile = {
-            path: location.file,
-            package_manager:
-              packageManagerMap[ecosystem] || ecosystem || 'unknown',
-            dependencies: [],
-          }
-          dependencyFiles.set(location.file, dependencyFile)
+    if (location.file !== 'unknown') {
+      let dependencyFile = dependencyFiles.get(location.file)
+      if (!dependencyFile) {
+        dependencyFile = {
+          path: location.file,
+          package_manager:
+            packageManagerMap[ecosystem] || ecosystem || 'unknown',
+          dependencies: [],
         }
-        const duplicate = dependencyFile.dependencies.some(
-          dependency =>
-            dependency.package.name === displayPackageName &&
-            dependency.version === packageVersion,
-        )
-        if (!duplicate) {
-          dependencyFile.dependencies.push({
-            package: { name: displayPackageName },
-            version: packageVersion,
-          })
-        }
+        dependencyFiles.set(location.file, dependencyFile)
+      }
+      const duplicate = dependencyFile.dependencies.some(
+        dependency =>
+          dependency.package.name === displayPackageName &&
+          dependency.version === packageVersion,
+      )
+      if (!duplicate) {
+        dependencyFile.dependencies.push({
+          package: { name: displayPackageName },
+          version: packageVersion,
+        })
       }
     }
   }
