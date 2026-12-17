@@ -8,6 +8,70 @@ import { gitLabApiRequest } from '../../utils/gitlab.mts'
 
 import type { CiPullRequestContext } from './detect-ci-pull-request-context.mts'
 
+type GitLabStatus = {
+  description: string
+  reportUrl: string | null
+  state: 'failed' | 'skipped' | 'success'
+}
+
+export type GitLabScanOutcome =
+  | { status: 'skipped' }
+  | { status: 'incomplete'; reportUrl: string | null }
+  | {
+      status: 'complete'
+      blocking: boolean
+      reportOnly?: boolean | undefined
+      reportUrl: string | null
+    }
+
+function statusForOutcome(
+  outcome: GitLabScanOutcome | undefined,
+  disableBlocking: boolean,
+): GitLabStatus {
+  if (!outcome) {
+    return {
+      description: 'Scan did not complete (API or infrastructure error)',
+      reportUrl: null,
+      state: 'failed',
+    }
+  }
+
+  if (outcome.status === 'skipped') {
+    return {
+      description: 'Scan skipped because dependency manifests did not change',
+      reportUrl: null,
+      state: 'skipped',
+    }
+  }
+
+  const { reportUrl } = outcome
+  if (outcome.status === 'incomplete') {
+    return {
+      description: 'Diff incomplete; some artifacts could not be evaluated',
+      reportUrl,
+      state: 'failed',
+    }
+  }
+
+  if (!outcome.blocking) {
+    return { description: 'No blocking findings', reportUrl, state: 'success' }
+  }
+
+  if (outcome.reportOnly || disableBlocking) {
+    return {
+      description: 'Policy findings detected; this scan is non-blocking',
+      reportUrl,
+      state: 'success',
+    }
+  }
+
+  return {
+    description: 'Blocking findings detected',
+    reportUrl,
+    state: 'failed',
+  }
+}
+
 export async function publishGitLabCommitStatus({
   commitSha,
   description,
@@ -22,7 +86,7 @@ export async function publishGitLabCommitStatus({
   projectId: string
   reportUrl: string | null
   sourceBranch?: string | undefined
-  state: 'failed' | 'success'
+  state: GitLabStatus['state']
   workspaceName?: string | undefined
 }): Promise<void> {
   await gitLabApiRequest({
@@ -65,49 +129,38 @@ export async function enableGitLabMergePipelineCheck({
 
 export async function withGitLabCommitStatus(
   context: CiPullRequestContext,
-  run: (
-    onDiffOutcome: (outcome: {
-      blocking: boolean
-      incomplete: boolean
-      reportUrl: string | null
-    }) => void,
-  ) => Promise<void>,
-  workspaceName?: string,
+  run: (setOutcome: (outcome: GitLabScanOutcome) => void) => Promise<void>,
+  {
+    allowBranchStatus = false,
+    disableBlocking = false,
+    workspaceName,
+  }: {
+    allowBranchStatus?: boolean | undefined
+    disableBlocking?: boolean | undefined
+    workspaceName?: string | undefined
+  } = {},
 ): Promise<void> {
   const { environment = process.env } = context
-  const statusEnabled = isGitLabCommitStatusEnabled(context, environment)
+  const statusEnabled = isGitLabCommitStatusEnabled(
+    context,
+    environment,
+    allowBranchStatus,
+  )
   const mergeCheckEnabled = isGitLabMergePipelineCheckEnabled(
     context,
     environment,
   )
-  const target = getGitLabCommitStatusContext(context, environment)
-  let status: {
-    description: string
-    reportUrl: string | null
-    state: 'failed' | 'success'
-  } = {
-    description: 'Scan did not complete (API or infrastructure error)',
-    reportUrl: null,
-    state: 'failed',
-  }
-  const setOutcome = (outcome: {
-    blocking: boolean
-    incomplete: boolean
-    reportUrl: string | null
-  }): void => {
-    status = {
-      description: outcome.incomplete
-        ? 'Diff incomplete; some artifacts could not be evaluated'
-        : outcome.blocking
-          ? 'Blocking findings detected'
-          : 'No blocking findings',
-      reportUrl: outcome.reportUrl,
-      state: outcome.incomplete || outcome.blocking ? 'failed' : 'success',
-    }
-  }
+  const target = getGitLabCommitStatusContext(
+    context,
+    environment,
+    allowBranchStatus,
+  )
+  let outcome: GitLabScanOutcome | undefined
 
   try {
-    await run(setOutcome)
+    await run(result => {
+      outcome = result
+    })
   } finally {
     if (statusEnabled && !target?.projectId) {
       console.error(
@@ -137,6 +190,7 @@ export async function withGitLabCommitStatus(
       }
     }
     if (statusEnabled && target?.projectId && target.commitSha) {
+      const status = statusForOutcome(outcome, disableBlocking)
       try {
         await publishGitLabCommitStatus({
           commitSha: target.commitSha,
@@ -161,12 +215,17 @@ export async function reportGitLabCommitStatusFailure(
   context: CiPullRequestContext,
   description: string,
   workspaceName?: string,
+  allowBranchStatus = false,
 ): Promise<void> {
   const { environment = process.env } = context
-  if (!isGitLabCommitStatusEnabled(context, environment)) {
+  if (!isGitLabCommitStatusEnabled(context, environment, allowBranchStatus)) {
     return
   }
-  const target = getGitLabCommitStatusContext(context, environment)
+  const target = getGitLabCommitStatusContext(
+    context,
+    environment,
+    allowBranchStatus,
+  )
   if (!target?.projectId || !target.commitSha) {
     console.error(
       'Socket could not publish GitLab commit status: missing CI_PROJECT_ID or CI_COMMIT_SHA.',

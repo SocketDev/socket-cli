@@ -523,7 +523,7 @@ describe('output-scan-report', () => {
         data: getUnhealthyReport(),
       })
 
-      await outputScanReport(
+      const outcome = await outputScanReport(
         { ok: true, data: { scan: [] } },
         {
           orgSlug: 'test-org',
@@ -538,6 +538,10 @@ describe('output-scan-report', () => {
         },
       )
 
+      expect(outcome).toEqual({
+        blocking: true,
+        reportUrl: expect.stringMatching(/\/test-org\/sbom\/test-scan$/u),
+      })
       expect(process.exitCode ?? 0).toBe(0)
       expect(mockGenerateReport).toHaveBeenCalledOnce()
     })

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   handleCreateNewScan: vi.fn(),
   publishPullRequestComments: vi.fn(),
   publishGitLabMergeRequestNotes: vi.fn(),
+  gitLabApiRequest: vi.fn(),
   readPrIgnoreCommands: vi.fn(),
   selectBaselineScan: vi.fn(),
   selectRepoHeadBaselineScan: vi.fn(),
@@ -102,6 +103,9 @@ vi.mock('../../../../../src/utils/logger.mts', () => ({
 vi.mock('../../../../../src/utils/serialize-result-json.mts', () => ({
   serializeResultJson: mocks.serializeResultJson,
 }))
+vi.mock('../../../../../src/utils/gitlab.mts', () => ({
+  gitLabApiRequest: mocks.gitLabApiRequest,
+}))
 
 import {
   getCiEnv,
@@ -185,6 +189,61 @@ describe('CI scan orchestration', () => {
       error: { message: expect.stringContaining('pull request comparison') },
     })
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('posts a report-only full scan verdict to the GitLab branch commit', async () => {
+    vi.stubEnv('CI_COMMIT_BRANCH', 'release-check')
+    vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+    vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK', 'true')
+    mocks.handleCreateNewScan.mockImplementation(async config => {
+      config.onFullScanReport({
+        blocking: true,
+        reportUrl: 'https://dashboard.test/sbom/1',
+      })
+    })
+
+    await handleCi(false, false, false, { reportOnlyFullScan: true })
+
+    expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
+    expect(mocks.gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
+      path: 'projects/pipeline-project/statuses/pipeline-sha',
+      method: 'POST',
+      body: expect.objectContaining({
+        state: 'success',
+        ref: 'release-check',
+        description: 'Policy findings detected; this scan is non-blocking',
+        target_url: 'https://dashboard.test/sbom/1',
+      }),
+    })
+  })
+
+  it('does not report an incomplete GitLab comparison as successful when blocking is disabled', async () => {
+    vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+    vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK', '')
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      provider: 'gitlab',
+    })
+    mocks.selectBaselineScan.mockResolvedValue({
+      ok: false,
+      message: 'No matching PR scan baseline found',
+    })
+
+    await handleCi(false, false, false, { disableBlocking: true })
+
+    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+    expect(mocks.gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
+      path: 'projects/pipeline-project/statuses/pipeline-sha',
+      method: 'POST',
+      body: expect.objectContaining({
+        state: 'failed',
+        description: expect.stringContaining('Diff incomplete'),
+      }),
+    })
   })
 
   it('uses the scan branch in Python JSON', async () => {

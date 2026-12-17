@@ -5,6 +5,8 @@ const mockGetPackageFilesForScan = vi.fn()
 const mockSelectBaselineScan = vi.fn()
 const mockHandleCreateNewScan = vi.fn()
 const mockLog = vi.fn()
+const mockGitLabApiRequest = vi.fn()
+const mockProvider = vi.fn(() => 'github')
 
 vi.mock('../../../../../src/commands/ci/fetch-default-org-slug.mts', () => ({
   getDefaultOrgSlug: async () => ({ ok: true, data: 'org' }),
@@ -16,7 +18,7 @@ vi.mock(
       baseBranch: 'main',
       baseCommitHash: 'a'.repeat(40),
       number: 12,
-      provider: 'github',
+      provider: mockProvider(),
     }),
   }),
 )
@@ -30,6 +32,9 @@ vi.mock('../../../../../src/commands/ci/skip-unchanged-manifests.mts', () => ({
     decision: 'skip',
     changedFiles: ['src/index.ts'],
   }),
+}))
+vi.mock('../../../../../src/utils/gitlab.mts', () => ({
+  gitLabApiRequest: mockGitLabApiRequest,
 }))
 vi.mock('../../../../../src/utils/config.mts', () => ({
   findSocketYmlSync: () => ({ ok: false }),
@@ -68,6 +73,9 @@ afterEach(() => {
   mockSelectBaselineScan.mockReset()
   mockHandleCreateNewScan.mockReset()
   mockLog.mockReset()
+  mockGitLabApiRequest.mockReset()
+  mockProvider.mockReset()
+  vi.unstubAllEnvs()
   vi.resetModules()
   process.exitCode = undefined
 })
@@ -93,6 +101,35 @@ it.each([undefined, {}])(
     )
   },
 )
+
+it('publishes one skipped GitLab status for a source-only merge request', async () => {
+  mockProvider.mockReturnValue('gitlab')
+  vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+  vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK', '')
+  vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+  vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+  mockFetchSupportedScanFileNames.mockResolvedValue({
+    ok: true,
+    data: { npm: { manifest: { pattern: 'package.json' } } },
+  })
+  mockGetPackageFilesForScan.mockResolvedValue(['package.json'])
+
+  const { handleCi } = await import(
+    '../../../../../src/commands/ci/handle-ci.mts'
+  )
+  await handleCi(false)
+
+  expect(mockSelectBaselineScan).not.toHaveBeenCalled()
+  expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
+  expect(mockGitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
+    path: 'projects/pipeline-project/statuses/pipeline-sha',
+    method: 'POST',
+    body: expect.objectContaining({
+      state: 'skipped',
+      description: 'Scan skipped because dependency manifests did not change',
+    }),
+  })
+})
 
 it('does not skip an explicit scan ID based on the PR commit range', async () => {
   const { handleCi } = await import(
