@@ -17,6 +17,7 @@ export type HandleScanReportConfig = {
   filepath: string
   fold: FOLD_SETTING
   reportLevel: REPORT_LEVEL
+  reportOnly?: boolean | undefined
   short: boolean
   enableGitlabSecurity?: boolean
   gitlabSecurityFile?: string
@@ -33,6 +34,7 @@ export async function handleScanReport({
   orgSlug,
   outputKind,
   reportLevel,
+  reportOnly,
   scanId,
   short,
 }: HandleScanReportConfig): Promise<void> {
@@ -49,6 +51,7 @@ export async function handleScanReport({
     orgSlug,
     outputKind,
     reportLevel,
+    reportOnly,
     short,
     notificationContext,
     enableGitlabSecurity: enableGitlabSecurity ?? false,

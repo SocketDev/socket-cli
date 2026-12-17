@@ -516,14 +516,15 @@ describe('output-scan-report', () => {
       expect(process.exitCode).toBe(0)
     })
 
-    it('remaps API failures to the configured code', async () => {
-      setCiExitCodePolicy({
-        disableBlocking: false,
-        exitCodeOnApiError: 42,
+    it('reports full-scan findings without failing the build in report-only mode', async () => {
+      setCiExitCodePolicy({ disableBlocking: false })
+      mockGenerateReport.mockReturnValue({
+        ok: true,
+        data: getUnhealthyReport(),
       })
 
       await outputScanReport(
-        { ok: false, message: 'API failure' },
+        { ok: true, data: { scan: [] } },
         {
           orgSlug: 'test-org',
           scanId: 'test-scan',
@@ -532,12 +533,41 @@ describe('output-scan-report', () => {
           filepath: '-',
           fold: 'none',
           reportLevel: 'error',
+          reportOnly: true,
           short: false,
         },
       )
 
-      expect(process.exitCode).toBe(42)
+      expect(process.exitCode ?? 0).toBe(0)
+      expect(mockGenerateReport).toHaveBeenCalledOnce()
     })
+
+    it.each([false, true])(
+      'remaps API failures to the configured code (report-only=%s)',
+      async reportOnly => {
+        setCiExitCodePolicy({
+          disableBlocking: false,
+          exitCodeOnApiError: 42,
+        })
+
+        await outputScanReport(
+          { ok: false, message: 'API failure' },
+          {
+            orgSlug: 'test-org',
+            scanId: 'test-scan',
+            includeLicensePolicy: false,
+            outputKind: 'json',
+            filepath: '-',
+            fold: 'none',
+            reportLevel: 'error',
+            reportOnly,
+            short: false,
+          },
+        )
+
+        expect(process.exitCode).toBe(42)
+      },
+    )
 
     it('writes GitLab output to nested custom paths without changing policy exit behavior', async () => {
       const previousExitCode = process.exitCode

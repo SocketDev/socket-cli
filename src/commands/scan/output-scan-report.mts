@@ -44,6 +44,7 @@ export type OutputScanReportConfig = {
   filepath: string
   fold: FOLD_SETTING
   reportLevel: REPORT_LEVEL
+  reportOnly?: boolean | undefined
   short: boolean
   notificationContext?: NotificationMetadata | undefined
   enableGitlabSecurity?: boolean
@@ -136,6 +137,7 @@ export async function outputScanReport(
     orgSlug,
     outputKind,
     reportLevel,
+    reportOnly = false,
     scanId,
     short,
   }: OutputScanReportConfig,
@@ -227,7 +229,7 @@ export async function outputScanReport(
     return
   }
 
-  if (!scanReport.data.healthy) {
+  if (!scanReport.data.healthy && !reportOnly) {
     // When report contains healthy: false, process should exit with non-zero code.
     setCiExitCode('blocking')
   }

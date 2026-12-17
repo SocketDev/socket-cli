@@ -166,6 +166,7 @@ export async function handleCi(
     baseScanId?: string | undefined
     baselineStrategy?: BaselineStrategy | undefined
     reportFiles?: CiReportFiles | undefined
+    reportOnlyFullScan?: boolean | undefined
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
     ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
@@ -384,6 +385,7 @@ export async function handleCi(
         workspace,
         workspaceScan,
         reportFiles,
+        reportOnlyFullScan: options.reportOnlyFullScan ?? false,
         ignoreAuthorization: options.authorization ?? 'enforce',
         disableIgnore: options.disabled ?? false,
         repoName,
@@ -411,6 +413,7 @@ async function runCiScan({
   reach,
   repoName,
   reportFiles,
+  reportOnlyFullScan,
   scanRef,
   strictBlocking,
   workspace,
@@ -438,6 +441,7 @@ async function runCiScan({
   disableIgnore: boolean
   reach: HandleCreateNewScanConfig['reach']
   reportFiles?: CiReportFiles | undefined
+  reportOnlyFullScan: boolean
   repoName: string
   workspace?: string | undefined
   workspaceScan?: WorkspaceScan | undefined
@@ -663,6 +667,7 @@ async function runCiScan({
     repoName,
     readOnly: false,
     report: true,
+    reportOnlyFullScan,
     reportFiles,
     saveSubmittedFilesList: reportFiles?.saveSubmittedFilesList,
     saveManifestTar: reportFiles?.saveManifestTar,

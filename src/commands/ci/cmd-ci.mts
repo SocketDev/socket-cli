@@ -114,6 +114,12 @@ const config: CliCommandConfig = {
       description:
         'Fail for existing blocking alerts as well as alerts introduced by this PR.',
     },
+    reportOnlyFullScan: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Report full-scan findings without failing the build for them.',
+    },
     disableIgnore: {
       type: 'boolean',
       default: false,
@@ -315,6 +321,7 @@ async function run(
     jsonFormat === 'python-v1',
     Boolean(cli.flags['strictBlocking']),
     {
+      reportOnlyFullScan: Boolean(cli.flags['reportOnlyFullScan']),
       ref: {
         branch,
         commitSha,
