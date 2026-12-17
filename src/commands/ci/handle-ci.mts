@@ -1,6 +1,7 @@
 import { type CiRef, isPullRequest, resolveBranchHead } from './branch-head.mts'
 import {
   type CiPullRequestContext,
+  buildkiteRepositoryPath,
   detectCiPullRequestContext,
 } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
@@ -29,6 +30,7 @@ import {
   hasTrackedManifestInputs,
 } from './skip-unchanged-manifests.mts'
 import constants, {
+  REPORT_LEVEL_ERROR,
   SCAN_TYPE_SOCKET,
   SCAN_TYPE_SOCKET_TIER1,
 } from '../../constants.mts'
@@ -71,7 +73,10 @@ export function getCiEnv(env = process.env) {
     [
       'BITBUCKET_BRANCH',
       'BITBUCKET_COMMIT',
+      'BITBUCKET_PR_DESTINATION_BRANCH',
+      'BITBUCKET_PR_DESTINATION_COMMIT',
       'BITBUCKET_PR_ID',
+      'BITBUCKET_REPO_FULL_NAME',
       'BUILD_REASON',
       'BUILD_REPOSITORY_NAME',
       'BUILD_REPOSITORY_URI',
@@ -81,7 +86,10 @@ export function getCiEnv(env = process.env) {
       'BUILDKITE_BRANCH',
       'BUILDKITE_COMMIT',
       'BUILDKITE_PIPELINE_DEFAULT_BRANCH',
+      'BUILDKITE_PIPELINE_PROVIDER',
       'BUILDKITE_PULL_REQUEST',
+      'BUILDKITE_PULL_REQUEST_BASE_BRANCH',
+      'BUILDKITE_REPO',
       'CI_COMMIT_BRANCH',
       'CI_COMMIT_SHA',
       'CI_DEFAULT_BRANCH',
@@ -151,6 +159,23 @@ function ciRunIdentity(
       branch:
         env['CI_MERGE_REQUEST_SOURCE_BRANCH_NAME'] || env['CI_COMMIT_BRANCH'],
       commitSha: env['CI_COMMIT_SHA'],
+    }
+  }
+  if (provider === 'buildkite' || (!provider && env['BUILDKITE'] === 'true')) {
+    return {
+      repo: buildkiteRepositoryPath(env),
+      branch: env['BUILDKITE_BRANCH'],
+      commitSha: env['BUILDKITE_COMMIT'],
+    }
+  }
+  if (
+    provider === 'bitbucket' ||
+    (!provider && (env['BITBUCKET_REPO_FULL_NAME'] || env['BITBUCKET_COMMIT']))
+  ) {
+    return {
+      repo: env['BITBUCKET_REPO_FULL_NAME'],
+      branch: env['BITBUCKET_BRANCH'],
+      commitSha: env['BITBUCKET_COMMIT'],
     }
   }
   return {
@@ -471,6 +496,7 @@ async function runCiScan({
 }): Promise<void> {
   const { branchName, commitHash, defaultBranch, pendingHead } = scanRef
   const { environment, number: pullRequest } = pullRequestContext
+  const { SOCKET_CLI_GITHUB_TOKEN } = constants.ENV
 
   let comparisonIncomplete = false
 
@@ -484,16 +510,29 @@ async function runCiScan({
       ...(workspace ? { workspace } : {}),
     }
     const useRepoHead = !baseCommitSha && baselineStrategy === 'repo-head'
-    const baselineCResult = useRepoHead
-      ? await selectRepoHeadBaselineScan(config)
-      : await selectBaselineScan({
-          ...config,
-          // An explicit commit may have been scanned on another branch.
-          branch: baseCommitSha
-            ? ''
-            : (configuredBranch ?? pullRequestContext.baseBranch ?? ''),
-          commitHash: baseCommitSha ?? pullRequestContext.baseCommitHash ?? '',
-        })
+    const baseCommit = baseCommitSha ?? pullRequestContext.baseCommitHash
+    const missingProviderBase =
+      !baseCommit &&
+      (pullRequestContext.provider === 'buildkite' ||
+        pullRequestContext.provider === 'bitbucket')
+    const baselineCResult: Awaited<ReturnType<typeof selectBaselineScan>> =
+      useRepoHead
+        ? await selectRepoHeadBaselineScan(config)
+        : missingProviderBase
+          ? {
+              ok: false,
+              message: 'Cannot select PR scan baseline',
+              cause:
+                'Fetch the target branch into the origin remote-tracking refs, or pass --base-commit-sha or --base-scan-id.',
+            }
+          : await selectBaselineScan({
+              ...config,
+              // An explicit commit may have been scanned on another branch.
+              branch: baseCommitSha
+                ? ''
+                : (configuredBranch ?? pullRequestContext.baseBranch ?? ''),
+              commitHash: baseCommit ?? '',
+            })
     if (!baselineCResult.ok) {
       const canScanWithoutAzureBaseline =
         !baseCommitSha &&
@@ -604,7 +643,11 @@ async function runCiScan({
     defaultBranch,
     interactive: false,
     orgSlug,
-    integrationType: pullRequestContext.provider,
+    integrationType:
+      pullRequestContext.provider === 'buildkite' ||
+      pullRequestContext.provider === 'bitbucket'
+        ? undefined
+        : pullRequestContext.provider,
     integrationOrgSlug: orgSlug,
     outputKind: 'json',
     pythonJsonFormat,
@@ -682,7 +725,7 @@ async function runCiScan({
         pullRequestContext.provider !== 'github' ||
         !owner ||
         !repo ||
-        !constants.ENV.SOCKET_CLI_GITHUB_TOKEN
+        !SOCKET_CLI_GITHUB_TOKEN
       ) {
         await markPrIgnoreCommandsProcessed({
           commands: ignoreEffects.effectiveCommands,
@@ -724,7 +767,7 @@ async function runCiScan({
     reportFiles,
     saveSubmittedFilesList: reportFiles?.saveSubmittedFilesList,
     saveManifestTar: reportFiles?.saveManifestTar,
-    reportLevel: constants.REPORT_LEVEL_ERROR,
+    reportLevel: REPORT_LEVEL_ERROR,
     targets: workspaceScan?.targets ?? ['.'],
     workspace,
     workspaceScan: !!workspaceScan,

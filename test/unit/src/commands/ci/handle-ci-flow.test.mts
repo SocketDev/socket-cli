@@ -33,7 +33,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock(
   '../../../../../src/commands/ci/detect-ci-pull-request-context.mts',
-  () => ({
+  async importOriginal => ({
+    ...(await importOriginal<
+      typeof import('../../../../../src/commands/ci/detect-ci-pull-request-context.mts')
+    >()),
     detectCiPullRequestContext: mocks.detectCiPullRequestContext,
   }),
 )
@@ -67,6 +70,7 @@ vi.mock('../../../../../src/constants.mts', async importOriginal => {
     await importOriginal<typeof import('../../../../../src/constants.mts')>()
   return {
     ...actual,
+    ENV: mocks.constants.ENV,
     default: new Proxy(actual.default, {
       get(target, key) {
         return key === 'ENV' ? mocks.constants.ENV : Reflect.get(target, key)
@@ -350,6 +354,17 @@ describe('CI scan orchestration', () => {
       BUILD_REPOSITORY_NAME: 'example/project',
       BUILD_SOURCEBRANCH: 'refs/heads/release/test',
       BUILD_SOURCEVERSION: 'head',
+    },
+    {
+      BUILDKITE: 'true',
+      BUILDKITE_REPO: 'git@github.com:example/project.git',
+      BUILDKITE_BRANCH: 'release/test',
+      BUILDKITE_COMMIT: 'head',
+    },
+    {
+      BITBUCKET_REPO_FULL_NAME: 'example/project',
+      BITBUCKET_BRANCH: 'release/test',
+      BITBUCKET_COMMIT: 'head',
     },
   ])('identifies a failed branch comparison in Python JSON (%j)', async env => {
     for (const key of Object.keys(getCiEnv())) {

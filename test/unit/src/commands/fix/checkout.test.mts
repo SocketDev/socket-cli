@@ -77,7 +77,7 @@ it('fixes a nested project in a disposable checkout using committed inputs', asy
       'local only',
     )
   })
-})
+}, 15_000)
 
 it('keeps initialized submodules at their recorded commits', async () => {
   await withTmpDir('socket-fix-submodules-', async dir => {

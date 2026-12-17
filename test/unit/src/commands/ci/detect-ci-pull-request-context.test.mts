@@ -4,7 +4,10 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { detectCiPullRequestContext } from '../../../../../src/commands/ci/detect-ci-pull-request-context.mts'
+import {
+  buildkiteRepositoryPath,
+  detectCiPullRequestContext,
+} from '../../../../../src/commands/ci/detect-ci-pull-request-context.mts'
 
 const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('../../../../../src/utils/spawn.mts', () => ({ spawn }))
@@ -34,6 +37,94 @@ describe('detectCiPullRequestContext', () => {
       provider: 'github',
       url: 'https://github.com/octo/project/pull/42',
     })
+  })
+
+  it('detects Buildkite PRs from the pipeline repository', async () => {
+    await expect(
+      detectCiPullRequestContext({
+        BUILDKITE_PULL_REQUEST: '42',
+        BUILDKITE_PULL_REQUEST_BASE_BRANCH: 'release',
+        BUILDKITE_REPO: 'git@github.com:octo/project.git',
+        BUILDKITE_PULL_REQUEST_REPO: 'git@github.com:fork/project.git',
+      }),
+    ).resolves.toEqual({
+      number: 42,
+      provider: 'buildkite',
+      baseBranch: 'release',
+      baseCommitHash: undefined,
+      url: 'https://github.com/octo/project/pull/42',
+    })
+  })
+
+  it('finds the Buildkite target commit and links GitHub Enterprise PRs', async () => {
+    const commit = 'a'.repeat(40)
+    spawn.mockResolvedValueOnce({ stdout: commit })
+    await expect(
+      detectCiPullRequestContext({
+        BUILDKITE_PULL_REQUEST: '42',
+        BUILDKITE_PULL_REQUEST_BASE_BRANCH: 'release/v1',
+        BUILDKITE_PIPELINE_PROVIDER: 'github',
+        BUILDKITE_REPO: 'git@github.example.com:octo/project.git',
+      }),
+    ).resolves.toMatchObject({
+      baseCommitHash: commit,
+      url: 'https://github.example.com/octo/project/pull/42',
+    })
+    expect(spawn).toHaveBeenLastCalledWith('git', [
+      'show-ref',
+      '--hash',
+      '--verify',
+      'refs/remotes/origin/release/v1',
+    ])
+  })
+
+  it.each([undefined, 'HEAD', '1234'])(
+    'uses the checked-out Bitbucket target when the provided commit is %s',
+    async commit => {
+      const target = 'b'.repeat(40)
+      spawn.mockResolvedValueOnce({ stdout: target })
+      await expect(
+        detectCiPullRequestContext({
+          BITBUCKET_PR_ID: '17',
+          BITBUCKET_PR_DESTINATION_BRANCH: 'main',
+          BITBUCKET_PR_DESTINATION_COMMIT: commit,
+        }),
+      ).resolves.toMatchObject({ baseCommitHash: target })
+    },
+  )
+
+  it.each([
+    'https://gitlab.com/group/subgroup/project.git',
+    'git@gitlab.com:group/subgroup/project.git',
+    'ssh://git@gitlab.com:2222/group/subgroup/project.git',
+  ])('keeps the full Buildkite repository path for %s', remote => {
+    expect(buildkiteRepositoryPath({ BUILDKITE_REPO: remote })).toBe(
+      'group/subgroup/project',
+    )
+  })
+
+  it('keeps the Bitbucket PR destination branch and commit', async () => {
+    const commit = 'a'.repeat(40)
+    await expect(
+      detectCiPullRequestContext({
+        BITBUCKET_PR_ID: '17',
+        BITBUCKET_PR_DESTINATION_BRANCH: 'release',
+        BITBUCKET_PR_DESTINATION_COMMIT: commit,
+        BITBUCKET_REPO_FULL_NAME: 'octo/project',
+      }),
+    ).resolves.toEqual({
+      number: 17,
+      provider: 'bitbucket',
+      baseBranch: 'release',
+      baseCommitHash: commit,
+      url: 'https://bitbucket.org/octo/project/pull-requests/17',
+    })
+  })
+
+  it('keeps Buildkite branch builds out of the PR flow', async () => {
+    await expect(
+      detectCiPullRequestContext({ BUILDKITE_PULL_REQUEST: 'false' }),
+    ).resolves.toMatchObject({ number: 0, provider: undefined })
   })
 
   it('detects GitLab merge requests', async () => {

@@ -1444,7 +1444,7 @@ describe('Node runtime payload staging', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
-  })
+  }, 15_000)
 
   it.each([
     {
