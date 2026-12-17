@@ -124,6 +124,7 @@ export type ApiFetchInit = {
   headers?: Record<string, string> | undefined
   method?: string | undefined
   rejectRedirects?: boolean | undefined
+  signal?: AbortSignal | undefined
   timeout?: number | undefined
 }
 
@@ -153,6 +154,7 @@ function _httpsRequestFetch(
         method: init.method || 'GET',
         headers,
         agent,
+        signal: init.signal,
         timeout: init.timeout,
       },
       res => {
@@ -204,6 +206,7 @@ function _httpsRequestFetch(
                     backpressure: init.backpressure,
                     headers: redirectHeaders,
                     method: 'GET',
+                    signal: init.signal,
                     timeout: init.timeout,
                   },
               agent,
@@ -652,12 +655,17 @@ export async function handleApiCallNoSpinner<R extends SocketSdkReturnedResult>(
   }
 }
 
-async function queryApi(path: string, apiToken: string) {
+async function queryApi(
+  path: string,
+  apiToken: string,
+  signal?: AbortSignal | undefined,
+) {
   const baseUrl = getDefaultApiBaseUrl()
   const url = `${baseUrl}${baseUrl.endsWith('/') ? '' : '/'}${path}`
   const timeout = resolveConfiguredSocketApiTimeout()
   const result = await apiFetch(url, {
     method: 'GET',
+    signal,
     timeout,
     headers: {
       Authorization: `Basic ${btoa(`${apiToken}:`)}`,
@@ -682,6 +690,7 @@ export async function queryApiSafeTextWithStatus(
   path: string,
   description?: string | undefined,
   commandPath?: string | undefined,
+  signal?: AbortSignal | undefined,
 ): Promise<CResult<ApiTextResult>> {
   let apiToken: string | undefined
   try {
@@ -714,7 +723,7 @@ export async function queryApiSafeTextWithStatus(
   let result
   const startTime = Date.now()
   try {
-    result = await queryApi(path, apiToken)
+    result = await queryApi(path, apiToken, signal)
     const duration = Date.now() - startTime
     debugApiResponse(
       'GET',

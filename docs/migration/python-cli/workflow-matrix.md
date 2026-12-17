@@ -123,8 +123,14 @@ Test one job at a time to avoid duplicate alerts.
 | Read a scan | `full-scans:list` |
 | Create a diff | `diff-scans:create` and `full-scans:list` |
 | Read a diff or its comments | `diff-scans:list` |
+| Read a legacy scan comparison | `full-scans:list` |
 | Export a CycloneDX SBOM | `report:read` |
 | Get license credits | `packages:list` |
+
+If the persisted diff endpoint is unavailable or the token lacks its scopes,
+Socket CLI can compare the scans with `full-scans:list`. CI still evaluates the
+comparison and writes reports when the legacy response is complete. GitHub PR
+and GitLab MR comments require a persisted diff and its scopes.
 
 [python]: https://github.com/SocketDev/socket-python-cli/blob/v2.16.6/docs/cli-reference.md
 [flow]: https://github.com/SocketDev/socket-python-cli/blob/v2.16.6/socketsecurity/socketcli.py

@@ -578,7 +578,7 @@ export function mapDiffScanToPythonJson(
     full_scan_id: completeDiff.after_full_scan.id,
     base_scan_id: completeDiff.before_full_scan.id,
     head_scan_id: completeDiff.after_full_scan.id,
-    diff_scan_id: completeDiff.id,
+    diff_scan_id: completeDiff.id ?? null,
     diff_url: completeDiff.html_url,
     report_url: completeDiff.after_full_scan.html_url ?? null,
     repo: actualContext.repo ?? null,
