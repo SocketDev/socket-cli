@@ -46,6 +46,44 @@ describe('detectCiPullRequestContext', () => {
     })
   })
 
+  it('links a GitLab fork merge request to the target project', async () => {
+    const environment = {
+      CI_MERGE_REQUEST_IID: '17',
+      CI_MERGE_REQUEST_PROJECT_ID: 'target',
+      CI_MERGE_REQUEST_PROJECT_URL: 'https://gitlab.example.com/group/project',
+      CI_PROJECT_ID: 'fork',
+      CI_PROJECT_URL: 'https://gitlab.example.com/fork/project',
+    }
+    await expect(
+      detectCiPullRequestContext(environment),
+    ).resolves.toMatchObject({
+      url: 'https://gitlab.example.com/group/project/-/merge_requests/17',
+    })
+    await expect(
+      detectCiPullRequestContext({
+        ...environment,
+        CI_MERGE_REQUEST_PROJECT_URL: undefined,
+      }),
+    ).resolves.toMatchObject({ url: undefined })
+    await expect(
+      detectCiPullRequestContext({
+        ...environment,
+        CI_MERGE_REQUEST_PROJECT_URL: undefined,
+        CI_PROJECT_ID: undefined,
+      }),
+    ).resolves.toMatchObject({ url: undefined })
+    await expect(
+      detectCiPullRequestContext({
+        ...environment,
+        CI_MERGE_REQUEST_PROJECT_URL: 'not a URL',
+        CI_PROJECT_ID: 'target',
+        CI_PROJECT_URL: 'https://gitlab.example.com/group/project',
+      }),
+    ).resolves.toMatchObject({
+      url: 'https://gitlab.example.com/group/project/-/merge_requests/17',
+    })
+  })
+
   it('uses the target parent only for a verified Azure validation merge', async () => {
     const target = 'a'.repeat(40)
     const source = 'b'.repeat(40)

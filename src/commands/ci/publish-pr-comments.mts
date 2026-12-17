@@ -103,7 +103,9 @@ export async function publishPullRequestComments({
   if (!disableSecurity) {
     const hasAlerts = Boolean(alerts.trim())
     await upsertPullRequestComment({
-      body: hasAlerts ? `${markers.security}\n${alerts}` : markers.security,
+      body: hasAlerts
+        ? `${markers.security}\n${alerts}`
+        : `${markers.security}\nNo security findings to show for this scan.`,
       ...(!hasAlerts ? { updateOnly: true } : {}),
       marker: markers.security,
       owner,

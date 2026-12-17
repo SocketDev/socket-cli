@@ -288,6 +288,7 @@ describe('GitHub pull request operations', () => {
       owner: 'socketdev',
       pullRequest: 42,
       repo: 'socket-cli',
+      updateOnly: true,
     })
 
     expect(mockOctokit.issues.updateComment).toHaveBeenCalledWith({
@@ -296,6 +297,22 @@ describe('GitHub pull request operations', () => {
       owner: 'socketdev',
       repo: 'socket-cli',
     })
+    expect(mockOctokit.issues.createComment).not.toHaveBeenCalled()
+  })
+
+  it('does not create a findings comment for an empty first scan', async () => {
+    mockOctokit.paginate.mockResolvedValue([{ id: 10, body: 'unrelated' }])
+
+    await upsertPullRequestComment({
+      body: 'No findings <!-- managed -->',
+      marker: '<!-- managed -->',
+      owner: 'socketdev',
+      pullRequest: 42,
+      repo: 'socket-cli',
+      updateOnly: true,
+    })
+
+    expect(mockOctokit.issues.updateComment).not.toHaveBeenCalled()
     expect(mockOctokit.issues.createComment).not.toHaveBeenCalled()
   })
 

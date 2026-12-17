@@ -122,6 +122,16 @@ export async function detectCiPullRequestContext(
 
   const gitlabNumber = Number(envAsString(environment['CI_MERGE_REQUEST_IID']))
   if (Number.isSafeInteger(gitlabNumber) && gitlabNumber > 0) {
+    const projectId = envAsString(environment['CI_PROJECT_ID'])
+    const targetProjectId = envAsString(
+      environment['CI_MERGE_REQUEST_PROJECT_ID'],
+    )
+    const mergeRequestPath = `-/merge_requests/${gitlabNumber}`
+    const targetUrl = pullRequestUrl(
+      envAsString(environment['CI_MERGE_REQUEST_PROJECT_URL']),
+      mergeRequestPath,
+    )
+    const canUsePipelineUrl = !targetProjectId || targetProjectId === projectId
     return {
       baseBranch:
         envAsString(environment['CI_MERGE_REQUEST_TARGET_BRANCH_NAME']) ||
@@ -130,10 +140,14 @@ export async function detectCiPullRequestContext(
         envAsString(environment['CI_MERGE_REQUEST_DIFF_BASE_SHA']) || undefined,
       number: gitlabNumber,
       provider: 'gitlab',
-      url: pullRequestUrl(
-        envAsString(environment['CI_PROJECT_URL']),
-        `-/merge_requests/${gitlabNumber}`,
-      ),
+      url:
+        targetUrl ??
+        (canUsePipelineUrl
+          ? pullRequestUrl(
+              envAsString(environment['CI_PROJECT_URL']),
+              mergeRequestPath,
+            )
+          : undefined),
     }
   }
 
