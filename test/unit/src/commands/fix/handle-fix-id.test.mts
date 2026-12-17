@@ -1,7 +1,21 @@
 import nock from 'nock'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { convertIdsToGhsas } from '../../../../../src/commands/fix/handle-fix.mts'
+import {
+  convertIdsToGhsas,
+  handleFix,
+} from '../../../../../src/commands/fix/handle-fix.mts'
+
+import type { HandleFixConfig } from '../../../../../src/commands/fix/handle-fix.mts'
+
+const mockCoanaFix = vi.hoisted(() => vi.fn())
+const mockOutputFixResult = vi.hoisted(() => vi.fn())
+vi.mock('../../../../../src/commands/fix/coana-fix.mts', () => ({
+  coanaFix: mockCoanaFix,
+}))
+vi.mock('../../../../../src/commands/fix/output-fix-result.mts', () => ({
+  outputFixResult: mockOutputFixResult,
+}))
 
 const mockLogger = vi.hoisted(() => ({
   info: vi.fn(),
@@ -28,6 +42,19 @@ describe('Socket fix --id functionality', () => {
       throw new Error(`pending nock mocks: ${nock.pendingMocks()}`)
     }
     vi.clearAllMocks()
+  })
+
+  it('stops before applying fixes when an explicit ID cannot be resolved', async () => {
+    await handleFix({
+      ghsas: ['GHSA-invalid'],
+      outputKind: 'json',
+      silence: true,
+    } as HandleFixConfig)
+    expect(mockCoanaFix).not.toHaveBeenCalled()
+    expect(mockOutputFixResult).toHaveBeenCalledWith(
+      expect.objectContaining({ ok: false }),
+      'json',
+    )
   })
 
   describe('GHSA ID validation', () => {

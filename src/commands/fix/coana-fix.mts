@@ -58,6 +58,7 @@ import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { withoutDiscardedFacts } from '../scan/run-dynamic-sbom-inference.mts'
 
+import type { FixEnv } from './env-helpers.mts'
 import type { GeneratedSocketFacts } from './generated-socket-facts.mts'
 import type { FixConfig } from './types.mts'
 import type { CResult } from '../../types.mts'
@@ -334,8 +335,19 @@ async function coanaFixWithFacts(
     spinner,
   } = fixConfig
 
-  const fixEnv = await getFixEnv()
-  debugDir('inspect', { fixEnv })
+  let fixEnv: FixEnv
+  try {
+    fixEnv = await getFixEnv(cwd)
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  }
+  if (fixEnv.isCi && !applyFixes) {
+    return {
+      ok: false,
+      message: '--no-apply-fixes is only available in local mode.',
+      cause: 'Run Socket Fix locally to preview upgrades.',
+    }
+  }
 
   if (!silence) {
     spinner?.start()

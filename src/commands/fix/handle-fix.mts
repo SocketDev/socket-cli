@@ -54,7 +54,7 @@ export async function convertIdsToGhsas(
   debugFn('notice', `Converted to ${validGhsas.length} valid GHSA IDs`)
   debugDir('inspect', { validGhsas })
 
-  return validGhsas
+  return [...new Set(validGhsas)]
 }
 
 export async function handleFix({
@@ -117,6 +117,19 @@ export async function handleFix({
     unknownFlags,
   })
 
+  const resolvedGhsas = await convertIdsToGhsas(ghsas, { silence })
+  if (ghsas.length && !resolvedGhsas.length) {
+    await outputFixResult(
+      {
+        ok: false,
+        message: 'None of the IDs passed to --id could be resolved.',
+        cause: 'Check the advisory IDs or package URLs and try again.',
+      },
+      outputKind,
+    )
+    return
+  }
+
   await outputFixResult(
     await coanaFix({
       all,
@@ -132,8 +145,7 @@ export async function handleFix({
       ecosystems,
       exclude,
       excludePaths,
-      // Convert mixed CVE/GHSA/PURL inputs to GHSA IDs only.
-      ghsas: await convertIdsToGhsas(ghsas, { silence }),
+      ghsas: resolvedGhsas,
       include,
       minimumReleaseAge,
       minSatisfying,

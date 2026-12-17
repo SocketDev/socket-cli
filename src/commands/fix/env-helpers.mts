@@ -1,11 +1,9 @@
-import { getSocketFixPrs } from './pull-request.mts'
 import constants from '../../constants.mts'
 import { joinAnd } from '../../utils/arrays.mts'
 import { debugFn, isDebug } from '../../utils/debug.mts'
 import { getBaseBranch, getRepoInfo } from '../../utils/git.mts'
 import { logger } from '../../utils/logger.mts'
 
-import type { PrMatch } from './pull-request.mts'
 import type { RepoInfo } from '../../utils/git.mts'
 
 function ciRepoInfo(): RepoInfo | undefined {
@@ -13,15 +11,8 @@ function ciRepoInfo(): RepoInfo | undefined {
   if (!GITHUB_REPOSITORY) {
     debugFn('notice', 'miss: GITHUB_REPOSITORY env var')
   }
-  const ownerSlashRepo = GITHUB_REPOSITORY
-  const slashIndex = ownerSlashRepo.indexOf('/')
-  if (slashIndex === -1) {
-    return undefined
-  }
-  return {
-    owner: ownerSlashRepo.slice(0, slashIndex),
-    repo: ownerSlashRepo.slice(slashIndex + 1),
-  }
+  const [owner, repo, extra] = GITHUB_REPOSITORY.split('/')
+  return owner && repo && extra === undefined ? { owner, repo } : undefined
 }
 
 export interface FixEnv {
@@ -30,7 +21,6 @@ export interface FixEnv {
   githubToken: string
   gitUser: string
   isCi: boolean
-  prs: PrMatch[]
   repoInfo: RepoInfo | undefined
 }
 
@@ -94,8 +84,8 @@ export function checkCiEnvVars(): MissingEnvVars {
   return { missing, present }
 }
 
-export async function getFixEnv(): Promise<FixEnv> {
-  const baseBranch = await getBaseBranch()
+export async function getFixEnv(cwd = process.cwd()): Promise<FixEnv> {
+  const baseBranch = await getBaseBranch(cwd)
   const gitEmail = constants.ENV.SOCKET_CLI_GIT_USER_EMAIL
   const gitUser = constants.ENV.SOCKET_CLI_GIT_USER_NAME
   const githubToken = constants.ENV.SOCKET_CLI_GITHUB_TOKEN
@@ -127,24 +117,24 @@ export async function getFixEnv(): Promise<FixEnv> {
     )
   }
 
-  let repoInfo: RepoInfo | undefined
+  const repoInfo = await getRepoInfo(cwd)
   if (isCi) {
-    repoInfo = ciRepoInfo()
-  }
-  if (!repoInfo) {
-    if (isCi) {
-      debugFn('notice', 'falling back to `git remote get-url origin`')
+    const expected = ciRepoInfo()
+    if (!repoInfo) {
+      throw new Error(
+        'Socket Fix in CI needs an origin remote in the target checkout.',
+      )
     }
-    repoInfo = await getRepoInfo()
+    if (
+      expected &&
+      (expected.owner.toLowerCase() !== repoInfo.owner.toLowerCase() ||
+        expected.repo.toLowerCase() !== repoInfo.repo.toLowerCase())
+    ) {
+      throw new Error(
+        'The target checkout has a different origin than GITHUB_REPOSITORY. Pass the checkout for the CI repository.',
+      )
+    }
   }
-
-  const prs =
-    isCi && repoInfo
-      ? await getSocketFixPrs(repoInfo.owner, repoInfo.repo, {
-          author: gitUser,
-          states: 'all',
-        })
-      : []
 
   return {
     baseBranch,
@@ -152,7 +142,6 @@ export async function getFixEnv(): Promise<FixEnv> {
     githubToken,
     gitUser,
     isCi,
-    prs,
     repoInfo,
   }
 }
