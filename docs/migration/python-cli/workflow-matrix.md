@@ -42,7 +42,18 @@ For the Python examples, set `PR_NUMBER` to the PR number from GitHub.
 | Print the PR result as JSON | `socketcli --scm github --enable-json` | `socket ci --json-format python-v1` |
 | Check a GitLab merge request | `socketcli --scm gitlab` | `socket ci` |
 | Link an Azure PR to its scan | `socketcli --integration azure` | `socket ci` in the [PR build](../../../workflows/azure-pipelines.yml) |
-| Scan on Buildkite or Bitbucket | `socketcli --scm api --target-path .` | `socket scan create --report` |
+| Check a PR in Buildkite or Bitbucket Pipelines | `socketcli --scm api --target-path .` | `socket ci` |
+
+On Buildkite and Bitbucket Pipelines, `socket ci` reads the PR number and target
+branch from the job. For Buildkite it builds the link from the pipeline repo.
+Bitbucket can pass the target commit. Without that commit, fetch the target
+branch into the local `origin` refs before you run `socket ci`. You can also
+pass `--base-commit-sha` or `--base-scan-id`.
+To set the PR number yourself, set `BUILDKITE_PULL_REQUEST` or `BITBUCKET_PR_ID`
+for that job. Leave the PR number unset for a branch job.
+
+If your Buildkite job posted GitHub comments, run a GitHub Actions PR job for
+comments when you switch.
 
 Let one job post comments. On GitHub, give that job a token with write
 access to PRs. On GitLab, turn on notes with `SOCKET_CLI_ENABLE_GITLAB_MR_NOTES=true`
