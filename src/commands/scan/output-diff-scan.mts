@@ -4,13 +4,15 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import { createDiffScanSarif } from './diff-sarif.mts'
-import { getDiffScanBlocking } from './diff-scan-verdict.mts'
+import {
+  getDiffScanBlocking,
+  getMissingDiffFields,
+} from './diff-scan-verdict.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createDiffNotificationReport } from './notifications/report.mts'
 import {
   type PythonDiffJsonContext,
   availableDiffAlerts,
-  getMissingDiffFields,
   mapDiffScanToPythonJson,
 } from './python-diff-json.mts'
 import constants from '../../constants.mts'
@@ -47,54 +49,23 @@ export async function outputDiffScan(
     pythonJsonContext?: PythonDiffJsonContext | undefined
   },
 ): Promise<void> {
-  if (pythonJsonFormat) {
-    const payload = mapDiffScanToPythonJson(result, {
-      ...pythonJsonContext,
-      strictBlocking,
-    })
-    if (!result.ok) {
-      setCiExitCode('api', result.code ?? 1)
-    } else if (payload.decision === 'fail') {
-      setCiExitCode('blocking')
-    } else if (payload.decision === 'unknown') {
-      setCiExitCode('infrastructure')
-    }
-    if (result.ok && notificationContext) {
-      await dispatchScanNotifications(
-        createDiffNotificationReport(
-          payload.comparison_status === 'incomplete'
-            ? {
-                ...payload,
-                new_alerts: availableDiffAlerts(
-                  result.data.diff_scan,
-                  strictBlocking,
-                ),
-              }
-            : payload,
-          {
-            ...notificationContext,
-            decision: payload.decision,
-          },
-        ),
-      )
-    }
-    await handlePythonJson(payload, file)
-    return
-  }
-
   if (!result.ok) {
     setCiExitCode('api', result.code ?? 1)
-    if (outputKind === 'json') {
+    if (pythonJsonFormat) {
+      await handlePythonJson(
+        mapDiffScanToPythonJson(result, pythonJsonContext),
+        file,
+      )
+    } else if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
-      return
+    } else {
+      logger.fail(failMsgWithBadge(result.message, result.cause))
     }
-    logger.fail(failMsgWithBadge(result.message, result.cause))
     return
   }
 
-  const diffScan = result.data.diff_scan
-
-  const incomplete = sarif ? getMissingDiffFields(diffScan) : []
+  const diffScan = result.data?.diff_scan
+  const incomplete = getMissingDiffFields(diffScan, result.data?.incomplete)
   if (incomplete.length) {
     setCiExitCode('infrastructure', 3)
   } else if (getDiffScanBlocking(diffScan, strictBlocking)) {
@@ -119,31 +90,38 @@ export async function outputDiffScan(
     return
   }
 
-  if (notificationContext) {
+  if (pythonJsonFormat || notificationContext) {
     const payload = mapDiffScanToPythonJson(result, {
       ...pythonJsonContext,
       strictBlocking,
     })
-    await dispatchScanNotifications(
-      createDiffNotificationReport(
-        payload.comparison_status === 'incomplete'
-          ? {
-              ...payload,
-              new_alerts: availableDiffAlerts(
-                result.data.diff_scan,
-                strictBlocking,
-              ),
-            }
-          : payload,
-        {
-          ...notificationContext,
-          decision: payload.decision,
-        },
-      ),
-    )
+    if (notificationContext) {
+      await dispatchScanNotifications(
+        createDiffNotificationReport(
+          payload.comparison_status === 'incomplete'
+            ? {
+                ...payload,
+                new_alerts: availableDiffAlerts(diffScan, strictBlocking),
+              }
+            : payload,
+          {
+            ...notificationContext,
+            decision: payload.decision,
+          },
+        ),
+      )
+    }
+    if (pythonJsonFormat) {
+      await handlePythonJson(payload, file)
+      return
+    }
   }
 
-  const dashboardUrl = diffScan.html_url
+  if (incomplete.length) {
+    logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
+  }
+
+  const dashboardUrl = diffScan?.html_url
   const dashboardMessage = dashboardUrl
     ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(dashboardUrl)}`
     : ''
@@ -157,7 +135,9 @@ export async function outputDiffScan(
   }
 
   if (outputKind === 'markdown') {
-    await handleMarkdown(result.data)
+    if (!incomplete.length) {
+      await handleMarkdown(result.data)
+    }
     return
   }
 

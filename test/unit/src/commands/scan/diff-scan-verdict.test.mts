@@ -8,9 +8,13 @@ import {
 import type { DiffScanData } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 
 const cleanDiff = {
+  id: 'diff-id',
+  before_full_scan: { id: 'before-id' },
+  after_full_scan: { id: 'after-id' },
   artifacts: {
     added: [],
     updated: [],
+    removed: [],
     replaced: [],
     unchanged: [],
   },

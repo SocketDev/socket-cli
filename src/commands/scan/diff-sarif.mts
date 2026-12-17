@@ -1,11 +1,9 @@
-import {
-  availableDiffAlerts,
-  getMissingDiffFields,
-} from './python-diff-json.mts'
+import { getMissingDiffFields } from './diff-scan-verdict.mts'
+import { availableDiffAlerts } from './python-diff-json.mts'
 import { createSarifReport } from './sarif.mts'
 
-import type { SarifResultInput } from './sarif.mts'
 import type { DiffScanData } from './fetch-diff-scan.mts'
+import type { SarifResultInput } from './sarif.mts'
 
 /** Select and convert the findings used by the Python CLI's diff SARIF mode. */
 export function createDiffScanSarif(
