@@ -362,16 +362,17 @@ export function applyPrIgnoreCommands(
       const reference = artifact.type
         ? `${artifact.type}/${packageName}`
         : packageName
-      if (!artifact.alerts) {
+      if (
+        !commands.some(command =>
+          ignoreMatchesReference(reference, artifact.version, command),
+        )
+      ) {
         return artifact
       }
       return {
         ...artifact,
-        alerts: commands.some(command =>
-          ignoreMatchesReference(reference, artifact.version, command),
-        )
-          ? []
-          : artifact.alerts,
+        ...(artifact.alerts ? { alerts: [] } : {}),
+        ...(artifact.existingAlerts ? { existingAlerts: [] } : {}),
       }
     })
   const artifacts = diffScan.artifacts

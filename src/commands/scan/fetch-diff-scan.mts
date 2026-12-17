@@ -14,6 +14,12 @@ type ExistingDiffScan = Extract<
   { before: { id: string } }
 >
 
+type ApiDiffArtifacts = ExistingDiffScan['artifacts']
+type ApiDiffArtifact = ApiDiffArtifacts['added'][number]
+
+export type DiffAlert = NonNullable<ApiDiffArtifact['alerts']>[number]
+export type DiffArtifact = ApiDiffArtifact & { existingAlerts?: DiffAlert[] }
+
 export type DiffScanData = {
   incomplete?: boolean | undefined
   diff_scan: {
@@ -22,7 +28,10 @@ export type DiffScanData = {
     before_full_scan: ExistingDiffScan['before']
     after_full_scan: ExistingDiffScan['after']
     html_url: string | null
-    artifacts: ExistingDiffScan['artifacts']
+    artifacts: ApiDiffArtifacts & {
+      added: DiffArtifact[]
+      updated: DiffArtifact[]
+    }
   }
 }
 

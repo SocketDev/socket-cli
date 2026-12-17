@@ -9,6 +9,10 @@ export default {
   resolve: { preserveSymlinks: false },
   test: {
     resolveSnapshotPath,
+    // Keep terminal processes and rasterizers from competing on Windows CI.
+    ...(process.platform === 'win32' && process.env.CI
+      ? { maxWorkers: 1 }
+      : {}),
     globalSetup: ['./test/lib/termless/build-cli.mts'],
     env: process.argv.some(arg => arg === '--update' || arg === '-u')
       ? { SOCKET_CLI_NATIVE_TEST_UPDATE_SNAPSHOTS: 'true' }

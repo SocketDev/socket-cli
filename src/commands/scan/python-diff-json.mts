@@ -5,7 +5,7 @@ import {
 import constants from '../../constants.mts'
 import { createPurlObject } from '../../utils/purl.mts'
 
-import type { DiffScanData } from './fetch-diff-scan.mts'
+import type { DiffArtifact, DiffScanData } from './fetch-diff-scan.mts'
 import type { CResult } from '../../types.mts'
 import type {
   SocketArtifact,
@@ -13,7 +13,6 @@ import type {
 } from '../../utils/alert/artifact.mts'
 
 type DiffScan = DiffScanData['diff_scan']
-type DiffArtifact = DiffScan['artifacts']['added'][number]
 type DiffArtifactGroup =
   | 'added'
   | 'updated'
@@ -23,6 +22,7 @@ type DiffArtifactGroup =
 type DiffArtifacts = DiffScan['artifacts']
 type ArtifactLink = NonNullable<DiffArtifact['head']>[number]
 type SocketAlert = NonNullable<DiffArtifact['alerts']>[number]
+type AlertSource = 'alerts' | 'existingAlerts'
 type PackageIdentity = Pick<
   DiffArtifact,
   'name' | 'namespace' | 'type' | 'version'
@@ -309,7 +309,7 @@ function alertIdentity(alert: PythonCompatibleAlert): string | undefined {
   const advisory = [props['ghsaId'], props['cveId']].find(
     value => typeof value === 'string' && value.trim(),
   )
-  return [alert.pkg_type, alert.purl, alert.type, advisory ?? '']
+  return [alert.pkg_type, alert.purl, alert.type, advisory ?? alert.key]
     .map(value =>
       String(value ?? '')
         .trim()
@@ -323,18 +323,21 @@ function selectOutputAlerts(
   unchanged: PythonCompatibleAlert[],
   strictBlocking: boolean,
 ): PythonCompatibleAlert[] {
-  const selected = [...changed]
   if (!strictBlocking) {
-    return sortedAlerts(selected)
+    return sortedAlerts([...changed])
   }
-  const seen = new Set(selected.map(alertIdentity).filter(Boolean))
-  for (const alert of unchanged) {
+  const selected: PythonCompatibleAlert[] = []
+  const seen = new Map<string, number>()
+  for (const alert of [...changed, ...unchanged]) {
     const identity = alertIdentity(alert)
-    if (!identity || !seen.has(identity)) {
-      selected.push(alert)
+    const index = identity === undefined ? undefined : seen.get(identity)
+    if (index === undefined) {
       if (identity) {
-        seen.add(identity)
+        seen.set(identity, selected.length)
       }
+      selected.push(alert)
+    } else if (alert.error && !selected[index]?.error) {
+      selected[index] = alert
     }
   }
   return sortedAlerts(selected)
@@ -412,13 +415,13 @@ export function availableDiffAlerts(
   strictBlocking: boolean,
   linkTo: 'package' | 'alert' = 'package',
 ): PythonCompatibleAlert[] {
-  const alerts = (group: DiffArtifactGroup) => {
+  const alerts = (group: DiffArtifactGroup, source: AlertSource = 'alerts') => {
     const artifacts = diff?.artifacts?.[group]
     if (!isArtifactArray(artifacts)) {
       return []
     }
     return artifacts.flatMap(artifact =>
-      (artifact.alerts ?? [])
+      (artifact[source] ?? [])
         .filter(alert => alert.action === 'error' || alert.action === 'warn')
         .map(alert =>
           alertFromArtifact(
@@ -437,7 +440,13 @@ export function availableDiffAlerts(
   }
   return selectOutputAlerts(
     [...alerts('added'), ...alerts('updated')],
-    strictBlocking ? alerts('unchanged') : [],
+    strictBlocking
+      ? [
+          ...alerts('unchanged'),
+          ...alerts('added', 'existingAlerts'),
+          ...alerts('updated', 'existingAlerts'),
+        ]
+      : [],
     strictBlocking,
   )
 }
@@ -503,9 +512,12 @@ export function mapDiffScanToPythonJson(
       ? completeArtifacts.unchanged
       : [],
   }
-  const alertList = (group: DiffArtifactGroup) =>
+  const alertList = (
+    group: DiffArtifactGroup,
+    source: AlertSource = 'alerts',
+  ) =>
     groupArtifacts[group].flatMap(artifact =>
-      (artifact.alerts ?? []).map(alert =>
+      (artifact[source] ?? []).map(alert =>
         alertFromArtifact(
           artifact,
           alert,
@@ -520,9 +532,15 @@ export function mapDiffScanToPythonJson(
     ),
   )
   const unchangedAlerts = sortedAlerts(
-    alertList('unchanged').filter(
-      alert => alert.action === 'error' || alert.action === 'warn',
-    ),
+    [
+      ...alertList('unchanged'),
+      ...(context.strictBlocking
+        ? [
+            ...alertList('added', 'existingAlerts'),
+            ...alertList('updated', 'existingAlerts'),
+          ]
+        : []),
+    ].filter(alert => alert.action === 'error' || alert.action === 'warn'),
   )
   const newAlerts = selectOutputAlerts(
     changedAlerts,

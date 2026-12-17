@@ -1,16 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { createDiffScanSarif } from '../../../../../src/commands/scan/diff-sarif.mts'
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
+import { fetchScanData } from '../../../../../src/commands/scan/fetch-report-data.mts'
 import {
   handleDiffScan,
   handlePrDiffScan,
 } from '../../../../../src/commands/scan/handle-diff-scan.mts'
 import { writeSocketLegalArtifacts } from '../../../../../src/commands/scan/legal-artifacts.mts'
 import { outputDiffScan } from '../../../../../src/commands/scan/output-diff-scan.mts'
+import { mapDiffScanToPythonJson } from '../../../../../src/commands/scan/python-diff-json.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 vi.mock('../../../../../src/commands/scan/fetch-diff-scan.mts', () => ({
   fetchDiffScan: vi.fn(),
+}))
+vi.mock('../../../../../src/commands/scan/fetch-report-data.mts', () => ({
+  fetchScanData: vi.fn(),
 }))
 vi.mock('../../../../../src/commands/scan/output-diff-scan.mts', () => ({
   outputDiffScan: vi.fn(),
@@ -19,6 +25,47 @@ vi.mock('../../../../../src/commands/scan/output-diff-scan.mts', () => ({
 vi.mock('../../../../../src/commands/scan/legal-artifacts.mts', () => ({
   writeSocketLegalArtifacts: vi.fn(),
 }))
+
+const packageIdentity = {
+  name: 'widget',
+  namespace: '@example',
+  type: 'npm',
+  version: '2.0.0',
+} as const
+
+const makeDiffResult = (artifacts = {}) => ({
+  ok: true as const,
+  data: {
+    diff_scan: {
+      id: 'diff-id',
+      before_full_scan: { id: 'before' },
+      after_full_scan: { id: 'after' },
+      html_url: null,
+      artifacts: {
+        added: [],
+        updated: [],
+        removed: [],
+        replaced: [],
+        unchanged: [],
+        ...artifacts,
+      },
+    },
+  },
+})
+
+const diffArgs = {
+  id1: 'before',
+  id2: 'after',
+  orgSlug: 'team',
+  outputKind: 'json',
+} as const
+
+const updated = { ...packageIdentity, id: 'updated', diffType: 'updated' }
+const blocker = {
+  key: 'persistent-finding',
+  type: 'test-alert',
+  action: 'error',
+}
 
 describe('handling diff scan results', () => {
   beforeEach(() => {
@@ -176,4 +223,196 @@ describe('handling diff scan results', () => {
     })
     expect(onDiffReport).toHaveBeenCalledOnce()
   })
+  it('recovers current alerts across upgrades, replacements, and unchanged dependencies', async () => {
+    const diffWarning = {
+      key: 'new-finding',
+      type: 'criticalCVE',
+      action: 'warn',
+      props: { cveId: 'CVE-2026-0042' },
+    }
+    vi.mocked(fetchDiffScan).mockResolvedValue(
+      makeDiffResult({
+        updated: [{ ...updated, alerts: [diffWarning] }],
+        added: [
+          { ...packageIdentity, id: 'replacement', name: 'second-widget' },
+        ],
+        replaced: [
+          { ...packageIdentity, name: 'second-widget', version: '1.0.0' },
+        ],
+        unchanged: [
+          { ...packageIdentity, id: 'stable', name: 'third-widget' },
+          {
+            ...packageIdentity,
+            id: 'already-loaded',
+            alerts: [
+              { key: 'available-finding', type: 'test-alert', action: 'warn' },
+            ],
+          },
+        ],
+      }) as never,
+    )
+    vi.mocked(fetchScanData).mockResolvedValue({
+      ok: true,
+      data: {
+        scan: [
+          {
+            ...packageIdentity,
+            id: 'updated',
+            alerts: [
+              blocker,
+              { ...diffWarning, key: 'full-finding', action: 'error' },
+            ],
+          },
+          {
+            ...packageIdentity,
+            id: 'other-api-id',
+            name: 'second-widget',
+            namespace: '/@example/',
+            alerts: [{ ...blocker, key: 'replacement-finding' }],
+          },
+          {
+            ...packageIdentity,
+            id: 'stable',
+            name: 'third-widget',
+            alerts: [{ ...blocker, key: 'stable-finding' }],
+          },
+        ],
+      },
+    } as never)
+
+    const onDiffReport = vi.fn()
+    await handlePrDiffScan({ ...diffArgs, onDiffReport, strictBlocking: true })
+
+    expect(fetchScanData).toHaveBeenCalledExactlyOnceWith('team', 'after')
+    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
+      blocking: true,
+      incomplete: false,
+      reportUrl: null,
+    })
+    const [result] = vi.mocked(outputDiffScan).mock.calls[0]!
+    const report = mapDiffScanToPythonJson(result, { strictBlocking: true })
+    expect(report).toMatchObject({ decision: 'fail', scan_failed: true })
+    expect(
+      report.new_alerts.find(alert => alert.key === 'new-finding')?.action,
+    ).toBe('error')
+    expect(report.new_alerts.some(alert => alert.key === 'full-finding')).toBe(
+      false,
+    )
+    expect(report.unchanged_alerts.map(alert => alert.key).sort()).toEqual([
+      'available-finding',
+      'persistent-finding',
+      'replacement-finding',
+      'stable-finding',
+    ])
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      const sarif = createDiffScanSarif(result.data.diff_scan, true)
+      expect(
+        sarif.runs[0]?.results.map(row => row.properties?.alertKey),
+      ).toEqual(
+        expect.arrayContaining([
+          'persistent-finding',
+          'replacement-finding',
+          'stable-finding',
+        ]),
+      )
+    }
+  })
+
+  it('applies authorized PR ignores after hydrating persistent blockers', async () => {
+    vi.mocked(fetchDiffScan).mockResolvedValue(
+      makeDiffResult({ updated: [updated] }) as never,
+    )
+    vi.mocked(fetchScanData).mockResolvedValue({
+      ok: true,
+      data: { scan: [{ ...updated, alerts: [blocker] }] },
+    } as never)
+
+    const onDiffReport = vi.fn()
+    await handlePrDiffScan({
+      ...diffArgs,
+      strictBlocking: true,
+      onDiffReport,
+      ignoreCommands: [
+        {
+          commentId: 1,
+          author: 'example-user',
+          ignoreAll: false,
+          packageName: 'npm/@example/widget',
+          version: '2.0.0',
+        },
+      ],
+    })
+
+    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
+      blocking: false,
+      incomplete: false,
+      reportUrl: null,
+    })
+  })
+
+  it('skips full-scan lookup for newly added packages and non-strict comparisons', async () => {
+    vi.mocked(fetchDiffScan)
+      .mockResolvedValueOnce(
+        makeDiffResult({ added: [{ ...packageIdentity, id: 'new' }] }) as never,
+      )
+      .mockResolvedValueOnce(makeDiffResult({ updated: [updated] }) as never)
+
+    await handleDiffScan({
+      ...diffArgs,
+      depth: 2,
+      file: '',
+      strictBlocking: true,
+    })
+    await handleDiffScan({
+      ...diffArgs,
+      depth: 2,
+      file: '',
+      strictBlocking: false,
+    })
+
+    expect(fetchScanData).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { ok: true, data: { scan: [] } },
+    { ok: false, message: 'Full scan unavailable' },
+  ] as const)(
+    'reports incomplete strict comparisons when current alerts cannot be loaded',
+    async head => {
+      vi.mocked(fetchDiffScan).mockResolvedValue(
+        makeDiffResult({
+          updated: [{ ...updated, alerts: [blocker] }],
+        }) as never,
+      )
+      vi.mocked(fetchScanData).mockResolvedValue(head as never)
+
+      const onDiffReport = vi.fn()
+      await handlePrDiffScan({
+        ...diffArgs,
+        onDiffReport,
+        strictBlocking: true,
+      })
+
+      const [result] = vi.mocked(outputDiffScan).mock.calls[0]!
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          diff_scan: {
+            incomplete: true,
+            artifacts: { updated: [{ alerts: [blocker] }] },
+          },
+        },
+      })
+      expect(mapDiffScanToPythonJson(result)).toMatchObject({
+        comparison_status: 'incomplete',
+        decision: 'unknown',
+      })
+      expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
+        blocking: false,
+        incomplete: true,
+        reportUrl: null,
+      })
+    },
+  )
 })
