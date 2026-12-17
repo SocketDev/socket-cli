@@ -76,6 +76,14 @@ const config: CliCommandConfig = {
       type: 'string',
       description: 'Compare with this full scan ID.',
     },
+    repo: {
+      type: 'string',
+      description: 'Set the Socket repository slug.',
+    },
+    workspace: {
+      type: 'string',
+      description: 'Set the Socket workspace for this repo.',
+    },
     branch: {
       type: 'string',
       description: 'Set the scan branch.',
@@ -214,6 +222,19 @@ async function run(
     return
   }
 
+  const repo = cli.flags['repo'] as string | undefined
+  const workspace = cli.flags['workspace'] as string | undefined
+  if (repo !== undefined && (!repo.trim() || repo.includes('/'))) {
+    logger.fail('Pass a repository slug without an owner to --repo.')
+    setCiExitCode('usage')
+    return
+  }
+  if (workspace !== undefined && !workspace.trim()) {
+    logger.fail('Pass a Socket workspace to --workspace.')
+    setCiExitCode('usage')
+    return
+  }
+
   const branch = cli.flags['branch'] as string | undefined
   const commitSha = cli.flags['commitSha'] as string | undefined
   if (branch !== undefined && !branch.trim()) {
@@ -292,7 +313,9 @@ async function run(
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,
       reach,
+      repo: repo?.trim(),
       reportFiles,
+      workspace: workspace?.trim(),
       workspaceScan,
     },
   )

@@ -1,7 +1,8 @@
 # Copy your scan settings
 
 Use `socket scan setup` to copy `repo`, `branch`, and `workspace` from a
-Python CLI TOML or JSON file to a new `socket.json`.
+Python CLI TOML or JSON file to a new `socket.json`. Both `socket ci` and
+`socket scan create` read these defaults.
 
 ## Check your file first
 
@@ -48,4 +49,7 @@ socket scan setup --from-python socketcli.toml ./imported
 | `reach`, `reach_min_severity` | Add `--reach --reach-min-severity high` to show high and critical findings. |
 | `strict_blocking` | Run `socket ci --strict-blocking`. |
 
-To use a new branch for one scan, run `socket scan create . --branch release`.
+To use a different destination for one CI run, use `--repo`, `--branch`, or
+`--workspace`. The API workspace selects where the scan and its baseline
+live. The separate `--workspace-name` flag adds a suffix to the repo slug
+for a named set of subpaths.

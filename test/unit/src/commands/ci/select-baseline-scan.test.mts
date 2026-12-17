@@ -168,6 +168,7 @@ describe('selectBaselineScan', () => {
         orgSlug: 'test-org',
         repo: 'test-repo',
         scanType: 'socket_tier1',
+        workspace: 'team',
       }),
     ).resolves.toEqual({
       ok: true,
@@ -178,6 +179,7 @@ describe('selectBaselineScan', () => {
       expect.objectContaining({
         branch: 'main',
         commitHash: 'parent-1',
+        workspace: 'team',
         scanType: 'socket_tier1',
       }),
     )
