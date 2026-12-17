@@ -222,6 +222,7 @@ function stubHttpsResponse({
     (_url: string, _opts: unknown, callback: RequestCallback) => {
       setTimeout(() => {
         const mockRes = {
+          pause: vi.fn(),
           headers,
           resume: vi.fn(),
           on: vi.fn(),
@@ -245,6 +246,8 @@ function stubHttpsResponse({
 async function expectResponseStreamEventToReject(event: 'error' | 'aborted') {
   const responseHandlers: Record<string, Function> = {}
   const response = {
+    pause: vi.fn(),
+    resume: vi.fn(),
     headers: {},
     on: vi.fn((name: string, handler: Function) => {
       responseHandlers[name] = handler
@@ -263,9 +266,10 @@ async function expectResponseStreamEventToReject(event: 'error' | 'aborted') {
   const result = await apiFetch(`https://api.socket.dev/${event}`)
   responseHandlers[event]?.(new Error(`${event} response`))
 
-  await expect(result.text()).rejects.toThrow(
-    event === 'aborted' ? 'Socket API response aborted' : 'error response',
-  )
+  await expect(result.text()).rejects.toMatchObject({
+    message:
+      event === 'aborted' ? 'Socket API response aborted' : 'error response',
+  })
 }
 
 describe('apiFetch with extra CA certificates', () => {
@@ -293,6 +297,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'text/plain' },
             on: vi.fn(),
             statusCode: 200,
@@ -347,6 +353,8 @@ describe('apiFetch with extra CA certificates', () => {
   it('destroys the underlying response when its body is canceled', async () => {
     const responseHandlers: Record<string, Function> = {}
     const response = {
+      pause: vi.fn(),
+      resume: vi.fn(),
       destroy: vi.fn(),
       headers: {},
       on: vi.fn((event: string, handler: Function) => {
@@ -369,6 +377,46 @@ describe('apiFetch with extra CA certificates', () => {
     expect(response.destroy).toHaveBeenCalledOnce()
   })
 
+  it.each([false, true])(
+    'uses backpressure only when requested (%s)',
+    async backpressure => {
+      const handlers: Record<string, (chunk: Buffer) => void> = {}
+      const response = {
+        headers: {},
+        on: (event: string, handler: (chunk: Buffer) => void) => {
+          handlers[event] = handler
+          return response
+        },
+        pause: vi.fn(),
+        resume: vi.fn(),
+        statusCode: 200,
+        statusMessage: 'OK',
+      }
+      mockHttpsRequest.mockImplementationOnce(
+        (_url: string, _opts: unknown, callback: RequestCallback) => {
+          callback(response as unknown as Parameters<RequestCallback>[0])
+          return { end: vi.fn(), on: vi.fn(), write: vi.fn() }
+        },
+      )
+      const { apiFetch } = await import('../../../../src/utils/api.mts')
+      const result = await apiFetch('https://api.socket.dev/stream', {
+        backpressure,
+      })
+      response.resume.mockClear()
+
+      handlers['data']!(Buffer.from('queued'))
+      expect(response.pause).toHaveBeenCalledTimes(backpressure ? 1 : 0)
+      expect(response.resume).not.toHaveBeenCalled()
+
+      const reader = result.body!.getReader()
+      await expect(reader.read()).resolves.toMatchObject({
+        done: false,
+        value: Buffer.from('queued'),
+      })
+      expect(response.resume).toHaveBeenCalledTimes(backpressure ? 1 : 0)
+    },
+  )
+
   it('propagates response stream errors and aborts to body readers', async () => {
     await expectResponseStreamEventToReject('error')
     await expectResponseStreamEventToReject('aborted')
@@ -390,6 +438,8 @@ describe('apiFetch with extra CA certificates', () => {
         // Simulate an async response.
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'text/plain' },
             on: vi.fn(),
             statusCode: 200,
@@ -441,6 +491,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'application/json' },
             on: vi.fn(),
             statusCode: 200,
@@ -515,6 +567,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'application/json' },
             on: vi.fn(),
             statusCode: 200,
@@ -558,6 +612,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: {
               'content-type': 'text/plain',
               'set-cookie': ['a=1', 'b=2'],
@@ -599,6 +655,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'application/json' },
             on: vi.fn(),
             statusCode: 200,
@@ -662,6 +720,7 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
             headers: { location: 'https://api.socket.dev/v0/redirected' },
             on: vi.fn(),
             resume: vi.fn(),
@@ -679,6 +738,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'text/plain' },
             on: vi.fn(),
             statusCode: 200,
@@ -727,6 +788,7 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
             headers: { location: 'https://cdn.example.com/file' },
             on: vi.fn(),
             resume: vi.fn(),
@@ -744,6 +806,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'text/plain' },
             on: vi.fn(),
             statusCode: 200,
@@ -800,6 +864,7 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
             headers: { location: '/v0/other-path' },
             on: vi.fn(),
             resume: vi.fn(),
@@ -817,6 +882,8 @@ describe('apiFetch with extra CA certificates', () => {
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         setTimeout(() => {
           const mockRes = {
+            pause: vi.fn(),
+            resume: vi.fn(),
             headers: { 'content-type': 'text/plain' },
             on: vi.fn(),
             statusCode: 200,
@@ -855,7 +922,9 @@ describe('apiFetch with extra CA certificates', () => {
     const { apiFetch } = await import('../../../../src/utils/api.mts')
     await expect(
       apiFetch('https://api.socket.dev/start', { rejectRedirects: true }),
-    ).rejects.toThrow('Redirects are not allowed')
+    ).rejects.toMatchObject({
+      message: 'Redirects are not allowed for this request',
+    })
     expect(mockHttpsRequest).toHaveBeenCalledOnce()
   })
 
@@ -880,9 +949,11 @@ describe('apiFetch with extra CA certificates', () => {
     )
 
     const { apiFetch } = await import('../../../../src/utils/api.mts')
-    await expect(apiFetch('https://api.socket.dev/start')).rejects.toThrow(
-      'Maximum redirect limit reached',
-    )
+    await expect(
+      apiFetch('https://api.socket.dev/start'),
+    ).rejects.toMatchObject({
+      message: 'Maximum redirect limit reached',
+    })
     expect(mockHttpsRequest).toHaveBeenCalledTimes(21)
   })
 
@@ -1274,6 +1345,8 @@ describe('Socket API query and write results', () => {
     mockHttpsRequest.mockImplementationOnce(
       (_url: string, _opts: unknown, callback: RequestCallback) => {
         const response = {
+          pause: vi.fn(),
+          resume: vi.fn(),
           headers: {},
           on: vi.fn((event: string, handler: Function) => {
             responseHandlers[event] = handler

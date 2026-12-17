@@ -199,6 +199,7 @@ async function downloadComponent(
 
   async function receive(): Promise<CoanaDownload> {
     const response = await apiFetch(url.href, {
+      backpressure: true,
       headers: { 'User-Agent': getCliUserAgent() },
       timeout: DOWNLOAD_IDLE_TIMEOUT_MS,
     })
