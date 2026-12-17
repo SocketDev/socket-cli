@@ -53,7 +53,11 @@ import {
 } from '../../utils/socket-json.mts'
 import { socketDocsLink } from '../../utils/terminal-link.mts'
 import { pluralize } from '../../utils/words.mts'
-import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
+import {
+  type CiReportFiles,
+  writeCiReports,
+  writeCiScanFailure,
+} from '../ci/report-files.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { generateAutoManifest } from '../manifest/generate_auto_manifest.mts'
 import {
@@ -167,6 +171,7 @@ export type HandleCreateNewScanConfig = {
   >
   readOnly: boolean
   repoName: string
+  fullScanArtifacts?: boolean | undefined
   reportFiles?: CiReportFiles | undefined
   report: boolean
   reportOnlyFullScan?: boolean | undefined
@@ -204,6 +209,7 @@ async function createNewScan(
     committers,
     cwd,
     defaultBranch,
+    fullScanArtifacts,
     hints = { flags: new Set() },
     integrationOrgSlug,
     integrationType,
@@ -412,6 +418,7 @@ async function createNewScan(
         interactive,
         outputKind,
         reportFiles,
+        fullScanArtifacts,
         pythonJsonFormat,
         pythonJsonContext,
       })
@@ -475,17 +482,21 @@ async function createNewScan(
       if (pythonJsonFormat) {
         await outputCreateNewScan(
           { ok: false, message: 'Input error', cause: inputFailure.fail },
-          { outputKind, pythonJsonFormat, pythonJsonContext, reportFiles },
+          {
+            outputKind,
+            pythonJsonFormat,
+            pythonJsonContext,
+            reportFiles,
+            fullScanArtifacts,
+          },
         )
         setCiExitCode('usage')
       } else if (reportFiles) {
-        await writeCiReports(
+        await writeCiScanFailure(
           reportFiles,
-          createPythonDiffJsonFailure(
-            'Input error',
-            inputFailure.fail,
-            pythonJsonContext,
-          ),
+          { ok: false, message: 'Input error', cause: inputFailure.fail },
+          fullScanArtifacts,
+          pythonJsonContext,
         )
       }
       return
@@ -555,6 +566,7 @@ async function createNewScan(
             interactive,
             outputKind,
             reportFiles,
+            fullScanArtifacts,
             pythonJsonFormat,
             pythonJsonContext,
           })
@@ -816,7 +828,7 @@ async function createNewScan(
               '--strict-blocking applies only when comparing two scans.',
             )
           }
-          if (reportFiles?.needsDiff) {
+          if (reportFiles?.needsDiff && !fullScanArtifacts) {
             await writeCiReports(
               reportFiles,
               createPythonDiffJsonFailure(
@@ -832,6 +844,9 @@ async function createNewScan(
               gitlabSecurityFile: reportFiles.gitlabSecurityFile,
             }),
             filepath: '-',
+            companionPaths: fullScanArtifacts
+              ? reportFiles?.companionPaths
+              : undefined,
             fold: constants.FOLD_SETTING_VERSION,
             includeLicensePolicy: true,
             orgSlug,
@@ -869,6 +884,7 @@ async function createNewScan(
             interactive,
             outputKind,
             reportFiles,
+            fullScanArtifacts,
             pythonJsonFormat,
             pythonJsonContext,
             reachabilityFallback,
@@ -883,6 +899,7 @@ async function createNewScan(
         interactive,
         outputKind,
         reportFiles,
+        fullScanArtifacts,
         pythonJsonFormat,
         pythonJsonContext,
         reachabilityFallback,

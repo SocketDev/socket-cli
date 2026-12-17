@@ -1,4 +1,4 @@
-import { type CiRef, resolveBranchHead } from './branch-head.mts'
+import { type CiRef, isPullRequest, resolveBranchHead } from './branch-head.mts'
 import {
   type CiPullRequestContext,
   detectCiPullRequestContext,
@@ -14,7 +14,11 @@ import {
 } from './publish-gitlab-commit-status.mts'
 import { publishGitLabMergeRequestNotes } from './publish-gitlab-mr-notes.mts'
 import { publishPullRequestComments } from './publish-pr-comments.mts'
-import { type CiReportFiles, writeCiReports } from './report-files.mts'
+import {
+  type CiReportFiles,
+  writeCiReports,
+  writeCiScanFailure,
+} from './report-files.mts'
 import {
   type BaselineStrategy,
   selectBaselineScan,
@@ -54,8 +58,8 @@ import {
 import { parseReachFlags } from '../scan/reachability-flags.mts'
 import { workspaceRepoName } from '../scan/workspace-scan.mts'
 
-import type { GitLabScanOutcome } from './publish-gitlab-commit-status.mts'
 import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
+import type { GitLabScanOutcome } from './publish-gitlab-commit-status.mts'
 import type { CResult } from '../../types.mts'
 import type { HandleCreateNewScanConfig } from '../scan/handle-create-new-scan.mts'
 import type { ManifestDiscoveryOptions } from '../scan/manifest-discovery-flags.mts'
@@ -244,20 +248,20 @@ export async function handleCi(
   if (ref.commitSha) {
     pythonJsonContext.commitSha = scanRef.commitHash
   }
+  const hasComparisonInputs = Boolean(
+    pullRequest || baseScanId || baseCommitSha,
+  )
+  const fullScanArtifacts = !hasComparisonInputs && !isPullRequest(environment)
   if (
-    (pythonJsonFormat || reportFiles?.needsDiff) &&
-    !pullRequest &&
-    !baseScanId &&
-    !baseCommitSha
+    !hasComparisonInputs &&
+    (pythonJsonFormat ||
+      reportFiles?.requiresComparison ||
+      (reportFiles?.needsDiff && !fullScanArtifacts))
   ) {
     setCiExitCode('usage')
-    logger.log(
-      `${JSON.stringify(
-        createUnsupportedPythonDiffJson(pythonJsonContext),
-        null,
-        2,
-      )}\n`,
-    )
+    const report = createUnsupportedPythonDiffJson(pythonJsonContext)
+    await writeCiReports(reportFiles, report)
+    logger.log(`${JSON.stringify(report, null, 2)}\n`)
     return
   }
 
@@ -277,7 +281,12 @@ export async function handleCi(
       orgSlugCResult.cause,
       pythonJsonContext,
     )
-    await writeCiReports(reportFiles, failure)
+    await writeCiScanFailure(
+      reportFiles,
+      orgSlugCResult,
+      fullScanArtifacts,
+      pythonJsonContext,
+    )
     // Always assume json mode.
     logger.log(
       pythonJsonFormat
@@ -385,6 +394,7 @@ export async function handleCi(
         baselineStrategy,
         configuredBranch: ref.branch,
         cwd,
+        fullScanArtifacts,
         strictBlocking,
         setOutcome,
         orgSlug,
@@ -418,6 +428,7 @@ async function runCiScan({
   configuredBranch,
   cwd,
   disableIgnore,
+  fullScanArtifacts,
   ignoreAuthorization,
   manifestDiscovery,
   orgSlug,
@@ -450,6 +461,7 @@ async function runCiScan({
   pythonJsonFormat: boolean
   ignoreAuthorization: IgnoreAuthorization
   disableIgnore: boolean
+  fullScanArtifacts: boolean
   reach: HandleCreateNewScanConfig['reach']
   reportFiles?: CiReportFiles | undefined
   reportOnlyFullScan: boolean
@@ -708,6 +720,7 @@ async function runCiScan({
     readOnly: false,
     report: true,
     reportOnlyFullScan,
+    fullScanArtifacts,
     reportFiles,
     saveSubmittedFilesList: reportFiles?.saveSubmittedFilesList,
     saveManifestTar: reportFiles?.saveManifestTar,

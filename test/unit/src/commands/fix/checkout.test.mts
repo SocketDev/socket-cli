@@ -86,12 +86,19 @@ it('keeps initialized submodules at their recorded commits', async () => {
     const init = async (cwd: string) => {
       await mkdir(cwd)
       await spawn('git', ['init'], { cwd })
-      await writeFile(path.join(cwd, 'input.txt'), 'committed')
-      await gitCommit('Initial files', ['input.txt'], {
+      await spawn('git', ['config', 'user.email', 'socket@example.test'], {
         cwd,
-        email: 'socket@example.test',
-        user: 'Socket Test',
       })
+      await spawn('git', ['config', 'user.name', 'Socket Test'], { cwd })
+      await spawn('git', ['config', 'commit.gpgsign', 'false'], { cwd })
+      await writeFile(path.join(cwd, 'input.txt'), 'committed')
+      expect(
+        await gitCommit('Initial files', ['input.txt'], {
+          cwd,
+          email: 'socket@example.test',
+          user: 'Socket Test',
+        }),
+      ).toBe(true)
     }
     await init(source)
     await init(parent)
@@ -108,11 +115,13 @@ it('keeps initialized submodules at their recorded commits', async () => {
       ],
       { cwd: parent },
     )
-    await gitCommit('Add submodule', ['.gitmodules', submodule], {
-      cwd: parent,
-      email: 'socket@example.test',
-      user: 'Socket Test',
-    })
+    expect(
+      await gitCommit('Add submodule', ['.gitmodules', submodule], {
+        cwd: parent,
+        email: 'socket@example.test',
+        user: 'Socket Test',
+      }),
+    ).toBe(true)
     const original = path.join(parent, submodule, 'input.txt')
     await writeFile(original, 'working copy')
 

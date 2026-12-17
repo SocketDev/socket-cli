@@ -1,6 +1,10 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+import {
+  fetchCycloneDxExport,
+  writeArtifactFiles,
+} from './companion-artifacts.mts'
 import { generateReport } from './generate-report.mts'
 import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
@@ -26,8 +30,13 @@ import { mdTable } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { walkNestedMap } from '../../utils/walk-nested-map.mts'
 import { pluralize } from '../../utils/words.mts'
-import { writeCiGitLabReport } from '../ci/report-files.mts'
+import {
+  saveCiReport,
+  writeCiGitLabReport,
+  writeFullScanFailure,
+} from '../ci/report-files.mts'
 
+import type { CompanionPaths } from './companion-artifacts.mts'
 import type { ReportLeafNode, ScanReport } from './generate-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
@@ -36,6 +45,7 @@ import type { CResult, OutputKind } from '../../types.mts'
 import type { SocketArtifact } from '../../utils/alert/artifact.mts'
 
 export type OutputScanReportConfig = {
+  companionPaths?: CompanionPaths | undefined
   incompleteDiffContext?: PythonDiffJsonContext | undefined
   orgSlug: string
   scanId: string
@@ -132,6 +142,7 @@ export async function outputScanReport(
     scan: SocketArtifact[]
   }>,
   {
+    companionPaths,
     enableGitlabSecurity,
     filepath,
     fold,
@@ -147,11 +158,31 @@ export async function outputScanReport(
     short,
   }: OutputScanReportConfig,
 ): Promise<FullScanReportOutcome | undefined> {
-  if (!result.ok) {
-    setCiExitCode('api', result.code ?? 1)
+  const reportUrl = `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`
+
+  async function saveScanIdArtifacts() {
+    if (companionPaths?.reportLinkFile) {
+      const link = {
+        path: companionPaths.reportLinkFile,
+        content: `${reportUrl}\n`,
+      }
+      await saveCiReport(() => writeArtifactFiles([link]))
+    }
+    if (companionPaths?.sbomFile) {
+      const path = companionPaths.sbomFile
+      await saveCiReport(async () => {
+        const sbom = await fetchCycloneDxExport(orgSlug, scanId)
+        await writeArtifactFiles([
+          { path, content: `${JSON.stringify(sbom, null, 2)}\n` },
+        ])
+      })
+    }
   }
 
   if (!result.ok) {
+    setCiExitCode('api', result.code ?? 1)
+    await writeFullScanFailure(companionPaths, result)
+    await saveScanIdArtifacts()
     if (outputKind === OUTPUT_JSON) {
       logger.log(
         incompleteDiffContext
@@ -212,6 +243,8 @@ export async function outputScanReport(
   if (!scanReport.ok) {
     // Note: This means generation failed, it does not reflect the healthy state.
     setCiExitCode('infrastructure', scanReport.code ?? 1)
+    await writeFullScanFailure(companionPaths, scanReport)
+    await saveScanIdArtifacts()
 
     // If report generation somehow failed then .data should not be set.
     if (outputKind === OUTPUT_JSON) {
@@ -236,13 +269,39 @@ export async function outputScanReport(
 
   const outcome = {
     blocking: !scanReport.data.healthy,
-    reportUrl: `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`,
+    reportUrl,
   }
 
   if (outcome.blocking && !reportOnly) {
     // When report contains healthy: false, process should exit with non-zero code.
     setCiExitCode('blocking')
   }
+
+  const reportData = scanReport.data
+  if (companionPaths && 'alerts' in reportData) {
+    const { jsonFile, summaryFile } = companionPaths
+    await saveCiReport(async () => {
+      await writeArtifactFiles([
+        ...(jsonFile
+          ? [
+              {
+                path: jsonFile,
+                content: toJsonReport(reportData, includeLicensePolicy),
+              },
+            ]
+          : []),
+        ...(summaryFile
+          ? [
+              {
+                path: summaryFile,
+                content: toPlainTextReport(reportData, includeLicensePolicy),
+              },
+            ]
+          : []),
+      ])
+    })
+  }
+  await saveScanIdArtifacts()
 
   if (notificationContext) {
     await dispatchScanNotifications(

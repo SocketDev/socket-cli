@@ -1566,6 +1566,7 @@ describe('handleCreateNewScan reachability fallback', () => {
 
     const config = createConfig()
     config.reach.runReachabilityAnalysis = true
+    config.fullScanArtifacts = true
 
     await handleCreateNewScan(config)
 
@@ -1573,7 +1574,7 @@ describe('handleCreateNewScan reachability fallback', () => {
     expect(outputCreateNewScan).toHaveBeenCalledTimes(1)
     expect(outputCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({ ok: false }),
-      expect.anything(),
+      expect.objectContaining({ fullScanArtifacts: true }),
     )
     expect(warnSpy).not.toHaveBeenCalled()
   })
