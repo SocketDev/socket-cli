@@ -3,6 +3,7 @@ import {
   getMissingDiffFields,
 } from './diff-scan-verdict.mts'
 import constants from '../../constants.mts'
+import { isRecord } from '../../utils/objects.mts'
 import { createPurlObject } from '../../utils/purl.mts'
 
 import type { DiffArtifact, DiffScanData } from './fetch-diff-scan.mts'
@@ -20,7 +21,10 @@ type DiffArtifactGroup =
   | 'replaced'
   | 'unchanged'
 type DiffArtifacts = DiffScan['artifacts']
-type ArtifactLink = NonNullable<DiffArtifact['head']>[number]
+type ArtifactLink = Pick<
+  NonNullable<DiffArtifact['head']>[number],
+  'direct' | 'manifestFiles' | 'topLevelAncestors'
+>
 type SocketAlert = NonNullable<DiffArtifact['alerts']>[number]
 type AlertSource = 'alerts' | 'existingAlerts'
 type PackageIdentity = Pick<
@@ -170,7 +174,25 @@ function getLinks(
 ): ArtifactLink[] {
   const state =
     group === 'removed' || group === 'replaced' ? artifact.base : artifact.head
-  return state ?? []
+  if (state?.length) {
+    return state
+  }
+  // Some diff responses provide link data directly on the artifact.
+  const { direct, manifestFiles, topLevelAncestors } =
+    artifact as DiffArtifact & Partial<ArtifactLink>
+  return [
+    {
+      direct: direct === true,
+      manifestFiles: Array.isArray(manifestFiles)
+        ? manifestFiles.filter(
+            file => isRecord(file) && typeof file['file'] === 'string',
+          )
+        : [],
+      topLevelAncestors: Array.isArray(topLevelAncestors)
+        ? topLevelAncestors.filter(id => typeof id === 'string')
+        : [],
+    },
+  ]
 }
 
 function getManifestFiles(
@@ -190,6 +212,67 @@ function getIntroducedBy(
 ): Array<[string, string]> {
   const files = manifestFiles.map(({ file }) => file).filter(Boolean)
   return direct && files.length ? [['direct', files.join(';')]] : []
+}
+
+type IndexedArtifact = { artifact: DiffArtifact; unchanged: boolean }
+
+function indexDiffArtifacts(
+  diff: DiffScan | undefined,
+): Map<string, IndexedArtifact> {
+  const index = new Map<string, IndexedArtifact>()
+  for (const [kind, group] of Object.entries(diff?.artifacts ?? {})) {
+    if (isArtifactArray(group)) {
+      for (const artifact of group) {
+        if (artifact.id) {
+          index.set(artifact.id, { artifact, unchanged: kind === 'unchanged' })
+        }
+      }
+    }
+  }
+  return index
+}
+
+function transitiveIntroducedBy(
+  artifact: DiffArtifact,
+  group: DiffArtifactGroup,
+  index: ReadonlyMap<string, IndexedArtifact>,
+): Array<[string, string]> {
+  const ancestorIds = new Set(
+    getLinks(artifact, group).flatMap(link => link.topLevelAncestors ?? []),
+  )
+  const introducedBy: Array<[string, string]> = []
+  for (const id of ancestorIds) {
+    const indexed = index.get(id)
+    const ancestor = indexed?.artifact
+    if (ancestor?.type && ancestor.name && ancestor.version) {
+      const manifests = new Set(
+        getManifestFiles(ancestor, group)
+          .map(file => file.file)
+          .filter(Boolean),
+      )
+      if (
+        !manifests.size &&
+        indexed?.unchanged &&
+        (group === 'removed' || group === 'replaced')
+      ) {
+        for (const { file } of getManifestFiles(ancestor, 'unchanged')) {
+          if (file) {
+            manifests.add(file)
+          }
+        }
+      }
+      if (manifests.size) {
+        const name = ancestor.namespace
+          ? `${ancestor.namespace}/${ancestor.name}`
+          : ancestor.name
+        introducedBy.push([
+          `${ancestor.type}/${name}@${ancestor.version}`,
+          [...manifests].join(';'),
+        ])
+      }
+    }
+  }
+  return introducedBy
 }
 
 function packageFromArtifact(
@@ -238,8 +321,8 @@ function alertFromArtifact(
   manifestFiles: PythonCompatibleAlert['manifest_files'],
   direct: boolean,
   findingUrl?: string | null,
+  introducedBy = getIntroducedBy(manifestFiles, direct),
 ): PythonCompatibleAlert {
-  const introducedBy = getIntroducedBy(manifestFiles, direct)
   return {
     pkg_type: artifact.type ?? null,
     pkg_name: artifact.name ?? null,
@@ -255,12 +338,20 @@ function alertFromArtifact(
     warn: alert.action === 'warn',
     ignore: alert.action === 'ignore',
     monitor: alert.action === 'monitor',
-    description: null,
-    title: null,
+    description:
+      'description' in alert && typeof alert['description'] === 'string'
+        ? alert['description']
+        : null,
+    title:
+      'title' in alert && typeof alert['title'] === 'string'
+        ? alert['title']
+        : null,
     suggestion: alert.fix?.description ?? null,
     next_step_title: null,
     introduced_by: introducedBy,
-    manifests: introducedBy.map(([, files]) => files).join(';'),
+    manifests: [
+      ...new Set(introducedBy.flatMap(([, files]) => files.split(';'))),
+    ].join(';'),
     manifest_files: manifestFiles,
     direct,
     purl: packagePurl(artifact),
@@ -409,33 +500,57 @@ function fromFailure(
   return createPythonDiffJsonFailure(result.message, result.cause, context)
 }
 
+function mapDiffArtifactAlerts(
+  artifact: DiffArtifact,
+  alerts: readonly SocketAlert[],
+  group: DiffArtifactGroup,
+  index: ReadonlyMap<string, IndexedArtifact>,
+  linkTo: 'package' | 'alert' = 'package',
+): PythonCompatibleAlert[] {
+  if (!alerts.length) {
+    return []
+  }
+  const manifestFiles = getManifestFiles(artifact, group)
+  const direct = getDirect(artifact, group)
+  const introducedBy = direct
+    ? getIntroducedBy(manifestFiles, true)
+    : transitiveIntroducedBy(artifact, group, index)
+  return alerts.map(alert =>
+    alertFromArtifact(
+      artifact,
+      alert,
+      manifestFiles,
+      direct,
+      linkTo === 'alert' && 'url' in alert && typeof alert['url'] === 'string'
+        ? alert['url']
+        : undefined,
+      introducedBy,
+    ),
+  )
+}
+
 /** Retain available findings for notifications while the Python verdict stays incomplete. */
 export function availableDiffAlerts(
   diff: DiffScan | undefined,
   strictBlocking: boolean,
   linkTo: 'package' | 'alert' = 'package',
 ): PythonCompatibleAlert[] {
+  const index = indexDiffArtifacts(diff)
   const alerts = (group: DiffArtifactGroup, source: AlertSource = 'alerts') => {
     const artifacts = diff?.artifacts?.[group]
     if (!isArtifactArray(artifacts)) {
       return []
     }
     return artifacts.flatMap(artifact =>
-      (artifact[source] ?? [])
-        .filter(alert => alert.action === 'error' || alert.action === 'warn')
-        .map(alert =>
-          alertFromArtifact(
-            artifact,
-            alert,
-            getManifestFiles(artifact, group),
-            getDirect(artifact, group),
-            linkTo === 'alert' &&
-              'url' in alert &&
-              typeof alert['url'] === 'string'
-              ? alert['url']
-              : undefined,
-          ),
+      mapDiffArtifactAlerts(
+        artifact,
+        (artifact[source] ?? []).filter(
+          alert => alert.action === 'error' || alert.action === 'warn',
         ),
+        group,
+        index,
+        linkTo,
+      ),
     )
   }
   return selectOutputAlerts(
@@ -512,19 +627,13 @@ export function mapDiffScanToPythonJson(
       ? completeArtifacts.unchanged
       : [],
   }
+  const index = indexDiffArtifacts(completeDiff)
   const alertList = (
     group: DiffArtifactGroup,
     source: AlertSource = 'alerts',
   ) =>
     groupArtifacts[group].flatMap(artifact =>
-      (artifact[source] ?? []).map(alert =>
-        alertFromArtifact(
-          artifact,
-          alert,
-          getManifestFiles(artifact, group),
-          getDirect(artifact, group),
-        ),
-      ),
+      mapDiffArtifactAlerts(artifact, artifact[source] ?? [], group, index),
     )
   const changedAlerts = sortedAlerts(
     [...alertList('added'), ...alertList('updated')].filter(

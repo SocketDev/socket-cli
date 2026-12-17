@@ -57,6 +57,126 @@ function diffData(
 }
 
 describe('mapDiffScanToPythonJson', () => {
+  it('keeps finding text and names the direct package behind a transitive finding', () => {
+    const parent = artifact({ id: 'parent' })
+    const child = artifact({
+      id: 'child',
+      name: 'child',
+      head: [{ direct: false, topLevelAncestors: ['missing', 'parent'] }],
+      alerts: [
+        {
+          key: 'finding',
+          type: 'criticalCVE',
+          action: 'warn',
+          title: 'Example finding',
+          description: 'Example finding details',
+        },
+      ],
+    })
+    const report = mapDiffScanToPythonJson({
+      ok: true,
+      data: diffData({
+        added: [child],
+        updated: [],
+        removed: [],
+        replaced: [],
+        unchanged: [parent],
+      }),
+    })
+    expect(report.new_alerts).toEqual([
+      expect.objectContaining({
+        title: 'Example finding',
+        description: 'Example finding details',
+        direct: false,
+        introduced_by: [['npm/@example/widget@1.2.3', 'package.json']],
+      }),
+    ])
+  })
+
+  it('uses flat link data when a diff has no head or base links', () => {
+    const parent = artifact({
+      id: 'parent',
+      head: [],
+      direct: true,
+      manifestFiles: manifest,
+    })
+    const child = artifact({
+      id: 'child',
+      head: [],
+      direct: false,
+      manifestFiles: manifest,
+      topLevelAncestors: ['parent'],
+      alerts: [{ key: 'finding', type: 'criticalCVE', action: 'warn' }],
+    })
+    const report = mapDiffScanToPythonJson({
+      ok: true,
+      data: diffData({
+        added: [child],
+        updated: [],
+        removed: [],
+        replaced: [],
+        unchanged: [parent],
+      }),
+    })
+    expect(report.new_alerts[0]).toMatchObject({
+      direct: false,
+      manifest_files: manifest,
+      introduced_by: [['npm/@example/widget@1.2.3', 'package.json']],
+    })
+  })
+
+  it('does not use current manifests for an updated ancestor of a removed alert', () => {
+    const parent = artifact({ id: 'parent' })
+    const removed = artifact({
+      id: 'child',
+      base: [{ direct: false, topLevelAncestors: ['parent'] }],
+      head: [],
+      alerts: [{ key: 'removed', type: 'criticalCVE', action: 'warn' }],
+    })
+    const report = mapDiffScanToPythonJson({
+      ok: true,
+      data: diffData({
+        added: [],
+        updated: [parent],
+        removed: [removed],
+        replaced: [],
+        unchanged: [],
+      }),
+    })
+    expect(report.removed_alerts[0]).toMatchObject({ introduced_by: [] })
+  })
+
+  it('keeps removed finding attribution when its direct packages remain', () => {
+    const first = artifact({ id: 'first', name: 'first' })
+    const second = artifact({ id: 'second', name: 'second' })
+    const removed = artifact({
+      id: 'child',
+      base: [{ direct: false, topLevelAncestors: ['first', 'second'] }],
+      head: [],
+      alerts: [{ key: 'removed', type: 'criticalCVE', action: 'warn' }],
+    })
+    const report = mapDiffScanToPythonJson({
+      ok: true,
+      data: diffData({
+        added: [],
+        updated: [],
+        removed: [removed],
+        replaced: [],
+        unchanged: [first, second],
+      }),
+    })
+    expect(report.removed_alerts).toEqual([
+      expect.objectContaining({
+        key: 'removed',
+        introduced_by: [
+          ['npm/@example/first@1.2.3', 'package.json'],
+          ['npm/@example/second@1.2.3', 'package.json'],
+        ],
+        manifests: 'package.json',
+      }),
+    ])
+  })
+
   it('keeps findings for unidentified packages without inventing package links', () => {
     const item = artifact({
       type: null,
