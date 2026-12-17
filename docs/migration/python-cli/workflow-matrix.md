@@ -47,6 +47,7 @@ For the Python examples, set `PR_NUMBER` to the PR number from GitHub.
 | Check a GitHub PR | `socketcli --scm github --pr-number "$PR_NUMBER"` | `socket ci` |
 | Keep the Python CLI's default PR baseline | `socketcli --scm github --pr-number "$PR_NUMBER"` | `socket ci --baseline-strategy repo-head` |
 | Block on old alerts too | `socketcli --scm github --strict-blocking` | `socket ci --strict-blocking` |
+| Update a GitHub PR comment without a scan | `socketcli --scm github` on `issue_comment` | Run [`socket ci` on new replies](../../commands/ci.md#handle-github-pr-replies). |
 | Turn off ignore comments | `socketcli --scm github --disable-ignore` | `socket ci --disable-ignore` |
 | Print the PR result as JSON | `socketcli --scm github --enable-json` | `socket ci --json-format python-v1` |
 | Check a GitLab merge request | `socketcli --scm gitlab` | `socket ci` |
@@ -63,6 +64,9 @@ for that job. Leave the PR number unset for a branch job.
 
 If your Buildkite job posted GitHub comments, run a GitHub Actions PR job for
 comments when you switch.
+
+If the Python job uses `GH_API_TOKEN`, pass that secret to Socket CLI as
+`SOCKET_CLI_GITHUB_TOKEN`. Use the same account that posted the findings.
 
 Let one job post comments. On GitHub, give that job a token with write
 access to PRs. On GitLab, turn on notes with `SOCKET_CLI_ENABLE_GITLAB_MR_NOTES=true`

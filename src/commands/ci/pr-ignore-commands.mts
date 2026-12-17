@@ -1,15 +1,15 @@
+import { isValidEcosystem } from '../../utils/ecosystem.mts'
 import { getOctokit } from '../../utils/github.mts'
 import { gitLabApiRequest } from '../../utils/gitlab.mts'
 import { logger } from '../../utils/logger.mts'
-import { isValidEcosystem } from '../../utils/ecosystem.mts'
 import { getDiffFindingKey } from '../scan/hydrate-strict-diff-alerts.mts'
 
+import type { CiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import type { CResult } from '../../types.mts'
 import type {
   SocketArtifact,
   SocketArtifactAlert,
 } from '../../utils/alert/artifact.mts'
-import type { CiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
 
 export type IgnoreAuthorization = 'enforce' | 'strict' | 'off'
@@ -30,7 +30,7 @@ type IgnoreComment = {
   authorAssociation?: string | undefined
 }
 
-type ParsedCommand = Omit<PrIgnoreCommand, 'commentId' | 'author'>
+export type ParsedCommand = Omit<PrIgnoreCommand, 'commentId' | 'author'>
 
 const GITHUB_WRITE_PERMISSIONS = new Set(['admin', 'maintain', 'write'])
 const GITLAB_MEMBER_PAGE_SIZE = 100
@@ -72,7 +72,7 @@ export function parsePrIgnoreCommand(
   return commands
 }
 
-function githubContext(context: CiPullRequestContext):
+export function githubContext(context: CiPullRequestContext):
   | {
       owner: string
       repo: string
@@ -213,10 +213,28 @@ async function githubPermission(
       return false
     }
     logger.warn(
-      `Could not verify GitHub repository permission for ${author}; ignore command rejected${status === 401 || status === 403 ? ` (HTTP ${status})` : ''}.`,
+      `Could not verify GitHub repository permission for ${author}${status === 401 || status === 403 ? ` (HTTP ${status})` : ''}.`,
     )
     return undefined
   }
+}
+
+export async function authorizeGithubIgnore(
+  context: CiPullRequestContext,
+  authorization: IgnoreAuthorization,
+  author: string,
+  association: string | undefined,
+): Promise<boolean> {
+  if (authorization === 'off') {
+    return true
+  }
+  const permission = await githubPermission(context, author)
+  return (
+    permission === true ||
+    (permission === undefined &&
+      authorization === 'enforce' &&
+      association === 'OWNER')
+  )
 }
 
 async function gitLabMemberAccess(
@@ -289,12 +307,12 @@ export async function readPrIgnoreCommands({
     let authorized = authorization === 'off'
     if (authorization !== 'off' && context.provider === 'github') {
       // eslint-disable-next-line no-await-in-loop
-      const permission = await githubPermission(context, comment.author)
-      authorized =
-        permission === true ||
-        (permission === undefined &&
-          authorization === 'enforce' &&
-          comment.authorAssociation === 'OWNER')
+      authorized = await authorizeGithubIgnore(
+        context,
+        authorization,
+        comment.author,
+        comment.authorAssociation,
+      )
     } else if (authorization !== 'off' && access) {
       authorized =
         (access.get(comment.authorId) ?? 0) >= GITLAB_MIN_WRITE_ACCESS
@@ -331,10 +349,10 @@ function parsePackageReference(reference: string): {
   return { name: reference }
 }
 
-function ignoreMatchesReference(
+export function ignoreMatchesReference(
   reference: string,
   version: string | undefined,
-  command: PrIgnoreCommand,
+  command: ParsedCommand,
 ): boolean {
   if (command.ignoreAll) {
     return true
@@ -636,7 +654,7 @@ export async function markPrIgnoreCommandsProcessed({
   commands,
   context,
 }: {
-  commands: PrIgnoreCommand[]
+  commands: Array<Pick<PrIgnoreCommand, 'commentId'>>
   context: CiPullRequestContext
 }): Promise<void> {
   if (!commands.length) {

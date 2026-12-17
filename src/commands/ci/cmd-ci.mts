@@ -1,4 +1,5 @@
 import { handleCi } from './handle-ci.mts'
+import { handleGithubComment } from './handle-github-comment.mts'
 import { parseCiReportFlags } from './report-files.mts'
 import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
@@ -305,9 +306,24 @@ async function run(
   const ignoreAuthorization = String(
     cli.flags['ignoreAuthorization'] ?? 'enforce',
   )
-  if (!['enforce', 'strict', 'off'].includes(ignoreAuthorization)) {
+  if (
+    ignoreAuthorization !== 'enforce' &&
+    ignoreAuthorization !== 'strict' &&
+    ignoreAuthorization !== 'off'
+  ) {
     logger.fail('--ignore-authorization must be enforce, strict, or off.')
     setCiExitCode('usage')
+    return
+  }
+
+  if (process.env['GITHUB_EVENT_NAME'] === 'issue_comment') {
+    if (!cli.flags['disableIgnore']) {
+      await handleGithubComment(
+        process.env,
+        ignoreAuthorization,
+        workspaceScan?.name,
+      )
+    }
     return
   }
 
@@ -329,7 +345,7 @@ async function run(
           ? false
           : (cli.flags['defaultBranch'] as boolean | undefined),
       },
-      authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
+      authorization: ignoreAuthorization,
       baseCommitSha: baseCommitSha?.toLowerCase(),
       baseScanId: baseScanId?.trim(),
       baselineStrategy,

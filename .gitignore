@@ -94,6 +94,8 @@
 !/src/commands/audit-log/
 !/src/commands/cdxgen/
 !/src/commands/ci/
+!/src/commands/ci/filter-github-findings.mts
+!/src/commands/ci/handle-github-comment.mts
 !/src/commands/ci/pr-ignore-commands.mts
 !/src/commands/config/
 !/src/commands/fix/
