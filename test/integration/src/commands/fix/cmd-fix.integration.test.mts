@@ -119,7 +119,7 @@ describe('socket fix', () => {
             --json              Output as JSON
             --markdown          Output as Markdown
             --minimum-release-age  Set the minimum age of upgrades, e.g. 1h, 2d or 3w.
-            --no-apply-fixes    Show upgrades without applying them. Use --output-file to save the list.
+            --no-apply-fixes    Preview local upgrades. Use --output-file to save the list.
             --no-major-updates  Skip major upgrades for direct and indirect dependencies.
             --output-file       Save upgrades as JSON.
             --package-managers  Filter by package manager, e.g. NPM, YARN or MAVEN. Use spaces or commas. Case does not matter. Both this and --ecosystems must match.

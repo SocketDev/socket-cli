@@ -1,15 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mockGetSocketFixPrs = vi.hoisted(() => vi.fn())
 const mockGetBaseBranch = vi.hoisted(() => vi.fn())
 const mockGetRepoInfo = vi.hoisted(() => vi.fn())
 const mockDebugFn = vi.hoisted(() => vi.fn())
 const mockIsDebug = vi.hoisted(() => vi.fn(() => false))
 const mockLogger = vi.hoisted(() => ({ warn: vi.fn() }))
 
-vi.mock('../../../../../src/commands/fix/pull-request.mts', () => ({
-  getSocketFixPrs: mockGetSocketFixPrs,
-}))
 vi.mock('../../../../../src/utils/git.mts', () => ({
   getBaseBranch: mockGetBaseBranch,
   getRepoInfo: mockGetRepoInfo,
@@ -39,7 +35,6 @@ import {
 import constants from '../../../../../src/constants.mts'
 
 const gitRepoInfo = { owner: 'git-owner', repo: 'git-repo' }
-const fixPrs = [{ number: 42, title: 'Update dependency' }] as never[]
 
 function setCiCredentials(): void {
   constants.ENV.CI = true
@@ -57,7 +52,6 @@ beforeEach(() => {
   constants.ENV.SOCKET_CLI_GITHUB_TOKEN = ''
   mockGetBaseBranch.mockResolvedValue('main')
   mockGetRepoInfo.mockResolvedValue(gitRepoInfo)
-  mockGetSocketFixPrs.mockResolvedValue(fixPrs)
 })
 
 describe('CI environment configuration', () => {
@@ -115,72 +109,47 @@ describe('CI environment configuration', () => {
     await expect(getFixEnv()).resolves.toMatchObject({
       baseBranch: 'main',
       isCi: false,
-      prs: [],
       repoInfo: gitRepoInfo,
     })
     expect(mockLogger.warn).toHaveBeenCalledWith(
       expect.stringContaining('pull request creation is disabled'),
     )
     expect(mockGetRepoInfo).toHaveBeenCalledOnce()
-    expect(mockGetSocketFixPrs).not.toHaveBeenCalled()
   })
 
-  it('uses the CI repository and fetches fix PRs for the configured author', async () => {
+  it('compares CI metadata to the selected checkout without querying PRs', async () => {
     setCiCredentials()
-    constants.ENV.GITHUB_REPOSITORY = 'socketdev/socket-cli'
+    constants.ENV.GITHUB_REPOSITORY = 'git-owner/git-repo'
+    const cwd = '/path/to/checkout'
 
-    await expect(getFixEnv()).resolves.toMatchObject({
+    await expect(getFixEnv(cwd)).resolves.toMatchObject({
       baseBranch: 'main',
       gitEmail: 'bot@example.com',
       gitUser: 'Socket Bot',
-      githubToken: 'github-token',
       isCi: true,
-      prs: fixPrs,
-      repoInfo: { owner: 'socketdev', repo: 'socket-cli' },
+      repoInfo: gitRepoInfo,
     })
-    expect(mockGetRepoInfo).not.toHaveBeenCalled()
-    expect(mockGetSocketFixPrs).toHaveBeenCalledWith(
-      'socketdev',
-      'socket-cli',
-      {
-        author: 'Socket Bot',
-        states: 'all',
-      },
-    )
+    expect(mockGetBaseBranch).toHaveBeenCalledWith(cwd)
+    expect(mockGetRepoInfo).toHaveBeenCalledWith(cwd)
   })
 
-  it('logs when CI repository metadata is absent before using the Git remote', async () => {
+  it('rejects a checkout for a different CI repository', async () => {
     setCiCredentials()
+    constants.ENV.GITHUB_REPOSITORY = 'other/repo'
+    await expect(getFixEnv()).rejects.toThrow('different origin')
+  })
 
+  it('rejects CI pull request mode when the checkout has no origin', async () => {
+    setCiCredentials()
+    mockGetRepoInfo.mockResolvedValueOnce(undefined)
+    await expect(getFixEnv()).rejects.toThrow('needs an origin')
+  })
+
+  it('uses the target origin when CI repository metadata is absent', async () => {
+    setCiCredentials()
     await expect(getFixEnv()).resolves.toMatchObject({
       isCi: true,
       repoInfo: gitRepoInfo,
-      prs: fixPrs,
-    })
-    expect(mockDebugFn).toHaveBeenCalledWith(
-      'notice',
-      'miss: GITHUB_REPOSITORY env var',
-    )
-    expect(mockGetRepoInfo).toHaveBeenCalledOnce()
-  })
-
-  it('falls back to the Git remote when CI repository metadata is malformed', async () => {
-    setCiCredentials()
-    constants.ENV.GITHUB_REPOSITORY = 'missing-owner-separator'
-
-    await expect(getFixEnv()).resolves.toMatchObject({
-      isCi: true,
-      repoInfo: gitRepoInfo,
-      prs: fixPrs,
-    })
-    expect(mockGetRepoInfo).toHaveBeenCalledOnce()
-    expect(mockDebugFn).toHaveBeenCalledWith(
-      'notice',
-      'falling back to `git remote get-url origin`',
-    )
-    expect(mockGetSocketFixPrs).toHaveBeenCalledWith('git-owner', 'git-repo', {
-      author: 'Socket Bot',
-      states: 'all',
     })
   })
 
@@ -191,7 +160,6 @@ describe('CI environment configuration', () => {
     await expect(getFixEnv()).resolves.toMatchObject({
       isCi: false,
       repoInfo: gitRepoInfo,
-      prs: [],
     })
     expect(mockDebugFn).toHaveBeenCalledWith(
       'notice',

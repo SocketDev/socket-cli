@@ -82,8 +82,7 @@ const generalFlags: MeowFlags = {
     aliases: ['onlyCompute'],
     type: 'boolean',
     default: true,
-    description:
-      'Show upgrades without applying them. Use --output-file to save the list.',
+    description: 'Preview local upgrades. Use --output-file to save the list.',
     // Hidden to allow custom documenting of the negated `--no-apply-fixes` variant.
     hidden: true,
   },
