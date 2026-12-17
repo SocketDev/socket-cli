@@ -4,6 +4,7 @@ import {
 } from './companion-artifacts.mts'
 import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
+import { hydrateStrictDiffAlerts } from './hydrate-strict-diff-alerts.mts'
 import { writeSocketLegalArtifacts } from './legal-artifacts.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 import { mapDiffScanToPythonJson } from './python-diff-json.mts'
@@ -47,11 +48,10 @@ export async function handleDiffScan({
   pythonJsonContext?: PythonDiffJsonContext | undefined
   sarif?: boolean | undefined
 }): Promise<void> {
-  const data = await fetchDiffScan({
-    id1,
-    id2,
-    orgSlug,
-  })
+  const fetched = await fetchDiffScan({ id1, id2, orgSlug })
+  const data = strictBlocking
+    ? await hydrateStrictDiffAlerts(fetched, orgSlug)
+    : fetched
 
   await outputDiffScan(data, {
     depth,
@@ -130,12 +130,15 @@ export async function handlePrDiffScan({
   notificationContext?: NotificationMetadata | undefined
   strictBlocking?: boolean | undefined
 }): Promise<void> {
-  const fetched = await fetchDiffScan({
+  const comparison = await fetchDiffScan({
     ...(externalHref ? { externalHref } : {}),
     id1,
     id2,
     orgSlug,
   })
+  const fetched = strictBlocking
+    ? await hydrateStrictDiffAlerts(comparison, orgSlug)
+    : comparison
   const diff = fetched.ok ? fetched.data?.diff_scan : undefined
   const responseIncomplete = fetched.ok && fetched.data?.incomplete === true
   const originalVerdict = getDiffScanVerdict(

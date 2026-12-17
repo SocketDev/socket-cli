@@ -48,9 +48,12 @@ export function getDiffScanBlocking(
       artifact.alerts?.some(alert => alert.action === 'error'),
     ) ||
     (strictBlocking &&
-      diffScan.artifacts.unchanged?.some(artifact =>
-        artifact.alerts?.some(alert => alert.action === 'error'),
-      ) === true)
+      (changedArtifacts.some(artifact =>
+        artifact.existingAlerts?.some(alert => alert.action === 'error'),
+      ) ||
+        diffScan.artifacts.unchanged?.some(artifact =>
+          artifact.alerts?.some(alert => alert.action === 'error'),
+        ) === true))
   )
 }
 
