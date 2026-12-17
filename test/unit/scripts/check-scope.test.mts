@@ -1,15 +1,24 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import {
   computeForwardedArgs,
   isForwardedArg,
   renderCheckSummary,
+  snapshotDirtyTree,
   treeMutationDelta,
 } from '../../../scripts/check.mts'
 import {
   escalatesForScope,
   fixScopeReminder,
+  getModifiedFiles,
+  getStagedFiles,
   isScopeFlag,
+  listWorkspaceFiles,
   resolveExplicitFiles,
   resolveScopeMode,
   touchesEscalationPath,
@@ -152,15 +161,70 @@ describe('computeForwardedArgs', () => {
   })
 })
 
+describe('Git paths used by scoped checks', () => {
+  it('preserves Unicode and passes through Git failures', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-check-scope-'))
+    const filename = 'café.mts'
+    try {
+      expect(() => getModifiedFiles(cwd)).toThrow('Could not read Git paths')
+      execFileSync('git', ['init', '-q'], { cwd })
+      execFileSync('git', ['config', 'core.quotePath', 'true'], { cwd })
+      await writeFile(path.join(cwd, filename), 'export const value = 1\n')
+      execFileSync('git', ['add', '--', filename], { cwd })
+      expect(getStagedFiles(cwd)).toHaveLength(1)
+      expect(getStagedFiles(cwd)[0]?.normalize()).toBe(filename)
+      expect(listWorkspaceFiles(cwd)[0]?.normalize()).toBe(filename)
+    } finally {
+      await rm(cwd, { force: true, recursive: true })
+    }
+  })
+})
+
 describe('treeMutationDelta', () => {
-  it('is empty when nothing changed', () => {
-    expect(treeMutationDelta(' M a.mts\n', ' M a.mts\n')).toEqual([])
+  it('fails if Git cannot snapshot an existing working tree', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-check-tree-'))
+    try {
+      await expect(snapshotDirtyTree(cwd)).resolves.toBeUndefined()
+      execFileSync('git', ['init', '-q'], { cwd })
+      await writeFile(path.join(cwd, '.git', 'index'), 'invalid index')
+      await expect(snapshotDirtyTree(cwd)).rejects.toThrow(
+        'Could not snapshot the Git working tree',
+      )
+    } finally {
+      await rm(cwd, { force: true, recursive: true })
+    }
   })
 
-  it('excludes pre-existing dirt and reports only new lines', () => {
-    expect(treeMutationDelta(' M a.mts\n', ' M a.mts\n M b.mts\n')).toEqual([
-      ' M b.mts',
+  it('excludes unchanged dirty files and reports new and restored paths', () => {
+    const before = new Map([
+      ['a.mts', 'same'],
+      ['restored.mts', 'dirty'],
     ])
+    const after = new Map([
+      ['a.mts', 'same'],
+      ['b.mts', 'new'],
+    ])
+    expect(treeMutationDelta(before, after)).toEqual(['restored.mts', 'b.mts'])
+  })
+
+  it('reports another edit to a file that was already dirty', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-check-tree-'))
+    const file = path.join(cwd, 'example.mts')
+    try {
+      execFileSync('git', ['init', '-q'], { cwd })
+      await writeFile(file, 'export const value = 1\n')
+      execFileSync('git', ['add', '--', 'example.mts'], { cwd })
+      await writeFile(file, 'export const value = 2\n')
+      const before = await snapshotDirtyTree(cwd)
+      await writeFile(file, 'export const value = 3\n')
+      const after = await snapshotDirtyTree(cwd)
+
+      expect(
+        treeMutationDelta(before ?? new Map(), after ?? new Map()),
+      ).toEqual(['example.mts'])
+    } finally {
+      await rm(cwd, { force: true, recursive: true })
+    }
   })
 })
 

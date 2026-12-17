@@ -111,23 +111,22 @@ export function resolveExplicitFiles(argv: readonly string[]): string[] {
   return argv.filter(a => !a.startsWith('-'))
 }
 
-/**
- * Newline-split `git` porcelain output, run with array args so there is no
- * shell and no injection surface. Empty on a non-zero status, so callers fail
- * open to a broad scope rather than silently checking nothing.
- */
-function gitFiles(args: readonly string[]): string[] {
+function gitFiles(args: readonly string[], cwd: string): string[] {
   const result = spawnSync('git', [...args], {
+    cwd,
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  if (result.status !== 0 || typeof result.stdout !== 'string') {
-    return []
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      'Could not read Git paths for lint. Check the repository and retry.',
+      {
+        cause: result.error ?? result.stderr.trim(),
+      },
+    )
   }
-  return result.stdout
-    .split('\n')
-    .map(s => s.trim())
-    .filter(s => !!s.length)
+  return result.stdout.split('\0').filter(Boolean)
 }
 
 /**
@@ -135,16 +134,22 @@ function gitFiles(args: readonly string[]): string[] {
  * pre-commit and `--staged` lanes scope to exactly this set, so a run touches
  * only what is being committed.
  */
-export function getStagedFiles(): string[] {
-  return gitFiles(['diff', '--cached', '--name-only', '--diff-filter=ACMR'])
+export function getStagedFiles(cwd = process.cwd()): string[] {
+  return gitFiles(
+    ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'],
+    cwd,
+  )
 }
 
 /**
  * Paths modified in the working tree vs HEAD — the local-dev `--modified`
  * scope, with the same ACMR filter as {@link getStagedFiles}.
  */
-export function getModifiedFiles(): string[] {
-  return gitFiles(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD'])
+export function getModifiedFiles(cwd = process.cwd()): string[] {
+  return gitFiles(
+    ['diff', '--name-only', '--diff-filter=ACMR', '-z', 'HEAD'],
+    cwd,
+  )
 }
 
 /** The file list for a scope mode. `all` is handled by the caller, not here. */
@@ -160,8 +165,11 @@ export function getScopedFiles(mode: ScopeMode): string[] {
  * bytes means a fresh clone and a built checkout disagree about whether the
  * repo is clean.
  */
-export function listWorkspaceFiles(): string[] {
-  return gitFiles(['ls-files', '--cached', '--others', '--exclude-standard'])
+export function listWorkspaceFiles(cwd = process.cwd()): string[] {
+  return gitFiles(
+    ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+    cwd,
+  )
 }
 
 /**

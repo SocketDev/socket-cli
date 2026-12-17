@@ -121,9 +121,7 @@ function main(): number {
   // .gitignore, which gets the repo's own file list instead. Without that,
   // gitignored build output and vendored trees land in the gate and a built
   // checkout disagrees with a fresh clone.
-  const workspaceFiles = LINT_LANES.some(lane => !lane.honorsVcsIgnore)
-    ? listWorkspaceFiles()
-    : []
+  const workspaceFiles = wholeWorkspace ? listWorkspaceFiles() : []
 
   const results: LaneResult[] = []
   let lintableTotal = 0
