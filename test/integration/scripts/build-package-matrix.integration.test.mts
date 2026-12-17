@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import {
   mkdir,
   mkdtemp,
@@ -14,6 +15,7 @@ import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 
 import {
+  copyTrackedSource,
   createPrivatePnpmEnvironment,
   currentPrereleaseVersion,
   makeVariants,
@@ -295,10 +297,55 @@ describe('package matrix helpers', () => {
     30_000,
   )
 
+  it('keeps tracked working-tree deletions out of the package staging area', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'socket-matrix-'))
+    const source = path.join(directory, 'source')
+    const stage = path.join(directory, 'stage')
+    try {
+      await mkdir(source)
+      execFileSync('git', ['init', '-q'], { cwd: source })
+      await writeFile(path.join(source, 'keep.mjs'), 'export const next = 1\n')
+      await writeFile(
+        path.join(source, 'deleted.mjs'),
+        'export const old = 1\n',
+      )
+      const replaced = path.join(source, 'replaced')
+      await mkdir(replaced)
+      await writeFile(
+        path.join(replaced, 'child.mjs'),
+        'export const child = 1\n',
+      )
+      execFileSync(
+        'git',
+        ['add', '--', 'keep.mjs', 'deleted.mjs', 'replaced'],
+        {
+          cwd: source,
+        },
+      )
+      await rm(path.join(source, 'deleted.mjs'))
+      await rm(replaced, { recursive: true })
+      await writeFile(replaced, 'replacement\n')
+
+      await copyTrackedSource(stage, source)
+
+      await expect(
+        readFile(path.join(stage, 'keep.mjs'), 'utf8'),
+      ).resolves.toContain('next')
+      await expect(
+        readFile(path.join(stage, 'deleted.mjs')),
+      ).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+      await expect(
+        readFile(path.join(stage, 'replaced'), 'utf8'),
+      ).resolves.toBe('replacement\n')
+    } finally {
+      await rm(directory, { force: true, recursive: true })
+    }
+  })
+
   it('stages tracked and intentional untracked source without ignored outputs', () => {
     const require = createRequire(import.meta.url)
-    const { execFileSync } =
-      require('node:child_process') as typeof import('node:child_process')
     const { fileURLToPath } = require('node:url') as typeof import('node:url')
     const root = fileURLToPath(new URL('../../..', import.meta.url))
     const ignored = execFileSync(

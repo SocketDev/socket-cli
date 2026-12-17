@@ -285,12 +285,15 @@ export function run(
   }
 }
 
-async function copyTrackedSource(stage: string): Promise<void> {
+export async function copyTrackedSource(
+  stage: string,
+  root = ROOT,
+): Promise<void> {
   const result = spawnSync(
     'git',
     ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
     {
-      cwd: ROOT,
+      cwd: root,
       encoding: 'buffer',
     },
   )
@@ -302,7 +305,17 @@ async function copyTrackedSource(stage: string): Promise<void> {
   }
   const paths = result.stdout.toString().split('\0').filter(Boolean)
   for (const relative of new Set(paths)) {
-    const source = path.join(ROOT, relative)
+    const source = path.join(root, relative)
+    try {
+      await fs.lstat(source)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        // Deleted paths can still be listed, even below a replaced directory.
+        continue
+      }
+      throw error
+    }
     const destination = path.join(stage, relative)
     await fs.mkdir(path.dirname(destination), { recursive: true })
     await fs.cp(source, destination, {
