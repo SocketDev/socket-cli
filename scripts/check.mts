@@ -20,6 +20,10 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { lstat, readlink } from 'node:fs/promises'
+import path from 'node:path'
 import process from 'node:process'
 
 import { isMainModule } from './lib/is-main-module.mts'
@@ -92,32 +96,101 @@ export function runStep(
   })
 }
 
-/**
- * The `git status --porcelain` snapshot of the working tree, or undefined when
- * git is unavailable or this is not a repo — an un-diffable checkout is
- * un-guardable, not a violation, so the guard fails open. Gitignored paths are
- * omitted, so a step that rebuilds a gitignored artifact is not a false
- * positive; only tracked-file changes count.
- */
-function gitPorcelain(): string | undefined {
-  const result = spawnSync('git', ['status', '--porcelain'], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-  })
-  return result.status === 0 ? String(result.stdout ?? '') : undefined
+async function workingFileSignature(filename: string): Promise<string> {
+  try {
+    const stat = await lstat(filename)
+    if (stat.isSymbolicLink()) {
+      return `${stat.mode}:${await readlink(filename)}`
+    }
+    if (!stat.isFile()) {
+      return String(stat.mode)
+    }
+    const hash = createHash('sha256')
+    for await (const chunk of createReadStream(filename)) {
+      hash.update(chunk)
+    }
+    return `${stat.mode}:${hash.digest('hex')}`
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 'missing'
+    }
+    throw error
+  }
 }
 
-/**
- * The porcelain lines present after a run that were not there before — the
- * tree changes a read-only run introduced. Pre-existing dirt appears in both
- * snapshots and is excluded. Pure — exported for tests.
- */
-export function treeMutationDelta(before: string, after: string): string[] {
-  const seen = new Set(before.split('\n').filter(Boolean))
-  return after
-    .split('\n')
-    .filter(Boolean)
-    .filter(line => !seen.has(line))
+/** Capture status, index and working-tree contents for each changed path. */
+export async function snapshotDirtyTree(
+  root = REPO_ROOT,
+): Promise<ReadonlyMap<string, string> | undefined> {
+  const gitOptions = {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  } as const
+  const status = spawnSync(
+    'git',
+    ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'],
+    gitOptions,
+  )
+  if (status.status !== 0) {
+    if (
+      (status.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
+    ) {
+      return undefined
+    }
+    if (!status.error) {
+      const workspace = spawnSync(
+        'git',
+        ['rev-parse', '--is-inside-work-tree'],
+        gitOptions,
+      )
+      if (workspace.status !== 0 || workspace.stdout.trim() !== 'true') {
+        return undefined
+      }
+    }
+    throw new Error(
+      'Could not snapshot the Git working tree during the check.',
+      { cause: status.error ?? status.stderr.trim() },
+    )
+  }
+  const snapshot = new Map<string, string>()
+  if (!status.stdout) {
+    return snapshot
+  }
+  const index = spawnSync('git', ['ls-files', '--stage', '-z'], gitOptions)
+  if (index.status !== 0) {
+    throw new Error('Could not snapshot the Git index during the check.', {
+      cause: index.error ?? index.stderr.trim(),
+    })
+  }
+  const indexEntries = new Map<string, string>()
+  for (const entry of index.stdout.split('\0').filter(Boolean)) {
+    const tab = entry.indexOf('\t')
+    const filename = entry.slice(tab + 1)
+    indexEntries.set(
+      filename,
+      (indexEntries.get(filename) ?? '') + entry.slice(0, tab),
+    )
+  }
+  for (const entry of status.stdout.split('\0').filter(Boolean)) {
+    const filename = entry.slice(3)
+    const staged = indexEntries.get(filename) ?? ''
+    // Hash one stream at a time to bound file descriptors and memory.
+    // eslint-disable-next-line no-await-in-loop
+    const contents = await workingFileSignature(path.join(root, filename))
+    snapshot.set(filename, `${entry.slice(0, 2)}:${staged}:${contents}`)
+  }
+  return snapshot
+}
+
+export function treeMutationDelta(
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): string[] {
+  const paths = new Set([...before.keys(), ...after.keys()])
+  return [...paths].filter(
+    filename => before.get(filename) !== after.get(filename),
+  )
 }
 
 /**
@@ -168,7 +241,7 @@ async function main(): Promise<number> {
   const isFix = forwardedArgs.includes('--fix')
   const steps = buildSteps(forwardedArgs)
 
-  const before = isFix ? undefined : gitPorcelain()
+  const before = isFix ? undefined : await snapshotDirtyTree()
 
   const emit = (result: StepResult): void => {
     if (result.output) {
@@ -207,25 +280,29 @@ async function main(): Promise<number> {
   if (summary) {
     process.stderr.write(`${summary}\n`)
     exitCode = 1
-  } else {
-    process.stdout.write('[check] passed\n')
   }
 
   if (before !== undefined) {
-    const after = gitPorcelain()
-    const mutated = after === undefined ? [] : treeMutationDelta(before, after)
+    const after = await snapshotDirtyTree()
+    if (after === undefined) {
+      throw new Error('Could not snapshot the working tree after the check.')
+    }
+    const mutated = treeMutationDelta(before, after)
     if (mutated.length) {
       process.stderr.write(
         '[check] a step changed the working tree during a read-only run\n' +
           '  Where: scripts/check.mts, between the before and after snapshots.\n' +
           '  Saw: tracked paths modified by a run without --fix; wanted no writes at all.\n' +
           '  Fix: gate the write behind --fix. Paths touched:\n' +
-          mutated.map(line => `    ${line}\n`).join(''),
+          mutated.map(filename => `    ${JSON.stringify(filename)}\n`).join(''),
       )
       exitCode = 1
     }
   }
 
+  if (exitCode === 0) {
+    process.stdout.write('[check] passed\n')
+  }
   return exitCode
 }
 

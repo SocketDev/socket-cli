@@ -13,14 +13,15 @@
  *     eslint  the type-aware rule pass (eslint.config.js)
  *
  *   Every lane's binary comes from the repo's own `node_modules/.bin`, which is
- *   prepended to PATH rather than spelled as an absolute argv[0] so a path
- *   containing spaces cannot break the Windows shell spawn.
+ *   prepended to PATH. cross-spawn handles Windows shims and quotes each
+ *   argument before invoking them.
  */
 
-import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+
+import crossSpawn from 'cross-spawn'
 
 import { FORMATTABLE_EXTENSIONS, LINTABLE_EXTENSIONS } from './scope.mts'
 
@@ -30,8 +31,6 @@ export const REPO_ROOT = path.join(
   '..',
   '..',
 )
-
-const WIN32 = process.platform === 'win32'
 
 /**
  * One linter lane. `args()` builds the full argv for a run: `files` empty means
@@ -128,10 +127,9 @@ export function runLane(
   lane: LintLane,
   options: { fix: boolean; files: readonly string[] },
 ): number {
-  const result = spawnSync(lane.bin, lane.args(options), {
+  const result = crossSpawn.sync(lane.bin, lane.args(options), {
     cwd: REPO_ROOT,
     env: laneEnv(),
-    shell: WIN32,
     stdio: 'inherit',
   })
   if (result.error) {
