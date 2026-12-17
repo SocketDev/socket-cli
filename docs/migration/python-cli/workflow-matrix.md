@@ -107,13 +107,28 @@ Check the list of files sent before you switch.
 
 ## Send alerts
 
-Move these settings from the Python job to `socket scan create --report`.
-Test one job at a time to avoid duplicate alerts.
+Move these settings from the Python job to `socket scan create . --report`.
+Give Slack secrets only to trusted CI jobs. Test one job at a time to
+avoid duplicate alerts.
 
 | Where | Socket Python CLI | Socket CLI |
 | --- | --- | --- |
-| Slack | `SOCKET_SLACK_CONFIG_JSON` | Keep the webhook or set `SOCKET_SLACK_BOT_TOKEN` for a bot. |
+| Slack webhook | `--slack-webhook URL` or `SOCKET_SLACK_CONFIG_JSON` | Store `SOCKET_SLACK_CONFIG_JSON` as a CI secret with the value `{"url":"WEBHOOK_URL"}`. Remove the old flag. |
+| Slack bot | `SOCKET_SLACK_BOT_TOKEN` and `bot_configs` | Keep the token in the `SOCKET_SLACK_BOT_TOKEN` secret. Put `bot_configs` in `SOCKET_SLACK_CONFIG_JSON`. |
 | Jira | `SOCKET_JIRA_ENABLED=true` and `SOCKET_JIRA_CONFIG_JSON` | Keep both settings. Socket checks for a task before it makes one. |
+
+Run `socket scan create . --report` to send Slack alerts. If you want warnings
+and blocking alerts, keep the default. Set `SOCKET_SLACK_LEVELS` to `block`
+if you only want blocking alerts. [Slack setup](../../commands/scan/report.md)
+
+## Get help with a failed scan
+
+Socket CLI has no `--upload-logs` or `--no-upload-logs` flag. Remove these
+flags when you switch. To capture a log in CI, run the command with
+`SOCKET_CLI_DEBUG=1`. Save stdout and stderr in a CI artifact with limited
+access. Remove tokens, webhook URLs, and private data before sharing any
+part of the log. In a support case, include the CLI version, the scan link
+if available, and the part of the log that shows the error.
 
 ## Check token access
 
