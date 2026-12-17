@@ -1,3 +1,7 @@
+import {
+  type PrIgnoreCommand,
+  createPrExportAlertSelector,
+} from './pr-ignore-commands.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { InputError, errorMessage } from '../../utils/errors.mts'
@@ -16,7 +20,10 @@ import {
   parseDiffReportFlags,
 } from '../scan/report-flags.mts'
 
-import type { SocketArtifact } from '../../utils/alert/artifact.mts'
+import type {
+  SocketArtifact,
+  SocketArtifactAlert,
+} from '../../utils/alert/artifact.mts'
 import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
 import type { PythonDiffJson } from '../scan/python-diff-json.mts'
 
@@ -83,11 +90,16 @@ async function saveCiReport(write: () => Promise<void>): Promise<void> {
 export function writeCiGitLabReport(
   file: string,
   scan: SocketArtifact[],
+  selectAlerts?:
+    | ((artifact: SocketArtifact) => SocketArtifactAlert[])
+    | undefined,
 ): Promise<void> {
   return saveCiReport(() => {
     const gitlab = createGitLabDependencyReport(
       scan,
       constants.ENV.INLINED_SOCKET_CLI_VERSION,
+      undefined,
+      selectAlerts,
     )
     return writeArtifactFiles([
       { path: file, content: `${JSON.stringify(gitlab, null, 2)}\n` },
@@ -101,6 +113,7 @@ export async function writeCiReports(
   orgSlug = '',
   diff?: DiffScanData['diff_scan'],
   strictBlocking = false,
+  ignoreCommands: PrIgnoreCommand[] = [],
 ): Promise<void> {
   if (!paths) {
     return
@@ -137,6 +150,10 @@ export async function writeCiReports(
     )
   }
   if (gitlabSecurityFile || licensesFile) {
+    const selectAlerts = createPrExportAlertSelector(
+      diff.artifacts,
+      ignoreCommands,
+    )
     // Fetch the head once. Both exports need the same package list.
     await saveCiReport(async () => {
       if (!report.head_scan_id) {
@@ -150,7 +167,7 @@ export async function writeCiReports(
       }
       const { scan } = result.data
       if (gitlabSecurityFile) {
-        writes.push(writeCiGitLabReport(gitlabSecurityFile, scan))
+        writes.push(writeCiGitLabReport(gitlabSecurityFile, scan, selectAlerts))
       }
       if (licensesFile) {
         await writeSocketLegalArtifacts(
@@ -158,7 +175,12 @@ export async function writeCiReports(
           orgSlug,
           { ...companionPaths, licensesFile },
           fossa ? 'fossa' : 'socket',
-          scan,
+          fossa && ignoreCommands.length
+            ? scan.map(artifact => ({
+                ...artifact,
+                alerts: selectAlerts(artifact),
+              }))
+            : scan,
         )
       }
     })

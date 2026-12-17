@@ -83,11 +83,16 @@ new scan. For a single scan, replace `SCAN` with its ID. Run the Python report e
 | Save the PR result and link | `socketcli --enable-json --json-file diff.json --report-link-file link.txt` | `socket scan diff BASE HEAD --json-format python-v1 --json-file diff.json --report-link-file link.txt` |
 | List the files sent | `socketcli --save-submitted-files-list files.json` | `socket scan create --save-submitted-files-list files.json` |
 | Save a copy of the files | `socketcli --save-manifest-tar files.tar.gz` | `socket scan create --save-manifest-tar files.tar.gz` |
-| Make a GitLab report | `socketcli --enable-gitlab-security` | `socket scan report SCAN --enable-gitlab-security` |
+| Make a GitLab report | `socketcli --enable-gitlab-security` | `socket ci --enable-gitlab-security` |
 | Save new alerts as SARIF | `socketcli --sarif-file results.sarif` | `socket scan diff BASE HEAD --sarif --file results.sarif` |
 | Save full reach data as SARIF | `socketcli --reach --sarif-scope full --sarif-file full.sarif` | `socket scan reach-sarif .socket.facts.json --file full.sarif` |
 | Save license files | `socketcli --legal` | `socket scan diff BASE HEAD --legal` |
-| Save FOSSA files | `socketcli --legal --legal-format fossa` | `socket scan diff BASE HEAD --legal-format fossa` |
+| Save FOSSA files | `socketcli --legal --legal-format fossa` | `socket ci --legal-format fossa` |
+
+In a PR job, both exports apply authorized ignore commands to findings from
+the head scan while retaining the package inventory. Socket CLI includes the
+alert key and manifest path in GitLab finding IDs, so GitLab may show a finding
+with a new ID when you first switch from the Python CLI.
 
 To save all reports at once, run the command below. It saves the JSON, a
 summary, a link, and a list of parts (SBOM) for the new scan if available.

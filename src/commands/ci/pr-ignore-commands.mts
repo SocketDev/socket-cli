@@ -2,8 +2,13 @@ import { getOctokit } from '../../utils/github.mts'
 import { gitLabApiRequest } from '../../utils/gitlab.mts'
 import { logger } from '../../utils/logger.mts'
 import { isValidEcosystem } from '../../utils/ecosystem.mts'
+import { getDiffFindingKey } from '../scan/hydrate-strict-diff-alerts.mts'
 
 import type { CResult } from '../../types.mts'
+import type {
+  SocketArtifact,
+  SocketArtifactAlert,
+} from '../../utils/alert/artifact.mts'
 import type { CiPullRequestContext } from './detect-ci-pull-request-context.mts'
 import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
 
@@ -360,7 +365,12 @@ export type PrIgnoreEffects = {
   downgradedPackages: PackageReference[]
 }
 
-function artifactReference(artifact: DiffArtifact): PackageReference {
+type PackageArtifact = Pick<
+  DiffArtifact,
+  'type' | 'namespace' | 'name' | 'version'
+>
+
+function artifactReference(artifact: PackageArtifact): PackageReference {
   const namespace = artifact.namespace?.replace(/^\/+|\/+$/gu, '')
   const name = namespace
     ? `${namespace}/${artifact.name ?? ''}`
@@ -368,11 +378,75 @@ function artifactReference(artifact: DiffArtifact): PackageReference {
   return { name, type: artifact.type, version: artifact.version }
 }
 
+function matchingPrIgnoreCommands(
+  pkg: PackageReference,
+  commands: PrIgnoreCommand[],
+): PrIgnoreCommand[] {
+  const coordinate = pkg.type ? `${pkg.type}/${pkg.name}` : pkg.name
+  return commands.filter(command =>
+    ignoreMatchesReference(coordinate, pkg.version, command),
+  )
+}
+
 export function getActionAfterPrIgnore(alert: {
   actionAfterPullRequestIgnore?: string | undefined
 }): 'error' | 'warn' | undefined {
   const action = alert.actionAfterPullRequestIgnore
   return action === 'error' || action === 'warn' ? action : undefined
+}
+
+function exportFindingKey(
+  artifact: PackageArtifact,
+  alert: DiffAlert | SocketArtifactAlert,
+): string {
+  const { name, type, version } = artifactReference(artifact)
+  return JSON.stringify([type, name, version, getDiffFindingKey(alert)])
+}
+
+export function createPrExportAlertSelector(
+  { added, unchanged, updated }: DiffArtifacts,
+  commands: PrIgnoreCommand[],
+): (artifact: SocketArtifact) => SocketArtifactAlert[] {
+  const diffActions = new Map<string, 'error' | 'warn'>()
+  if (commands.length) {
+    const artifacts: DiffArtifact[] = [
+      ...added,
+      ...updated,
+      ...(unchanged ?? []),
+    ]
+    for (const artifact of artifacts) {
+      for (const alert of [
+        ...(artifact.alerts ?? []),
+        ...(artifact.existingAlerts ?? []),
+      ]) {
+        const action = getActionAfterPrIgnore(alert)
+        if (action) {
+          const key = exportFindingKey(artifact, alert)
+          if (action === 'error' || !diffActions.has(key)) {
+            diffActions.set(key, action)
+          }
+        }
+      }
+    }
+  }
+  return artifact => {
+    const alerts = artifact.alerts ?? []
+    if (
+      !commands.length ||
+      !alerts.length ||
+      !matchingPrIgnoreCommands(artifactReference(artifact), commands).length
+    ) {
+      return alerts
+    }
+    return alerts.flatMap(alert => {
+      const action =
+        diffActions.get(exportFindingKey(artifact, alert)) ??
+        getActionAfterPrIgnore(alert)
+      return action
+        ? [action === alert.action ? alert : { ...alert, action }]
+        : []
+    })
+  }
 }
 
 export function applyPrIgnoreCommands(
@@ -406,10 +480,7 @@ export function applyPrIgnoreCommands(
             return artifact
           }
           const pkg = artifactReference(artifact)
-          const coordinate = pkg.type ? `${pkg.type}/${pkg.name}` : pkg.name
-          const matching = commands.filter(command =>
-            ignoreMatchesReference(coordinate, pkg.version, command),
-          )
+          const matching = matchingPrIgnoreCommands(pkg, commands)
           if (!matching.length) {
             effects.retainedPackages.push({
               ...pkg,
