@@ -118,6 +118,8 @@ function getHttpsAgent(): HttpsAgent {
 // SSL_CERT_FILE is configured) so requests do not inherit Node's global-agent
 // keepAlive socket timeout.
 export type ApiFetchInit = {
+  // Enable for downloads that always read or cancel the response body.
+  backpressure?: boolean | undefined
   body?: string | undefined
   headers?: Record<string, string> | undefined
   method?: string | undefined
@@ -199,6 +201,7 @@ function _httpsRequestFetch(
               preserveMethod
                 ? { ...init, headers: redirectHeaders }
                 : {
+                    backpressure: init.backpressure,
                     headers: redirectHeaders,
                     method: 'GET',
                     timeout: init.timeout,
@@ -243,6 +246,9 @@ function _httpsRequestFetch(
           start(controller) {
             res.on('data', (chunk: Buffer) => {
               controller.enqueue(chunk)
+              if (init.backpressure && (controller.desiredSize ?? 0) <= 0) {
+                res.pause()
+              }
             })
             res.on('end', () => {
               controller.close()
@@ -255,6 +261,11 @@ function _httpsRequestFetch(
                 timedOutError ?? new Error('Socket API response aborted'),
               )
             })
+          },
+          pull() {
+            if (init.backpressure) {
+              res.resume()
+            }
           },
           cancel() {
             res.destroy()

@@ -401,6 +401,7 @@ describe('GitHub repository scan selection', () => {
 
     expect(mockApiFetch).toHaveBeenCalledWith(
       'https://download.github.test/package.json',
+      { backpressure: true },
     )
     expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -675,12 +676,12 @@ describe('GitHub repository scan selection', () => {
           }),
         },
       })
-    mockApiFetch.mockResolvedValueOnce(
-      new Response('rate limited', {
-        status: 403,
-        headers: { 'x-ratelimit-remaining': '0' },
-      }),
-    )
+    const response = new Response('rate limited', {
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0' },
+    })
+    const cancel = vi.spyOn(response.body!, 'cancel')
+    mockApiFetch.mockResolvedValueOnce(response)
 
     await expect(
       createScanFromGithub({
@@ -689,6 +690,7 @@ describe('GitHub repository scan selection', () => {
         repos: 'repo-a',
       }),
     ).resolves.toMatchObject({ ok: false, message: GITHUB_ERR_RATE_LIMIT })
+    expect(cancel).toHaveBeenCalledOnce()
     expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
   })
 

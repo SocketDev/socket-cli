@@ -564,18 +564,18 @@ async function streamDownloadWithFetch(
   localPath: string,
   downloadUrl: string,
 ): Promise<CResult<string>> {
-  let response // Declare response here to access it in catch if needed
+  let response: Response | undefined
 
   try {
     debugApiRequest('GET', downloadUrl)
-    response = await apiFetch(downloadUrl)
+    response = await apiFetch(downloadUrl, { backpressure: true })
     debugApiResponse('GET', downloadUrl, response.status)
 
     if (!response.ok) {
       // Surface rate-limit / auth failures on the raw download host too, so a
       // bulk run that trips the limit mid-download fails loudly instead of
       // being counted as just another skipped file. Header/status-only check;
-      // the stream body is left unconsumed.
+      // the stream body is canceled below.
       const blocking = classifyGitHubResponse(
         response.status,
         response.headers,
@@ -651,6 +651,11 @@ async function streamDownloadWithFetch(
     }
     debugFn('error', detailedError)
     return { ok: false, message: 'Download Failed', cause: detailedError }
+  } finally {
+    const body = response?.body
+    if (body && !body.locked) {
+      await body.cancel().catch(() => {})
+    }
   }
 }
 
