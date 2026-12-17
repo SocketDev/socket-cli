@@ -942,6 +942,7 @@ export async function sendApiRequest<T>(
       ok: false,
       message,
       cause,
+      ...(isErrnoException(e) && e.code ? { data: { code: e.code } } : {}),
     }
   }
 
@@ -986,6 +987,7 @@ export async function sendApiRequest<T>(
       ok: false,
       message: 'API request failed',
       cause,
+      ...(isErrnoException(e) && e.code ? { data: { code: e.code } } : {}),
     }
   }
 }
