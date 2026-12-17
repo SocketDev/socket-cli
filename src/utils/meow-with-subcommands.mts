@@ -884,18 +884,19 @@ export async function meowWithSubcommands(
         ? getHelpLogo()
         : undefined
     const animate = !noSpinner && !terminalEnv['NO_MOTION']
-    const textLogo = Boolean(
-      details && !graphics && animate && supportsHeaderColor(terminalEnv),
-    )
+    const blockLogo =
+      details && !graphics
+        ? { color: supportsHeaderColor(terminalEnv) }
+        : undefined
     const shown = await withNativeUi(ui =>
       ui.browseHelp(
         sections,
-        graphics || textLogo ? details!.join('\n') : header?.text,
+        graphics || blockLogo ? details!.join('\n') : header?.text,
         graphics,
         animate,
         helpCommand,
         terminalEnv,
-        textLogo,
+        blockLogo,
       ),
     ).catch(() => false)
     if (shown) {

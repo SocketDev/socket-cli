@@ -54,6 +54,10 @@ CI and the SEA build share them. Rebuild on the target OS and CPU.
 
 ## Native help
 
+See [Terminal performance](../docs/perf/README.md) for file sizes, frame rates
+and the cost of each draw. The [first sweep image table](../docs/perf/README.md#first-sweep-image-size)
+shows how much the CLI sends and how much the terminal unpacks at each rate.
+
 Run `socket --help` in a terminal to browse commands. Use the arrow keys
 to move, Return to open details, and Q to quit. Piped help stays printable.
 
@@ -65,7 +69,7 @@ Run these from the repo root with the repo's development Node and pnpm.
 | --- | --- |
 | `pnpm run logo:serve` | Build and serve the designer and mockup with Portless. |
 | `pnpm run logo:edit` | Build standalone HTML in `build/designer` and `build/preview/command`. |
-| `pnpm run snapshots:header-gleam` | Rebuild the PNGs, sprite sheet, timing data and light masks. |
+| `pnpm run snapshots:header-gleam` | Rebuild the art, timing data, masks and cached highlights. |
 | `pnpm run snapshots:header-gleam --check` | Fail if generated art is stale. |
 | `pnpm run build:sea` | Build the native executable in `build/sea`. |
 
@@ -82,8 +86,10 @@ Open [the designer](https://socket-cli.localhost/designer/header.html) or
    It packs the pixels in `sprites.generated.png`. The small JSON file
    holds frame times, crop points, the still logo and light masks.
    A mask tells the gleam which pixels to light. The same command writes
-   the text logo and its motion data. Set SVG light colors in the
-   designer’s `logo-motion-style` block so the text logo picks them up.
+   the Unicode block fallback and its motion data. Set light colors in
+   the designer’s `logo-motion-style` block to update both versions.
+   The generator groups the light strips for each rate in
+   `highlights.generated.bin`. The CLI reads just the group it needs.
 3. Run `pnpm run logo:edit` to build both pages at once. They share
    [one sample header](../scripts/refresh/header/help-meta.html) and the
    SEA version. Only the designer edits the art. The help mockup plays
@@ -103,8 +109,8 @@ Open [the designer](https://socket-cli.localhost/designer/header.html) or
 
 ### OpenTUI and Kitty
 
-OpenTUI draws the text, borders and focus bar. Kitty is the image
-protocol. It lets the CLI place the logo over the right cells.
+OpenTUI draws the text and borders. The Kitty image protocol lets the
+CLI place the logo and rounded bars over the right cells.
 OpenTUI draws first. Keep the update open until the last image is in
 place. End the update on exit or if a frame drops.
 
@@ -119,8 +125,8 @@ the shorter PNG header and tail to the shared bytes. The offline preview
 uses the same range in Base64. Each rate uses one image ID for the sheet.
 
 Each gleam tile spans only the cells it lights. Its offset puts it back
-in place without stretching it. A blank frame still needs one clear cell
-to replace the last highlight in Kitty. The shield loop starts on a new
+in place without stretching it. When a strip crosses a gap, the CLI
+clears the last highlight once. The shield loop starts on a new
 row so its tiles stay aligned for PNG compression.
 When the letters stay still, the loop stores only the moving shield.
 The CLI and browser use the same [frame schedule](../src/utils/terminal/header/art.mts).
@@ -144,7 +150,7 @@ The CLI and browser use the same [frame schedule](../src/utils/terminal/header/a
    If the name is still present or preload was skipped, send direct chunks.
    A pending display probe needs all frames in case it reports 120 Hz.
 
-   Both sheets use the same light masks. The generator
+   All frame rates use the same light masks. The generator
    packs up to 75 frames per block. Each block starts with a full mask.
    A bitmap marks the pixels that move. For those pixels, store the change
    in brightness step. A steady fade then becomes a run of zeros.
@@ -154,10 +160,13 @@ The CLI and browser use the same [frame schedule](../src/utils/terminal/header/a
    a crop by elapsed time. Kitty `a=p` displays it by image ID. Slow writes
    can skip frames. The clock keeps moving.
 4. [The renderer](../src/utils/terminal/header/render.mts) sends small RGBA
-   strips for moving highlights. Selection bars reuse pixels when only
-   their position changes. A forced repaint reuses the last compressed row. Both use lossless zlib level 4. The CLI uses
-   Brotli for masks. The mockup packs the same data with gzip so the
-   browser can read it. Both use the same mask reader and strip painter.
+   strips for moving highlights. On the first sweep it looks for an exact
+   match for the dots and the gleam in the cache. If a match is missing,
+   it draws the strip. It drops the cache after that sweep.
+   Each bar keeps its last two sizes so you can move past a long command
+   and back without sending the short bar again.
+5. The CLI uses Brotli for masks. The mockup uses gzip so the browser
+   can read them. Both use the same mask reader and strip painter.
    The mockup starts with the compact sheet and
    switches to the full sheet after measuring a faster display. It skips
    painting during resize without restarting the sweep.

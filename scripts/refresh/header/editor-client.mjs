@@ -22,7 +22,6 @@ import {
   fitRestingParticle,
   fitWordRimParticles,
   gleamChannel,
-  gleamDuration,
   gleamInterval,
   gleamPosition,
   gleamWeight,
@@ -64,7 +63,8 @@ import {
   resetEditorDesign,
   writeEditorState as writeStoredState,
 } from './editor-state.mts'
-import { mountTextFallback } from './editor-text.mts'
+import { mountUnicodeBlockFallback } from './editor-text.mts'
+import { mountTraffic } from './editor-traffic.mjs'
 import {
   guidePixels,
   pixelUnit,
@@ -74,9 +74,15 @@ import {
 import { mapShieldParticles, mapWordParticles } from './text-motion.mts'
 import { animationTiming, gleamSweep, mapGleamPhase } from './timing.mts'
 import {
+  canCropSheet,
+  gleamActivity,
+  gleamCyclePhase,
+  gleamPause,
+  gleamRadius,
   headerFps,
   headerImageColumns,
 } from '../../../src/utils/terminal/header/art.mts'
+import { logoGleamColors } from '../../../src/utils/terminal/header/block-logo.mts'
 import { mapBoltLight } from '../../../src/utils/terminal/header/bolt-projection.mts'
 
 export const readEditorState = key => readStoredState(key, () => localStorage)
@@ -157,7 +163,9 @@ export function paintDotGleam(dots, position, shear = 0, centerY = 0) {
     if (weight) {
       dot.style.fill =
         'rgb(' +
-        channels.map((v, c) => gleamChannel(v, c, weight, pale)).join(',') +
+        channels
+          .map((v, c) => gleamChannel(v, c, weight, pale, logoGleamColors))
+          .join(',') +
         ')'
     } else if (dot.style.fill) {
       dot.style.removeProperty('fill')
@@ -165,11 +173,7 @@ export function paintDotGleam(dots, position, shear = 0, centerY = 0) {
   }
 }
 
-const gleamPause = gleamInterval - gleamDuration
-
-export function gleamCyclePhase(elapsed, duration) {
-  return elapsed % (duration + gleamPause)
-}
+export { gleamCyclePhase }
 
 export function seconds(ms) {
   return ms ? Number((ms / 1000).toFixed(3)) + ' s' : 'Off'
@@ -236,14 +240,18 @@ export function previewPlayback(manualPause, editingGaps) {
 
 // Closing a panel for editing must not overwrite its saved expansion state.
 export function panelOpenPreference(section) {
-  return section.dataset.paused === undefined
-    ? section.open
-    : section.dataset.paused === 'open'
+  const saved = section.dataset.paused ?? section.dataset.unavailable
+  return saved === undefined ? section.open : saved === 'open'
 }
 
 export function syncPanelAvailability(section, disabled, pause = false) {
   const summary = section.firstElementChild
   const open = panelOpenPreference(section)
+  if (disabled) {
+    section.dataset.unavailable = open ? 'open' : 'closed'
+  } else {
+    delete section.dataset.unavailable
+  }
   if (pause && !disabled) {
     section.dataset.paused = open ? 'open' : 'closed'
     summary.title = 'Close “Gap Fill” to unlock.'
@@ -431,7 +439,25 @@ export function mountPanelControls(preferences, setPreference) {
   }
 }
 
-export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
+const previewMode = () => location.hash.slice(1)
+
+function placedDots(part, suffix) {
+  const group = document.getElementById('placed-' + part + suffix)
+  return Array.from(group.children, circle => ({
+    x: circle.cx.baseVal.value,
+    y: circle.cy.baseVal.value,
+    radius: circle.r.baseVal.value,
+  }))
+}
+
+export function mountHeaderEditor({
+  artworkSource,
+  encoded,
+  feedbackMs,
+  frameBoxes,
+  saved,
+  traffic,
+}) {
   const fields = decodeEditorFields(encoded)
   const layoutSelect = document.getElementById('layout')
   const layoutIds = Object.keys(layouts)
@@ -446,12 +472,21 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     changeHandlers.get(event.target)?.(),
   )
   function setEditorPreference(key, value) {
-    preferences[key] = value
-    writeEditorState(preferencesKey, preferences)
+    if (preferences[key] !== value) {
+      preferences[key] = value
+      writeEditorState(preferencesKey, preferences)
+    }
   }
   const previewPreference = (key, fallback = false) =>
     readPreviewChoice(preferences, key, fallback)
   const openRail = mountPanelControls(preferences, setEditorPreference)
+  const updateTraffic = mountTraffic(
+    traffic,
+    preferences,
+    setEditorPreference,
+    animationTiming(saved, fields),
+    saved.gleam,
+  )
   function restoreDesign() {
     try {
       const draft = localStorage.getItem(storageKey)
@@ -467,7 +502,6 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   const shieldStyle = document.getElementById('shield-style')
   const wordStyle = document.getElementById('word-style')
   wordStyle.value = settings.wordStyle ?? 'dotted'
-  const previewMode = () => location.hash.slice(1)
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
   if (particlePreview(previewMode()) || location.hash === '#dotted-rim') {
     settings.shieldStyle = 'rim'
@@ -551,6 +585,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     columns = width
     headerLogo.style.width = (100 * width) / headerImageColumns + '%'
     columnSelect.value = String(width)
+    unicodeBlockFallback.setColumns(width)
   }
   headerLogo.setAttribute('viewBox', viewBox)
   for (const width of widths) {
@@ -625,6 +660,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   let pendingDesign = false
   function persistDesign() {
     pendingDesign = false
+    unicodeBlockFallback.refresh()
     try {
       if (
         !previewParts.some(hasShapeChanges) &&
@@ -667,6 +703,10 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   // Playback is local to the preview. Keep the exported animation settings intact.
   const playback = document.getElementById('preview-playback')
   const clock = previewClock()
+  const pausedFrame = preferences.pausedFrame
+  if (Number.isFinite(pausedFrame?.gleam) && pausedFrame.gleam >= 0) {
+    clock.toggle(0)
+  }
   let editingGaps = false
   let motion = previewPlayback(clock.paused, editingGaps)
   const gleamEnabled = () =>
@@ -687,6 +727,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     changeHandlers.set(input, () => {
       setEditorPreference('guide-' + part, input.checked)
       syncGuide(part)
+      updateReset()
     })
     originals[part].checked = readPartChoice(
       'original',
@@ -729,6 +770,10 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const output = speedOutputs[part]
     const key = 'gleam-speed-' + part
     const designRate = settings.gleam?.[part]
+    const defaultRate = saved.gleam?.[part]
+    if (defaultRate !== undefined) {
+      input.defaultValue = String(Math.round(defaultRate * 100))
+    }
     const savedSpeed =
       preferences[key] ??
       preferences['gleam-speed'] ??
@@ -738,6 +783,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     }
     showSliderValue(input, output)
     input.addEventListener('input', () => {
+      setEditorPreference(key, input.valueAsNumber)
+      updateReset()
       const previousSweep = sweep
       sweep = readGleamSweep()
       updateTiming()
@@ -748,16 +795,20 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
           now - sweepStarted,
           previousSweep.duration,
         )
-        sweepStarted = now - mapGleamPhase(phase, previousSweep, sweep)
+        const mapped = mapGleamPhase(phase, previousSweep, sweep)
+        sweepStarted = now - mapped
+        if (clock.paused) {
+          setEditorPreference('pausedFrame', {
+            ...preferences.pausedFrame,
+            gleam: mapped,
+          })
+        }
         stopGleam()
         if (!editingGaps) {
           tick()
         }
       }
     })
-    changeHandlers.set(input, () =>
-      setEditorPreference(key, input.valueAsNumber),
-    )
   }
   sweep = readGleamSweep()
   function indexDots(group, scale, part = 'shield') {
@@ -786,8 +837,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const x = Number.isFinite(position)
       ? shield.x + position * columnWidth - offset
       : -100
-    gradient.setAttribute('x1', x - 3 * columnWidth)
-    gradient.setAttribute('x2', x + 3 * columnWidth)
+    gradient.setAttribute('x1', x - gleamRadius * columnWidth)
+    gradient.setAttribute('x2', x + gleamRadius * columnWidth)
   }
   const span = word.x + word.width - shield.x
   const editedColumnWidth = span / (headerColumns - 1)
@@ -882,7 +933,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const { duration } = sweep
     const phase = gleamCyclePhase(now - sweepStarted, duration)
     paintGleam(mapGleamPhase(phase, sweep, baseSweep))
-    if (!hasTextParticles()) {
+    if (!hasTextParticles() || clock.paused) {
       paintTextFallback(now)
     }
     if (clock.paused) {
@@ -949,11 +1000,14 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     ]),
   )
   let particleFrame, particleEpoch, restoreShield, wordGeometry
-  const textFallback = mountTextFallback({
+  const unicodeBlockFallback = mountUnicodeBlockFallback({
     onShow: () => paintTextFallback(),
     wordShear,
     imageSlot: slot,
     settings,
+    saved,
+    fields,
+    source: artworkSource,
     initialText:
       ['#text', '#sextants'].includes(location.hash) ||
       (preferences['logo-mode'] === undefined
@@ -964,17 +1018,14 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       setEditorPreference('logo-mode', text ? 'text' : 'image'),
   })
   function paintTextFallback(now = clock.read()) {
-    if (!textFallback.visible || document.hidden) {
+    if (!unicodeBlockFallback.visible || document.hidden) {
       return
     }
     const playingGleam = gleamEnabled() && sweepStarted !== undefined
     const phase = playingGleam
       ? gleamCyclePhase(now - sweepStarted, sweep.duration)
       : sweep.duration
-    const activity = Math.max(
-      0,
-      Math.min(1, phase / 120, (sweep.duration - phase) / 120),
-    )
+    const activity = gleamActivity(phase, sweep.duration)
     const particle = part => {
       const { offset, rate } = particleTiming[part]
       const tracks = editingGaps ? [] : textTracks[part]
@@ -989,7 +1040,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const shieldParticles = particle('shield')
     const wordParticles = particle('word')
     const position = gleamPosition(mapGleamPhase(phase, sweep, baseSweep))
-    textFallback.paint(
+    unicodeBlockFallback.paint(
       position / (headerColumns - 1),
       activity,
       sourceSplit,
@@ -1351,6 +1402,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     changeHandlers.set(toggle, () => {
       particleChoices[part] = toggle.checked
       setEditorPreference('particles-' + part, toggle.checked)
+      updateReset()
       updateTiming()
       syncParticles()
     })
@@ -1384,6 +1436,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     const key = part === 'bolt' ? 'shield' : part
     originals[key].checked = checked
     setEditorPreference('original-' + key, checked)
+    updateReset()
     syncOriginal()
     updateGleam()
   }
@@ -1393,13 +1446,15 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     changeHandlers.set(original, () => changeOriginal(part, original.checked))
     changeHandlers.set(gleam, () => {
       setEditorPreference('gleam-' + part, gleam.checked)
+      updateReset()
       updateGleam()
     })
   }
   const inputHandlers = new Map()
-  document.body.addEventListener('input', event =>
-    inputHandlers.get(event.target)?.update(),
-  )
+  document.body.addEventListener('input', event => {
+    inputHandlers.get(event.target)?.update()
+    unicodeBlockFallback.refresh()
+  })
   const painters = {}
   const brushGrids = {}
   const baseInk = new Map()
@@ -1418,14 +1473,6 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       }
     }
     return ink
-  }
-  function placedDots(part, suffix) {
-    const group = document.getElementById('placed-' + part + suffix)
-    return Array.from(group.children, circle => ({
-      x: circle.cx.baseVal.value,
-      y: circle.cy.baseVal.value,
-      radius: circle.r.baseVal.value,
-    }))
   }
   function refreshGapGuides() {
     for (const family of previewParts) {
@@ -1473,6 +1520,64 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       refreshGapGuides()
     }
   }
+  // These controls also have values when the effect is off. Preserve them
+  // for Cancel without enabling disabled effects in the exported design.
+  function effectControls(part) {
+    return {
+      gleam: gleams[part],
+      'gleam-speed': speedInputs[part],
+      particles: particleToggles[part],
+      original: originals[part],
+      guide: guides[part],
+    }
+  }
+  function effectValues(part, defaults = false) {
+    const values = {}
+    for (const [name, input] of Object.entries(effectControls(part))) {
+      values[name] =
+        input.type === 'range'
+          ? Number(defaults ? input.defaultValue : input.value)
+          : defaults
+            ? input.defaultChecked
+            : input.checked
+    }
+    return values
+  }
+  for (const part of previewParts) {
+    gleams[part].defaultChecked = saved.gleam?.[part] !== undefined
+    particleToggles[part].defaultChecked = Boolean(
+      saved.particles[part].animate,
+    )
+  }
+  function restoreEffects(part, effects) {
+    const values = effectValues(part, true)
+    for (const [name, input] of Object.entries(effectControls(part))) {
+      const value = effects?.[name]
+      if (input.type === 'range') {
+        input.value = Number.isFinite(value) ? value : values[name]
+        showSliderValue(input, speedOutputs[part])
+      } else {
+        input.checked = typeof value === 'boolean' ? value : values[name]
+      }
+      preferences[name + '-' + part] =
+        input.type === 'range' ? input.valueAsNumber : input.checked
+    }
+    particleChoices[part] = particleToggles[part].checked
+    writeEditorState(preferencesKey, preferences)
+    syncGuide(part)
+  }
+  function hasEffectChanges(family) {
+    for (const input of Object.values(effectControls(family))) {
+      if (
+        input.type === 'range'
+          ? input.value !== input.defaultValue
+          : input.checked !== input.defaultChecked
+      ) {
+        return true
+      }
+    }
+    return false
+  }
   function hasShapeChanges(family) {
     for (const suffix of [
       'Style',
@@ -1503,7 +1608,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       const reset = resets[family]
       const pending = pendingResets.get(family)
       const seconds = pending ? countdownSeconds(pending.expiresAt, now) : 0
-      reset.disabled = !seconds && !hasShapeChanges(family)
+      reset.disabled =
+        !seconds && !hasShapeChanges(family) && !hasEffectChanges(family)
       const label = seconds ? `Cancel (${seconds}s)` : 'Reset'
       if (reset.textContent === label && reset.title) {
         continue
@@ -1511,7 +1617,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       reset.textContent = label
       reset.title = seconds
         ? 'Restore previous settings'
-        : 'Restore style, outline, dots, fills and motion sliders.'
+        : 'Reset style, outline, dots, fills, guides and motion.'
       reset.toggleAttribute('data-cancel', seconds > 0)
       const name = family === 'shield' ? 'Shield' : 'Letters'
       reset.setAttribute(
@@ -1937,6 +2043,9 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
         pendingDesign = true
         updateReset()
       }
+      if (live) {
+        unicodeBlockFallback.refresh()
+      }
       syncWheel(readColor(settings))
       const useDefault = settings[colorKey] === undefined
       for (const chip of [swatch, currentColor]) {
@@ -2056,6 +2165,21 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   }
   playback.addEventListener('click', () => {
     clock.toggle()
+    // Store phase, not wall time. Gap Fill never changes a manual pause.
+    const now = clock.read()
+    const held = {
+      gleam:
+        sweepStarted === undefined
+          ? 0
+          : gleamCyclePhase(now - sweepStarted, sweep.duration),
+    }
+    for (const [part, { offset, rate }] of Object.entries(particleTiming)) {
+      held[part] =
+        particleEpoch === undefined
+          ? 0
+          : particleMotionPhase(now - particleEpoch, rate, offset)
+    }
+    setEditorPreference('pausedFrame', clock.paused ? held : undefined)
     motion = previewPlayback(clock.paused, editingGaps)
     syncParticleControls()
     syncAnimationFrames()
@@ -2069,7 +2193,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     persistResets,
     updateReset,
   )
-  function applyShapeSettings(family, design, history) {
+  function applyShapeSettings(family, design, history, effects) {
     const targets = familyParts[family]
     brush.endPendingClears(targets)
     for (const suffix of ['Style', 'OutlineColor', 'OutlineAlignment']) {
@@ -2080,6 +2204,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
         settings[key] = design[key]
       }
     }
+    restoreEffects(family, effects)
     applyOutline(family, design[family + 'Outline'] === true)
     const style = family === 'shield' ? shieldStyle : wordStyle
     style.value = settings[family + 'Style'] ?? 'dotted'
@@ -2105,6 +2230,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     select(settings.layout)
     syncParticles()
     syncBrushTools()
+    updateGleam()
     persistDesign()
   }
   function resetShape(family) {
@@ -2112,7 +2238,12 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     if (pending) {
       pendingResets.delete(family)
       if (pending.expiresAt > Date.now()) {
-        applyShapeSettings(family, pending.design, pending.history)
+        applyShapeSettings(
+          family,
+          pending.design,
+          pending.history,
+          pending.effects,
+        )
       }
     } else {
       const history = Object.fromEntries(
@@ -2122,6 +2253,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
         family,
         structuredClone({
           design: settings,
+          effects: effectValues(family),
           history,
           expiresAt: Date.now() + cancelWindowMs,
         }),
@@ -2165,10 +2297,8 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
   }
   function updateTiming() {
     const design = exportDesign()
-    const { loopFrames, periods, sweep, sweepFrames } = animationTiming(
-      design,
-      fields,
-    )
+    const timing = animationTiming(design, fields)
+    const { loopFrames, periods, sweep, sweepFrames } = timing
     document.getElementById('shield-time').textContent = seconds(
       design.gleam.shield && sweep.handoff,
     )
@@ -2180,16 +2310,20 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
         periods[part],
       )
     }
+    updateTraffic(timing, design.gleam)
     const animated = sweepFrames + loopFrames > 0
     // Keep Play reachable if the last effect is turned off during a manual pause.
     playback.hidden = !animated && !clock.paused
     updatePlaybackControl()
     document.getElementById('cycle-summary').textContent = animated
-      ? `One sheet holds up to ${headerFps} FPS. At 60 FPS, the CLI can load just the first part.`
+      ? `One sheet holds up to ${headerFps} FPS.` +
+        (canCropSheet(periods)
+          ? ' At lower rates, the CLI can load just the rows it needs.'
+          : '')
       : 'Still image. Turn on Gleam or enable particle motion.'
     document.getElementById('playback-rates').hidden = !animated
-    document.getElementById('sprite-counts').innerHTML = [headerFps, 60, 30, 15]
-      .map(fps => {
+    document.getElementById('sprite-counts').innerHTML = traffic.rates
+      .map(({ fps }) => {
         const { loopFrames: loop, sweepFrames: opening } = animationTiming(
           design,
           fields,
@@ -2205,7 +2339,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     saveStatus.textContent = ''
   }
   document.getElementById('reset-design').addEventListener('click', () => {
-    if (!window.confirm('Reset the image and text logo to the defaults?')) {
+    if (!window.confirm('Reset the logo design to its defaults?')) {
       return
     }
     flushStroke()
@@ -2220,7 +2354,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     history.replaceState(null, '', location.pathname + location.search)
     location.reload()
   })
-  save.onclick = async () => {
+  save.addEventListener('click', async () => {
     clearTimeout(saveFeedbackTimer)
     clearSaveFeedback()
     const design = exportDesign()
@@ -2262,7 +2396,7 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
     a.download = 'design.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
+  })
   if (saveEndpoint) {
     try {
       const lastFile = localStorage.getItem(savedPathKey)
@@ -2301,6 +2435,22 @@ export function mountHeaderEditor({ encoded, feedbackMs, frameBoxes, saved }) {
       refreshShieldStyle()
     }
     updateGleam()
+    updateReset()
+    if (mode === 'traffic') {
+      const trafficPanel = document.getElementById('traffic')
+      trafficPanel.closest('.logo-details').open = true
+      trafficPanel.open = true
+      trafficPanel.scrollIntoView()
+    }
+  }
+  if (clock.paused) {
+    sweepStarted = -pausedFrame.gleam
+    for (const part of previewParts) {
+      const phase = pausedFrame[part]
+      if (Number.isFinite(phase) && phase >= 0 && phase < 1) {
+        particleTiming[part].offset = phase * gleamInterval
+      }
+    }
   }
   applyMotionPreview()
   // Paint restored panel settings before enabling transitions for interactions.

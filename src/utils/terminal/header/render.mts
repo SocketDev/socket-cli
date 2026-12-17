@@ -1,27 +1,36 @@
-import { readFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
-import { brotliDecompressSync, deflateSync } from 'node:zlib'
+import { brotliDecompressSync, constants, deflateSync } from 'node:zlib'
 
 import {
   frameSchedule,
-  gleamDuration,
-  gleamInterval,
-  gleamPosition,
+  gleamCyclePhase,
   headerFps,
   headerImageColumns,
   headerInkColumns,
   headerLayers,
+  particleCrops,
+  sheetPatch,
+  spriteCrop,
+} from './art.mts'
+import {
+  blockSweepMs,
+  createBlockFrame,
+  encodeBlockCells,
   headerRow,
   headerRows,
   headerTextColumns,
-  particleCrops,
-  spriteCrop,
-  useCompactSheet,
-} from './art.mts'
+  logoGleamColors,
+} from './block-logo.mts'
 import { canProbeDisplay, detectTerminalFps } from './cadence.mts'
 import { createMaskReader, lightStrip, paintStrip } from './light.mts'
 import { overrideLabel } from './metadata.mts'
-import { sheetUrl } from './sheet.mts'
+import {
+  type HighlightEntry,
+  highlightKey,
+  readHighlights,
+  sheetUrl,
+} from './sheet.mts'
 import sprites from './sprites.generated.json' with { type: 'json' }
 import rowCorners from '../help/row-corners.generated.json' with {
   type: 'json',
@@ -45,7 +54,6 @@ const textPadding = ' '.repeat(headerTextColumns + 1)
 const inlinePadding = ' '.repeat(inlineDetailColumn)
 const { frameEnds } = sprites
 const graphicDuration = sprites.loopStartMs ?? frameEnds.at(-1) ?? 0
-const graphicCycle = Math.max(gleamInterval, graphicDuration)
 const graphicsStart = '\x1b_Ga=T,'
 // iTerm2 uses s/v for the aspect ratio of width-only PNG placements.
 const frameSize = `s=${sprites.width},v=${sprites.height}`
@@ -59,8 +67,10 @@ export function supportsHeaderColor(env = process.env): boolean {
 }
 
 function formatTextHeader(details: HeaderDetails, color: boolean): string {
-  // The text logo still needs all three rows beside two lines of text.
-  const lines = details.length < headerHeight ? [...details, ''] : details
+  const lines = Array.from(
+    { length: Math.max(headerHeight, details.length) },
+    (_, row) => details[row] ?? '',
+  )
   return lines
     .map((detail, row) => {
       const prefix =
@@ -119,9 +129,17 @@ export function helpBarPixels(
     const cy = Math.min(y - inset, height - inset - 1 - y, 5)
     // OpenTUI paints the text cells. Only their outer edge needs the image.
     const middle = y >= barCellHeight && y < height - barCellHeight
-    const count = middle ? 1 : Math.ceil(width / 2)
+    const count = middle ? 1 : Math.min(5, width / 2)
+    if (!middle && width > 10) {
+      const start = (cy * 6 + 5) * 4
+      pixels.fill(
+        corner.subarray(start, start + 4),
+        (y * width + 5) * 4,
+        ((y + 1) * width - 5) * 4,
+      )
+    }
     for (let x = 0; x < count; x++) {
-      const rgba = corner.readUInt32BE((cy * 6 + Math.min(x, 5)) * 4)
+      const rgba = corner.readUInt32BE((cy * 6 + x) * 4)
       pixels.writeUInt32BE(rgba, (y * width + x) * 4)
       pixels.writeUInt32BE(rgba, (y * width + width - x - 1) * 4)
     }
@@ -131,13 +149,21 @@ export function helpBarPixels(
 
 // A placement moves with the scrollbox. Reuse its uploaded pixels until
 // the palette or column count changes, independently of the logo clock.
-function helpBar(id: number) {
-  // Keep only the last compressed row. Focus and height changes can force
-  // a fresh upload without changing any of its pixels.
-  let cached:
-    | { key: string; data: string; width: number; height: number }
-    | undefined
+function helpBar(index: number) {
+  // Keep two image IDs per bar so moving back to a shorter command only
+  // moves a placement. The sheet and its two light strips occupy IDs 0–2.
+  const first = sheetId + 3 + index * 2
+  type Bar = {
+    id: number
+    key: string
+    data: string
+    width: number
+    height: number
+  }
+  let cached: Bar | undefined
+  let previous: Bar | undefined
   let last = ''
+  let placed = first
   return (
     x: number,
     y: number,
@@ -147,20 +173,53 @@ function helpBar(id: number) {
     repaint = false,
     view?: { lines: number; offset: number; rows: number },
   ) => {
+    if (repaint) {
+      // A screen clear may have evicted the hidden image too.
+      previous = undefined
+    }
     if (columns <= 0) {
+      if (repaint) {
+        cached = undefined
+      }
       if (!last) {
         return ''
       }
       last = ''
-      return deleteInlineImage(id, false)
+      return deleteInlineImage(placed, false)
     }
     const { lines, offset, rows } = view ?? { lines: 1, offset: 0, rows: 3 }
     const key = `${columns}:${lines}:${fill}:${border}`
     const placement = `${key}:${x}:${y}:${offset}:${rows}`
-    repaint ||= !uploadedImageIds.has(id)
-    if (!repaint && last === placement) {
+    if (!repaint && last === placement && uploadedImageIds.has(placed)) {
       return ''
     }
+    if (previous?.key === key) {
+      const match = previous
+      previous = cached
+      cached = match
+    } else if (!cached || cached.key !== key) {
+      previous = repaint ? undefined : cached
+      repaint = true
+      const { height, pixels, width } = helpBarPixels(
+        columns,
+        fill,
+        border,
+        lines,
+      )
+      // Fit three RGBA scanlines in the history to match repeating edges.
+      const windowBits = Math.max(
+        13,
+        Math.min(15, Math.ceil(Math.log2(width * 4 * 3))),
+      )
+      const data = deflateSync(pixels, { ...compression, windowBits }).toString(
+        'base64',
+      )
+      const id = previous?.id === first ? first + 1 : first
+      cached = { id, key, data, width, height }
+    }
+    const { id } = cached
+    const remove = last && placed !== id ? deleteInlineImage(placed, false) : ''
+    placed = id
     last = placement
     const crop =
       rows < lines + 2
@@ -168,18 +227,7 @@ function helpBar(id: number) {
         : ''
     const params = `i=${id},p=1,${crop}c=${columns},r=${rows},z=-1,C=1,`
     let image
-    const changed = key !== cached?.key
-    if (!cached || changed) {
-      const { height, pixels, width } = helpBarPixels(
-        columns,
-        fill,
-        border,
-        lines,
-      )
-      const data = deflateSync(pixels, compression).toString('base64')
-      cached = { key, data, width, height }
-    }
-    if (repaint || changed) {
+    if (repaint || !uploadedImageIds.has(id)) {
       const { data, height, width } = cached
       image = transmit(
         id,
@@ -189,27 +237,42 @@ function helpBar(id: number) {
     } else {
       image = `\x1b_Ga=p,${params}q=2;\x1b\\`
     }
-    return `\x1b7\x1b[${y + 1};${x + 1}H${image}\x1b8`
+    return `${remove}\x1b7\x1b[${y + 1};${x + 1}H${image}\x1b8`
   }
 }
 
 // Only open the PNG when uploading. Plain commands and still headers
 // never need to read, parse or decode the animation.
 export function sheetForRate(fps: number) {
-  const png = readFileSync(sheetUrl)
-  if (!useCompactSheet(sprites.periods, fps)) {
-    return png
+  const patch = sheetPatch(sprites.crops, fps)
+  if (!patch) {
+    return readFileSync(sheetUrl)
   }
-  // The browser stores the shared range in complete Base64 groups.
-  const { end, prefix, suffix } = sprites.compact
-  return Buffer.concat([
-    Buffer.from(prefix, 'base64'),
-    png.subarray((prefix.length / 4) * 3, (end / 4) * 3),
-    Buffer.from(suffix, 'base64'),
-  ])
+  // Both boundaries are whole Base64 groups. Read only the compressed
+  // rows that survive the crop directly into the final transfer buffer.
+  const { end, prefix, suffix } = patch
+  const offset = (end / 4) * 3
+  const tail = Buffer.from(suffix, 'base64')
+  const png = Buffer.allocUnsafe(offset + tail.length)
+  let start = png.write(prefix, 'base64')
+  const fd = openSync(sheetUrl, 'r')
+  try {
+    while (start < offset) {
+      const count = readSync(fd, png, start, offset - start, start)
+      if (!count) {
+        throw new Error('Incomplete header image. Rebuild the header sprites.')
+      }
+      start += count
+    }
+  } finally {
+    closeSync(fd)
+  }
+  png.set(tail, offset)
+  return png
 }
 
 export function getHelpLogo(fps = headerFps) {
+  const transport: LightTransport = {}
   let schedule = frameSchedule(sprites, fps)
   return {
     // Keep resize retries on the same sheet as the animation. Independent
@@ -218,16 +281,17 @@ export function getHelpLogo(fps = headerFps) {
       schedule = frameSchedule(sprites, rate)
       fps = rate
     },
-    selection: helpBar(sheetId + 3),
-    hover: helpBar(sheetId + 4),
-    commandFocus: helpBar(sheetId + 5),
-    commandHover: helpBar(sheetId + 6),
-    commandOpen: helpBar(sheetId + 7),
+    selection: helpBar(0),
+    hover: helpBar(1),
+    commandFocus: helpBar(2),
+    commandHover: helpBar(3),
+    commandOpen: helpBar(4),
     dots: sprites.dots,
     get frameEnds() {
       return schedule.frameEnds
     },
     loopStartMs: sprites.loopStartMs,
+    sweepMs: graphicDuration,
     get loopFrame() {
       return schedule.loopFrame
     },
@@ -237,10 +301,15 @@ export function getHelpLogo(fps = headerFps) {
     get sheet() {
       return sheetForRate(fps)
     },
-    upload(name?: string, medium?: 's' | 't') {
-      if (!name || !medium) {
-        return uploadSheet(fps)
-      }
+    useSharedLights(share: typeof shareImage) {
+      transport.share = share
+    },
+    prepareLights: () => prepareLights(transport, fps),
+    upload(sheet: Buffer = sheetForRate(fps)) {
+      delete transport.share
+      return uploadSheet(sheet)
+    },
+    uploadLocal(name: string, medium: 's' | 't') {
       uploadedImageIds.add(sheetId)
       return localImage(sheetId, name, medium)
     },
@@ -266,6 +335,7 @@ export function getHelpLogo(fps = headerFps) {
         redraw,
         elapsed,
         'help',
+        transport,
       ) +
       (redraw && uploadedImageIds.delete(stillId)
         ? deleteInlineImage(stillId, true)
@@ -283,9 +353,15 @@ export function getHelpLogo(fps = headerFps) {
 // Synchronous compression consumes this view before the next placement.
 // Grow only to the widest illuminated strip encountered.
 let lightPixels = new Uint8Array(0)
-// Level 4 uses longer matches for repeated rows in the bars and light strips.
-// An 8 KiB window covers nearby rows without a full 32 KiB history.
-const compression = { level: 4, memLevel: 7, windowBits: 13, chunkSize: 8192 }
+const compression = { level: 4, memLevel: 7, chunkSize: 8192 }
+// A direct command fits 3,072 compressed bytes before Base64 expansion.
+// Use a deeper search for the moving strips to avoid splitting more frames.
+const lightCompression = {
+  ...compression,
+  level: 6,
+  windowBits: 14,
+  strategy: constants.Z_FILTERED,
+}
 
 // Keep just the current block per part. A gleam can start at any point
 // in the loop, including the final, partially filled block.
@@ -301,17 +377,27 @@ function maskReader(blocks: readonly string[]) {
   )
 }
 
+type LightTransport = {
+  gleamVisible?: boolean
+  share?: typeof shareImage
+}
+
 type LightLayer = {
+  pending: Array<() => boolean>
   mask: ReturnType<typeof maskReader>
   base: number
   overlay: number
-  output: string
+  move: number
+  columns: number
 }
 const layers: Partial<Record<'shield' | 'word', LightLayer>> = {}
 
 // The particle loop can run indefinitely after a single sweep. Drop the
 // decoded mask and scratch pixels as soon as the last highlight leaves.
 function releaseLight(part: 'shield' | 'word') {
+  for (const release of layers[part]?.pending ?? []) {
+    release()
+  }
   delete layers[part]
   if (lightPixels.length && !layers.shield && !layers.word) {
     lightPixels = new Uint8Array(0)
@@ -322,19 +408,140 @@ function atColumn(column: number, image: string) {
   return column ? `\x1b[${column}C${image}\x1b[${column}D` : image
 }
 
+// IDs 3–12 after the sheet belong to the five two-size menu bars.
+const openingId = sheetId + 13
+const pickupFrames = 4
+let opening:
+  | {
+      index: Record<string, number>
+      width: number
+      shield: boolean
+      word: boolean
+      release?: () => boolean
+      grace: number
+    }
+  | undefined
+
+function releaseOpening() {
+  opening?.release?.()
+  opening = undefined
+  return uploadedImageIds.delete(openingId)
+    ? deleteInlineImage(openingId, true)
+    : ''
+}
+
+// Send the selected strips together before starting the clock. Retain only
+// their positions. A cache miss still paints the exact live frame.
+function prepareLights(transport: LightTransport, fps: number) {
+  const entries: Record<number, HighlightEntry> = sprites.opening
+  if (opening) {
+    return ''
+  }
+  const cache = readHighlights(entries[fps])
+  if (!cache) {
+    return ''
+  }
+  const { data, height, index, width } = cache
+  const shared = transport.share?.(data)
+  if (transport.share && !shared) {
+    delete transport.share
+    return ''
+  }
+  opening = {
+    index,
+    width,
+    shield: false,
+    word: false,
+    grace: pickupFrames,
+    ...(shared && { release: shared.release }),
+  }
+  return transmitLight(
+    openingId,
+    't',
+    `i=${openingId},s=${width},v=${height},`,
+    data,
+    shared,
+  )
+}
+
+function transmitLight(
+  id: number,
+  action: 't' | 'T',
+  params: string,
+  data: Buffer,
+  shared: ReturnType<typeof shareImage>,
+) {
+  const command = `\x1b_Ga=${action},f=32,o=z,t=`
+  if (shared) {
+    uploadedImageIds.add(id)
+    const name = Buffer.from(shared.name).toString('base64')
+    return `${command}s,S=${data.length},${params}q=2;${name}\x1b\\`
+  }
+  return transmit(id, `${command}d,${params}`, data.toString('base64'))
+}
+
+function placeLight(
+  base: number,
+  overlay: number,
+  part: 'shield' | 'word',
+  transport: LightTransport,
+) {
+  if (!opening) {
+    return liveLight(base, overlay, part, transport)
+  }
+  const tile = opening.index[highlightKey(part, base, overlay)]
+  const placement = part === 'shield' ? 1 : 2
+  const { height } = sprites
+  const position = sprites.light.positions[overlay]
+  const strip =
+    tile !== undefined && tile >= 0 && position !== undefined
+      ? lightStrip(position, part, sprites.width, sprites.light)
+      : undefined
+  if (strip && tile !== undefined) {
+    const id = sheetId + placement
+    if (layers[part]) {
+      releaseLight(part)
+    }
+    const clear = uploadedImageIds.delete(id) ? deleteInlineImage(id, true) : ''
+    opening[part] = true
+    const cell = sprites.width / headerImageColumns
+    return (
+      clear +
+      atColumn(
+        strip.left / cell,
+        `\x1b_Ga=p,i=${openingId},p=${placement},x=${tile % opening.width},y=${Math.floor(tile / opening.width)},w=${strip.width},h=${height},c=${strip.width / cell},z=2,C=1,q=2;\x1b\\`,
+      )
+    )
+  }
+  // Clear only this part when switching to a live strip or crossing a gap.
+  const clear = opening[part]
+    ? `\x1b_Ga=d,d=i,i=${openingId},p=${placement},q=2;\x1b\\`
+    : ''
+  opening[part] = false
+  return clear + liveLight(base, tile === -1 ? -1 : overlay, part, transport)
+}
+
 // Only the illuminated strip changes at runtime. iTerm accepts zlib RGBA
 // directly, so a moving dot needs no PNG re-encoding or full atlas upload.
-function liveLight(base: number, overlay: number, part: 'shield' | 'word') {
+function liveLight(
+  base: number,
+  overlay: number,
+  part: 'shield' | 'word',
+  transport: LightTransport,
+) {
   const id = sheetId + (part === 'shield' ? 1 : 2)
-  // A menu repaint can land between two animation ticks. Resend the
-  // strip without decoding, painting and compressing the same frame.
+  // Reposition the existing strip if a menu paint falls between ticks.
+  // Hiding or clearing the logo invalidates its image ID.
   let layer = layers[part]
   if (
     layer?.base === base &&
     layer.overlay === overlay &&
     uploadedImageIds.has(id)
   ) {
-    return layer.output
+    return atColumn(
+      layer.move,
+      `\x1b_Ga=p,i=${id},p=1,c=${layer.columns},z=2,C=1,q=2;\x1b\\`,
+    )
   }
   const position = sprites.light.positions[overlay]
   const strip =
@@ -342,40 +549,56 @@ function liveLight(base: number, overlay: number, part: 'shield' | 'word') {
       ? undefined
       : lightStrip(position, part, sprites.width, sprites.light)
   if (!strip || base < 0) {
-    if (!uploadedImageIds.delete(id)) {
-      return ''
+    if (layer) {
+      releaseLight(part)
     }
-    releaseLight(part)
-    return deleteInlineImage(id, true)
+    return uploadedImageIds.delete(id) ? deleteInlineImage(id, true) : ''
   }
   if (!layer) {
     layer = {
       mask: maskReader(sprites.masks[part]),
+      pending: [],
       base: -1,
       overlay: -1,
-      output: '',
+      move: 0,
+      columns: 0,
     }
     layers[part] = layer
   }
-  const mask = layer.mask(
-    base - sprites.loopFrame,
-    strip.stride * sprites.height,
-  )
+  const frame = base - sprites.loopFrame
+  const mask = layer.mask(frame, strip.stride * sprites.height)
   const bytes = strip.width * sprites.height * 4
   if (lightPixels.length < bytes) {
     lightPixels = new Uint8Array(bytes)
   }
   const pixels = lightPixels.subarray(0, bytes)
-  paintStrip(mask, strip, sprites.height, pixels)
-  const data = deflateSync(pixels, compression).toString('base64')
+  if (!paintStrip(mask, strip, sprites.height, logoGleamColors, pixels)) {
+    return uploadedImageIds.delete(id) ? deleteInlineImage(id, true) : ''
+  }
+  const data = deflateSync(pixels, lightCompression)
+  // Leave a few frames for the terminal to open each name. An unclaimed
+  // strip or a failed allocation switches this session back to direct writes.
+  const oldest =
+    layer.pending.length === pickupFrames ? layer.pending.shift() : undefined
+  if (oldest && !oldest()) {
+    delete transport.share
+  }
   const cell = sprites.width / headerImageColumns
   const move = strip.left / cell
-  const command = `\x1b_Ga=T,f=32,o=z,t=d,i=${id},p=1,s=${strip.width},v=${sprites.height},c=${strip.width / cell},z=2,C=1,`
-  const image = transmit(id, command, data)
+  const columns = strip.width / cell
+  const params = `i=${id},p=1,s=${strip.width},v=${sprites.height},c=${columns},z=2,C=1,`
+  const shared = transport.share?.(data)
+  if (shared) {
+    layer.pending.push(shared.release)
+  } else if (transport.share) {
+    delete transport.share
+  }
+  const image = transmitLight(id, 'T', params, data, shared)
   layer.base = base
   layer.overlay = overlay
-  layer.output = atColumn(move, image)
-  return layer.output
+  layer.move = move
+  layer.columns = columns
+  return atColumn(move, image)
 }
 
 function placeLayers(
@@ -384,15 +607,36 @@ function placeLayers(
   redraw: boolean,
   elapsed: number,
   mode: 'help' | 'inline',
+  transport: LightTransport,
 ) {
+  // Later sweeps start at a different point in the particle loop.
+  let clear = ''
+  if (opening) {
+    if (elapsed >= graphicDuration) {
+      clear = releaseOpening()
+    } else if (opening.release && --opening.grace === 0) {
+      const claimed = opening.release()
+      delete opening.release
+      if (!claimed) {
+        delete transport.share
+        clear = releaseOpening()
+      }
+    }
+  }
   const tracks = particleCrops(sprites, elapsed + (sprites.loopStartMs ?? 0))
   const { height, left, top, width } =
     tracks?.shield ?? spriteCrop(sprites, base)
   const cols = (headerImageColumns * width) / sprites.width
   // Only interactive help can handle an error reply on redraw.
   const quiet = mode === 'help' && redraw ? 1 : 2
-  let output = `\x1b_Ga=p,i=${sheetId},p=1,x=${left},y=${top},w=${width},h=${height},c=${cols},C=1,q=${quiet};\x1b\\`
-  if (overlay >= 0 || (redraw && sprites.loopFrame)) {
+  let output =
+    clear +
+    `\x1b_Ga=p,i=${sheetId},p=1,x=${left},y=${top},w=${width},h=${height},c=${cols},C=1,q=${quiet};\x1b\\`
+  // While only the live dots are lit the baked sweep can be transparent.
+  // Place a blank tile once to erase a previous sweep, even after a stall.
+  const visible = overlay >= sprites.firstGleam
+  if (visible || transport.gleamVisible) {
+    transport.gleamVisible = visible
     const light = spriteCrop(sprites, Math.max(0, overlay))
     const cell = sprites.width / headerImageColumns
     const move = light.offset / cell
@@ -400,10 +644,15 @@ function placeLayers(
     output += atColumn(move, placement)
   }
   if (sprites.light.shield && (overlay >= 0 || redraw)) {
-    output += liveLight(tracks?.shield.index ?? base, overlay, 'shield')
+    output += placeLight(
+      tracks?.shield.index ?? base,
+      overlay,
+      'shield',
+      transport,
+    )
   }
   if (sprites.light.word && (overlay >= 0 || redraw)) {
-    output += liveLight(tracks?.word.index ?? base, overlay, 'word')
+    output += placeLight(tracks?.word.index ?? base, overlay, 'word', transport)
   }
   if ((tracks || redraw) && width < sprites.width) {
     output += `\x1b[${cols}C\x1b_Ga=p,i=${sheetId},p=2,x=${tracks?.word.left ?? width},y=${tracks?.word.top ?? 0},w=${sprites.width - width},h=${height},c=${headerImageColumns - cols},C=1,q=2;\x1b\\`
@@ -459,10 +708,10 @@ export function renderTerminalHeader(
   return text + repaintInlineImage(imageRows - 1, true)
 }
 
-function releaseInlineImages(keepId?: number): string {
+export function releaseInlineImages(keepId?: number): string {
   releaseLight('shield')
   releaseLight('word')
-  let output = ''
+  let output = releaseOpening()
   for (const id of uploadedImageIds) {
     if (id !== keepId) {
       output += deleteInlineImage(id, true)
@@ -481,8 +730,8 @@ export function clearTerminalHeaderImage(): void {
   }
 }
 
-function uploadSheet(fps: number) {
-  return uploadInlineImage(sheetId, '', sheetForRate(fps).toString('base64'))
+function uploadSheet(sheet: Buffer) {
+  return uploadInlineImage(sheetId, '', sheet.toString('base64'))
 }
 
 function uploadInlineImage(id: number, placement: string, png: string): string {
@@ -516,14 +765,28 @@ function repaintMark(art: string, rowsUp = headerHeight + 1) {
   return `\x1b7\r\x1b[${rowsUp}A${art}\x1b8`
 }
 
-function textFrameIndex(phase: number) {
-  return phase < gleamDuration ? Math.floor(phase / 65) : restingFrame
-}
-
-function textMark(position?: number) {
-  return headerRows
-    .map((_row, i) => headerRow(i, true, position))
-    .join('\x1b[1B\r')
+// Start each changed row at its first changed cell.
+export function inlineBlockUpdate(
+  frame: ReturnType<typeof createBlockFrame>,
+  rowsUp = headerHeight + 1,
+) {
+  let output = ''
+  let cursor = 0
+  for (const [row, { cells, dirty, end, start }] of frame.rows.entries()) {
+    if (!end) {
+      continue
+    }
+    if (row > cursor) {
+      output += row === cursor + 1 ? '\x1b[E' : `\x1b[${row - cursor}E`
+    }
+    if (start) {
+      output += start === 1 ? '\x1b[C' : `\x1b[${start}C`
+    }
+    // Reset the foreground just once after the last changed row.
+    output += encodeBlockCells(cells, start, end, dirty, false)
+    cursor = row
+  }
+  return output && repaintMark(output + '\x1b[39m', rowsUp)
 }
 
 function countBannerRows(header: string) {
@@ -531,6 +794,10 @@ function countBannerRows(header: string) {
     return imageRows
   }
   return headerHeight + header.split('\n' + textPadding).length - 1
+}
+
+export function spinInterval(fps: number) {
+  return Math.min(80, 1000 / fps)
 }
 
 // A spinner adds a blank status line below the banner. Help animates in place
@@ -553,40 +820,45 @@ export function trackWorkingHeader(
     env['NO_MOTION'] ||
     lines.length !== bannerRows ||
     rows < bannerRows + 2 ||
-    lines.some(
-      (line, row) =>
-        !(graphic
-          ? line.startsWith(inlinePadding) && isHeaderText(line)
-          : row >= headerHeight
-            ? line.startsWith(textPadding) && isHeaderText(line)
-            : line.startsWith(headerRows[row]! + ' ') &&
-              isHeaderText(
-                Array.from(line)
-                  .slice(headerTextColumns + 1)
-                  .join(''),
-              )) || Array.from(line).length >= columns,
-    )
+    lines.some((line, row) => {
+      const prefix = graphic
+        ? inlinePadding
+        : headerRows[row] === undefined
+          ? textPadding
+          : headerRows[row] + ' '
+      const detail = line.slice(prefix.length)
+      return (
+        !line.startsWith(prefix) ||
+        (detail.length > 0 && !isHeaderText(detail)) ||
+        Array.from(line).length >= columns
+      )
+    })
   ) {
     return undefined
   }
-  let playback = frameSchedule(sprites, 60)
+  const transport: LightTransport = {}
+  let playback = graphic ? frameSchedule(sprites, 60) : undefined
+  let fps = 60
   // Start at 60 Hz, but keep every tile if the probe is still pending at
   // upload time. A late 120 Hz result can then use the same image ID.
-  let uploadRate = canProbeDisplay(env) ? headerFps : 60
+  let rateKnown = !canProbeDisplay(env)
+  let probing = false
   async function selectRate() {
-    uploadRate = await detectTerminalFps(false, env)
-    if (uploadRate !== 60) {
-      playback = frameSchedule(sprites, uploadRate)
+    fps = await detectTerminalFps(false, env)
+    rateKnown = true
+    if (graphic && fps !== 60) {
+      playback = frameSchedule(sprites, fps)
     }
   }
-  let probing = uploadRate === 60
-  let pending: ReturnType<typeof shareImage>
+  const preload = graphic && !once && supportsLocalImages(env)
+  let pending: { release?: () => boolean; sheet: Buffer } | undefined
   function releasePending() {
-    const consumed = pending?.release()
+    const retry = pending && !pending.release?.() ? pending.sheet : undefined
     pending = undefined
-    return consumed
+    return retry
   }
   const delay = once ? 0 : 600
+  let waiting = !once
   const rowsUp = bannerRows + (help?.rows ?? 1)
   if (help) {
     stdout.write(help.text)
@@ -596,6 +868,7 @@ export function trackWorkingHeader(
   let lastOverlay = restingFrame
   let lastFrame = restingFrame
   let lastText: string | undefined
+  let blocks: ReturnType<typeof createBlockFrame> | undefined
   const visible = () =>
     stderr.columns === columns &&
     stderr.rows === rows &&
@@ -606,13 +879,20 @@ export function trackWorkingHeader(
     stderrBytes = stderr.bytesWritten
   }
   return {
-    interval: graphic ? 1000 / headerFps : undefined,
+    // While only the status is visible, check for changes at 40 ms intervals.
+    get interval() {
+      return waiting ? 40 : spinInterval(fps)
+    },
     visible,
+    stream: stderr,
     render(text: string, elapsed: number) {
       if (!visible() || /[^ -~]/u.test(text) || text.length >= columns) {
         if (graphic) {
           releasePending()
-          write(releaseInlineImages(placedImage))
+          const unused = releaseInlineImages(placedImage)
+          if (unused) {
+            write(unused)
+          }
         }
         return false
       }
@@ -622,34 +902,56 @@ export function trackWorkingHeader(
         lastText = text
       }
       const time = elapsed - delay
-      if (graphic) {
-        if (!probing && time >= -160) {
-          probing = true
-          void selectRate()
+      waiting = time < -160
+      if (!rateKnown && !probing && !waiting) {
+        probing = true
+        void selectRate()
+      }
+      if (stderr.writableNeedDrain) {
+        // Keep status changes, then catch up to the live clock on the next tick.
+        if (output) {
+          write(output)
         }
+        return true
+      }
+      if (playback) {
         const { frameEnds, source } = playback
-        const phase = time % graphicCycle
+        const phase = gleamCyclePhase(time, graphicDuration)
         // Decode the sheet shortly before it replaces the resting image.
         if (
           !uploadedImageIds.has(sheetId) &&
           frameEnds.length &&
-          (time >= 0 || (graphicDuration > 0 && time >= -160))
+          !pending &&
+          (time >= 0 ||
+            (preload && rateKnown && graphicDuration > 0 && !waiting))
         ) {
-          // Use the preload window to hand off the sheet without reading
-          // stdin. A missed preload goes straight to the reliable stream.
-          if (time < 0 && supportsLocalImages(env)) {
-            pending = shareImage(sheetForRate(uploadRate))
-          }
-          if (pending) {
-            uploadedImageIds.add(sheetId)
-            output += localImage(sheetId, pending.name, 's', true)
+          // Only shared memory needs a head start. A command can finish
+          // before animation starts, so hold direct bytes until first paint.
+          const sheet = sheetForRate(rateKnown ? fps : headerFps)
+          if (time < 0) {
+            const shared = shareImage(sheet)
+            pending = { sheet }
+            if (shared) {
+              pending.release = shared.release
+              uploadedImageIds.add(sheetId)
+              output += localImage(sheetId, shared.name, 's', true)
+            }
           } else {
-            output += uploadSheet(uploadRate)
+            output += uploadSheet(sheet)
           }
         }
         if (time >= 0 && frameEnds.length) {
-          if (pending && !releasePending()) {
-            output += uploadSheet(uploadRate)
+          if (pending) {
+            const retry = releasePending()
+            if (retry) {
+              output += uploadSheet(retry)
+            } else {
+              transport.share = shareImage
+            }
+          }
+          // A spinner can wake late. Skip a preload it would mostly miss.
+          if (placedImage !== sheetId && time < frameEnds[0]! && rateKnown) {
+            output += prepareLights(transport, fps)
           }
           const tick = headerLayers(frameEnds, playback.loopFrame, time, phase)
           const base = source(tick.base)
@@ -657,7 +959,14 @@ export function trackWorkingHeader(
           const redraw =
             placedImage !== sheetId || (overlay < 0 && lastOverlay >= 0)
           if (redraw || base !== lastFrame || overlay !== lastOverlay) {
-            const layers = placeLayers(base, overlay, redraw, time, 'inline')
+            const layers = placeLayers(
+              base,
+              overlay,
+              redraw,
+              time,
+              'inline',
+              transport,
+            )
             const remove =
               placedImage === stillId ? deleteInlineImage(stillId, false) : ''
             output += `\x1b[?2026h${repaintMark('\x1b[1C' + layers, rowsUp)}${remove}\x1b[?2026l`
@@ -667,10 +976,12 @@ export function trackWorkingHeader(
           }
         }
       } else if (time >= 0) {
-        const phase = time % gleamInterval
-        const frame = textFrameIndex(phase)
+        const frame = Math.floor((time * fps) / 1000)
         if (frame !== lastFrame) {
-          output += repaintMark(textMark(gleamPosition(phase)), rowsUp)
+          blocks ??= createBlockFrame()
+          if (blocks.update(time)) {
+            output += inlineBlockUpdate(blocks, rowsUp)
+          }
           lastFrame = frame
         }
       }
@@ -679,25 +990,23 @@ export function trackWorkingHeader(
       }
       return true
     },
-    stop() {
+    stop(ending = '') {
       releasePending()
-      if (
-        (graphic ? placedImage === sheetId : lastFrame !== restingFrame) &&
-        visible()
-      ) {
-        write(
-          graphic
-            ? repaintInlineImage(rowsUp)
-            : repaintMark(textMark(), rowsUp),
-        )
-      }
+      let output = ''
       if (graphic) {
-        const unused = releaseInlineImages(placedImage)
-        if (unused) {
-          write(unused)
+        if (placedImage === sheetId && visible()) {
+          output = repaintInlineImage(rowsUp)
         }
+        output += releaseInlineImages(placedImage)
+      } else if (blocks && visible()) {
+        const still = headerRows.map((_, row) => headerRow(row, true))
+        output = repaintMark(still.join('\x1b[1B\r'), rowsUp)
+      }
+      if (output || ending) {
+        write(output + ending)
       }
       lastFrame = restingFrame
+      blocks = undefined
       lastText = undefined
     },
   }
@@ -745,9 +1054,13 @@ export async function animateHelpHeader(
   const started = performance.now()
   try {
     let elapsed = 0
-    while (elapsed < gleamDuration && header.render('', elapsed)) {
+    while (
+      elapsed <
+        (banner.includes(graphicsStart) ? graphicDuration : blockSweepMs) &&
+      header.render('', elapsed)
+    ) {
       // eslint-disable-next-line no-await-in-loop -- Show each frame in order.
-      await new Promise<void>(resolve => setTimeout(resolve, 65))
+      await new Promise<void>(resolve => setTimeout(resolve, header.interval))
       elapsed = performance.now() - started
     }
   } finally {

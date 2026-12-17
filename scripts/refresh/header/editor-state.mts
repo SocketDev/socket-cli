@@ -9,6 +9,7 @@ export const editorDesignKeys = {
   brushClear: 'socket-cli.header-editor.brush-clear.v1',
   brushHistory: 'socket-cli.header-editor.brush-history.v1',
   draft: 'socket-cli.header-editor.sliders.v1',
+  fillSize: 'socket-cli.header-editor.fill-size.v1',
   particles: 'socket-cli.header-editor.particles.v1',
   preferences: 'socket-cli.header-editor.preferences.v1',
   resetHistory: 'socket-cli.header-editor.reset-history.v2',
@@ -27,7 +28,11 @@ export function resetEditorDesign(
 ) {
   // Panel, theme and preview choices are separate from the design.
   for (const key of Object.keys(preferences)) {
-    if (/^(?:gleam|original|particles)(?:-|$)/u.test(key)) {
+    if (
+      /^(?:gleam|original|particles|guide|outline|pausedFrame|brushMode|brushPart|brushSize|fillSize|show-gaps)(?:-|$)/u.test(
+        key,
+      )
+    ) {
       delete preferences[key]
     }
   }
@@ -35,6 +40,7 @@ export function resetEditorDesign(
     const storage = local()
     for (const key of [
       editorDesignKeys.draft,
+      editorDesignKeys.fillSize,
       editorDesignKeys.brushClear,
       editorDesignKeys.brushHistory,
       editorDesignKeys.resetHistory,
@@ -153,6 +159,9 @@ export function decodeResetHistory(value: unknown, now = Date.now()) {
       design: parseDesign(JSON.stringify(previous['design'])),
       expiresAt: previous.expiresAt,
       history: previous['history'],
+      ...(previous['effects'] && typeof previous['effects'] === 'object'
+        ? { effects: previous['effects'] }
+        : {}),
     }
   } catch {
     return undefined

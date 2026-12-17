@@ -69,9 +69,11 @@ import {
   mapGleamPhase,
 } from '../../../../../scripts/refresh/header/timing.mts'
 import {
+  canCropSheet,
   compactPng as compactPreview,
   frameSchedule,
   particleCrops,
+  sheetPatch,
   spriteCrop,
 } from '../../../../../src/utils/terminal/header/art.mts'
 import {
@@ -130,7 +132,7 @@ it(
       )
     }
     const motion = await buildHeaderMotion(artworkSource, design)
-    const { compactPng, dots, sheet, ...layout } = buildHeaderSprites(
+    const { cropped, dots, sheet, ...layout } = buildHeaderSprites(
       dotted,
       motion,
     )
@@ -197,7 +199,10 @@ it(
     for (const [original, encoded] of [
       [dots, artwork.dots],
       [sheet, readFileSync(sheetUrl, 'base64')],
-      [compactPng, sheetForRate(60).toString('base64')],
+      ...cropped.map(
+        ({ png, rates }) =>
+          [png, sheetForRate(rates[0]!).toString('base64')] as const,
+      ),
     ] as const) {
       const shipped = Buffer.from(encoded, 'base64')
       assertSamePngPixels(original, shipped)
@@ -230,24 +235,48 @@ it(
   },
 )
 
-it('keeps each 60 Hz tile pixel-identical to its original frame', () => {
+it('keeps every scheduled tile inside a pixel-identical sheet at each rate', () => {
+  const png = readFileSync(sheetUrl)
+  const full = decodePngRgba(png)
+  const heights = new Map<number, number>()
+  for (const patch of artwork.crops) {
+    const { prefix, rates, suffix } = patch
+    const small = sheetForRate(rates[0]!)
+    expect(small.buffer.byteLength).toBe(small.byteLength)
+    // Catch encoder changes that silently put another sheet in the bundle.
+    expect(prefix.length + suffix.length).toBeLessThan(small.length / 20)
+    expect(
+      compactPreview(png.toString('base64'), patch) ===
+        small.toString('base64'),
+    ).toBe(true)
+    const crop = decodePngRgba(small)
+    expect(crop.height).toBeLessThan(full.height)
+    expect(crop.width).toBe(full.width)
+    expect(
+      Buffer.from(crop.data).equals(full.data.subarray(0, crop.data.length)),
+    ).toBe(true)
+    for (const fps of rates) {
+      expect(heights.has(fps)).toBe(false)
+      expect(sheetPatch(artwork.crops, fps)).toBe(patch)
+      heights.set(fps, crop.height)
+    }
+  }
+  for (let fps = 1; fps <= 120; fps++) {
+    const schedule = frameSchedule(artwork, fps)
+    const height = heights.get(fps) ?? full.height
+    expect(
+      schedule.frameEnds.every((_, i) => {
+        const crop = spriteCrop(artwork, schedule.source(i))
+        return crop.top + crop.height <= height
+      }),
+      fps + ' Hz',
+    ).toBe(true)
+  }
+})
+
+it('packs exactly the 60 Hz tiles in the shortest sheet', () => {
   const schedule = frameSchedule(artwork, 60)
-  const { prefix, suffix } = artwork.compact
-  // Catch encoder changes that silently put a second sheet in the bundle.
-  expect(prefix.length + suffix.length).toBeLessThan(
-    sheetForRate(60).toString('base64').length / 10,
-  )
-  expect(
-    compactPreview(readFileSync(sheetUrl, 'base64'), artwork.compact) ===
-      sheetForRate(60).toString('base64'),
-  ).toBe(true)
   const small = decodePngRgba(sheetForRate(60))
-  const full = decodePngRgba(readFileSync(sheetUrl))
-  expect(small.height).toBeLessThan(full.height)
-  expect(small.width).toBe(full.width)
-  expect(
-    Buffer.from(small.data).equals(full.data.subarray(0, small.data.length)),
-  ).toBe(true)
   const sampled = new Set(schedule.frameEnds.map((_, i) => schedule.source(i)))
   for (let i = 0; i < artwork.frameEnds.length; i++) {
     const crop = spriteCrop(artwork, i)
@@ -1585,6 +1614,7 @@ it('hands the gleam across the gap and wraps each particle track on its own cloc
   )
   expect(mapGleamPhase(sweep.handoff, sweep, base)).toBeCloseTo(base.handoff)
   expect(periods).toEqual({ shield: 5000, word: 4000 })
+  expect(canCropSheet(periods)).toBe(false)
   expect(loopFrames).toBe(600)
   const layout = {
     periods,

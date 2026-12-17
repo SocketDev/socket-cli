@@ -3,21 +3,8 @@
 <tspan x="9.6" fill="#e21fc6">🬹</tspan>
 <tspan x="19.2" fill="#c630de">🬹</tspan>
 <tspan x="28.8" fill="#a93fef">🬹</tspan>
-<tspan x="38.4" fill="#8c50ff">🬭</tspan>
-<tspan x="48 57.6 67.2 76.8" fill="#e9e4e6"> ▗▄▖</tspan>
-<tspan x="86.4" fill="#d8d1dc"> </tspan>
-<tspan x="96 105.6" fill="#e9e4e6">  </tspan>
-<tspan x="115.2" fill="#d8d1dc"> </tspan>
-<tspan x="124.8 134.4" fill="#e9e4e6">  </tspan>
-<tspan x="144" fill="#d8d1dc"> </tspan>
-<tspan x="153.6" fill="#f7f3ef">▗</tspan>
-<tspan x="163.2 172.8 182.4" fill="#e9e4e6">   </tspan>
-<tspan x="192 201.6" fill="#bfb5c9">  </tspan>
-<tspan x="211.2 220.8" fill="#e9e4e6">  </tspan>
-<tspan x="230.4" fill="#d8d1dc">▖</tspan>
-<tspan x="240 249.6" fill="#e9e4e6">  </tspan>
-<tspan x="259.2" fill="#f7f3ef"> </tspan>
-<tspan x="268.8" fill="#e9e4e6"> </tspan>
+<tspan x="38.4 48" fill="#8c50ff">🬭 </tspan>
+<tspan x="57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8" fill="#f7f3ef">▗▄▖       ▗       ▖    </tspan>
 <tspan x="278.4"> </tspan>
 <tspan x="288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8" font-weight="bold">&lt;version&gt;</tspan>
 <tspan x="374.4"> </tspan>
@@ -33,22 +20,10 @@
 <tspan x="729.6 739.2 748.8 758.4 768 777.6">      </tspan>
 </text><text x="0" y="34" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">
 <tspan x="0" fill="#f0a">█</tspan>
-<tspan x="9.6" fill="#e21fc6">🬴</tspan>
-<tspan x="19.2" fill="#c630de"> </tspan>
+<tspan x="9.6 19.2" fill="#e21fc6">🬴 </tspan>
 <tspan x="28.8" fill="#a93fef">🬸</tspan>
-<tspan x="38.4" fill="#8c50ff">█</tspan>
-<tspan x="48 57.6 67.2 76.8" fill="#e9e4e6"> ▚▄ </tspan>
-<tspan x="86.4" fill="#d8d1dc">▗</tspan>
-<tspan x="96" fill="#e9e4e6">▀</tspan>
-<tspan x="105.6" fill="#f7f3ef">▚</tspan>
-<tspan x="115.2 124.8 134.4 144 153.6 163.2" fill="#e9e4e6"> ▞▀▘▐▄</tspan>
-<tspan x="172.8" fill="#f7f3ef">▘</tspan>
-<tspan x="182.4 192 201.6" fill="#e9e4e6"> ▞▚</tspan>
-<tspan x="211.2 220.8 230.4" fill="#f7f3ef"> ▝▛</tspan>
-<tspan x="240" fill="#d8d1dc">▘</tspan>
-<tspan x="249.6" fill="#e9e4e6"> </tspan>
-<tspan x="259.2" fill="#f7f3ef"> </tspan>
-<tspan x="268.8" fill="#e9e4e6"> </tspan>
+<tspan x="38.4 48" fill="#8c50ff">█ </tspan>
+<tspan x="57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8" fill="#f7f3ef">▚▄ ▗▀▚ ▞▀▘▐▄▘ ▞▚ ▝▛▘   </tspan>
 <tspan x="278.4"> </tspan>
 <tspan x="288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2" font-weight="bold">socket scan create</tspan>
 <tspan x="460.8"> </tspan>
@@ -61,23 +36,8 @@
 <tspan x="9.6" fill="#e21fc6">🬎</tspan>
 <tspan x="19.2" fill="#c630de">🬻</tspan>
 <tspan x="28.8" fill="#a93fef">🬎</tspan>
-<tspan x="38.4" fill="#8c50ff">🬀</tspan>
-<tspan x="48" fill="#e9e4e6"> </tspan>
-<tspan x="57.6" fill="#d8d1dc">▄</tspan>
-<tspan x="67.2 76.8" fill="#f7f3ef">▄▘</tspan>
-<tspan x="86.4" fill="#e9e4e6">▝</tspan>
-<tspan x="96" fill="#d8d1dc">▄</tspan>
-<tspan x="105.6 115.2" fill="#e9e4e6">▞ </tspan>
-<tspan x="124.8" fill="#d8d1dc">▚</tspan>
-<tspan x="134.4 144" fill="#e9e4e6">▄▖</tspan>
-<tspan x="153.6 163.2" fill="#d8d1dc">▐ </tspan>
-<tspan x="172.8" fill="#e9e4e6">▚</tspan>
-<tspan x="182.4 192" fill="#d8d1dc"> ▜</tspan>
-<tspan x="201.6" fill="#bfb5c9">▙</tspan>
-<tspan x="211.2" fill="#d8d1dc"> </tspan>
-<tspan x="220.8 230.4" fill="#e9e4e6"> ▚</tspan>
-<tspan x="240" fill="#bfb5c9">▄</tspan>
-<tspan x="249.6 259.2 268.8" fill="#e9e4e6">   </tspan>
+<tspan x="38.4 48" fill="#8c50ff">🬀 </tspan>
+<tspan x="57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8" fill="#f7f3ef">▄▄▘▝▄▞ ▚▄▖▐ ▚ ▜▙  ▚▄   </tspan>
 <tspan x="278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6">                                                     </tspan>
 </text><text x="0" y="74" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">
 <tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6">                                                                                  </tspan>

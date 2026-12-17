@@ -41,3 +41,56 @@ it.skipIf(!isBuiltin('node:ffi')).each(['report', 'change'])(
     }
   },
 )
+
+it.skipIf(!isBuiltin('node:ffi')).each([false, true])(
+  'keeps command updates local and resets open and focused rows with graphics %s',
+  async graphic => {
+    const { createTestRenderer } = await import('@opentui/core/testing')
+    const { BoxRenderable, ScrollBoxRenderable } = await import('@opentui/core')
+    const { commandList } = await import(
+      '../../../../../src/sea/help/commands.mts'
+    )
+    const { helpPalette } = await import(
+      '../../../../../src/utils/terminal/help/palette.mts'
+    )
+    const test = await createTestRenderer({ width: 100, height: 38 })
+    const { renderer } = test
+    try {
+      const scroll = new ScrollBoxRenderable(renderer.root.ctx, {
+        height: '100%',
+      })
+      renderer.root.add(scroll)
+      const heading = new BoxRenderable(renderer.root.ctx, { height: 1 })
+      scroll.add(heading)
+      const palette = vi.fn(() => helpPalette.dark)
+      const list = commandList(
+        renderer,
+        scroll,
+        { scan: 'Scan', deps: 'Deps', ci: 'CI' },
+        heading,
+        palette,
+        graphic,
+      )
+      scroll.add(list.body)
+      await test.renderOnce()
+      const initial = test.captureSpans()
+      list.setHover(0)
+      palette.mockClear()
+      list.setHover(1)
+      list.setHover(1)
+      expect(palette).toHaveBeenCalledTimes(2)
+      list.activate(1)
+      await test.renderOnce()
+      expect(test.captureCharFrame()).toContain('▼ socket deps')
+      list.handle('up')
+      list.handle('enter')
+      await test.renderOnce()
+      expect(test.captureCharFrame()).toContain('▼ socket scan')
+      list.reset()
+      await test.renderOnce()
+      expect(test.captureSpans()).toEqual(initial)
+    } finally {
+      await test.dispose()
+    }
+  },
+)

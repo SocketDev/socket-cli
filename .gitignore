@@ -45,6 +45,8 @@
 !/docs/migration/
 !/docs/migration/python-cli/
 !/docs/migration/python-cli/*.md
+!/docs/perf/
+!/docs/perf/README.md
 !/workflows/
 !/workflows/azure-pipelines.yml
 !/patches/
@@ -1013,7 +1015,8 @@
 !/src/utils/terminal/header/*.mts
 !/src/utils/terminal/header/sprites.generated.json
 !/src/utils/terminal/header/sprites.generated.png
-!/src/utils/terminal/header/text-motion.generated.json
+!/src/utils/terminal/header/highlights.generated.bin
+!/src/utils/terminal/header/unicode-block.generated.json
 !/src/utils/terminal/help/
 !/src/utils/terminal/help/*.mts
 !/src/utils/terminal/help/details.json

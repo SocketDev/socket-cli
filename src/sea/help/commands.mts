@@ -84,6 +84,8 @@ export function commandList(
     headings.push(row)
     const detailCells: Array<ReturnType<typeof pair>> = []
     row.borderStyle = 'rounded'
+    row.marginBottom = graphic ? 1 : 0
+    name.content = `▶ socket ${command}`
     const details = new BoxRenderable(ctx, {
       visible: false,
       flexShrink: 0,
@@ -99,43 +101,71 @@ export function commandList(
     body.add(details)
     return { command, row, name, details, detailCells }
   })
-  function paint() {
+  function paintRow(index: number) {
+    const entry = entries[index]
+    if (!entry) {
+      return
+    }
+    const { name, row } = entry
     const colors = palette()
-    entries.forEach(({ command, name, row }, index) => {
-      const open = expanded === index
-      const bordered = focused === index && !open && !graphic
-      const hovered = hover === index
-      // Reserve the border cells on every command so focus never shifts text.
-      if (bordered) {
-        row.borderColor = colors.shortcut
-      }
-      row.border = bordered
-      row.paddingX = row.border ? 1 : 2
-      row.paddingY = graphic || row.border ? 0 : 1
-      row.marginBottom = graphic ? 1 : 0
-      name.content = `${open ? '▼' : '▶'} socket ${command}`
-      name.fg = open ? colors.accent : hovered ? colors.shortcut : '#f4f4f5'
-      row.backgroundColor = open
-        ? colors.fill
-        : hovered
-          ? colors.hover
-          : 'transparent'
-    })
+    const open = expanded === index
+    const bordered = focused === index && !open && !graphic
+    const hovered = hover === index
+    // Reserve the border cells on every command so focus never shifts text.
+    if (bordered) {
+      row.borderColor = colors.shortcut
+    }
+    row.border = bordered
+    row.paddingX = bordered ? 1 : 2
+    row.paddingY = graphic || bordered ? 0 : 1
+    name.fg = open ? colors.accent : hovered ? colors.shortcut : '#f4f4f5'
+    row.backgroundColor = open
+      ? colors.fill
+      : hovered
+        ? colors.hover
+        : 'transparent'
+  }
+  function paint() {
+    for (let i = 0; i < entries.length; i++) {
+      paintRow(i)
+    }
+  }
+  function setHover(index: number) {
+    if (hover !== index) {
+      const previous = hover
+      hover = index
+      paintRow(previous)
+      paintRow(hover)
+    }
+  }
+  function setFocus(index: number) {
+    const previous = focused
+    focused = Math.min(index, entries.length - 1)
+    setHover(-1)
+    if (previous !== focused) {
+      paintRow(previous)
+      paintRow(focused)
+    }
   }
   function focus(index: number) {
-    focused = Math.min(index, entries.length - 1)
-    hover = -1
-    paint()
+    setFocus(index)
     scroll.scrollChildIntoView(entries[focused]?.row ?? heading)
   }
   function toggle(open = expanded !== focused) {
-    const previous = entries[expanded]
-    if (previous) {
-      previous.details.visible = false
-    }
+    const previous = expanded
     expanded = open ? focused : -1
+    const old = entries[previous]
+    if (old && expanded !== previous) {
+      old.details.visible = false
+      old.name.content = `▶ socket ${old.command}`
+      paintRow(previous)
+    }
     const entry = entries[expanded]
     if (entry) {
+      if (previous !== expanded) {
+        entry.name.content = `▼ socket ${entry.command}`
+        paintRow(expanded)
+      }
       // Build option rows only for commands the user has opened.
       if (entry.detailCells.length === 0) {
         const { columns, rows } = commandDetailLayout(entry.command)
@@ -154,7 +184,6 @@ export function commandList(
         scroll.afterLayout(() => revealDetails(entry))
       })
     }
-    paint()
   }
   function revealDetails(entry: (typeof entries)[number]) {
     if (!entry.details.visible) {
@@ -216,20 +245,14 @@ export function commandList(
     }
   }
   function reset() {
-    focused = -1
-    hover = -1
+    setFocus(-1)
     toggle(false)
   }
   paint()
   return {
     body,
     headings,
-    setHover(index: number) {
-      if (hover !== index) {
-        hover = index
-        paint()
-      }
-    },
+    setHover,
     activate(index: number) {
       focus(index)
       toggle()

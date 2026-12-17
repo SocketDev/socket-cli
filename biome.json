@@ -17,6 +17,7 @@
       "!.claude/worktrees",
       "!**/coverage",
       "!src/utils/terminal/header/sprites.generated.json",
+      "!src/utils/terminal/header/unicode-block.generated.json",
       "!**/package.json",
       "!**/package-lock.json"
     ],

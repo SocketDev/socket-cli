@@ -162,9 +162,7 @@ export function mountBrushControls({
     : 100
   if (!Number.isFinite(preferences.fillSize)) {
     try {
-      const previous = window.localStorage.getItem(
-        'socket-cli.header-editor.fill-size.v1',
-      )
+      const previous = window.localStorage.getItem(editorDesignKeys.fillSize)
       if (previous !== null && Number.isFinite(Number(previous))) {
         fillPercent = Number(previous)
       }
@@ -244,8 +242,11 @@ export function mountBrushControls({
       tickClearCountdown()
     }
   }
-  let painting = false
-  let armed = false
+  let painting = preferences.brushMode === 'paint'
+  let armed =
+    (painting || preferences.brushMode === 'erase') &&
+    canBrushPart(settings, activePart) &&
+    !isOriginal(activePart)
   let stroke = null
   let frame = 0
   function syncBrushTools() {
@@ -289,6 +290,7 @@ export function mountBrushControls({
     armed = mode !== 'cursor'
     painting = mode === 'paint'
     activatePart(part)
+    setEditorPreference('brushMode', mode)
     if (armed) {
       document.querySelector('details[data-panel="guides"]').open = true
       if (isOriginal(part)) {
@@ -606,7 +608,7 @@ export function mountBrushControls({
       frame = requestAnimationFrame(flushStroke)
     }
   }
-  drawing.onpointerdown = event => {
+  drawing.addEventListener('pointerdown', event => {
     if (event.button !== 0 || stroke) {
       return
     }
@@ -641,8 +643,8 @@ export function mountBrushControls({
     }
     drawing.setPointerCapture(event.pointerId)
     applyBrush(brushPoint(event, part))
-  }
-  drawing.onpointermove = event => {
+  })
+  drawing.addEventListener('pointermove', event => {
     if (!armed || (stroke && event.pointerId !== stroke.id)) {
       return
     }
@@ -655,17 +657,19 @@ export function mountBrushControls({
     if (stroke) {
       applyBrush(point)
     }
-  }
-  drawing.onpointerup = event => {
+  })
+  drawing.addEventListener('pointerup', event => {
     if (stroke?.id === event.pointerId) {
       applyBrush(brushPoint(event, stroke.part))
     }
-  }
-  drawing.onlostpointercapture = () => {
+  })
+  drawing.addEventListener('lostpointercapture', () => {
     flushStroke()
     stroke = null
-  }
-  drawing.onpointerleave = () => drawing.querySelector('.brush-ring')?.remove()
+  })
+  drawing.addEventListener('pointerleave', () =>
+    drawing.querySelector('.brush-ring')?.remove(),
+  )
   tickClearCountdown()
   return {
     get fillPercent() {

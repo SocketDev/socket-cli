@@ -104,6 +104,7 @@ it('clears the draft and design overrides without losing preview choices', () =>
   const local = createTestStorage([
     [editorDesignKeys.draft, 'edited text and layout'],
     [editorDesignKeys.brushClear, 'undo'],
+    [editorDesignKeys.fillSize, '64'],
     [editorDesignKeys.brushHistory, 'brush marks'],
     [editorDesignKeys.resetHistory, 'undo'],
     [editorDesignKeys.savedPath, 'old design.json'],
@@ -117,6 +118,13 @@ it('clears the draft and design overrides without losing preview choices', () =>
     'text-fallback': true,
     'panel-guides': false,
     'gleam-speed': 75,
+    'guide-shield': true,
+    brushMode: 'paint',
+    brushSize: 1.5,
+    fillSize: 68,
+    brushPart: 'shield',
+    'show-gaps-word': true,
+    pausedFrame: { gleam: 230 },
     'original-shield': true,
     'particles-word': false,
   }
@@ -132,6 +140,7 @@ it('clears the draft and design overrides without losing preview choices', () =>
     JSON.stringify(preferences),
   )
   expect(local.getItem(editorDesignKeys.draft)).toBeUndefined()
+  expect(local.getItem(editorDesignKeys.fillSize)).toBeUndefined()
   expect(local.getItem(editorDesignKeys.brushClear)).toBeUndefined()
   expect(local.getItem(editorDesignKeys.brushHistory)).toBeUndefined()
   expect(local.getItem(editorDesignKeys.resetHistory)).toBeUndefined()
@@ -236,6 +245,9 @@ it('locks motion during Gap Fill without saving the temporary collapse', () => {
     syncPanelAvailability(section, true, true)
     expect(section.open).toBe(false)
     expect(section.dataset).not.toHaveProperty('paused')
+    expect(panelOpenPreference(section)).toBe(open)
+    syncPanelAvailability(section, false)
+    expect(section.open).toBe(open)
   }
 })
 

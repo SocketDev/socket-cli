@@ -1,4 +1,10 @@
+import { gleamActivity } from './art.mts'
 import { mapBoltLight, projectBoltLight } from './bolt-projection.mts'
+import {
+  particleAge,
+  particleOpacity,
+  particleRadiusAt,
+} from './particle-sample.mts'
 
 import type { BoltBounds } from './bolt-projection.mts'
 
@@ -44,6 +50,7 @@ export interface TextMotionLighting {
 
 export interface TextParticleTrack {
   delay: number
+  visibleFraction: number
   fade: number
   radius: number
   from: { x: number; y: number }
@@ -69,15 +76,22 @@ interface Point {
   driftY: number
   kind: 'shield' | 'bolt' | 'word'
   color: readonly number[]
+  tint?: ReturnType<typeof particleTint> | undefined
 }
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
-const pulse = (value: number) => Math.exp(-value * value)
 const mix = (
   base: readonly number[],
   target: readonly number[],
   amount: number,
-) => base.map((value, i) => value + (target[i]! - value) * clamp(amount))
+) => {
+  const t = clamp(amount)
+  return [
+    base[0]! + (target[0]! - base[0]!) * t,
+    base[1]! + (target[1]! - base[1]!) * t,
+    base[2]! + (target[2]! - base[2]!) * t,
+  ]
+}
 
 function sampleLight(stops: readonly TextLightStop[], position: number) {
   const t = clamp(position)
@@ -106,8 +120,15 @@ function applyLight(
   position: number,
   strength: number,
 ) {
+  if (
+    !strength ||
+    (position <= 0 && !stops[0]!.opacity) ||
+    (position >= 1 && !stops.at(-1)!.opacity)
+  ) {
+    return ink
+  }
   const light = sampleLight(stops, position)
-  return mix(ink, light, light[3]! * strength)
+  return light[3] ? mix(ink, light, light[3] * strength) : ink
 }
 
 export function textMotionFrame(
@@ -116,7 +137,7 @@ export function textMotionFrame(
   { boltSource, particles, sweep, timing, wordParticles }: TextMotion,
 ) {
   const time = timing.cycleMs ? elapsed % timing.cycleMs : 0
-  const activity = clamp(Math.min(time, timing.sweepMs - time) / 120)
+  const activity = gleamActivity(time, timing.sweepMs)
   const position =
     time < timing.shieldSweepMs
       ? sweep.first +
@@ -165,26 +186,25 @@ export function projectTextMotion(
   }
 }
 
-function particleLights({ phase, tracks }: TextParticleLayer) {
-  if (phase === undefined) {
-    return []
+export function sampleTextParticle(
+  { delay, fade, from, radius, to, visibleFraction }: TextParticleTrack,
+  phase: number,
+) {
+  const age = Math.min(1, particleAge(phase - delay) / visibleFraction)
+  return {
+    x: from.x + (to.x - from.x) * age,
+    y: from.y + (to.y - from.y) * age,
+    light: particleOpacity(age, fade),
+    radius: particleRadiusAt(radius, age),
   }
-  return tracks.flatMap(({ delay, fade, from, radius, to }) => {
-    // Keep selected paths visible briefly so two can overlap on the grid.
-    const age = ((phase + 1 - delay) % 1) / 0.45
-    if (age >= 1) {
-      return []
-    }
-    const envelope = Math.min(1, Math.min(age, 1 - age) / fade)
-    return [
-      {
-        x: from.x + (to.x - from.x) * age,
-        y: from.y + (to.y - from.y) * age,
-        light: envelope ** 2 * (3 - 2 * envelope),
-        radius: radius * (1 + 0.1 * age),
-      },
-    ]
-  })
+}
+
+function particleLights({ phase, tracks }: TextParticleLayer) {
+  return phase === undefined
+    ? []
+    : tracks
+        .map(track => sampleTextParticle(track, phase))
+        .filter(light => light.light > 0)
 }
 
 function particleWeight(
@@ -194,13 +214,27 @@ function particleWeight(
 ) {
   let weight = 0
   for (const light of lights) {
-    const distance = Math.hypot(point.driftX - light.x, point.driftY - light.y)
+    if (light.light <= weight) {
+      continue
+    }
+    const x = point.driftX - light.x
+    const y = point.driftY - light.y
+    const r = Math.max(radius, light.radius)
     weight = Math.max(
       weight,
-      pulse(distance / Math.max(radius, light.radius)) * light.light,
+      Math.exp(-(x * x + y * y) / (r * r)) * light.light,
     )
   }
   return weight
+}
+
+// The tint follows the shield gradient. Only the glint moves.
+export function particleTint(driftX: number, lighting: TextMotionLighting) {
+  const particle = sampleLight(lighting.particles, (driftX + 1) / 2)
+  return {
+    color: mix(particle, sampleLight(lighting.shield, 0.5), 0.72),
+    opacity: particle[3]!,
+  }
 }
 
 export function textMotionColor(
@@ -271,8 +305,6 @@ export function textMotionColor(
     return color
   }
   const glint = particleWeight(point, lights, particleRadius)
-  const particle = sampleLight(lighting.particles, (point.driftX + 1) / 2)
-  // The thin SVG dots need extra contrast when represented by a whole tile.
-  const litParticle = mix(particle, sampleLight(lighting.shield, 0.5), 0.72)
-  return mix(color, litParticle, glint * particle[3]! * 0.7 * intensity)
+  const tint = point.tint ?? particleTint(point.driftX, lighting)
+  return mix(color, tint.color, glint * tint.opacity * 0.7 * intensity)
 }

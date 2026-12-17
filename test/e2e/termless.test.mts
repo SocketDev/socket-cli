@@ -27,7 +27,7 @@ import {
 import {
   headerRows,
   headerTextColumns,
-} from '../../src/utils/terminal/header/art.mts'
+} from '../../src/utils/terminal/header/block-logo.mts'
 
 test('shows and cancels scan setup through the built socket CLI', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'socket-cli-'))
@@ -76,7 +76,7 @@ test('shows and cancels scan setup through the built socket CLI', async () => {
   })
 }, 60_000)
 
-test('captures the resting three-row sextant header with terminal colors', async () => {
+test('captures the resting three-row Unicode block fallback with terminal colors', async () => {
   const backend = createXtermBackend()
   const { version } = JSON.parse(
     await readFile(resolve('package.json'), 'utf8'),

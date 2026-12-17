@@ -3,12 +3,13 @@
 import {
   compactPng,
   frameSchedule,
+  gleamCyclePhase,
   headerFps,
   headerLayers,
   particleCrops,
   spriteCrop,
-  useCompactSheet,
 } from '../../../src/utils/terminal/header/art.mts'
+import { logoGleamColors } from '../../../src/utils/terminal/header/block-logo.mts'
 import {
   createMaskReader,
   lightStrip,
@@ -104,7 +105,9 @@ function lightParticles(position, part, frame) {
   if (source?.width !== strip.width) {
     source = pixels.createImageData(strip.width, height)
   }
-  paintStrip(mask, strip, height, source.data)
+  if (!paintStrip(mask, strip, height, logoGleamColors, source.data)) {
+    return
+  }
   pixels.putImageData(source, 0, 0)
   context.drawImage(
     scratch,
@@ -119,7 +122,7 @@ function lightParticles(position, part, frame) {
   )
 }
 let sheet = new Image()
-let compact = useCompactSheet(layout.periods, 60)
+let compact = !!layout.compact
 let upgrading = false
 function sheetSource(full) {
   const data = document.getElementById('header-sheet')
@@ -212,7 +215,14 @@ function animateLogo() {
       sampleCount = 0
     }
     const elapsed = Math.max(0, now - begin)
-    const tick = headerLayers(schedule.frameEnds, schedule.loopFrame, elapsed)
+    const duration = schedule.frameEnds[schedule.loopFrame - 1] ?? 0
+    const phase = gleamCyclePhase(elapsed, duration)
+    const tick = headerLayers(
+      schedule.frameEnds,
+      schedule.loopFrame,
+      elapsed,
+      phase,
+    )
     const frame = schedule.source(tick.base)
     const overlay = schedule.source(tick.overlay)
     if (frame !== previous || overlay !== lastOverlay) {
@@ -265,7 +275,7 @@ function animateLogo() {
       previous = frame
       lastOverlay = overlay
     }
-    if (frame < 0 && overlay < 0) {
+    if (frame < 0 && overlay < 0 && !duration) {
       return
     }
     animation = requestAnimationFrame(paint)

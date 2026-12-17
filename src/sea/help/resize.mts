@@ -1,3 +1,4 @@
+import { batchHelpFrame } from './frame.mts'
 import {
   helpResizeDelay,
   minHelpColumns,
@@ -68,15 +69,7 @@ export function watchHelpResize(
     }, helpResizeDelay)
   }
   if (graphics) {
-    // OpenTUI ends its own update before our image placements. Bracket only
-    // the paint, ending after the logo and selection frame listeners run.
-    const end = () => output.write('\x1b[?2026l')
-    renderer.addPostProcessFn(() => {
-      output.write('\x1b[?2026h')
-    })
-    renderer.on('frame', end)
-    renderer.on('frame:dropped', end)
-    renderer.once('destroy', end)
+    batchHelpFrame(renderer)
   }
   output.on('resize', resize)
   renderer.on('resize', restore)

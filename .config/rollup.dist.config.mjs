@@ -42,7 +42,12 @@ import {
 import { seaWorkerTypeScript } from '../src/sea/rollup-workers.mts'
 import { validateNativeBinary } from '../src/sea/stage/native-binary.mts'
 import { selectOpenTuiLibrary } from '../src/sea/stage/opentui.mts'
-import { sheetFilename, sheetUrl } from '../src/utils/terminal/header/sheet.mts'
+import {
+  highlightsFilename,
+  highlightsUrl,
+  sheetFilename,
+  sheetUrl,
+} from '../src/utils/terminal/header/sheet.mts'
 
 const {
   CONSTANTS,
@@ -543,6 +548,10 @@ export default async () => {
             await Promise.all([
               copyInitGradle(),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
+              fs.copyFile(
+                highlightsUrl,
+                path.join(distPath, highlightsFilename),
+              ),
               generateBashCompletion(seaBuild).then(script =>
                 fs.writeFile(
                   path.join(distPath, 'socket-completion.bash'),
