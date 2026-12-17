@@ -42,7 +42,6 @@ export function getDiffScanBlocking(
   const changedArtifacts = [
     ...diffScan.artifacts.added,
     ...diffScan.artifacts.updated,
-    ...diffScan.artifacts.replaced,
   ]
   return (
     changedArtifacts.some(artifact =>

@@ -47,7 +47,7 @@ function makeDiff(): DiffScanData['diff_scan'] {
     artifacts: {
       added: [artifact('new-finding', 'widget')],
       updated: [],
-      replaced: [],
+      replaced: [artifact('historical-finding', 'widget')],
       removed: [],
       unchanged: [artifact('unchanged-finding', 'widget-other')],
     },

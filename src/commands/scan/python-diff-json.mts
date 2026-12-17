@@ -168,7 +168,8 @@ function getLinks(
   artifact: DiffArtifact,
   group: DiffArtifactGroup,
 ): ArtifactLink[] {
-  const state = group === 'removed' ? artifact.base : artifact.head
+  const state =
+    group === 'removed' || group === 'replaced' ? artifact.base : artifact.head
   return state ?? []
 }
 
@@ -435,7 +436,7 @@ export function availableDiffAlerts(
     )
   }
   return selectOutputAlerts(
-    [...alerts('added'), ...alerts('updated'), ...alerts('replaced')],
+    [...alerts('added'), ...alerts('updated')],
     strictBlocking ? alerts('unchanged') : [],
     strictBlocking,
   )
@@ -514,11 +515,9 @@ export function mapDiffScanToPythonJson(
       ),
     )
   const changedAlerts = sortedAlerts(
-    [
-      ...alertList('added'),
-      ...alertList('updated'),
-      ...alertList('replaced'),
-    ].filter(alert => alert.action === 'error' || alert.action === 'warn'),
+    [...alertList('added'), ...alertList('updated')].filter(
+      alert => alert.action === 'error' || alert.action === 'warn',
+    ),
   )
   const unchangedAlerts = sortedAlerts(
     alertList('unchanged').filter(
@@ -530,7 +529,10 @@ export function mapDiffScanToPythonJson(
     unchangedAlerts,
     context.strictBlocking === true,
   )
-  const removedAlerts = sortedAlerts(alertList('removed'))
+  const removedAlerts = sortedAlerts([
+    ...alertList('removed'),
+    ...alertList('replaced'),
+  ])
   const scanFailed = newAlerts.some(alert => alert.error)
 
   return {
