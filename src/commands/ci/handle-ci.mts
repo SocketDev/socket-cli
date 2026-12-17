@@ -38,6 +38,7 @@ import {
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { readOrDefaultSocketJsonUp } from '../../utils/socket-json.mts'
 import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
@@ -165,6 +166,8 @@ export async function handleCi(
     authorization?: IgnoreAuthorization | undefined
     disabled?: boolean | undefined
     reach?: HandleCreateNewScanConfig['reach'] | undefined
+    repo?: string | undefined
+    workspace?: string | undefined
     workspaceScan?: WorkspaceScan | undefined
   } = {},
 ): Promise<void> {
@@ -182,10 +185,18 @@ export async function handleCi(
     baseCommitSha,
     baseScanId,
     reach = parseReachFlags({}),
-    ref = {},
+    ref: explicitRef = {},
     reportFiles,
     workspaceScan,
   } = options
+  const socketJson = await readOrDefaultSocketJsonUp(cwd)
+  const scanDefaults = socketJson.defaults?.scan?.create
+  const configuredRepo = options.repo ?? scanDefaults?.repo
+  const workspace = options.workspace ?? scanDefaults?.workspace
+  const ref = {
+    ...explicitRef,
+    branch: explicitRef.branch ?? scanDefaults?.branch,
+  }
   const currentBranch =
     environment['BUILDKITE_BRANCH'] ||
     environment['BITBUCKET_BRANCH'] ||
@@ -202,13 +213,17 @@ export async function handleCi(
     pullRequest,
     ref,
   )
-  const workspaceRepo = workspaceScan
-    ? workspaceRepoName(await getRepoName(cwd), workspaceScan)
-    : undefined
+  const configuredScanRepo =
+    configuredRepo || workspaceScan
+      ? workspaceRepoName(
+          configuredRepo || (await getRepoName(cwd)),
+          workspaceScan,
+        )
+      : undefined
   const identity = ciRunIdentity(pullRequestContext.provider, environment)
   const pythonJsonContext = {
     legalMode: reportFiles?.legalMode,
-    repo: workspaceRepo || identity.repo || null,
+    repo: configuredScanRepo || identity.repo || null,
     branch: identity.branch || null,
     commitSha: identity.commitSha || null,
     strictBlocking,
@@ -339,7 +354,7 @@ export async function handleCi(
     }
   }
 
-  const repoName = workspaceRepo ?? (await getRepoName(cwd))
+  const repoName = configuredScanRepo ?? (await getRepoName(cwd))
   await withGitLabCommitStatus(
     pullRequestContext,
     async onDiffOutcome => {
@@ -348,6 +363,7 @@ export async function handleCi(
         scanRef,
         baseCommitSha,
         baseScanId,
+        configuredBranch: ref.branch,
         cwd,
         strictBlocking,
         onDiffOutcome,
@@ -357,6 +373,7 @@ export async function handleCi(
         pythonJsonFormat,
         manifestDiscovery,
         reach,
+        workspace,
         workspaceScan,
         reportFiles,
         ignoreAuthorization: options.authorization ?? 'enforce',
@@ -372,6 +389,7 @@ async function runCiScan({
   autoManifest,
   baseCommitSha,
   baseScanId,
+  configuredBranch,
   cwd,
   disableIgnore,
   ignoreAuthorization,
@@ -386,12 +404,14 @@ async function runCiScan({
   reportFiles,
   scanRef,
   strictBlocking,
+  workspace,
   workspaceScan,
 }: {
   autoManifest: boolean
   scanRef: Awaited<ReturnType<typeof resolveBranchHead>>
   baseCommitSha?: string | undefined
   baseScanId?: string | undefined
+  configuredBranch?: string | undefined
   cwd: string
   strictBlocking: boolean
   onDiffOutcome: (outcome: {
@@ -409,6 +429,7 @@ async function runCiScan({
   reach: HandleCreateNewScanConfig['reach']
   reportFiles?: CiReportFiles | undefined
   repoName: string
+  workspace?: string | undefined
   workspaceScan?: WorkspaceScan | undefined
 }): Promise<void> {
   const { branchName, commitHash, defaultBranch, pendingHead } = scanRef
@@ -419,11 +440,14 @@ async function runCiScan({
   ): Promise<CResult<string | undefined>> {
     const baselineCResult = await selectBaselineScan({
       // An explicit commit may have been scanned on another branch.
-      branch: baseCommitSha ? '' : (pullRequestContext.baseBranch ?? ''),
+      branch: baseCommitSha
+        ? ''
+        : (configuredBranch ?? pullRequestContext.baseBranch ?? ''),
       commitHash: baseCommitSha ?? pullRequestContext.baseCommitHash ?? '',
       orgSlug,
       repo: repoName,
       scanType,
+      ...(workspace ? { workspace } : {}),
     })
     if (!baselineCResult.ok) {
       const canScanWithoutAzureBaseline =
@@ -624,6 +648,7 @@ async function runCiScan({
     saveManifestTar: reportFiles?.saveManifestTar,
     reportLevel: constants.REPORT_LEVEL_ERROR,
     targets: workspaceScan?.targets ?? ['.'],
+    workspace,
     workspaceScan: !!workspaceScan,
     workspaceRelativeExcludes: !!workspaceScan,
     // Don't set 'tmp' when 'pendingHead' is true.

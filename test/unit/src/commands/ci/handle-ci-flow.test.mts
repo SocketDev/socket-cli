@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   gitBranch: vi.fn(),
   detectDefaultBranch: vi.fn(),
   getRepoName: vi.fn(),
+  readOrDefaultSocketJsonUp: vi.fn(),
   serializeResultJson: vi.fn((value: unknown) => JSON.stringify(value)),
   constants: {
     ENV: {
@@ -90,6 +91,9 @@ vi.mock('../../../../../src/utils/git.mts', async importOriginal => ({
   getRepoName: mocks.getRepoName,
   gitBranch: mocks.gitBranch,
 }))
+vi.mock('../../../../../src/utils/socket-json.mts', () => ({
+  readOrDefaultSocketJsonUp: mocks.readOrDefaultSocketJsonUp,
+}))
 vi.mock('../../../../../src/utils/logger.mts', () => ({
   logger: { log: mocks.loggerLog },
 }))
@@ -137,6 +141,7 @@ beforeEach(() => {
   mocks.readPrIgnoreCommands.mockResolvedValue([])
   mocks.gitBranch.mockResolvedValue('feature/test')
   mocks.getRepoName.mockResolvedValue('socket-cli')
+  mocks.readOrDefaultSocketJsonUp.mockResolvedValue({})
   mocks.selectBaselineScan.mockResolvedValue({ ok: true, data: { id: 'base' } })
   mocks.handleCreateNewScan.mockResolvedValue(undefined)
   mocks.publishPullRequestComments.mockResolvedValue(undefined)
@@ -279,6 +284,88 @@ describe('CI scan orchestration', () => {
     })
     expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({ baselineScanId: 'base' }),
+    )
+  })
+
+  it.each([false, true])(
+    'uses imported routing or explicit overrides (overrides=%s)',
+    async useOverrides => {
+      mocks.detectCiPullRequestContext.mockResolvedValue({
+        number: 42,
+        baseBranch: 'main',
+        baseCommitHash: 'a'.repeat(40),
+        provider: 'github',
+      })
+      mocks.readOrDefaultSocketJsonUp.mockResolvedValue({
+        defaults: {
+          scan: {
+            create: { repo: 'imported', branch: 'release', workspace: 'team' },
+          },
+        },
+      })
+      const baseCommitSha = 'b'.repeat(40)
+      const repoName = useOverrides ? 'override-web' : 'imported-web'
+      const branchName = useOverrides ? 'next' : 'release'
+      const workspace = useOverrides ? 'another-team' : 'team'
+
+      await handleCi(false, true, false, {
+        baseCommitSha,
+        workspaceScan: { name: 'web', targets: ['apps/web'] },
+        ...(useOverrides
+          ? {
+              repo: 'override',
+              ref: { branch: 'next' },
+              workspace: 'another-team',
+            }
+          : {}),
+      })
+
+      expect(mocks.selectBaselineScan).toHaveBeenCalledWith({
+        branch: '',
+        commitHash: baseCommitSha,
+        orgSlug: 'socket',
+        repo: repoName,
+        scanType: 'socket',
+        workspace,
+      })
+      expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          branchName,
+          repoName,
+          workspace,
+          targets: ['apps/web'],
+          pythonJsonContext: expect.objectContaining({
+            branch: branchName,
+            repo: repoName,
+          }),
+        }),
+      )
+      expect(mocks.getRepoName).not.toHaveBeenCalled()
+    },
+  )
+
+  it('looks for the PR base commit under the configured scan branch', async () => {
+    const baseCommitHash = 'a'.repeat(40)
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      baseBranch: 'main',
+      baseCommitHash,
+      provider: 'github',
+    })
+    mocks.readOrDefaultSocketJsonUp.mockResolvedValue({
+      defaults: { scan: { create: { branch: 'release' } } },
+    })
+
+    await handleCi(false, false, false)
+
+    expect(mocks.selectBaselineScan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        branch: 'release',
+        commitHash: baseCommitHash,
+      }),
+    )
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({ branchName: 'release' }),
     )
   })
 

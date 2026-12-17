@@ -16,6 +16,7 @@ export type FetchOrgFullScanListConfig = {
   repo: string
   scanType?: string | undefined
   sort: string
+  workspace?: string | undefined
 }
 
 export type FetchOrgFullScanListOptions = {
@@ -48,6 +49,7 @@ export async function fetchOrgFullScanList(
     repo,
     scanType,
     sort,
+    workspace,
   } = {
     __proto__: null,
     ...config,
@@ -59,6 +61,7 @@ export async function fetchOrgFullScanList(
       ...(commitHash ? { commit_hash: commitHash } : {}),
       ...(repo ? { repo } : {}),
       ...(scanType ? { scan_type: scanType } : {}),
+      ...(workspace ? { workspace } : {}),
       ...(sort ? { sort: sort as 'name' | 'created_at' } : {}),
       ...(direction ? { direction: direction as 'asc' | 'desc' } : {}),
       from: from_time,

@@ -11,6 +11,7 @@ export type SelectBaselineScanConfig = {
   orgSlug: string
   repo: string
   scanType?: string | undefined
+  workspace?: string | undefined
 }
 
 const ANCESTOR_WALK_MAX_DEPTH = 100
@@ -106,6 +107,7 @@ async function scanForCommit({
   orgSlug,
   repo,
   scanType,
+  workspace,
 }: SelectBaselineScanConfig): Promise<CResult<FullScanItem | undefined>> {
   let page = 1
   for (let pageCount = 0; pageCount < SCAN_LOOKUP_MAX_PAGES; pageCount += 1) {
@@ -121,6 +123,7 @@ async function scanForCommit({
       repo,
       scanType,
       sort: 'created_at',
+      ...(workspace ? { workspace } : {}),
     })
     if (!scansCResult.ok) {
       return scansCResult

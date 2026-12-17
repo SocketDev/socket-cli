@@ -15,6 +15,11 @@ Use `--no-default-branch` to keep the old head, or
 the scan ref with `--branch` and `--commit-sha`. A missing commit keeps
 the old head unless you force the update.
 
+`socket ci` uses `repo`, `branch`, and `workspace` from
+`defaults.scan.create` in `socket.json` when present. Override them for a
+run with `--repo`, `--branch`, and `--workspace`. The Socket workspace
+scopes both the scan and its automatic baseline lookup.
+
 By default, a PR uses the scan for its base branch and commit. To pick a
 base on any build, use one of these flags.
 

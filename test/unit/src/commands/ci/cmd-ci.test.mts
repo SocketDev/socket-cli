@@ -122,6 +122,7 @@ describe('socket ci', async () => {
             --reach-skip-cache  Skip cached settings from past runs.
             --reach-use-only-pregenerated-sboms  Scan only existing CycloneDX and SPDX files.
             --reach-version     Use this @coana-tech/cli version (default <coana-version>).
+            --repo              Set the Socket repository slug.
             --report-link-file  Save the report URL to this file when available
             --sarif-file        Save PR findings as SARIF.
             --save-manifest-tar  Save submitted manifest and generated input files to a compressed tar.gz archive.
@@ -131,6 +132,7 @@ describe('socket ci', async () => {
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
             --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
             --summary-file      Save the comparison summary to this file
+            --workspace         Set the Socket workspace for this repo.
             --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
 
           Check the build with the default org for your API token.
@@ -232,7 +234,7 @@ it('rejects conflicting branch flags before a scan', async () => {
   )
 })
 
-it.each(['--branch', '--commit-sha'])(
+it.each(['--branch', '--commit-sha', '--repo', '--workspace'])(
   'rejects a missing value for %s',
   async flag => {
     const result = await spawnSocketCli(constants.binCliPath, [
