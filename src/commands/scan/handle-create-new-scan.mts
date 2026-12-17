@@ -174,6 +174,7 @@ export type HandleCreateNewScanConfig = {
   repoName: string
   reportFiles?: CiReportFiles | undefined
   report: boolean
+  reportOnlyFullScan?: boolean | undefined
   reportLevel: REPORT_LEVEL
   saveSubmittedFilesList?: string | undefined
   saveManifestTar?: string | undefined
@@ -227,6 +228,7 @@ async function createNewScan(
     report,
     reportFiles,
     reportLevel,
+    reportOnlyFullScan = false,
     resolvePrBaseline,
     saveManifestTar: manifestTarPath,
     saveSubmittedFilesList: submittedFilesListPath,
@@ -799,6 +801,11 @@ async function createNewScan(
             strictBlocking,
           })
         } else {
+          if (reportOnlyFullScan && strictBlocking) {
+            logger.warn(
+              '--strict-blocking applies only when comparing two scans.',
+            )
+          }
           if (reportFiles?.needsDiff) {
             await writeCiReports(
               reportFiles,
@@ -823,6 +830,7 @@ async function createNewScan(
               ? (pythonJsonContext ?? {})
               : undefined,
             reportLevel,
+            reportOnly: reportOnlyFullScan,
             scanId,
             short: false,
             notificationContext: {

@@ -28,7 +28,9 @@ Preview the change with `socket scan setup --from-python socketcli.toml --dry-ru
 
 ## Check a pull request
 
-Run `socket ci` on the base branch first. Then run the PR job.
+Run `socket ci --report-only-full-scan` on the base branch first to match the
+Python CLI's baseline job. The full scan still reports findings and fails on
+runtime errors. Then run the PR job.
 For the Python examples, set `PR_NUMBER` to the PR number from GitHub.
 
 | Task | Socket Python CLI | Socket CLI |

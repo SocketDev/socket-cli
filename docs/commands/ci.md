@@ -8,6 +8,10 @@ nonzero status if the scan fails your security policy.
 socket ci
 ```
 
+For a baseline job that reports findings and still fails on runtime errors,
+run `socket ci --report-only-full-scan`. The flag only changes the exit status
+for findings in full scans. PR comparisons still enforce the configured policy.
+
 PR scans keep the old head unless the scan is for the default branch.
 On a push, Socket checks if it tracks the branch.
 Use `--no-default-branch` to keep the old head, or
