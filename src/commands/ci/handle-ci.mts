@@ -54,6 +54,7 @@ import {
 import { parseReachFlags } from '../scan/reachability-flags.mts'
 import { workspaceRepoName } from '../scan/workspace-scan.mts'
 
+import type { GitLabScanOutcome } from './publish-gitlab-commit-status.mts'
 import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
 import type { CResult } from '../../types.mts'
 import type { HandleCreateNewScanConfig } from '../scan/handle-create-new-scan.mts'
@@ -171,6 +172,7 @@ export async function handleCi(
     ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
     disabled?: boolean | undefined
+    disableBlocking?: boolean | undefined
     reach?: HandleCreateNewScanConfig['reach'] | undefined
     repo?: string | undefined
     workspace?: string | undefined
@@ -194,6 +196,7 @@ export async function handleCi(
     reach = parseReachFlags({}),
     ref: explicitRef = {},
     reportFiles,
+    reportOnlyFullScan = false,
     workspaceScan,
   } = options
   const socketJson = await readOrDefaultSocketJsonUp(cwd)
@@ -258,6 +261,12 @@ export async function handleCi(
     return
   }
 
+  const allowBranchStatus =
+    reportOnlyFullScan &&
+    !baseScanId &&
+    !baseCommitSha &&
+    (!ref.branch || scanRef.branchName === environment['CI_COMMIT_BRANCH']) &&
+    (!ref.commitSha || scanRef.commitHash === environment['CI_COMMIT_SHA'])
   const orgSlugCResult = await getDefaultOrgSlug()
   if (!orgSlugCResult.ok) {
     debugFn('warn', 'Failed to get default org slug')
@@ -279,6 +288,7 @@ export async function handleCi(
       pullRequestContext,
       'Socket API unavailable; scan did not complete',
       workspaceScan?.name,
+      allowBranchStatus,
     )
     return
   }
@@ -320,6 +330,7 @@ export async function handleCi(
         supportedFiles: supportedFilesCResult.data,
       })
       if (check.decision === 'skip') {
+        let canSkip = false
         try {
           const socketYmlResult = findSocketYmlSync(cwd)
           const discoveredFiles = await getPackageFilesForScan(
@@ -333,30 +344,30 @@ export async function handleCi(
                 : undefined,
             },
           )
-          if (await hasTrackedManifestInputs(cwd, discoveredFiles)) {
-            const skipped = createSkippedPythonDiffJson(pythonJsonContext)
-            await writeCiReports(reportFiles, skipped)
-            logger.log(
-              `${JSON.stringify(
-                pythonJsonFormat
-                  ? skipped
-                  : {
-                      ok: true,
-                      skipped: true,
-                      reason: 'no-manifest-changes',
-                    },
-                null,
-                2,
-              )}\n`,
-            )
-            return
-          }
+          canSkip = await hasTrackedManifestInputs(cwd, discoveredFiles)
         } catch (error) {
           debugFn(
             'warn',
             'Manifest discovery failed during CI skip check',
             error,
           )
+        }
+        if (canSkip) {
+          const skipped = createSkippedPythonDiffJson(pythonJsonContext)
+          await writeCiReports(reportFiles, skipped)
+          logger.log(
+            `${JSON.stringify(
+              pythonJsonFormat
+                ? skipped
+                : { ok: true, skipped: true, reason: 'no-manifest-changes' },
+              null,
+              2,
+            )}\n`,
+          )
+          await withGitLabCommitStatus(pullRequestContext, async setOutcome => {
+            setOutcome({ status: 'skipped' })
+          })
+          return
         }
       }
     }
@@ -365,7 +376,7 @@ export async function handleCi(
   const repoName = configuredScanRepo ?? (await getRepoName(cwd))
   await withGitLabCommitStatus(
     pullRequestContext,
-    async onDiffOutcome => {
+    async setOutcome => {
       await runCiScan({
         autoManifest,
         scanRef,
@@ -375,7 +386,7 @@ export async function handleCi(
         configuredBranch: ref.branch,
         cwd,
         strictBlocking,
-        onDiffOutcome,
+        setOutcome,
         orgSlug,
         pullRequestContext,
         pythonJsonContext,
@@ -385,13 +396,17 @@ export async function handleCi(
         workspace,
         workspaceScan,
         reportFiles,
-        reportOnlyFullScan: options.reportOnlyFullScan ?? false,
+        reportOnlyFullScan,
         ignoreAuthorization: options.authorization ?? 'enforce',
         disableIgnore: options.disabled ?? false,
         repoName,
       })
     },
-    workspaceScan?.name,
+    {
+      allowBranchStatus,
+      disableBlocking: options.disableBlocking,
+      workspaceName: workspaceScan?.name,
+    },
   )
 }
 
@@ -405,7 +420,6 @@ async function runCiScan({
   disableIgnore,
   ignoreAuthorization,
   manifestDiscovery,
-  onDiffOutcome,
   orgSlug,
   pullRequestContext,
   pythonJsonContext,
@@ -415,6 +429,7 @@ async function runCiScan({
   reportFiles,
   reportOnlyFullScan,
   scanRef,
+  setOutcome,
   strictBlocking,
   workspace,
   workspaceScan,
@@ -427,11 +442,7 @@ async function runCiScan({
   configuredBranch?: string | undefined
   cwd: string
   strictBlocking: boolean
-  onDiffOutcome: (outcome: {
-    blocking: boolean
-    incomplete: boolean
-    reportUrl: string | null
-  }) => void
+  setOutcome: (outcome: GitLabScanOutcome) => void
   orgSlug: string
   manifestDiscovery?: ManifestDiscoveryOptions | undefined
   pullRequestContext: CiPullRequestContext & { environment: NodeJS.ProcessEnv }
@@ -448,6 +459,8 @@ async function runCiScan({
 }): Promise<void> {
   const { branchName, commitHash, defaultBranch, pendingHead } = scanRef
   const { environment, number: pullRequest } = pullRequestContext
+
+  let comparisonIncomplete = false
 
   async function resolvePrBaseline(
     scanType: string,
@@ -487,6 +500,9 @@ async function runCiScan({
           baselineCResult.cause,
           pythonJsonContext,
         )
+        if (baselineCResult.code === undefined) {
+          setOutcome({ status: 'incomplete', reportUrl: null })
+        }
         await writeCiReports(reportFiles, failure)
         logger.log(
           pythonJsonFormat
@@ -495,6 +511,7 @@ async function runCiScan({
         )
         return baselineCResult
       }
+      comparisonIncomplete = true
       // A later scan error or blocking verdict takes precedence.
       setCiExitCode('infrastructure', 3)
       logger.warn(
@@ -553,6 +570,17 @@ async function runCiScan({
           disabled: disableIgnore,
         })
       : []
+  const onDiffOutcome = ({
+    blocking,
+    incomplete,
+    reportUrl,
+  }: Parameters<NonNullable<HandleCreateNewScanConfig['onDiffReport']>>[1]) => {
+    setOutcome(
+      incomplete
+        ? { status: 'incomplete', reportUrl }
+        : { status: 'complete', blocking, reportUrl },
+    )
+  }
   await handleCreateNewScan({
     autoManifest,
     manifestDiscovery,
@@ -575,6 +603,18 @@ async function runCiScan({
     pullRequestUrl: pullRequestContext.url,
     prIgnoreCommands: ignoreCommands,
     baselineScanId,
+    onFullScanReport: ({ blocking, reportUrl }) => {
+      setOutcome(
+        comparisonIncomplete
+          ? { status: 'incomplete', reportUrl }
+          : {
+              status: 'complete',
+              blocking,
+              reportUrl,
+              reportOnly: reportOnlyFullScan,
+            },
+      )
+    },
     resolvePrBaseline: deferBaseline ? resolvePrBaseline : undefined,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)

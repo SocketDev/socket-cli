@@ -334,6 +334,7 @@ async function run(
       baseScanId: baseScanId?.trim(),
       baselineStrategy,
       disabled: Boolean(cli.flags['disableIgnore']),
+      disableBlocking,
       manifestDiscovery,
       reach,
       repo: repo?.trim(),

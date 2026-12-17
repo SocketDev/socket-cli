@@ -122,6 +122,11 @@ export function formatLabelledPairs(pairs: Array<[string, string]>): string[] {
   )
 }
 
+export type FullScanReportOutcome = {
+  blocking: boolean
+  reportUrl: string
+}
+
 export async function outputScanReport(
   result: CResult<{
     scan: SocketArtifact[]
@@ -141,7 +146,7 @@ export async function outputScanReport(
     scanId,
     short,
   }: OutputScanReportConfig,
-): Promise<void> {
+): Promise<FullScanReportOutcome | undefined> {
   if (!result.ok) {
     setCiExitCode('api', result.code ?? 1)
   }
@@ -229,7 +234,12 @@ export async function outputScanReport(
     return
   }
 
-  if (!scanReport.data.healthy && !reportOnly) {
+  const outcome = {
+    blocking: !scanReport.data.healthy,
+    reportUrl: `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`,
+  }
+
+  if (outcome.blocking && !reportOnly) {
     // When report contains healthy: false, process should exit with non-zero code.
     setCiExitCode('blocking')
   }
@@ -239,7 +249,7 @@ export async function outputScanReport(
       createScanNotificationReport(result.data.scan, {
         ...notificationContext,
         scanId,
-        scanUrl: `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`,
+        scanUrl: outcome.reportUrl,
         decision: scanReport.data.healthy ? 'pass' : 'fail',
       }),
     )
@@ -257,7 +267,7 @@ export async function outputScanReport(
         2,
       ),
     )
-    return
+    return outcome
   }
 
   // I don't think we emit the default error message with banner for an unhealthy report, do we?
@@ -276,11 +286,12 @@ export async function outputScanReport(
 
     if (filepath && filepath !== '-') {
       logger.log('Writing json report to', filepath)
-      return await fs.writeFile(filepath, json)
+      await fs.writeFile(filepath, json)
+      return outcome
     }
 
     logger.log(json)
-    return
+    return outcome
   }
 
   if (outputKind === 'markdown' || (filepath && filepath.endsWith('.md'))) {
@@ -294,12 +305,13 @@ export async function outputScanReport(
 
     if (filepath && filepath !== '-') {
       logger.log('Writing markdown report to', filepath)
-      return await fs.writeFile(filepath, md)
+      await fs.writeFile(filepath, md)
+      return outcome
     }
 
     logger.log(md)
     logger.log('')
-    return
+    return outcome
   }
 
   if (short) {
@@ -309,6 +321,7 @@ export async function outputScanReport(
       toPlainTextReport(scanReport.data as ScanReport, includeLicensePolicy),
     )
   }
+  return outcome
 }
 
 export function toJsonReport(

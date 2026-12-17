@@ -62,6 +62,7 @@ import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
 import type { ManifestDiscoveryOptions } from './manifest-discovery-flags.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
+import type { FullScanReportOutcome } from './output-scan-report.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { REPORT_LEVEL } from './types.mts'
@@ -175,6 +176,7 @@ export type HandleCreateNewScanConfig = {
   reportFiles?: CiReportFiles | undefined
   report: boolean
   reportOnlyFullScan?: boolean | undefined
+  onFullScanReport?: ((outcome: FullScanReportOutcome) => void) | undefined
   reportLevel: REPORT_LEVEL
   saveSubmittedFilesList?: string | undefined
   saveManifestTar?: string | undefined
@@ -214,6 +216,7 @@ async function createNewScan(
     interactive,
     manifestDiscovery,
     onDiffReport,
+    onFullScanReport,
     orgSlug,
     outputKind,
     pendingHead,
@@ -816,7 +819,7 @@ async function createNewScan(
               ),
             )
           }
-          await handleScanReport({
+          const outcome = await handleScanReport({
             ...(reportFiles?.gitlabSecurityFile && {
               enableGitlabSecurity: true,
               gitlabSecurityFile: reportFiles.gitlabSecurityFile,
@@ -842,6 +845,9 @@ async function createNewScan(
               reachabilityFacts: notificationReachabilityFacts,
             },
           })
+          if (outcome) {
+            onFullScanReport?.(outcome)
+          }
         }
       } else {
         await outputCreateNewScan(

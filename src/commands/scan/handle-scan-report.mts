@@ -2,6 +2,7 @@ import { fetchScanData } from './fetch-report-data.mts'
 import { outputScanReport } from './output-scan-report.mts'
 import { DEFAULT_GITLAB_SECURITY_FILE } from './report-flags.mts'
 
+import type { FullScanReportOutcome } from './output-scan-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
@@ -37,12 +38,12 @@ export async function handleScanReport({
   reportOnly,
   scanId,
   short,
-}: HandleScanReportConfig): Promise<void> {
+}: HandleScanReportConfig): Promise<FullScanReportOutcome | undefined> {
   const scanDataCResult = await fetchScanData(orgSlug, scanId, {
     includeLicensePolicy,
   })
 
-  await outputScanReport(scanDataCResult, {
+  return await outputScanReport(scanDataCResult, {
     filepath,
     incompleteDiffContext,
     fold,

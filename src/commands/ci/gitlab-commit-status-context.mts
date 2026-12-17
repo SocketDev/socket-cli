@@ -9,13 +9,29 @@ export type GitLabCommitStatusContext = {
   sourceBranch: string | undefined
 }
 
-export function isGitLabCommitStatusEnabled(
+function isGitLabMergeRequest(context: CiPullRequestContext): boolean {
+  return context.provider === 'gitlab' && context.number > 0
+}
+
+function isGitLabBranch(
   context: CiPullRequestContext,
   environment: Record<string, string | undefined>,
 ): boolean {
   return (
-    context.provider === 'gitlab' &&
-    context.number > 0 &&
+    !context.provider &&
+    context.number === 0 &&
+    !!environment['CI_COMMIT_BRANCH']
+  )
+}
+
+export function isGitLabCommitStatusEnabled(
+  context: CiPullRequestContext,
+  environment: Record<string, string | undefined>,
+  allowBranchStatus = false,
+): boolean {
+  return (
+    (isGitLabMergeRequest(context) ||
+      (allowBranchStatus && isGitLabBranch(context, environment))) &&
     envAsBoolean(environment['SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS'])
   )
 }
@@ -25,8 +41,7 @@ export function isGitLabMergePipelineCheckEnabled(
   environment: Record<string, string | undefined>,
 ): boolean {
   return (
-    context.provider === 'gitlab' &&
-    context.number > 0 &&
+    isGitLabMergeRequest(context) &&
     envAsBoolean(environment['SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK'])
   )
 }
@@ -34,9 +49,17 @@ export function isGitLabMergePipelineCheckEnabled(
 export function getGitLabCommitStatusContext(
   context: CiPullRequestContext,
   environment: Record<string, string | undefined>,
+  allowBranchStatus = false,
 ): GitLabCommitStatusContext | undefined {
-  if (context.provider !== 'gitlab' || context.number <= 0) {
-    return undefined
+  if (!isGitLabMergeRequest(context)) {
+    return allowBranchStatus && isGitLabBranch(context, environment)
+      ? {
+          commitSha: environment['CI_COMMIT_SHA'],
+          projectId: environment['CI_PROJECT_ID'],
+          targetProjectId: undefined,
+          sourceBranch: environment['CI_COMMIT_BRANCH'],
+        }
+      : undefined
   }
   const mergeTrain =
     environment['CI_MERGE_REQUEST_EVENT_TYPE'] === 'merge_train'

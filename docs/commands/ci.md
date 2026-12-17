@@ -148,10 +148,13 @@ The Socket API token still needs `full-scans:list`, `diff-scans:create`, and
 GitLab commit status is also opt-in. Set
 `SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS=true` to publish a status for the
 pipeline's `CI_PROJECT_ID` and `CI_COMMIT_SHA`. Merge request pipelines use the
-pipeline commit (including a merge train commit); the status description says
-either `No blocking findings`, `Blocking findings detected`, or
-`Scan did not complete` for an API or infrastructure failure. A successful
-scan status links to the diff report when the Socket API returned a report URL.
+pipeline commit, including a merge train commit. Source-only runs report
+`skipped` when no dependency manifests changed. Completed runs distinguish
+blocking findings from findings reported with `--disable-blocking`. Incomplete
+comparisons still report a failed status. Completed statuses link to the report
+when a URL is available. In a GitLab branch pipeline, use
+`--report-only-full-scan` with the commit-status opt-in to publish the full scan
+result. The status reports findings without blocking.
 Status publication errors are reported separately and do not change the scan's
 exit status. The GitLab access token needs `api` scope and Developer access to
 the pipeline project. `CI_JOB_TOKEN` cannot write commit statuses.

@@ -62,9 +62,9 @@ describe('GitLab commit status publication', () => {
     await withGitLabCommitStatus(
       context,
       async setOutcome => {
-        setOutcome({ blocking: false, incomplete: false, reportUrl: null })
+        setOutcome({ status: 'complete', blocking: false, reportUrl: null })
       },
-      'web',
+      { workspaceName: 'web' },
     )
 
     expect(gitLabApiRequest).toHaveBeenNthCalledWith(
@@ -203,7 +203,7 @@ describe('GitLab commit status publication', () => {
     })
   })
 
-  it('uses the independent typed verdict when CLI blocking is disabled', async () => {
+  it('reports findings as non-blocking when CLI blocking is disabled', async () => {
     vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
     vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
     vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
@@ -217,18 +217,19 @@ describe('GitLab commit status publication', () => {
       },
       async setOutcome => {
         setOutcome({
+          status: 'complete',
           blocking: true,
-          incomplete: false,
           reportUrl: 'https://dashboard.test/diff/1',
         })
       },
+      { disableBlocking: true },
     )
-    expect(gitLabApiRequest).toHaveBeenCalledWith({
+    expect(gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
       path: 'projects/pipeline-project/statuses/pipeline-sha',
       method: 'POST',
       body: expect.objectContaining({
-        state: 'failed',
-        description: 'Blocking findings detected',
+        state: 'success',
+        description: 'Policy findings detected; this scan is non-blocking',
         target_url: 'https://dashboard.test/diff/1',
       }),
     })
@@ -270,19 +271,47 @@ describe('GitLab commit status publication', () => {
       },
       async setOutcome => {
         setOutcome({
-          blocking: false,
-          incomplete: true,
+          status: 'incomplete',
           reportUrl: 'https://dashboard.test/diff/incomplete',
         })
       },
+      { disableBlocking: true },
     )
-    expect(gitLabApiRequest).toHaveBeenCalledWith({
+    expect(gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
       path: 'projects/pipeline-project/statuses/pipeline-sha',
       method: 'POST',
       body: expect.objectContaining({
         state: 'failed',
         description: 'Diff incomplete; some artifacts could not be evaluated',
         target_url: 'https://dashboard.test/diff/incomplete',
+      }),
+    })
+  })
+
+  it('reports a completed report-only full scan as non-blocking', async () => {
+    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+    vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+    vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+
+    await withGitLabCommitStatus(
+      { number: 42, provider: 'gitlab' },
+      async setOutcome => {
+        setOutcome({
+          status: 'complete',
+          blocking: true,
+          reportOnly: true,
+          reportUrl: 'https://dashboard.test/sbom/1',
+        })
+      },
+    )
+
+    expect(gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
+      path: 'projects/pipeline-project/statuses/pipeline-sha',
+      method: 'POST',
+      body: expect.objectContaining({
+        state: 'success',
+        description: 'Policy findings detected; this scan is non-blocking',
+        target_url: 'https://dashboard.test/sbom/1',
       }),
     })
   })
@@ -324,7 +353,7 @@ describe('GitLab commit status publication', () => {
           baseCommitHash: 'base',
         },
         async setOutcome => {
-          setOutcome({ blocking: false, incomplete: false, reportUrl: null })
+          setOutcome({ status: 'complete', blocking: false, reportUrl: null })
         },
       )
       expect(error).toHaveBeenCalledWith(
@@ -342,20 +371,25 @@ describe('GitLab commit status publication', () => {
     }
   })
 
-  it('does not publish on a branch pipeline without a merge request', async () => {
-    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
-    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK', 'true')
-    await withGitLabCommitStatus(
-      {
-        baseBranch: undefined,
-        baseCommitHash: undefined,
-        number: 0,
-        provider: undefined,
-      },
-      async () => {},
-    )
-    expect(gitLabApiRequest).not.toHaveBeenCalled()
-  })
+  it.each([
+    ['a branch without the report-only opt-in', 'main', false],
+    ['a tag with the report-only opt-in', undefined, true],
+  ] as const)(
+    'does not publish on %s',
+    async (_name, branch, allowBranchStatus) => {
+      vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+      vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK', 'true')
+      vi.stubEnv('CI_COMMIT_BRANCH', branch)
+      vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+      vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+      await withGitLabCommitStatus(
+        { number: 0, provider: undefined },
+        async () => {},
+        { allowBranchStatus },
+      )
+      expect(gitLabApiRequest).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     [
