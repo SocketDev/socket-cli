@@ -31,7 +31,15 @@ describe('handling diff scan results', () => {
       data: {
         diff_scan: {
           id: 'diff-id',
-          artifacts: { added: [], updated: [], replaced: [] },
+          before_full_scan: { id: 'before' },
+          after_full_scan: { id: 'after' },
+          artifacts: {
+            added: [],
+            updated: [],
+            removed: [],
+            replaced: [],
+            unchanged: [],
+          },
           html_url: null,
         },
       },
@@ -117,7 +125,15 @@ describe('handling diff scan results', () => {
       data: {
         diff_scan: {
           id: 'diff-id',
-          artifacts: { added: [], updated: [], replaced: [] },
+          before_full_scan: { id: 'before' },
+          after_full_scan: { id: 'after' },
+          artifacts: {
+            added: [],
+            updated: [],
+            removed: [],
+            replaced: [],
+            unchanged: [],
+          },
           html_url: null,
         },
       },

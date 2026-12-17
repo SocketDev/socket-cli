@@ -15,6 +15,7 @@ type ExistingDiffScan = Extract<
 >
 
 export type DiffScanData = {
+  incomplete?: boolean | undefined
   diff_scan: {
     id: string
     incomplete?: boolean | undefined

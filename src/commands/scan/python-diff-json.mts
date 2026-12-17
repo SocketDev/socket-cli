@@ -1,3 +1,7 @@
+import {
+  getDiffScanBlocking,
+  getMissingDiffFields,
+} from './diff-scan-verdict.mts'
 import constants from '../../constants.mts'
 import { createPurlObject } from '../../utils/purl.mts'
 
@@ -403,12 +407,12 @@ function fromFailure(
 
 /** Retain available findings for notifications while the Python verdict stays incomplete. */
 export function availableDiffAlerts(
-  diff: DiffScan,
+  diff: DiffScan | undefined,
   strictBlocking: boolean,
   linkTo: 'package' | 'alert' = 'package',
 ): PythonCompatibleAlert[] {
   const alerts = (group: DiffArtifactGroup) => {
-    const artifacts = diff.artifacts?.[group]
+    const artifacts = diff?.artifacts?.[group]
     if (!isArtifactArray(artifacts)) {
       return []
     }
@@ -435,37 +439,6 @@ export function availableDiffAlerts(
     strictBlocking ? alerts('unchanged') : [],
     strictBlocking,
   )
-}
-
-export function getMissingDiffFields(diff: DiffScan | undefined): string[] {
-  const artifacts = diff?.artifacts as Partial<DiffArtifacts> | undefined
-  const groups = [
-    'added',
-    'updated',
-    'removed',
-    'replaced',
-    'unchanged',
-  ] as const
-  const incompleteFields = [
-    ...(typeof diff?.id === 'string' && diff.id ? [] : ['diff_scan.id']),
-    ...(typeof diff?.before_full_scan?.id === 'string' &&
-    diff.before_full_scan.id
-      ? []
-      : ['diff_scan.before_full_scan.id']),
-    ...(typeof diff?.after_full_scan?.id === 'string' && diff.after_full_scan.id
-      ? []
-      : ['diff_scan.after_full_scan.id']),
-    ...groups.flatMap(group =>
-      isArtifactArray(artifacts?.[group])
-        ? []
-        : [`diff_scan.artifacts.${group}`],
-    ),
-    ...(diff?.incomplete === true ? ['diff_scan.incomplete'] : []),
-  ]
-  if (!diff || !artifacts) {
-    incompleteFields.push('diff_scan')
-  }
-  return incompleteFields
 }
 
 export function mapDiffScanToPythonJson(
@@ -495,7 +468,7 @@ export function mapDiffScanToPythonJson(
         ? afterScan.commit_hash
         : context.commitSha,
   }
-  const incompleteFields = getMissingDiffFields(diff)
+  const incompleteFields = getMissingDiffFields(diff, result.data?.incomplete)
   if (incompleteFields.length) {
     return {
       ...emptyPythonDiffJson('incomplete', 'unknown', actualContext),
@@ -558,25 +531,14 @@ export function mapDiffScanToPythonJson(
     context.strictBlocking === true,
   )
   const removedAlerts = sortedAlerts(alertList('removed'))
-  const changedArtifacts = [
-    ...groupArtifacts.added,
-    ...groupArtifacts.updated,
-    ...groupArtifacts.replaced,
-  ]
   const scanFailed = newAlerts.some(alert => alert.error)
-  const blocked =
-    changedArtifacts.some(artifact =>
-      artifact.alerts?.some(alert => alert.action === 'error'),
-    ) ||
-    (context.strictBlocking === true &&
-      groupArtifacts.unchanged.some(artifact =>
-        artifact.alerts?.some(alert => alert.action === 'error'),
-      ))
 
   return {
     schema_version: 'python-v1',
     comparison_status: 'complete',
-    decision: blocked ? 'fail' : 'pass',
+    decision: getDiffScanBlocking(completeDiff, context.strictBlocking)
+      ? 'fail'
+      : 'pass',
     scan_failed: scanFailed,
     new_alerts: newAlerts,
     unchanged_alerts: unchangedAlerts,

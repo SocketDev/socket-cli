@@ -115,7 +115,7 @@ export async function handlePrDiffScan({
   reportFiles?: CiReportFiles | undefined
   onDiffReport?:
     | ((
-        diffScanId: string,
+        diffScanId: string | undefined,
         outcome: {
           blocking: boolean
           incomplete: boolean
@@ -136,7 +136,16 @@ export async function handlePrDiffScan({
     id2,
     orgSlug,
   })
-  const result = applyPrIgnoreCommands(fetched, ignoreCommands)
+  const diff = fetched.ok ? fetched.data?.diff_scan : undefined
+  const responseIncomplete = fetched.ok && fetched.data?.incomplete === true
+  const originalVerdict = getDiffScanVerdict(
+    diff,
+    strictBlocking,
+    responseIncomplete,
+  )
+  const result = originalVerdict.incomplete
+    ? fetched
+    : applyPrIgnoreCommands(fetched, ignoreCommands)
   await outputDiffScan(result, {
     depth: 2,
     file: '',
@@ -154,14 +163,16 @@ export async function handlePrDiffScan({
         strictBlocking,
       }),
       orgSlug,
-      result.ok ? result.data.diff_scan : undefined,
+      result.ok ? result.data?.diff_scan : undefined,
       strictBlocking,
     )
   }
   if (result.ok) {
     await onDiffReport?.(
-      result.data.diff_scan.id,
-      getDiffScanVerdict(result.data.diff_scan, strictBlocking),
+      diff?.id,
+      originalVerdict.incomplete
+        ? originalVerdict
+        : getDiffScanVerdict(result.data?.diff_scan, strictBlocking),
     )
   }
 }

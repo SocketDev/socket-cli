@@ -199,6 +199,7 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
             artifacts: {
               added: [],
               updated: [],
+              removed: [],
               replaced: [],
               unchanged: [
                 {

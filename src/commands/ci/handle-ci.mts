@@ -530,7 +530,7 @@ async function runCiScan({
     resolvePrBaseline: deferBaseline ? resolvePrBaseline : undefined,
     onDiffReport: async (diffScanId, outcome) => {
       onDiffOutcome(outcome)
-      if (!pullRequest) {
+      if (!pullRequest || !diffScanId || outcome.incomplete) {
         return
       }
       if (

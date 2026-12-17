@@ -1,5 +1,40 @@
 import type { DiffScanData } from './fetch-diff-scan.mts'
 
+type DiffScan = DiffScanData['diff_scan']
+
+export function getMissingDiffFields(
+  diff: DiffScan | undefined,
+  responseIncomplete = false,
+): string[] {
+  const artifacts = diff?.artifacts
+  const groups = [
+    'added',
+    'updated',
+    'removed',
+    'replaced',
+    'unchanged',
+  ] as const
+  const incompleteFields = [
+    ...(typeof diff?.id === 'string' && diff.id ? [] : ['diff_scan.id']),
+    ...(typeof diff?.before_full_scan?.id === 'string' &&
+    diff.before_full_scan.id
+      ? []
+      : ['diff_scan.before_full_scan.id']),
+    ...(typeof diff?.after_full_scan?.id === 'string' && diff.after_full_scan.id
+      ? []
+      : ['diff_scan.after_full_scan.id']),
+    ...groups.flatMap(group =>
+      Array.isArray(artifacts?.[group]) ? [] : [`diff_scan.artifacts.${group}`],
+    ),
+    ...(responseIncomplete ? ['incomplete'] : []),
+    ...(diff?.incomplete === true ? ['diff_scan.incomplete'] : []),
+  ]
+  if (!diff || !artifacts) {
+    incompleteFields.push('diff_scan')
+  }
+  return incompleteFields
+}
+
 export function getDiffScanBlocking(
   diffScan: DiffScanData['diff_scan'],
   strictBlocking = false,
@@ -21,16 +56,22 @@ export function getDiffScanBlocking(
 }
 
 export function getDiffScanVerdict(
-  diffScan: DiffScanData['diff_scan'],
+  diffScan: DiffScan | undefined,
   strictBlocking = false,
+  responseIncomplete = false,
 ): {
   blocking: boolean
   incomplete: boolean
   reportUrl: string | null
 } {
+  const incomplete =
+    getMissingDiffFields(diffScan, responseIncomplete).length > 0
   return {
-    blocking: getDiffScanBlocking(diffScan, strictBlocking),
-    incomplete: diffScan.incomplete === true,
-    reportUrl: diffScan.html_url,
+    blocking:
+      !!diffScan &&
+      !incomplete &&
+      getDiffScanBlocking(diffScan, strictBlocking),
+    incomplete,
+    reportUrl: diffScan?.html_url ?? null,
   }
 }

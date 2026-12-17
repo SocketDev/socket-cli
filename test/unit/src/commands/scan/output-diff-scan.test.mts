@@ -177,17 +177,61 @@ describe('outputDiffScan strict blocking', () => {
     )
   })
 
-  it('marks incomplete SARIF output as an infrastructure failure', async () => {
-    const incomplete = structuredClone(diff)
-    incomplete.diff_scan.incomplete = true
-    await outputDiffScan({ ok: true, data: incomplete } as never, {
-      depth: 0,
-      file: '',
+  it.each([
+    { outputKind: 'json' },
+    { outputKind: 'markdown' },
+    { outputKind: 'json', pythonJsonFormat: true },
+    { outputKind: 'json', sarif: true },
+  ] as const)(
+    'rejects incomplete diffs in every output mode (%j)',
+    async options => {
+      const data = {
+        ...diff,
+        incomplete: true,
+        diff_scan: {
+          ...diff.diff_scan,
+          artifacts: {
+            ...diff.diff_scan.artifacts,
+            added: diff.diff_scan.artifacts.unchanged,
+          },
+        },
+      }
+      await outputDiffScan({ ok: true, data } as never, {
+        depth: 0,
+        file: '',
+        strictBlocking: false,
+        ...options,
+      })
+
+      expect(process.exitCode).toBe(3)
+    },
+  )
+
+  it('reports partial PR comparisons to the provider without evaluating findings', async () => {
+    const partial = structuredClone(diff)
+    Reflect.deleteProperty(partial.diff_scan.artifacts, 'added')
+    fetchDiffScan.mockResolvedValue({ ok: true, data: partial })
+    const onDiffReport = vi.fn()
+
+    await handlePrDiffScan({
+      id1: 'before',
+      id2: 'after',
+      ignoreCommands: [{ author: 'maintainer', commentId: 1, ignoreAll: true }],
+      onDiffReport,
+      orgSlug: 'example',
       outputKind: 'json',
-      sarif: true,
-      strictBlocking: false,
+      strictBlocking: true,
     })
+
     expect(process.exitCode).toBe(3)
+    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
+      blocking: false,
+      incomplete: true,
+      reportUrl: '',
+    })
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('"key": "alert-1"'),
+    )
   })
 
   it('writes available findings when the server omits a diff group', async () => {
@@ -370,7 +414,7 @@ describe('diff scan report formats', () => {
         notificationContext: { repository: 'example' },
       },
     )
-    expect(process.exitCode).toBe(1)
+    expect(process.exitCode).toBe(3)
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining('"comparison_status": "incomplete"'),
     )

@@ -133,7 +133,7 @@ export type HandleCreateNewScanConfig = {
   bazel?: BazelScan | undefined
   onDiffReport?:
     | ((
-        diffScanId: string,
+        diffScanId: string | undefined,
         outcome: {
           blocking: boolean
           incomplete: boolean
