@@ -3,7 +3,7 @@ import { queryApiSafeJson } from '../../utils/api.mts'
 import { upsertPullRequestComment } from '../../utils/github.mts'
 import { filterPrAlertComment } from './pr-ignore-commands.mts'
 
-import type { PrIgnoreCommand } from './pr-ignore-commands.mts'
+import type { PrIgnoreEffects } from './pr-ignore-commands.mts'
 
 export const {
   overview: PR_OVERVIEW_COMMENT_MARKER,
@@ -50,7 +50,7 @@ export async function publishPullRequestComments({
   disableIgnore = false,
   disableOverview,
   disableSecurity,
-  ignoreCommands = [],
+  ignoreEffects,
   orgSlug,
   owner,
   pullRequest,
@@ -63,7 +63,7 @@ export async function publishPullRequestComments({
   disableOverview: boolean
   disableSecurity: boolean
   orgSlug: string
-  ignoreCommands?: PrIgnoreCommand[] | undefined
+  ignoreEffects?: PrIgnoreEffects | undefined
   owner: string
   pullRequest: number
   repo: string
@@ -87,7 +87,7 @@ export async function publishPullRequestComments({
   })
   const alerts = filterPrAlertComment(
     comments.alerts,
-    disableIgnore ? [] : ignoreCommands,
+    disableIgnore ? undefined : ignoreEffects,
   )
 
   if (!disableOverview && comments.overview.trim()) {
@@ -100,12 +100,11 @@ export async function publishPullRequestComments({
     })
   }
 
-  if (
-    !disableSecurity &&
-    (alerts.trim() || (!disableIgnore && ignoreCommands.length > 0))
-  ) {
+  if (!disableSecurity) {
+    const hasAlerts = Boolean(alerts.trim())
     await upsertPullRequestComment({
-      body: `${markers.security}${alerts ? `\n${alerts}` : ''}`,
+      body: hasAlerts ? `${markers.security}\n${alerts}` : markers.security,
+      ...(!hasAlerts ? { updateOnly: true } : {}),
       marker: markers.security,
       owner,
       pullRequest,

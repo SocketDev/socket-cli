@@ -272,12 +272,14 @@ export async function upsertPullRequestComment({
   owner,
   pullRequest,
   repo,
+  updateOnly = false,
 }: {
   body: string
   marker: string
   owner: string
   pullRequest: number
   repo: string
+  updateOnly?: boolean
 }): Promise<void> {
   const octokit = getOctokit()
   const comments = await octokit.paginate(octokit.issues.listComments, {
@@ -294,6 +296,9 @@ export async function upsertPullRequestComment({
       owner,
       repo,
     })
+    return
+  }
+  if (updateOnly) {
     return
   }
   await octokit.issues.createComment({

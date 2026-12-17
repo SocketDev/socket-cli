@@ -157,7 +157,7 @@ describe('PR ignore command grammar and filtering', () => {
   })
 
   it('filters the same exact package coordinates from reports and the gate', () => {
-    const filtered = applyPrIgnoreCommands(diffData(), [
+    const { effects, result: filtered } = applyPrIgnoreCommands(diffData(), [
       {
         commentId: 7,
         author: 'reviewer',
@@ -184,28 +184,108 @@ describe('PR ignore command grammar and filtering', () => {
       'left-pad finding',
       '<!-- end-socket-alert-npm/left-pad@1.0.0 -->',
     ].join('\n')
+    const filteredComment = filterPrAlertComment(comment, effects)
+    expect(filteredComment).toContain('left-pad finding')
+    expect(filteredComment).not.toContain('lodash finding')
+  })
+
+  it('keeps required policy actions and acknowledges only changed findings', () => {
+    const data = diffData()
+    if (!data.ok) {
+      throw new Error('Expected a successful test diff.')
+    }
+    const artifacts = data.data.diff_scan.artifacts
+    artifacts.added[0]!.alerts = [
+      { action: 'error', actionAfterPullRequestIgnore: 'error' },
+      { action: 'warn', actionAfterPullRequestIgnore: 'monitor' },
+    ] as (typeof artifacts.added)[number]['alerts']
+    artifacts.added[1]!.alerts = [
+      { action: 'error', actionAfterPullRequestIgnore: 'warn' },
+      { action: 'error' },
+    ] as (typeof artifacts.added)[number]['alerts']
+    artifacts.unchanged = [
+      { ...artifacts.added[1]!, alerts: [{ action: 'error' }] },
+    ] as typeof artifacts.unchanged
+    artifacts.removed = [artifacts.added[0]!] as typeof artifacts.removed
+
+    const commands = [
+      {
+        commentId: 10,
+        author: 'reviewer',
+        ignoreAll: false,
+        packageName: 'npm/lodash',
+        version: '*',
+      },
+      {
+        commentId: 11,
+        author: 'reviewer',
+        ignoreAll: false,
+        packageName: 'npm/left-pad',
+        version: '*',
+      },
+      {
+        commentId: 12,
+        author: 'reviewer',
+        ignoreAll: false,
+        packageName: 'npm/no-matching-package',
+        version: '*',
+      },
+    ]
+    const { effects, result } = applyPrIgnoreCommands(data, commands)
+    expect(result.ok).toBe(true)
+    if (!result.ok) {
+      return
+    }
     expect(
-      filterPrAlertComment(comment, [
-        {
-          commentId: 7,
-          author: 'reviewer',
-          ignoreAll: false,
-          packageName: 'npm/lodash',
-          version: '1.0.0',
-        },
-      ]),
-    ).toContain('left-pad finding')
-    expect(
-      filterPrAlertComment(comment, [
-        {
-          commentId: 7,
-          author: 'reviewer',
-          ignoreAll: false,
-          packageName: 'npm/left-pad/lodash',
-          version: '1.0.0',
-        },
-      ]),
-    ).toContain('lodash finding')
+      result.data.diff_scan.artifacts.added.map(pkg =>
+        pkg.alerts?.map(alert => alert.action),
+      ),
+    ).toEqual([['error'], ['warn']])
+    expect(result.data.diff_scan.artifacts.unchanged?.[0]?.alerts).toEqual([])
+    expect(result.data.diff_scan.artifacts.removed).toEqual(artifacts.removed)
+    expect(effects.effectiveCommands.map(command => command.commentId)).toEqual(
+      [10, 11],
+    )
+
+    const rendered = [
+      '<!-- start-socket-alert-npm/lodash@1.0.0 -->',
+      '<td><strong>Block</strong></td>',
+      'lodash protected',
+      '<!-- end-socket-alert-npm/lodash@1.0.0 -->',
+      '<!-- start-socket-alert-npm/left-pad@1.0.0 -->',
+      '<td><strong>Block</strong></td>',
+      'left-pad downgraded',
+      '<!-- end-socket-alert-npm/left-pad@1.0.0 -->',
+      '<!-- start-socket-alert-kept-error -->',
+      'protected marker',
+      '<!-- end-socket-alert-kept-error -->',
+    ].join('\n')
+    expect(filterPrAlertComment(rendered, effects)).toEqual(
+      rendered.replace(
+        '<td><strong>Block</strong></td>\nleft-pad',
+        '<td><strong>Warn</strong></td>\nleft-pad',
+      ),
+    )
+  })
+
+  it('leaves a protected-only ignore command unacknowledged', () => {
+    const data = diffData()
+    if (!data.ok) {
+      throw new Error('Expected a successful test diff.')
+    }
+    data.data.diff_scan.artifacts.added[0]!.alerts = [
+      { action: 'error', actionAfterPullRequestIgnore: 'error' },
+    ] as (typeof data.data.diff_scan.artifacts.added)[number]['alerts']
+    const { effects } = applyPrIgnoreCommands(data, [
+      {
+        commentId: 13,
+        author: 'reviewer',
+        ignoreAll: false,
+        packageName: 'npm/lodash',
+        version: '*',
+      },
+    ])
+    expect(effects.effectiveCommands).toEqual([])
   })
 })
 

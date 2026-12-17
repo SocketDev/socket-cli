@@ -343,86 +343,200 @@ function ignoreMatchesReference(
   )
 }
 
+type DiffArtifacts = DiffScanData['diff_scan']['artifacts']
+type DiffArtifact = DiffArtifacts['added'][number]
+type DiffAlert = NonNullable<DiffArtifact['alerts']>[number]
+
+type PackageReference = {
+  name: string
+  type: string | undefined
+  version: string | undefined
+}
+
+export type PrIgnoreEffects = {
+  effectiveCommands: PrIgnoreCommand[]
+  removedPackages: PackageReference[]
+  retainedPackages: Array<PackageReference & { blocking: boolean }>
+  downgradedPackages: PackageReference[]
+}
+
+function artifactReference(artifact: DiffArtifact): PackageReference {
+  const namespace = artifact.namespace?.replace(/^\/+|\/+$/gu, '')
+  const name = namespace
+    ? `${namespace}/${artifact.name ?? ''}`
+    : (artifact.name ?? '')
+  return { name, type: artifact.type, version: artifact.version }
+}
+
+export function getActionAfterPrIgnore(alert: {
+  actionAfterPullRequestIgnore?: string | undefined
+}): 'error' | 'warn' | undefined {
+  const action = alert.actionAfterPullRequestIgnore
+  return action === 'error' || action === 'warn' ? action : undefined
+}
+
 export function applyPrIgnoreCommands(
   data: CResult<DiffScanData>,
   commands: PrIgnoreCommand[],
-): CResult<DiffScanData> {
+): { result: CResult<DiffScanData>; effects: PrIgnoreEffects } {
+  const effects: PrIgnoreEffects = {
+    effectiveCommands: [],
+    removedPackages: [],
+    retainedPackages: [],
+    downgradedPackages: [],
+  }
   if (!commands.length || !data.ok) {
-    return data
+    return { result: data, effects }
   }
   const diffScan = data.data.diff_scan
-  const filterArtifacts = <T extends (typeof diffScan.artifacts.added)[number]>(
-    artifacts: T[],
-  ): T[] =>
-    artifacts.map(artifact => {
-      const namespace = artifact.namespace?.replace(/^\/+|\/+$/gu, '')
-      const packageName = namespace
-        ? `${namespace}/${artifact.name ?? ''}`
-        : (artifact.name ?? '')
-      const reference = artifact.type
-        ? `${artifact.type}/${packageName}`
-        : packageName
-      if (
-        !commands.some(command =>
-          ignoreMatchesReference(reference, artifact.version, command),
-        )
-      ) {
-        return artifact
-      }
-      return {
-        ...artifact,
-        ...(artifact.alerts ? { alerts: [] } : {}),
-        ...(artifact.existingAlerts ? { existingAlerts: [] } : {}),
-      }
-    })
-  const artifacts = diffScan.artifacts
+  const artifacts = diffScan?.artifacts
+  if (!artifacts) {
+    return { result: data, effects }
+  }
+
+  const effectiveCommentIds = new Set<number>()
+  const filterArtifacts = <T extends DiffArtifact>(bucket: T[]): T[] =>
+    Array.isArray(bucket)
+      ? bucket.map(artifact => {
+          const current = [
+            ...(artifact.alerts ?? []),
+            ...(artifact.existingAlerts ?? []),
+          ]
+          if (!current.length) {
+            return artifact
+          }
+          const pkg = artifactReference(artifact)
+          const coordinate = pkg.type ? `${pkg.type}/${pkg.name}` : pkg.name
+          const matching = commands.filter(command =>
+            ignoreMatchesReference(coordinate, pkg.version, command),
+          )
+          if (!matching.length) {
+            effects.retainedPackages.push({
+              ...pkg,
+              blocking: current.some(alert => alert.action === 'error'),
+            })
+            return artifact
+          }
+
+          let removed = false
+          let downgraded = false
+          const resolveAlerts = (alert: DiffAlert): DiffAlert[] => {
+            const action = getActionAfterPrIgnore(alert)
+            if (
+              action !== alert.action &&
+              (alert.action === 'error' || alert.action === 'warn')
+            ) {
+              for (const command of matching) {
+                effectiveCommentIds.add(command.commentId)
+              }
+            }
+            if (action === undefined) {
+              removed = true
+              return []
+            }
+            downgraded ||= action === 'warn' && alert.action === 'error'
+            return [action === alert.action ? alert : { ...alert, action }]
+          }
+          const alerts = artifact.alerts?.flatMap(resolveAlerts)
+          const existingAlerts = artifact.existingAlerts?.flatMap(resolveAlerts)
+          const retained = [...(alerts ?? []), ...(existingAlerts ?? [])]
+          if (removed) {
+            effects.removedPackages.push(pkg)
+          }
+          if (retained.length) {
+            effects.retainedPackages.push({
+              ...pkg,
+              blocking: retained.some(alert => alert.action === 'error'),
+            })
+          }
+          if (downgraded && retained.every(alert => alert.action === 'warn')) {
+            effects.downgradedPackages.push(pkg)
+          }
+          return {
+            ...artifact,
+            ...(alerts ? { alerts } : {}),
+            ...(existingAlerts ? { existingAlerts } : {}),
+          }
+        })
+      : bucket
+  const filtered = {
+    ...artifacts,
+    added: filterArtifacts(artifacts.added),
+    updated: filterArtifacts(artifacts.updated),
+    ...(Array.isArray(artifacts.unchanged)
+      ? { unchanged: filterArtifacts(artifacts.unchanged) }
+      : {}),
+  }
+  effects.effectiveCommands = commands.filter(command => {
+    if (!effectiveCommentIds.has(command.commentId)) {
+      return false
+    }
+    effectiveCommentIds.delete(command.commentId)
+    return true
+  })
   return {
-    ...data,
-    data: {
-      ...data.data,
-      diff_scan: {
-        ...diffScan,
-        artifacts: {
-          ...artifacts,
-          added: filterArtifacts(artifacts.added),
-          removed: filterArtifacts(artifacts.removed),
-          replaced: filterArtifacts(artifacts.replaced),
-          ...(artifacts.unchanged === undefined
-            ? {}
-            : {
-                unchanged:
-                  artifacts.unchanged === null
-                    ? null
-                    : filterArtifacts(artifacts.unchanged),
-              }),
-          updated: filterArtifacts(artifacts.updated),
-        },
+    result: {
+      ...data,
+      data: {
+        ...data.data,
+        diff_scan: { ...diffScan, artifacts: filtered },
       },
     },
+    effects,
   }
+}
+
+function commentMarkerMatchesPackage(
+  marker: string,
+  pkg: PackageReference,
+): boolean {
+  const coordinate = marker.startsWith('package:') ? marker.slice(8) : marker
+  const separator = coordinate.lastIndexOf('@')
+  if (separator <= 0 || coordinate.slice(separator + 1) !== pkg.version) {
+    return false
+  }
+  const reference = parsePackageReference(coordinate.slice(0, separator))
+  return (
+    reference.name === pkg.name &&
+    (!reference.type || reference.type === pkg.type)
+  )
 }
 
 export function filterPrAlertComment(
   body: string,
-  commands: PrIgnoreCommand[],
+  effects: PrIgnoreEffects | undefined,
 ): string {
-  if (!commands.length) {
+  if (
+    !effects ||
+    (!effects.removedPackages.length && !effects.downgradedPackages.length)
+  ) {
     return body
   }
   const lines = body.split(/\r?\n/u)
   const output: string[] = []
   let ignoredSection = false
+  let downgradedSection = false
   for (const line of lines) {
     const marker = line.trim()
     if (marker.startsWith('<!-- start-socket-alert-')) {
       const packageVersion = marker.slice('<!-- start-socket-alert-'.length, -4)
-      const separator = packageVersion.lastIndexOf('@')
-      const packageName =
-        separator > 0 ? packageVersion.slice(0, separator) : ''
-      const version = separator > 0 ? packageVersion.slice(separator + 1) : ''
-      ignoredSection = commands.some(command =>
-        ignoreMatchesReference(packageName, version, command),
-      )
+      // Rendered comments identify rows by package. Keep ambiguous rows when
+      // this package still has a policy-protected finding.
+      ignoredSection =
+        effects.removedPackages.some(pkg =>
+          commentMarkerMatchesPackage(packageVersion, pkg),
+        ) &&
+        !effects.retainedPackages.some(pkg =>
+          commentMarkerMatchesPackage(packageVersion, pkg),
+        )
+      downgradedSection =
+        effects.downgradedPackages.some(pkg =>
+          commentMarkerMatchesPackage(packageVersion, pkg),
+        ) &&
+        !effects.retainedPackages.some(
+          pkg =>
+            pkg.blocking && commentMarkerMatchesPackage(packageVersion, pkg),
+        )
       if (!ignoredSection) {
         output.push(line)
       }
@@ -433,10 +547,15 @@ export function filterPrAlertComment(
         output.push(line)
       }
       ignoredSection = false
+      downgradedSection = false
       continue
     }
     if (!ignoredSection) {
-      output.push(line)
+      output.push(
+        downgradedSection && marker === '<td><strong>Block</strong></td>'
+          ? line.replace('Block', 'Warn')
+          : line,
+      )
     }
   }
   return output.join('\n').trim()

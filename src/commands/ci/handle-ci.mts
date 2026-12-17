@@ -572,7 +572,7 @@ async function runCiScan({
     prIgnoreCommands: ignoreCommands,
     baselineScanId,
     resolvePrBaseline: deferBaseline ? resolvePrBaseline : undefined,
-    onDiffReport: async (diffScanId, outcome) => {
+    onDiffReport: async (diffScanId, outcome, ignoreEffects) => {
       onDiffOutcome(outcome)
       if (!pullRequest || !diffScanId || outcome.incomplete) {
         return
@@ -591,7 +591,7 @@ async function runCiScan({
             'Socket could not publish GitLab merge request notes: missing target project metadata. Check CI_MERGE_REQUEST_PROJECT_ID, CI_MERGE_REQUEST_PROJECT_URL, and CI_SERVER_URL.',
           )
           await markPrIgnoreCommandsProcessed({
-            commands: ignoreCommands,
+            commands: ignoreEffects.effectiveCommands,
             context: pullRequestContext,
           })
           return
@@ -601,7 +601,7 @@ async function runCiScan({
             diffScanId,
             ...commentOptions,
             orgSlug,
-            ignoreCommands,
+            ignoreEffects,
             disableIgnore,
             mergeRequestIid: pullRequest,
             workspaceName: workspaceScan?.name,
@@ -617,7 +617,7 @@ async function runCiScan({
           )
         }
         await markPrIgnoreCommandsProcessed({
-          commands: ignoreCommands,
+          commands: ignoreEffects.effectiveCommands,
           context: pullRequestContext,
         })
         return
@@ -629,7 +629,7 @@ async function runCiScan({
         !constants.ENV.SOCKET_CLI_GITHUB_TOKEN
       ) {
         await markPrIgnoreCommandsProcessed({
-          commands: ignoreCommands,
+          commands: ignoreEffects.effectiveCommands,
           context: pullRequestContext,
         })
         return
@@ -639,7 +639,7 @@ async function runCiScan({
           diffScanId,
           ...commentOptions,
           orgSlug,
-          ignoreCommands,
+          ignoreEffects,
           disableIgnore,
           owner,
           workspaceName: workspaceScan?.name,
@@ -655,7 +655,7 @@ async function runCiScan({
         )
       }
       await markPrIgnoreCommandsProcessed({
-        commands: ignoreCommands,
+        commands: ignoreEffects.effectiveCommands,
         context: pullRequestContext,
       })
     },

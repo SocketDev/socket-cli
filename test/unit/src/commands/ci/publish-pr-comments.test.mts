@@ -115,13 +115,20 @@ describe('publishPullRequestComments', () => {
     )
   })
 
-  it('skips empty comments from the API', async () => {
+  it('clears an existing security comment when the API returns no alerts', async () => {
     vi.mocked(queryApiSafeJson).mockResolvedValue({
       ok: true,
       data: { diff_scan: { comments: { overview: '', alerts: '' } } },
     })
     await publishPullRequestComments(config)
-    expect(upsertPullRequestComment).not.toHaveBeenCalled()
+    expect(upsertPullRequestComment).toHaveBeenCalledExactlyOnceWith({
+      body: PR_SECURITY_COMMENT_MARKER,
+      marker: PR_SECURITY_COMMENT_MARKER,
+      owner: 'SocketDev',
+      pullRequest: 42,
+      repo: 'socket-cli',
+      updateOnly: true,
+    })
   })
 
   it('skips the API request when both comments are disabled', async () => {
