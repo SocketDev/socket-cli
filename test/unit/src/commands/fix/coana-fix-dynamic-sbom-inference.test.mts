@@ -13,8 +13,6 @@ import type { FixConfig } from '../../../../../src/commands/fix/types.mts'
 
 const openPr = vi.hoisted(() => vi.fn())
 const autoMerge = vi.hoisted(() => vi.fn())
-const cleanupFailed = vi.hoisted(() => vi.fn())
-const cleanupLocal = vi.hoisted(() => vi.fn())
 const mockSpawnCoana = vi.hoisted(() => vi.fn())
 const mockSetupSdk = vi.hoisted(() => vi.fn())
 const mockFetchSupportedScanFileNames = vi.hoisted(() => vi.fn())
@@ -29,6 +27,20 @@ const mockGitUntrackedFiles = vi.hoisted(() =>
 )
 const mockGitCommit = vi.hoisted(() => vi.fn())
 const mockGenerateSocketFactsForFix = vi.hoisted(() => vi.fn())
+
+const mockPushFixBranch = vi.hoisted(() => vi.fn())
+const mockReadFixRemoteBranch = vi.hoisted(() => vi.fn())
+
+vi.mock('../../../../../src/commands/fix/checkout.mts', () => ({
+  createFixRemote: vi.fn(() => ({ env: {}, url: 'https://github.test/o/r' })),
+  pushFixBranch: mockPushFixBranch,
+  readFixRemoteBranch: mockReadFixRemoteBranch,
+  resetFixCheckout: vi.fn(),
+  withFixCheckout: async (
+    cwd: string,
+    run: (checkout: { cwd: string; revision: string; root: string }) => unknown,
+  ) => await run({ cwd, revision: 'revision', root: cwd }),
+}))
 
 vi.mock('../../../../../src/utils/coana/release.mts', () => ({
   spawnCoana: mockSpawnCoana,
@@ -67,30 +79,16 @@ vi.mock('../../../../../src/commands/fix/pull-request.mts', () => ({
 vi.mock('../../../../../src/utils/github.mts', () => ({
   enablePrAutoMerge: autoMerge,
   fetchGhsaDetails: mockFetchGhsaDetails,
-  setGitRemoteGithubRepoUrl: vi.fn(),
 }))
 
 vi.mock('../../../../../src/utils/git.mts', () => ({
-  gitCheckoutBranch: vi.fn(() => Promise.resolve(true)),
   gitCommit: mockGitCommit,
-  gitCreateBranch: vi.fn(() => Promise.resolve(true)),
-  gitDeleteBranch: vi.fn(() => Promise.resolve(true)),
-  gitPushBranch: vi.fn(() => Promise.resolve(true)),
-  gitRemoteBranchExists: vi.fn(() => Promise.resolve(false)),
-  gitResetAndClean: vi.fn(() => Promise.resolve(true)),
   gitUnstagedModifiedFiles: mockGitUnstagedModifiedFiles,
   gitUntrackedFiles: mockGitUntrackedFiles,
 }))
 
 vi.mock('../../../../../src/commands/fix/generated-socket-facts.mts', () => ({
   generateSocketFactsForFix: mockGenerateSocketFactsForFix,
-}))
-
-vi.mock('../../../../../src/commands/fix/branch-cleanup.mts', () => ({
-  cleanupErrorBranches: vi.fn(),
-  cleanupFailedPrBranches: cleanupFailed,
-  cleanupStaleBranch: vi.fn(() => Promise.resolve(true)),
-  cleanupSuccessfulPrLocalBranch: cleanupLocal,
 }))
 
 const FACTS = '/test/cwd/app/gradle.socket.facts.json'
@@ -329,30 +327,25 @@ describe('socket fix --dynamic-sbom-inference', () => {
       mockFetchGhsaDetails.mockResolvedValue(new Map())
     })
 
-    it('restores the facts before every fix, since resetting cleans them away', async () => {
+    it('restores the facts after resetting between fixes', async () => {
       await coanaFix(baseConfig)
 
       expect(coanaCalls('compute-fixes-and-upgrade-purls')).toHaveLength(2)
-      expect(generated.restore).toHaveBeenCalledTimes(2)
+      expect(generated.restore).toHaveBeenCalledOnce()
       expect(generated.remove).toHaveBeenCalledTimes(1)
     })
 
-    it('continues to the next advisory when the first fix command fails', async () => {
-      const error = vi.spyOn(logger, 'error').mockReturnValue(logger)
+    it('continues after a failed fix and reports the error to CI', async () => {
       mockSpawnCoana.mockResolvedValueOnce({
         ok: false,
         message: 'resolver unavailable',
       })
-      try {
-        await coanaFix({ ...baseConfig, silence: false })
-        expect(error).toHaveBeenCalledWith(
-          expect.stringContaining('Update failed for ' + baseConfig.ghsas[0]),
-        )
-        expect(coanaCalls('compute-fixes-and-upgrade-purls')).toHaveLength(2)
-        expect(generated.remove).toHaveBeenCalledOnce()
-      } finally {
-        error.mockRestore()
-      }
+      expect(await coanaFix(baseConfig)).toMatchObject({
+        ok: false,
+        cause: expect.stringContaining('resolver unavailable'),
+      })
+      expect(coanaCalls('compute-fixes-and-upgrade-purls')).toHaveLength(2)
+      expect(generated.remove).toHaveBeenCalledOnce()
     })
 
     it.each([
@@ -391,11 +384,6 @@ describe('socket fix --dynamic-sbom-inference', () => {
           })
           expect(autoMerge).toHaveBeenCalledWith(data)
           expect(output).toHaveBeenCalledWith(message)
-          expect(cleanupLocal).toHaveBeenCalledWith(
-            expect.any(String),
-            baseConfig.cwd,
-          )
-          expect(cleanupFailed).not.toHaveBeenCalled()
         } finally {
           output.mockRestore()
         }
@@ -403,12 +391,12 @@ describe('socket fix --dynamic-sbom-inference', () => {
     )
 
     it.each([
-      ['already_exists', 'PR already exists'],
-      ['validation_error', 'invalid base'],
-      ['permission_denied', 'Permission denied'],
-      ['network_error', 'Network error'],
-      ['unknown', 'remote failure'],
-    ])('handles PR creation failure %s', async (reason, message) => {
+      'already_exists',
+      'validation_error',
+      'permission_denied',
+      'network_error',
+      'unknown',
+    ])('handles PR creation result %s', async reason => {
       applyGradleFix(['app/build.gradle'])
       openPr.mockResolvedValueOnce({
         ok: false,
@@ -416,21 +404,12 @@ describe('socket fix --dynamic-sbom-inference', () => {
         details: 'invalid base',
         error: new Error('remote failure'),
       })
-      const exists = reason === 'already_exists'
-      const output = vi
-        .spyOn(logger, exists ? 'info' : 'error')
-        .mockReturnValue(logger)
-      try {
-        await coanaFix({
-          ...baseConfig,
-          silence: false,
-          ghsas: [baseConfig.ghsas[0]!],
-        })
-        expect(output).toHaveBeenCalledWith(expect.stringContaining(message!))
-        expect(cleanupFailed).toHaveBeenCalledTimes(exists ? 0 : 1)
-      } finally {
-        output.mockRestore()
-      }
+      const result = await coanaFix({
+        ...baseConfig,
+        ghsas: [baseConfig.ghsas[0]!],
+      })
+      expect(result.ok).toBe(reason === 'already_exists')
+      expect(mockPushFixBranch).toHaveBeenCalledOnce()
     })
 
     it('commits the files the fix reports writing', async () => {

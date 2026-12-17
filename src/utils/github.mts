@@ -33,15 +33,12 @@ import {
 } from '@octokit/graphql'
 import { Octokit } from '@octokit/rest'
 
-import { debugDir, debugFn, isDebug } from './debug.mts'
+import { debugDir, debugFn } from './debug.mts'
 import { formatErrorWithDetail } from './errors.mts'
 import { readJson, safeStatsSync, writeJson } from './fs.mts'
-import { spawn } from './spawn.mts'
-import { parseUrl } from './url.mts'
 import constants from '../constants.mts'
 
 import type { JsonContent } from './fs.mts'
-import type { SpawnOptions } from './spawn.mts'
 import type { components } from '@octokit/openapi-types'
 
 export type Pr = components['schemas']['pull-request']
@@ -307,36 +304,4 @@ export async function upsertPullRequestComment({
     owner,
     repo,
   })
-}
-
-export async function setGitRemoteGithubRepoUrl(
-  owner: string,
-  repo: string,
-  token: string,
-  cwd = process.cwd(),
-): Promise<boolean> {
-  const { GITHUB_SERVER_URL } = constants.ENV
-  const urlObj = parseUrl(GITHUB_SERVER_URL)
-  const host = urlObj?.host
-  if (!host) {
-    debugFn('error', 'invalid: GITHUB_SERVER_URL env var')
-    debugDir('inspect', { GITHUB_SERVER_URL })
-    return false
-  }
-  const url = `https://x-access-token:${token}@${host}/${owner}/${repo}`
-  const stdioIgnoreOptions: SpawnOptions = {
-    cwd,
-    stdio: isDebug('stdio') ? 'inherit' : 'ignore',
-  }
-  const quotedCmd = `\`git remote set-url origin ${url}\``
-  debugFn('stdio', `spawn: ${quotedCmd}`)
-  try {
-    await spawn('git', ['remote', 'set-url', 'origin', url], stdioIgnoreOptions)
-    return true
-  } catch (e) {
-    debugFn('error', `Git command failed: ${quotedCmd}`)
-    debugDir('inspect', { cmd: quotedCmd })
-    debugDir('error', e)
-  }
-  return false
 }

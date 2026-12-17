@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto'
+
 import { RequestError } from '@octokit/request-error'
 
 import {
+  getSocketFixBranchName,
   getSocketFixBranchPattern,
   getSocketFixPullRequestBody,
   getSocketFixPullRequestTitle,
@@ -11,6 +14,7 @@ import {
   GQL_PR_STATE_MERGED,
   GQL_PR_STATE_OPEN,
   UNKNOWN_VALUE,
+  default as constants,
 } from '../../constants.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { formatErrorWithDetail } from '../../utils/errors.mts'
@@ -243,6 +247,7 @@ export type PrAutoMergeState = {
 
 export type SocketPrsOptions = {
   author?: string | undefined
+  fresh?: boolean | undefined
   ghsaId?: string | undefined
   states?: 'all' | GQL_PR_STATE | GQL_PR_STATE[]
 }
@@ -263,6 +268,7 @@ type GqlPrNode = {
   }
   baseRefName: string
   headRefName: string
+  isCrossRepository: boolean
   mergeStateStatus: GQL_MERGE_STATE_STATUS
   number: number
   state: GQL_PR_STATE
@@ -300,6 +306,7 @@ async function getSocketFixPrsWithContext(
 ): Promise<ContextualPrMatch[]> {
   const {
     author,
+    fresh = false,
     ghsaId,
     states: statesValue = 'all',
   } = {
@@ -307,6 +314,7 @@ async function getSocketFixPrsWithContext(
     ...options,
   } as SocketPrsOptions
   const branchPattern = getSocketFixBranchPattern(ghsaId)
+  const head = fresh && ghsaId ? getSocketFixBranchName(ghsaId) : undefined
   const checkAuthor = isNonEmptyString(author)
   const octokitGraphql = getOctokitGraphql()
   const contextualMatches: ContextualPrMatch[] = []
@@ -322,62 +330,73 @@ async function getSocketFixPrsWithContext(
     let hasNextPage = true
     let cursor: string | null = null
     let pageIndex = 0
-    const gqlCacheKey = `${repo}-pr-graphql-snapshot-${states.join('-').toLowerCase()}`
+    const seenCursors = new Set<string>()
     while (hasNextPage) {
-      // eslint-disable-next-line no-await-in-loop
-      const gqlResp = (await cacheFetch(
-        `${gqlCacheKey}-page-${pageIndex}`,
-        () =>
-          octokitGraphql(
-            `
-              query($owner: String!, $repo: String!, $states: [PullRequestState!], $after: String) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequests(first: 100, states: $states, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
-                    pageInfo {
-                      hasNextPage
-                      endCursor
+      const gqlCacheKey: string = `fix-prs-${createHash('sha256')
+        .update(
+          JSON.stringify([
+            constants.ENV.GITHUB_API_URL,
+            'same-repository',
+            owner.toLowerCase(),
+            repo.toLowerCase(),
+            states,
+            cursor,
+          ]),
+        )
+        .digest('hex')}`
+      const fetchPage = async () =>
+        await octokitGraphql<GqlPullRequestsResponse>(
+          `
+            query($owner: String!, $repo: String!, $states: [PullRequestState!], $after: String, $head: String) {
+              repository(owner: $owner, name: $repo) {
+                pullRequests(first: 100, states: $states, after: $after, headRefName: $head, orderBy: {field: CREATED_AT, direction: DESC}) {
+                  pageInfo {
+                    hasNextPage
+                    endCursor
+                  }
+                  nodes {
+                    author {
+                      login
                     }
-                    nodes {
-                      author {
-                        login
-                      }
-                      baseRefName
-                      headRefName
-                      mergeStateStatus
-                      number
-                      state
-                      title
-                    }
+                    baseRefName
+                    headRefName
+                    isCrossRepository
+                    mergeStateStatus
+                    number
+                    state
+                    title
                   }
                 }
               }
-              `,
-            {
-              owner,
-              repo,
-              states,
-              after: cursor,
-            },
-          ),
-      )) as GqlPullRequestsResponse
-
+            }
+          `,
+          { owner, repo, states, after: cursor, ...(head ? { head } : {}) },
+        )
+      // eslint-disable-next-line no-await-in-loop
+      const gqlResp: GqlPullRequestsResponse = await (fresh
+        ? fetchPage()
+        : cacheFetch(gqlCacheKey, fetchPage))
+      if (fresh && !gqlResp?.repository?.pullRequests) {
+        throw new Error('Could not read the repository pull requests.')
+      }
       const { nodes, pageInfo } = gqlResp?.repository?.pullRequests ?? {
         nodes: [],
         pageInfo: { hasNextPage: false, endCursor: null },
       }
 
       for (let i = 0, { length } = nodes; i < length; i += 1) {
-        const node = nodes[i]!
+        const entry = nodes[i]!
+        const { isCrossRepository, ...node } = entry
         const login = node.author?.login
         const matchesAuthor = checkAuthor ? login === author : true
         const matchesBranch = branchPattern.test(node.headRefName)
-        if (matchesAuthor && matchesBranch) {
+        if (isCrossRepository === false && matchesAuthor && matchesBranch) {
           contextualMatches.push({
             context: {
               apiType: 'graphql',
-              cacheKey: `${gqlCacheKey}-page-${pageIndex}`,
+              cacheKey: gqlCacheKey,
               data: gqlResp,
-              entry: node,
+              entry,
               index: i,
               parent: nodes,
             },
@@ -393,9 +412,22 @@ async function getSocketFixPrsWithContext(
       hasNextPage = pageInfo.hasNextPage
       cursor = pageInfo.endCursor
       pageIndex += 1
+      if (fresh && hasNextPage) {
+        if (!cursor || seenCursors.has(cursor)) {
+          throw new Error(
+            'Could not finish reading the repository pull requests.',
+          )
+        }
+        seenCursors.add(cursor)
+      }
 
       // Safety limit to prevent infinite loops.
-      if (pageIndex === GQL_PAGE_SENTINEL) {
+      if (pageIndex === GQL_PAGE_SENTINEL && hasNextPage) {
+        if (fresh) {
+          throw new Error(
+            'Reached the limit while reading the repository pull requests.',
+          )
+        }
         debugFn(
           'warn',
           `GraphQL pagination reached safety limit (${GQL_PAGE_SENTINEL} pages) for ${owner}/${repo}`,
@@ -410,6 +442,9 @@ async function getSocketFixPrsWithContext(
       }
     }
   } catch (e) {
+    if (fresh) {
+      throw e
+    }
     debugFn('error', `GraphQL pagination failed for ${owner}/${repo}`)
     debugDir('error', e)
   }

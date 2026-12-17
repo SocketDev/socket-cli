@@ -4,11 +4,12 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
-  cleanupErrorBranches,
-  cleanupFailedPrBranches,
-  cleanupStaleBranch,
-  cleanupSuccessfulPrLocalBranch,
-} from './branch-cleanup.mts'
+  createFixRemote,
+  pushFixBranch,
+  readFixRemoteBranch,
+  resetFixCheckout,
+  withFixCheckout,
+} from './checkout.mts'
 import {
   checkCiEnvVars,
   getCiEnvInstructions,
@@ -31,38 +32,28 @@ import {
   useOnlySocketFactsArtifactsFlags,
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
-import { debugDir, debugFn } from '../../utils/debug.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { readJsonSync, withTmpDir } from '../../utils/fs.mts'
 import {
-  gitCheckoutBranch,
   gitCommit,
-  gitCreateBranch,
-  gitDeleteBranch,
-  gitPushBranch,
-  gitRemoteBranchExists,
-  gitResetAndClean,
   gitUnstagedModifiedFiles,
   gitUntrackedFiles,
 } from '../../utils/git.mts'
-import {
-  enablePrAutoMerge,
-  fetchGhsaDetails,
-  setGitRemoteGithubRepoUrl,
-} from '../../utils/github.mts'
+import { enablePrAutoMerge, fetchGhsaDetails } from '../../utils/github.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { setupSdk } from '../../utils/sdk.mts'
-import { pluralize } from '../../utils/words.mts'
 import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { withoutDiscardedFacts } from '../scan/run-dynamic-sbom-inference.mts'
 
+import type { FixCheckout, FixRemote } from './checkout.mts'
 import type { FixEnv } from './env-helpers.mts'
 import type { GeneratedSocketFacts } from './generated-socket-facts.mts'
 import type { FixConfig } from './types.mts'
 import type { CResult } from '../../types.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
+import type { RepoInfo } from '../../utils/git.mts'
 import type { Spinner } from '../../utils/spinner.mts'
 import type { DynamicSbomInference } from '../scan/reachability-flags.mts'
 
@@ -214,9 +205,12 @@ async function gitWorkingTreeChanges(
     gitUnstagedModifiedFiles(cwd),
     gitUntrackedFiles(cwd),
   ])
+  if (!modifiedCResult.ok || !untrackedCResult.ok) {
+    throw new Error('Could not read the changes in the Socket Fix checkout.')
+  }
   return {
-    modified: modifiedCResult.ok ? modifiedCResult.data : [],
-    untracked: untrackedCResult.ok ? untrackedCResult.data : [],
+    modified: modifiedCResult.data,
+    untracked: untrackedCResult.data,
   }
 }
 
@@ -291,24 +285,82 @@ type GeneratedSocketFactsSlot = {
   tmpDir: string
 }
 
+type CiFixCheckout = {
+  baseBranch: string
+  checkout: FixCheckout
+  gitEmail: string
+  gitUser: string
+  remote: FixRemote
+  repo: RepoInfo
+}
+
 export async function coanaFix(fixConfig: FixConfig): Promise<CoanaFixResult> {
+  const { applyFixes, cwd } = fixConfig
+  let fixEnv: FixEnv
+  try {
+    fixEnv = await getFixEnv(cwd)
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  }
+  if (!fixEnv.isCi) {
+    return await coanaFixWithFacts(fixConfig)
+  }
+  if (!applyFixes) {
+    return {
+      ok: false,
+      message: '--no-apply-fixes is only available in local mode.',
+      cause: 'Run Socket Fix locally to preview upgrades.',
+    }
+  }
+  const { baseBranch, gitEmail, gitUser, githubToken, repoInfo: repo } = fixEnv
+  if (!repo || !githubToken) {
+    return {
+      ok: false,
+      message: 'Socket Fix in CI requires a GitHub origin and token.',
+    }
+  }
+
+  try {
+    const remote = createFixRemote(repo, githubToken)
+    return await withFixCheckout(
+      cwd,
+      async checkout =>
+        await coanaFixWithFacts(
+          { ...fixConfig, cwd: checkout.cwd },
+          { baseBranch, checkout, gitEmail, gitUser, remote, repo },
+        ),
+    )
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  } finally {
+    if (!fixConfig.silence) {
+      fixConfig.spinner?.stop()
+    }
+  }
+}
+
+async function coanaFixWithFacts(
+  fixConfig: FixConfig,
+  ci?: CiFixCheckout,
+): Promise<CoanaFixResult> {
   const { dynamicSbomInference } = fixConfig
   if (!dynamicSbomInference) {
-    return await coanaFixWithFacts(fixConfig, undefined)
+    return await runCoanaFix(fixConfig, undefined, ci)
   }
   return await withTmpDir('socket-fix-facts-', async tmpDir => {
     const slot: GeneratedSocketFactsSlot = { dynamicSbomInference, tmpDir }
     try {
-      return await coanaFixWithFacts(fixConfig, slot)
+      return await runCoanaFix(fixConfig, slot, ci)
     } finally {
       await slot.generated?.remove()
     }
   })
 }
 
-async function coanaFixWithFacts(
+async function runCoanaFix(
   fixConfig: FixConfig,
   factsSlot: GeneratedSocketFactsSlot | undefined,
+  ci: CiFixCheckout | undefined,
 ): Promise<CoanaFixResult> {
   const {
     all,
@@ -334,20 +386,6 @@ async function coanaFixWithFacts(
     silence,
     spinner,
   } = fixConfig
-
-  let fixEnv: FixEnv
-  try {
-    fixEnv = await getFixEnv(cwd)
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) }
-  }
-  if (fixEnv.isCi && !applyFixes) {
-    return {
-      ok: false,
-      message: '--no-apply-fixes is only available in local mode.',
-      cause: 'Run Socket Fix locally to preview upgrades.',
-    }
-  }
 
   if (!silence) {
     spinner?.start()
@@ -473,9 +511,7 @@ async function coanaFixWithFacts(
 
   const shouldDiscoverGhsaIds = all || !ghsas.length
 
-  const shouldOpenPrs = fixEnv.isCi && fixEnv.repoInfo
-
-  if (!shouldOpenPrs) {
+  if (!ci) {
     // In local mode, if neither --all nor --id is provided, show deprecation warning.
     if (!silence && shouldDiscoverGhsaIds && !all) {
       logger.warn(
@@ -637,94 +673,72 @@ async function coanaFixWithFacts(
     }
   }
 
-  // Adjust PR limit based on open Socket Fix PRs.
-  let adjustedPrLimit = prLimit
-  if (shouldOpenPrs && fixEnv.repoInfo) {
-    try {
-      const openPrs = await getSocketFixPrs(
-        fixEnv.repoInfo.owner,
-        fixEnv.repoInfo.repo,
-        { states: GQL_PR_STATE_OPEN },
-      )
-      const openPrCount = openPrs.length
-      // Reduce limit by number of open PRs to avoid creating too many.
-      adjustedPrLimit = Math.max(0, prLimit - openPrCount)
-      if (openPrCount > 0) {
-        debugFn(
-          'notice',
-          `prLimit: adjusted from ${prLimit} to ${adjustedPrLimit} (${openPrCount} open Socket Fix ${pluralize('PR', openPrCount)}`,
-        )
-      }
-    } catch (e) {
-      debugFn('warn', 'Failed to count open PRs, using original limit')
-      debugDir('error', e)
+  // Adjust the limit using the current open PRs.
+  const { owner, repo } = ci.repo
+  let adjustedPrLimit: number
+  try {
+    const open = await getSocketFixPrs(owner, repo, {
+      fresh: true,
+      states: GQL_PR_STATE_OPEN,
+    })
+    adjustedPrLimit = Math.max(0, prLimit - open.length)
+  } catch {
+    return {
+      ok: false,
+      message: 'Could not count open Socket Fix pull requests.',
+      cause: 'Check GitHub access and try again.',
     }
   }
-
-  const shouldSpawnCoana = adjustedPrLimit > 0
-
-  let ids: string[] | undefined
-
-  if (shouldSpawnCoana) {
-    if (shouldDiscoverGhsaIds) {
-      const discoverCResult = await discoverGhsaIds(orgSlug, tarHash, {
-        coanaVersion,
-        cwd,
-        ecosystems,
-        factsFlags: discoveryFlags,
-        packageManagers,
-        silence,
-        spinner,
-      })
-      if (!discoverCResult.ok) {
-        if (!silence) {
-          spinner?.stop()
-        }
-        return discoverCResult
-      }
-      ids = discoverCResult.data.slice(0, adjustedPrLimit)
-    } else {
-      ids = ghsas.slice(0, adjustedPrLimit)
-    }
-  }
-
-  if (!ids?.length) {
-    debugFn('notice', 'miss: no GHSA IDs to process')
-  }
-
-  if (!fixEnv.repoInfo) {
-    debugFn('notice', 'miss: no repo info detected')
-  }
-
-  if (!ids?.length || !fixEnv.repoInfo) {
-    if (!silence) {
-      spinner?.stop()
-    }
+  if (!adjustedPrLimit) {
     return { ok: true, data: { fixedAll: false, ghsaDetails: [] } }
   }
 
-  debugFn('notice', `fetch: ${ids.length} GHSA details for ${joinAnd(ids)}`)
+  let ids = ghsas
+  if (shouldDiscoverGhsaIds) {
+    const discoverCResult = await discoverGhsaIds(orgSlug, tarHash, {
+      coanaVersion,
+      cwd,
+      ecosystems,
+      factsFlags: discoveryFlags,
+      packageManagers,
+      silence,
+      spinner,
+    })
+    if (!discoverCResult.ok) {
+      return discoverCResult
+    }
+    ids = discoverCResult.data
+  }
+  ids = [...new Set(ids)].slice(0, adjustedPrLimit)
+  if (!ids.length) {
+    return { ok: true, data: { fixedAll: false, ghsaDetails: [] } }
+  }
 
   const ghsaDetails = await fetchGhsaDetails(ids)
   const scanBaseNames = new Set(scanFilepaths.map(p => path.basename(p)))
-
-  debugFn('notice', `found: ${ghsaDetails.size} GHSA details`)
-
-  let count = 0
-  let overallFixed = false
   const ghsaFixResults: unknown[] = []
+  const failures: string[] = []
+  const incompleteFixes: string[] = []
+  let openedPrs = 0
+  const findOpenFixPr = async (ghsaId: string) =>
+    (
+      await getSocketFixPrs(owner, repo, {
+        fresh: true,
+        ghsaId,
+        states: GQL_PR_STATE_OPEN,
+      })
+    )[0]
 
-  // Process each GHSA ID individually.
-  ghsaLoop: for (let i = 0, { length } = ids; i < length; i += 1) {
-    const ghsaId = ids[i]!
-    debugFn('notice', `check: ${ghsaId}`)
-
-    // Resetting to the base branch cleans the untracked facts files away.
-    // eslint-disable-next-line no-await-in-loop
-    await factsSlot?.generated?.restore()
-
-    // eslint-disable-next-line no-await-in-loop
-    const changesBefore = await gitWorkingTreeChanges(cwd)
+  for (const [index, ghsaId] of ids.entries()) {
+    const branch = getSocketFixBranchName(ghsaId)
+    // Only the CLI-owned checkout is reset. Rehydrate generated facts after
+    // the reset so every run starts from the same source and build state.
+    if (index) {
+      // eslint-disable-next-line no-await-in-loop
+      await resetFixCheckout(ci.checkout)
+      // eslint-disable-next-line no-await-in-loop
+      await factsSlot?.generated?.restore()
+    }
 
     // Create a temporary file for Coana output.
     const tmpDir = os.tmpdir()
@@ -733,334 +747,194 @@ async function coanaFixWithFacts(
       `socket-fix-${ghsaId}-${randomUUID()}.json`,
     )
 
-    // Apply fix for single GHSA ID.
-    // eslint-disable-next-line no-await-in-loop
-    const fixCResult = await spawnCoana(
-      [
-        'compute-fixes-and-upgrade-purls',
-        cwd,
-        '--manifests-tar-hash',
-        tarHash,
-        '--apply-fixes-to',
-        ghsaId,
-        ...(fixConfig.rangeStyle
-          ? ['--range-style', fixConfig.rangeStyle]
-          : []),
-        ...(minimumReleaseAge
-          ? ['--minimum-release-age', minimumReleaseAge]
-          : []),
-        ...(include.length ? ['--include', ...include] : []),
-        ...(coanaExcludePatterns.length
-          ? ['--exclude', ...coanaExcludePatterns]
-          : []),
-        ...(ecosystems.length ? ['--purl-types', ...ecosystems] : []),
-        ...(packageManagers.length
-          ? ['--package-managers', ...packageManagers]
-          : []),
-        ...factsFlags,
-        ...(debug ? ['--debug'] : []),
-        ...(disableExternalToolChecks
-          ? ['--disable-external-tool-checks']
-          : []),
-        ...(disableMajorUpdates ? ['--disable-major-updates'] : []),
-        ...(allowOverrides ? ['--allow-overrides'] : []),
-        ...(showAffectedDirectDependencies
-          ? ['--show-affected-direct-dependencies']
-          : []),
-        '--output-file',
-        tmpFile,
-        ...fixConfig.unknownFlags,
-      ],
-      fixConfig.orgSlug,
-      {
-        coanaVersion,
-        cwd,
-        silence,
-        spinner,
-        stdio: silence ? 'pipe' : 'inherit',
-      },
-    )
-
-    if (isFixesNotAppliedExit(fixCResult)) {
-      if (!silence) {
-        logger.warn(
-          `Not every fix for ${ghsaId} was applied:\n${formatNotAppliedFixes(readNotAppliedFixes(readJsonSync(tmpFile, { throws: false })))}`,
-        )
-      }
-    } else if (!fixCResult.ok) {
-      if (!silence) {
-        logger.error(`Update failed for ${ghsaId}: ${errorMessage(fixCResult)}`)
-      }
-      // Clean up temp file on failure.
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await fs.unlink(tmpFile)
-      } catch {
-        // Ignore cleanup errors.
-      }
-      continue ghsaLoop
-    }
-
-    const modifiedFiles = selectFixedFiles(
-      changesBefore,
-      // eslint-disable-next-line no-await-in-loop
-      await gitWorkingTreeChanges(cwd),
-      readWrittenFiles(tmpFile),
-      scanBaseNames,
-    )
-
-    if (!modifiedFiles.length) {
-      debugFn('notice', `skip: no changes for ${ghsaId}`)
-      // Clean up temp file before continuing.
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await fs.unlink(tmpFile)
-      } catch {
-        // Ignore cleanup errors.
-      }
-      continue ghsaLoop
-    }
-
-    overallFixed = true
-
-    const branch = getSocketFixBranchName(ghsaId)
-
     try {
-      // Check if an open PR already exists for this GHSA.
       // eslint-disable-next-line no-await-in-loop
-      const existingOpenPrs = await getSocketFixPrs(
-        fixEnv.repoInfo.owner,
-        fixEnv.repoInfo.repo,
-        { ghsaId, states: GQL_PR_STATE_OPEN },
-      )
-
-      if (existingOpenPrs.length > 0) {
-        const prNum = existingOpenPrs[0]!.number
-        if (!silence) {
-          logger.info(`PR #${prNum} already exists for ${ghsaId}, skipping.`)
-        }
-        debugFn('notice', `skip: open PR #${prNum} exists for ${ghsaId}`)
-        continue ghsaLoop
-      }
-
-      // If branch exists but no open PR, delete the stale branch.
-      // This handles cases where PR creation failed but branch was pushed.
+      const previousRevision = await readFixRemoteBranch(ci.remote, branch, cwd)
       // eslint-disable-next-line no-await-in-loop
-      if (await gitRemoteBranchExists(branch, cwd)) {
-        // eslint-disable-next-line no-await-in-loop
-        const shouldContinue = await cleanupStaleBranch(branch, ghsaId, cwd)
-        if (!shouldContinue) {
-          continue ghsaLoop
-        }
-      }
-
-      // Check for GitHub token before doing any git operations.
-      if (!fixEnv.githubToken) {
+      const existing = await findOpenFixPr(ghsaId)
+      if (existing) {
         if (!silence) {
-          logger.error(
-            'Cannot create pull request: SOCKET_CLI_GITHUB_TOKEN environment variable is not set.\n' +
-              'Set SOCKET_CLI_GITHUB_TOKEN or GITHUB_TOKEN to enable PR creation.',
+          logger.info(
+            `PR #${existing.number} already exists for ${ghsaId}, skipping.`,
           )
         }
-        debugFn('error', `skip: missing GitHub token for ${ghsaId}`)
-        continue ghsaLoop
+        continue
       }
 
-      debugFn('notice', `pr: creating for ${ghsaId}`)
-
-      const details = ghsaDetails.get(ghsaId)
-      debugFn(
-        'notice',
-        `ghsa: ${ghsaId} details ${details ? 'found' : 'missing'}`,
-      )
-
-      const pushed =
-        // eslint-disable-next-line no-await-in-loop
-        (await gitCreateBranch(branch, cwd)) &&
-        // eslint-disable-next-line no-await-in-loop
-        (await gitCheckoutBranch(branch, cwd)) &&
-        // eslint-disable-next-line no-await-in-loop
-        (await gitCommit(
-          getSocketFixCommitMessage(ghsaId, details),
-          modifiedFiles,
-          {
-            cwd,
-            email: fixEnv.gitEmail,
-            user: fixEnv.gitUser,
-          },
-        )) &&
-        // eslint-disable-next-line no-await-in-loop
-        (await gitPushBranch(branch, cwd))
-
-      if (!pushed) {
-        if (!silence) {
-          logger.warn(`Push failed for ${ghsaId}, skipping PR creation.`)
-        }
-        // eslint-disable-next-line no-await-in-loop
-        await gitResetAndClean(fixEnv.baseBranch, cwd)
-        // eslint-disable-next-line no-await-in-loop
-        await gitCheckoutBranch(fixEnv.baseBranch, cwd)
-        // eslint-disable-next-line no-await-in-loop
-        await gitDeleteBranch(branch, cwd)
-        continue ghsaLoop
-      }
-
-      // Set up git remote.
       // eslint-disable-next-line no-await-in-loop
-      await setGitRemoteGithubRepoUrl(
-        fixEnv.repoInfo.owner,
-        fixEnv.repoInfo.repo,
-        fixEnv.githubToken,
-        cwd,
-      )
-
+      const changesBefore = await gitWorkingTreeChanges(cwd)
+      // Apply fix for single GHSA ID.
       // eslint-disable-next-line no-await-in-loop
-      const prResult = await openSocketFixPr(
-        fixEnv.repoInfo.owner,
-        fixEnv.repoInfo.repo,
-        branch,
-        // Single GHSA ID.
-        [ghsaId],
-        {
-          baseBranch: fixEnv.baseBranch,
+      const fixCResult = await spawnCoana(
+        [
+          'compute-fixes-and-upgrade-purls',
           cwd,
-          ghsaDetails,
+          '--manifests-tar-hash',
+          tarHash,
+          '--apply-fixes-to',
+          ghsaId,
+          ...(fixConfig.rangeStyle
+            ? ['--range-style', fixConfig.rangeStyle]
+            : []),
+          ...(minimumReleaseAge
+            ? ['--minimum-release-age', minimumReleaseAge]
+            : []),
+          ...(include.length ? ['--include', ...include] : []),
+          ...(coanaExcludePatterns.length
+            ? ['--exclude', ...coanaExcludePatterns]
+            : []),
+          ...(ecosystems.length ? ['--purl-types', ...ecosystems] : []),
+          ...(packageManagers.length
+            ? ['--package-managers', ...packageManagers]
+            : []),
+          ...factsFlags,
+          ...(debug ? ['--debug'] : []),
+          ...(disableExternalToolChecks
+            ? ['--disable-external-tool-checks']
+            : []),
+          ...(disableMajorUpdates ? ['--disable-major-updates'] : []),
+          ...(allowOverrides ? ['--allow-overrides'] : []),
+          ...(showAffectedDirectDependencies
+            ? ['--show-affected-direct-dependencies']
+            : []),
+          '--output-file',
+          tmpFile,
+          ...fixConfig.unknownFlags,
+        ],
+        fixConfig.orgSlug,
+        {
+          coanaVersion,
+          cwd,
+          silence,
+          spinner,
+          stdio: silence ? 'pipe' : 'inherit',
         },
       )
 
-      if (prResult.ok) {
-        const { data } = prResult.pr
-        const prRef = `PR #${data.number}`
-
-        // Read the fix result JSON and merge with PR data.
-        const fixResultJson = readJsonSync(tmpFile, { throws: false })
-        if (fixResultJson && typeof fixResultJson === 'object') {
-          ghsaFixResults.push({
-            ...(fixResultJson as object),
-            pullRequestLink: data.html_url,
-            pullRequestNumber: data.number,
-          })
-        }
-
+      const partial = isFixesNotAppliedExit(fixCResult)
+      if (!fixCResult.ok && !partial) {
+        failures.push(`${ghsaId}: ${errorMessage(fixCResult)}`)
+        continue
+      }
+      const detailsJson = readJsonSync(tmpFile, { throws: false })
+      const notApplied = readNotAppliedFixes(detailsJson)
+      if (partial || notApplied.length) {
+        const warning =
+          `${ghsaId}: Some computed fixes were not applied. ${formatNotAppliedFixes(notApplied)}`.trimEnd()
+        incompleteFixes.push(warning)
         if (!silence) {
-          logger.success(`Opened ${prRef} for ${ghsaId}.`)
+          logger.warn(warning)
         }
+      }
 
-        if (autopilot) {
-          if (!silence) {
-            logger.indent()
-            spinner?.indent()
-          }
-          // eslint-disable-next-line no-await-in-loop
-          const { details, enabled } = await enablePrAutoMerge(data)
-          if (!silence) {
-            if (enabled) {
-              logger.info(`Auto-merge enabled for ${prRef}.`)
-            } else {
-              const message = `Failed to enable auto-merge for ${prRef}${
-                details ? `:\n${details.map(d => ` - ${d}`).join('\n')}` : '.'
-              }`
-              logger.error(message)
-            }
-            logger.dedent()
-            spinner?.dedent()
-          }
-        }
-
-        // Clean up local branch only - keep remote branch for PR merge.
+      const modifiedFiles = selectFixedFiles(
+        changesBefore,
         // eslint-disable-next-line no-await-in-loop
-        await cleanupSuccessfulPrLocalBranch(branch, cwd)
-      } else {
-        // Handle PR creation failures.
+        await gitWorkingTreeChanges(cwd),
+        readWrittenFiles(tmpFile),
+        scanBaseNames,
+      )
+      if (!modifiedFiles.length) {
+        continue
+      }
+      const details = ghsaDetails.get(ghsaId)
+      // eslint-disable-next-line no-await-in-loop
+      const committed = await gitCommit(
+        getSocketFixCommitMessage(ghsaId, details),
+        modifiedFiles,
+        { cwd, email: ci.gitEmail, user: ci.gitUser },
+      )
+      if (!committed) {
+        failures.push(`${ghsaId}: Could not commit the changes.`)
+        continue
+      }
+
+      // Coana can run long enough for another run to open a PR on this branch.
+      // eslint-disable-next-line no-await-in-loop
+      const openedDuringFix = previousRevision && (await findOpenFixPr(ghsaId))
+      if (openedDuringFix) {
+        if (!silence) {
+          logger.info(
+            `PR #${openedDuringFix.number} already exists for ${ghsaId}, skipping.`,
+          )
+        }
+        continue
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await pushFixBranch(ci.remote, branch, cwd, previousRevision)
+      // eslint-disable-next-line no-await-in-loop
+      const prResult = await openSocketFixPr(owner, repo, branch, [ghsaId], {
+        baseBranch: ci.baseBranch,
+        cwd,
+        ghsaDetails,
+      })
+      if (!prResult.ok) {
         if (prResult.reason === 'already_exists') {
           if (!silence) {
-            logger.info(
-              `PR already exists for ${ghsaId} (this should not happen due to earlier check).`,
-            )
+            logger.info(`A pull request already exists for ${ghsaId}.`)
           }
-          // Don't delete branch - PR exists and needs it.
-        } else if (prResult.reason === 'validation_error') {
-          if (!silence) {
-            logger.error(
-              `Failed to create PR for ${ghsaId}:\n${prResult.details}`,
-            )
-          }
-          // eslint-disable-next-line no-await-in-loop
-          await cleanupFailedPrBranches(branch, cwd)
-        } else if (prResult.reason === 'permission_denied') {
-          if (!silence) {
-            logger.error(
-              `Failed to create PR for ${ghsaId}: Permission denied. Check SOCKET_CLI_GITHUB_TOKEN permissions.`,
-            )
-          }
-          // eslint-disable-next-line no-await-in-loop
-          await cleanupFailedPrBranches(branch, cwd)
-        } else if (prResult.reason === 'network_error') {
-          if (!silence) {
-            logger.error(
-              `Failed to create PR for ${ghsaId}: Network error. Please try again.`,
-            )
-          }
-          // eslint-disable-next-line no-await-in-loop
-          await cleanupFailedPrBranches(branch, cwd)
         } else {
-          if (!silence) {
+          const reason =
+            prResult.reason === 'validation_error'
+              ? prResult.details
+              : errorMessage(prResult.error)
+          failures.push(`${ghsaId}: Could not open a pull request. ${reason}`)
+        }
+        // An API error can arrive after the PR exists. Keep the pushed branch
+        // and let the next run confirm its status before touching the branch.
+        continue
+      }
+
+      openedPrs += 1
+      const { data } = prResult.pr
+      if (detailsJson && typeof detailsJson === 'object') {
+        ghsaFixResults.push({
+          ...(detailsJson as object),
+          pullRequestLink: data.html_url,
+          pullRequestNumber: data.number,
+        })
+      }
+      const prRef = `PR #${data.number}`
+      if (!silence) {
+        logger.success(`Opened ${prRef} for ${ghsaId}.`)
+      }
+      if (autopilot) {
+        // eslint-disable-next-line no-await-in-loop
+        const { details: reason, enabled } = await enablePrAutoMerge(data)
+        if (!silence) {
+          if (enabled) {
+            logger.info(`Auto-merge enabled for ${prRef}.`)
+          } else {
             logger.error(
-              `Failed to create PR for ${ghsaId}: ${prResult.error.message}`,
+              `Failed to enable auto-merge for ${prRef}${
+                reason
+                  ? `:\n${reason.map(line => ` - ${line}`).join('\n')}`
+                  : '.'
+              }`,
             )
           }
-          // eslint-disable-next-line no-await-in-loop
-          await cleanupFailedPrBranches(branch, cwd)
         }
       }
-
-      // Reset back to base branch for next iteration.
-      // eslint-disable-next-line no-await-in-loop
-      await gitResetAndClean(fixEnv.baseBranch, cwd)
-      // eslint-disable-next-line no-await-in-loop
-      await gitCheckoutBranch(fixEnv.baseBranch, cwd)
-    } catch (e) {
-      if (!silence) {
-        logger.warn(
-          `Unexpected condition: Push failed for ${ghsaId}, skipping PR creation.`,
-        )
-      }
-      debugDir('error', e)
-      // Clean up branches (push may have succeeded before error).
-      // eslint-disable-next-line no-await-in-loop
-      const remoteBranchExists = await gitRemoteBranchExists(branch, cwd)
-      // eslint-disable-next-line no-await-in-loop
-      await cleanupErrorBranches(branch, cwd, remoteBranchExists)
-      // eslint-disable-next-line no-await-in-loop
-      await gitResetAndClean(fixEnv.baseBranch, cwd)
-      // eslint-disable-next-line no-await-in-loop
-      await gitCheckoutBranch(fixEnv.baseBranch, cwd)
+    } catch (error) {
+      failures.push(`${ghsaId}: ${errorMessage(error)}`)
     } finally {
-      // Clean up temp file.
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await fs.unlink(tmpFile)
-      } catch {
-        // Ignore cleanup errors.
+      // eslint-disable-next-line no-await-in-loop
+      await fs.unlink(tmpFile).catch(() => {})
+    }
+  }
+
+  const problems = [...failures, ...incompleteFixes]
+  const data = {
+    fixedAll: openedPrs > 0 && !problems.length,
+    ghsaDetails: ghsaFixResults,
+  }
+  return failures.length || (!openedPrs && incompleteFixes.length)
+    ? {
+        ok: false,
+        code: failures.length ? 1 : COANA_FIXES_NOT_APPLIED_EXIT_CODE,
+        message: 'Socket Fix did not complete every requested fix.',
+        cause: problems.join('\n'),
+        data,
       }
-    }
-
-    count += 1
-    debugFn(
-      'notice',
-      `increment: count ${count}/${Math.min(adjustedPrLimit, ids.length)}`,
-    )
-    if (count >= adjustedPrLimit) {
-      break ghsaLoop
-    }
-  }
-
-  if (!silence) {
-    spinner?.stop()
-  }
-
-  return {
-    ok: true,
-    data: { fixedAll: overallFixed, ghsaDetails: ghsaFixResults },
-  }
+    : { ok: true, data }
 }

@@ -29,7 +29,6 @@
 import { debugDir, debugFn, debugGit, isDebug } from './debug.mts'
 import { envAsString } from './env.mts'
 import { extractName, extractOwner } from './extract-names.mts'
-import { normalizePath } from './path.mts'
 import { isSpawnError, spawn } from './spawn.mts'
 import constants, { FLAG_QUIET } from '../constants.mts'
 
@@ -120,12 +119,11 @@ export async function getRepoInfo(
     ).stdout
     info = parseGitRemoteUrl(remoteUrl)
     if (!info) {
-      debugFn('warn', `Unmatched git remote URL format: ${remoteUrl}`)
-      debugDir('warn', { remoteUrl })
+      debugFn('warn', 'Could not identify the repository from its Git origin.')
     }
-  } catch (e) {
+  } catch {
     // Expected failure when not in a git repo.
-    debugDir('inspect', { message: 'git remote get-url failed', error: e })
+    debugFn('inspect', 'Could not read the Git origin.')
   }
   return info
 }
@@ -323,7 +321,11 @@ export async function gitCommit(
     stdio: isDebug('stdio') ? 'inherit' : 'ignore',
   }
   try {
-    await spawn('git', ['add', ...filepaths], stdioIgnoreOptions)
+    await spawn(
+      'git',
+      ['--literal-pathspecs', 'add', '--', ...filepaths],
+      stdioIgnoreOptions,
+    )
     debugGit('add', true, { count: filepaths.length })
   } catch (e) {
     debugGit('add', false, { error: e })
@@ -332,7 +334,19 @@ export async function gitCommit(
   }
 
   try {
-    await spawn('git', ['commit', '-m', commitMsg], stdioIgnoreOptions)
+    await spawn(
+      'git',
+      [
+        '--literal-pathspecs',
+        'commit',
+        '--only',
+        '-m',
+        commitMsg,
+        '--',
+        ...filepaths,
+      ],
+      stdioIgnoreOptions,
+    )
     debugGit('commit', true)
     return true
   } catch (e) {
@@ -517,14 +531,11 @@ export async function gitUnstagedModifiedFiles(
     const gitDiffResult = await spawn(
       'git',
       ['diff', '--name-only', '--relative', '-z'],
-      stdioPipeOptions,
+      { ...stdioPipeOptions, stdioString: false },
     )
     return {
       ok: true,
-      data: gitDiffResult.stdout
-        .split('\0')
-        .filter(Boolean)
-        .map(p => normalizePath(p)),
+      data: gitDiffResult.stdout.toString().split('\0').filter(Boolean),
     }
   } catch (e) {
     debugFn('error', 'Failed to get unstaged modified files')
@@ -544,14 +555,11 @@ export async function gitUntrackedFiles(
     const result = await spawn(
       'git',
       ['ls-files', '--others', '--exclude-standard', '-z'],
-      { cwd },
+      { cwd, stdioString: false },
     )
     return {
       ok: true,
-      data: result.stdout
-        .split('\0')
-        .filter(Boolean)
-        .map(p => normalizePath(p)),
+      data: result.stdout.toString().split('\0').filter(Boolean),
     }
   } catch (e) {
     debugFn('error', 'Failed to list untracked files')
