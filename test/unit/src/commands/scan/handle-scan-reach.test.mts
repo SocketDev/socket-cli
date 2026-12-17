@@ -406,6 +406,7 @@ describe('handleScanReach', () => {
           },
         },
         cwd: '/repo',
+        directories: ['/repo'],
         excludePaths: ['vendor/**'],
         fallsBackToRegularScan: false,
         hints: EXCLUDE_PATHS_HINTS,

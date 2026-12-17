@@ -60,7 +60,7 @@ vi.mock(
 )
 
 vi.mock('../../../../../src/commands/scan/finalize-tier1-scan.mts', () => ({
-  finalizeTier1Scan: vi.fn(),
+  finalizeTier1Scan: vi.fn(async () => ({ data: undefined, ok: true })),
 }))
 
 vi.mock('../../../../../src/commands/scan/handle-scan-report.mts', () => ({
@@ -856,19 +856,25 @@ describe('handleCreateNewScan excludePaths', () => {
       },
     ])
 
-    const config = createConfig({ autoManifest: false, targets: ['/repo'] })
+    const config = createConfig({
+      autoManifest: false,
+      targets: ['/repo/service-a'],
+    })
     config.reach.dynamicSbomInference = makeDynamicSbomInference()
 
     await handleCreateNewScan(config)
 
     expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: '/repo' }),
+      expect.objectContaining({
+        cwd: '/repo',
+        directories: ['/repo/service-a'],
+      }),
     )
     // generateAutoManifest is what would pull in conda and bazel; the flag on
     // its own must never reach it.
     expect(mockGenerateAutoManifest).not.toHaveBeenCalled()
     expect(mockGetPackageFilesForScan).toHaveBeenCalledWith(
-      ['/repo', '/repo/service-a/.socket.facts.json'],
+      ['/repo/service-a', '/repo/service-a/.socket.facts.json'],
       { size: 1 },
       {
         additionalIgnores: [],
@@ -1358,6 +1364,34 @@ describe('handleCreateNewScan full application reachability finalize', () => {
 
     expect(finalizeTier1Scan).toHaveBeenCalledWith('tier1-id', 'scan-id')
     expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  it('keeps the reachability report when linking it to the scan fails', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-reach-link-'))
+    const report = path.join(cwd, '.socket.facts.json')
+    writeFileSync(report, '{}')
+    vi.mocked(finalizeTier1Scan).mockResolvedValueOnce({
+      message: 'Link request failed',
+      ok: false,
+    })
+    mockPerformReachabilityAnalysis.mockResolvedValue({
+      data: {
+        reachabilityReport: '.socket.facts.json',
+        tier1ReachabilityScanId: 'tier1-id',
+      },
+      ok: true,
+    })
+    try {
+      const config = createConfig({ cwd, targets: [cwd] })
+      config.reach.runReachabilityAnalysis = true
+      await handleCreateNewScan(config)
+      expect(existsSync(report)).toBe(true)
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Link request failed'),
+      )
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 
   it('warns instead of silently skipping finalize when no full application reachability scan id was extracted', async () => {

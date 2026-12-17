@@ -71,6 +71,7 @@ async function runScanReach(
         workDir: dsi.workDir,
       },
       cwd,
+      directories: targets,
       excludePaths: reachabilityOptions.excludePaths,
       fallsBackToRegularScan: false,
       hints: EXCLUDE_PATHS_HINTS,

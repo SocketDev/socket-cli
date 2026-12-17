@@ -321,7 +321,8 @@ async function createNewScan(
         const dynamicResult = await runDynamicSbomInference({
           context: factsContext,
           cwd,
-          directories: workspaceScan ? targets : undefined,
+          directories: targets,
+          workspaceScan,
           excludePaths: fromScanRoot(reach.excludePaths),
           fallsBackToRegularScan: reach.reachFallbackToRegularScan,
           hints,
@@ -718,8 +719,18 @@ async function createNewScan(
       }
     }
 
+    let reachabilityLinked = false
     if (reach && scanId && tier1ReachabilityScanId) {
-      await finalizeTier1Scan(tier1ReachabilityScanId, scanId)
+      const finalizeResult = await finalizeTier1Scan(
+        tier1ReachabilityScanId,
+        scanId,
+      )
+      reachabilityLinked = finalizeResult.ok
+      if (!finalizeResult.ok) {
+        logger.warn(
+          `Scan ${scanId} was created but its reachability report could not be linked. The local report was kept: ${finalizeResult.message}${finalizeResult.cause ? ` — ${finalizeResult.cause}` : ''}`,
+        )
+      }
     } else if (
       reach.runReachabilityAnalysis &&
       scanId &&
@@ -760,6 +771,7 @@ async function createNewScan(
     if (
       fullScanCResult.ok &&
       scanId &&
+      reachabilityLinked &&
       reachabilityReport &&
       !reach.reachRetainFactsFile
     ) {

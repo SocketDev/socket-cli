@@ -1,10 +1,14 @@
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
+
+import micromatch from 'micromatch'
 
 import { joinAnd, joinOr } from '../../utils/arrays.mts'
 import { isFactsOnlyTypes } from '../../utils/coana.mts'
 import { InputError } from '../../utils/errors.mts'
 import { realpathOrResolved } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
+import { isPathInsideDir } from '../../utils/socket-json-paths.mts'
 import {
   generateRecursiveManifests,
   isContinuable,
@@ -94,6 +98,38 @@ function checkFactsForCoana(
   return undefined
 }
 
+// Whole-tree discovery follows symlinks. File and glob targets constrain
+// uploaded manifests, but dynamic facts still need their enclosing build roots.
+async function resolveDiscoveryDirectories(
+  cwd: string,
+  directories: readonly string[] | undefined,
+): Promise<readonly string[] | undefined> {
+  if (!directories?.length) {
+    return directories
+  }
+  const absoluteCwd = path.resolve(cwd)
+  if (
+    directories.some(
+      target => path.resolve(absoluteCwd, target) === absoluteCwd,
+    )
+  ) {
+    return undefined
+  }
+  const needsWholeTree = await Promise.all(
+    directories.map(async directory => {
+      const target = path.resolve(absoluteCwd, directory)
+      const info = await stat(target).catch(() => undefined)
+      if (info?.isDirectory() && !isPathInsideDir(absoluteCwd, target)) {
+        throw new InputError(
+          `Build discovery target must stay inside the scan root. Got '${directory}'.`,
+        )
+      }
+      return info ? !info.isDirectory() : micromatch.scan(directory).isGlob
+    }),
+  )
+  return needsWholeTree.some(Boolean) ? undefined : directories
+}
+
 // Recursively discovers and generates Socket facts for every independent
 // build root of the selected ecosystems under `cwd`. Without a work dir, the
 // facts are only uploaded. Undefined when no build root was found, so the
@@ -111,6 +147,7 @@ export async function runDynamicSbomInference({
   ignoreUnresolved,
   purlTypes: requestedTypes,
   skipTooling,
+  workspaceScan = false,
 }: DynamicSbomInference & {
   context: SocketFactsContext
   cwd: string
@@ -119,6 +156,7 @@ export async function runDynamicSbomInference({
   excludePaths: string[]
   fallsBackToRegularScan: boolean
   hints: CommandHints
+  workspaceScan?: boolean | undefined
 }): Promise<DynamicSbomInferenceResult | undefined> {
   const purlTypes = requestedTypes.filter(
     type => !excludedEcosystems.includes(type),
@@ -130,7 +168,11 @@ export async function runDynamicSbomInference({
     buildTimeout,
     context: { ...context, continueOnResolutionErrors },
     cwd,
-    directories,
+    // Workspace inputs are already validated directories. Keep that scope,
+    // including an explicit workspace root, so discovery won't follow links.
+    directories: workspaceScan
+      ? directories
+      : await resolveDiscoveryDirectories(cwd, directories),
     excludePaths,
     hints,
     ignoreUnresolved,

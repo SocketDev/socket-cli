@@ -74,6 +74,82 @@ describe('runDynamicSbomInference', () => {
     vi.clearAllMocks()
   })
 
+  it.each([
+    { target: '.', scoped: false },
+    { target: 'absolute cwd', scoped: false },
+    { target: 'pom.xml', scoped: false },
+    { target: '**/pom.xml', scoped: false },
+    { target: 'service', scoped: true },
+  ])(
+    'uses the right discovery scope for $target',
+    async ({ scoped, target }) => {
+      const cwd = await fs.mkdtemp(path.join(tmpdir(), 'socket-facts-targets-'))
+      try {
+        await fs.writeFile(path.join(cwd, 'pom.xml'), '')
+        await fs.mkdir(path.join(cwd, 'service'))
+        mockGenerateRecursiveManifests.mockResolvedValueOnce([generated])
+        const directories = [target === 'absolute cwd' ? cwd : target]
+        await runDynamicSbomInference({
+          context,
+          cwd,
+          directories,
+          excludePaths: [],
+          fallsBackToRegularScan: false,
+          ...makeDynamicSbomInference(),
+        })
+        expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+          expect.objectContaining({
+            directories: scoped ? directories : undefined,
+          }),
+        )
+      } finally {
+        await fs.rm(cwd, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it('rejects a discovery directory that points outside the scan root', async () => {
+    const parent = await fs.mkdtemp(
+      path.join(tmpdir(), 'socket-facts-targets-'),
+    )
+    try {
+      const cwd = path.join(parent, 'project')
+      const outside = path.join(parent, 'outside')
+      await fs.mkdir(cwd)
+      await fs.mkdir(outside)
+      await fs.symlink(outside, path.join(cwd, 'linked'), 'junction')
+      await expect(
+        runDynamicSbomInference({
+          context,
+          cwd,
+          directories: ['linked'],
+          excludePaths: [],
+          fallsBackToRegularScan: false,
+          ...makeDynamicSbomInference(),
+        }),
+      ).rejects.toThrow('Build discovery target must stay inside the scan root')
+      expect(mockGenerateRecursiveManifests).not.toHaveBeenCalled()
+    } finally {
+      await fs.rm(parent, { force: true, recursive: true })
+    }
+  })
+
+  it('retains the explicit directory scope when a workspace selects its root', async () => {
+    mockGenerateRecursiveManifests.mockResolvedValueOnce([generated])
+    await runDynamicSbomInference({
+      context,
+      cwd: '/repo',
+      directories: ['.'],
+      excludePaths: [],
+      fallsBackToRegularScan: false,
+      workspaceScan: true,
+      ...makeDynamicSbomInference(),
+    })
+    expect(mockGenerateRecursiveManifests).toHaveBeenCalledWith(
+      expect.objectContaining({ directories: ['.'] }),
+    )
+  })
+
   it.for(['reachability', 'fix', 'upload'] as const)(
     'generates every build root for %s, with the work dir its facts are for',
     async purpose => {

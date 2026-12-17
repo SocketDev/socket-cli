@@ -1,6 +1,8 @@
 import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
 
+import { isPathInsideDir } from '../../utils/socket-json-paths.mts'
+
 export type ReachabilityTargetValidation = {
   isDirectory: boolean
   isInsideCwd: boolean
@@ -39,9 +41,7 @@ export async function validateReachabilityTarget(
     : path.resolve(absoluteCwd, targets[0])
 
   // Check if target is inside cwd.
-  const relativePath = path.relative(absoluteCwd, targetPath)
-  result.isInsideCwd =
-    !relativePath.startsWith('..') && !path.isAbsolute(relativePath)
+  result.isInsideCwd = isPathInsideDir(absoluteCwd, targetPath)
 
   result.targetExists = existsSync(targetPath)
   if (result.targetExists) {
