@@ -49,13 +49,14 @@ afterEach(async () => {
 describe('cachedDownload', () => {
   it('reuses a digest-verified hit without fetching', async () => {
     const root = await makeRoot()
-    const fetchBytes = async () => bytes
+    const blob = blobPath(root)
+    await fs.mkdir(path.dirname(blob), { recursive: true })
+    await fs.writeFile(blob, bytes)
+    const fetch = vi.fn(fetchAgain)
     await expect(
-      cachedDownload('https://example.invalid/file', options(root), fetchBytes),
+      cachedDownload('https://example.invalid/file', options(root), fetch),
     ).resolves.toEqual(bytes)
-    await expect(
-      cachedDownload('https://example.invalid/file', options(root), fetchAgain),
-    ).resolves.toEqual(bytes)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('aborts while waiting for a download lock without fetching the file', async () => {
