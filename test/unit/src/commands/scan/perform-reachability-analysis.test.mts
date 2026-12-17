@@ -86,14 +86,11 @@ vi.mock('../../../../../src/utils/terminal-link.mts', () => ({
   socketDevLink: vi.fn((text: string) => text),
 }))
 
-vi.mock('../../../../../src/constants.mts', () => ({
+vi.mock('../../../../../src/constants.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/constants.mts')
+  >()),
   COANA_CLI_VERSION: 'test',
-  default: {
-    DOT_SOCKET_DOT_FACTS_JSON: '.socket.facts.json',
-    HTTP_STATUS_UNAUTHORIZED: 401,
-    SOCKET_DEFAULT_BRANCH: 'socket-default-branch',
-    SOCKET_DEFAULT_REPOSITORY: 'socket-default-repository',
-  },
 }))
 
 vi.mock('../../../../../src/utils/logger.mts', () => ({

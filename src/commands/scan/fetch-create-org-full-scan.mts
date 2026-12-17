@@ -69,7 +69,7 @@ export async function fetchCreateOrgFullScan(
   if (constants.ENV.SOCKET_CLI_DEBUG) {
     const fileInfo = await Promise.all(
       packagePaths.map(async p => {
-        const absPath = path.resolve(process.cwd(), p)
+        const absPath = path.resolve(cwd, p)
         const stat = await fs.promises.stat(absPath)
         return { path: absPath, size: stat.size }
       }),

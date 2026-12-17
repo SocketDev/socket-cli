@@ -26,11 +26,6 @@ import { serializeResultJson } from '../../../../../src/utils/serialize-result-j
 import type { ReachabilityAnalysisResult } from '../../../../../src/commands/scan/perform-reachability-analysis.mts'
 import type { CResult } from '../../../../../src/types.mts'
 
-vi.mock('../../../../../src/constants.mts', () => ({
-  default: {
-    DOT_SOCKET_DOT_FACTS_JSON: '.socket.facts.json',
-  },
-}))
 vi.mock('../../../../../src/utils/fail-msg-with-badge.mts', () => ({
   failMsgWithBadge: vi.fn((message: string) => `failed: ${message}`),
 }))
