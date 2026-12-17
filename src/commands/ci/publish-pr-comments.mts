@@ -1,9 +1,10 @@
 import { getScanCommentMarkers } from './comment-markers.mts'
+import { filterGithubFindings } from './filter-github-findings.mts'
+import { filterPrAlertComment } from './pr-ignore-commands.mts'
 import { queryApiSafeJson } from '../../utils/api.mts'
 import { upsertPullRequestComment } from '../../utils/github.mts'
-import { filterPrAlertComment } from './pr-ignore-commands.mts'
 
-import type { PrIgnoreEffects } from './pr-ignore-commands.mts'
+import type { PrIgnoreCommand, PrIgnoreEffects } from './pr-ignore-commands.mts'
 
 export const {
   overview: PR_OVERVIEW_COMMENT_MARKER,
@@ -50,6 +51,7 @@ export async function publishPullRequestComments({
   disableIgnore = false,
   disableOverview,
   disableSecurity,
+  ignoreCommands = [],
   ignoreEffects,
   orgSlug,
   owner,
@@ -63,6 +65,7 @@ export async function publishPullRequestComments({
   disableOverview: boolean
   disableSecurity: boolean
   orgSlug: string
+  ignoreCommands?: PrIgnoreCommand[] | undefined
   ignoreEffects?: PrIgnoreEffects | undefined
   owner: string
   pullRequest: number
@@ -85,10 +88,12 @@ export async function publishPullRequestComments({
     pullRequestUrl: pullRequestUrl.href,
     includeIgnoreCommands: !disableIgnore,
   })
-  const alerts = filterPrAlertComment(
-    comments.alerts,
-    disableIgnore ? undefined : ignoreEffects,
-  )
+  let alerts = comments.alerts
+  if (!disableIgnore) {
+    alerts = alerts.includes('<!-- start-socket-alert-')
+      ? filterPrAlertComment(alerts, ignoreEffects)
+      : filterGithubFindings(alerts, ignoreCommands)
+  }
 
   if (!disableOverview && comments.overview.trim()) {
     await upsertPullRequestComment({

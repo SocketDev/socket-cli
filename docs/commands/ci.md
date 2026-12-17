@@ -179,3 +179,50 @@ other parent matches the PR source commit. The diff scan carries the PR URL.
 The full-scan API accepts the provider and PR number only for PR attribution.
 With `--json-format python-v1`, a missing baseline produces an incomplete
 comparison. An upload error or blocking scan keeps its own exit code.
+
+## Handle GitHub PR replies
+
+Run `socket ci` when someone posts a PR comment. It can update the list of
+findings without a new scan or a Socket API key. The scan result stays the
+same. Run the PR scan again to get a new result.
+
+Use a runner with Socket CLI installed. Keep the PR code out of this job.
+Give the job write access to PR comments. Use the same queue for the
+PR scan and the reply job so one update can't undo another. In the scan
+job, use `github.event.pull_request.number` for the PR number.
+
+```yaml
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  replies:
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '@SocketSecurity ignore')
+    concurrency:
+      group: socket-findings-${{ github.event.issue.number }}
+      queue: max
+    runs-on: self-hosted
+    permissions:
+      pull-requests: write
+    steps:
+      - run: socket ci --ignore-authorization strict
+        env:
+          SOCKET_CLI_GITHUB_TOKEN: ${{ github.token }}
+```
+
+Post `@SocketSecurity ignore npm/lodash@4.17.11` on the first line of a
+new comment. Use `@SocketSecurity ignore-all` to hide all alerts that
+allow it. Socket adds a 👍 when it updates the findings.
+
+With `strict`, GitHub must confirm that the author can write to the repo.
+By default, Socket also accepts the repo owner if the check fails. Use
+the same setting in both jobs. To turn off replies, pass `--disable-ignore`
+to both jobs.
+
+Run the PR scan once with Socket CLI before you switch. Older comments
+can group several alerts in one row. Socket leaves them alone because
+it can't tell which alerts must stay.
+
+For a named workspace, add `--workspace-name web --sub-path .` to the
+reply job. Use the name from the PR scan.

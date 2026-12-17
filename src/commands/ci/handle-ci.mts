@@ -739,6 +739,7 @@ async function runCiScan({
           ...commentOptions,
           orgSlug,
           ignoreEffects,
+          ignoreCommands,
           disableIgnore,
           owner,
           workspaceName: workspaceScan?.name,
