@@ -101,6 +101,11 @@ summary, a link, and a list of parts (SBOM) for the new scan if available.
 socket scan diff BASE HEAD --json-format python-v1 --save-report
 ```
 
+For a branch scan, run `socket ci --save-report`. The JSON and text files
+describe the full scan. Use a base or a pull request for Python-compatible diff
+JSON. If a pull request job cannot compare scans, its JSON and text files record
+the error.
+
 The Socket CLI command for full SARIF reads a local facts file from a reach scan.
 Python’s [`--only-facts-file` option][flow] can still send package files.
 Check the list of files sent before you switch.

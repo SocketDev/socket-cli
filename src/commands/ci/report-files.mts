@@ -6,6 +6,7 @@ import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { InputError, errorMessage } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
+import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import {
   writeArtifactFiles,
   writeCompanionArtifacts,
@@ -14,18 +15,26 @@ import { createDiffScanSarif } from '../scan/diff-sarif.mts'
 import { fetchScanData } from '../scan/fetch-report-data.mts'
 import { createGitLabDependencyReport } from '../scan/gitlab-dependency-report.mts'
 import { writeSocketLegalArtifacts } from '../scan/legal-artifacts.mts'
+import { createPythonDiffJsonFailure } from '../scan/python-diff-json.mts'
 import {
   DEFAULT_GITLAB_SECURITY_FILE,
   hasDuplicatePaths,
   parseDiffReportFlags,
 } from '../scan/report-flags.mts'
 
+import type { CResult } from '../../types.mts'
 import type {
   SocketArtifact,
   SocketArtifactAlert,
 } from '../../utils/alert/artifact.mts'
+import type { CompanionPaths } from '../scan/companion-artifacts.mts'
 import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
-import type { PythonDiffJson } from '../scan/python-diff-json.mts'
+import type {
+  PythonDiffJson,
+  PythonDiffJsonContext,
+} from '../scan/python-diff-json.mts'
+
+type ScanFailure = Extract<CResult<unknown>, { ok: false }>
 
 export type CiReportFiles = NonNullable<ReturnType<typeof parseCiReportFlags>>
 
@@ -70,13 +79,14 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
     saveSubmittedFilesList,
     saveManifestTar,
     needsDiff,
+    requiresComparison: Boolean(licensesFile || sarifFile),
     legalMode: Boolean(flags['legal'] || legalFormat),
   }
 }
 
 // Each export has its own failure boundary. A failed export must not hide
 // the policy verdict or prevent other files from being saved.
-async function saveCiReport(write: () => Promise<void>): Promise<void> {
+export async function saveCiReport(write: () => Promise<void>): Promise<void> {
   try {
     await write()
   } catch (error) {
@@ -84,6 +94,52 @@ async function saveCiReport(write: () => Promise<void>): Promise<void> {
     if (!process.exitCode) {
       setCiExitCode('infrastructure')
     }
+  }
+}
+
+export async function writeFullScanFailure(
+  paths: CompanionPaths | undefined,
+  { cause, message }: ScanFailure,
+): Promise<void> {
+  if (!paths) {
+    return
+  }
+  const { jsonFile, summaryFile } = paths
+  await saveCiReport(() =>
+    writeArtifactFiles([
+      ...(jsonFile
+        ? [
+            {
+              path: jsonFile,
+              content: serializeResultJson({ ok: false, message, cause }),
+            },
+          ]
+        : []),
+      ...(summaryFile
+        ? [
+            {
+              path: summaryFile,
+              content: `Scan failed: ${message}${cause ? `\n${cause}` : ''}\n`,
+            },
+          ]
+        : []),
+    ]),
+  )
+}
+
+export async function writeCiScanFailure(
+  paths: CiReportFiles | undefined,
+  failure: ScanFailure,
+  fullScan: boolean | undefined,
+  context: PythonDiffJsonContext | undefined,
+): Promise<void> {
+  if (fullScan) {
+    await writeFullScanFailure(paths?.companionPaths, failure)
+  } else {
+    await writeCiReports(
+      paths,
+      createPythonDiffJsonFailure(failure.message, failure.cause, context),
+    )
   }
 }
 

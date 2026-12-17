@@ -2,13 +2,15 @@ import { fetchScanData } from './fetch-report-data.mts'
 import { outputScanReport } from './output-scan-report.mts'
 import { DEFAULT_GITLAB_SECURITY_FILE } from './report-flags.mts'
 
-import type { FullScanReportOutcome } from './output-scan-report.mts'
+import type { CompanionPaths } from './companion-artifacts.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
+import type { FullScanReportOutcome } from './output-scan-report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
 
 export type HandleScanReportConfig = {
+  companionPaths?: CompanionPaths | undefined
   incompleteDiffContext?: PythonDiffJsonContext | undefined
   orgSlug: string
   notificationContext?: NotificationMetadata | undefined
@@ -25,6 +27,7 @@ export type HandleScanReportConfig = {
 }
 
 export async function handleScanReport({
+  companionPaths,
   enableGitlabSecurity,
   filepath,
   fold,
@@ -44,6 +47,7 @@ export async function handleScanReport({
   })
 
   return await outputScanReport(scanDataCResult, {
+    companionPaths,
     filepath,
     incompleteDiffContext,
     fold,

@@ -29,15 +29,20 @@ const reportConfig = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
-const { mockApiFetch, postSlack } = vi.hoisted(() => {
+const { mockApiFetch, postSlack, queryApiSafeJson } = vi.hoisted(() => {
   const apiFetch = vi.fn()
-  return { mockApiFetch: apiFetch, postSlack: apiFetch }
+  return {
+    mockApiFetch: apiFetch,
+    postSlack: apiFetch,
+    queryApiSafeJson: vi.fn(),
+  }
 })
 vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
   ...(await importOriginal<
     typeof import('../../../../../src/utils/api.mts')
   >()),
   apiFetch: postSlack,
+  queryApiSafeJson,
 }))
 
 const { mockGenerateReport } = vi.hoisted(() => ({
@@ -287,6 +292,86 @@ describe('output-scan-report', () => {
       setCiExitCodePolicy(undefined)
       vi.unstubAllEnvs()
       process.exitCode = originalExitCode
+    })
+
+    it('saves branch scan artifacts without a comparison', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'socket-branch-report-'))
+      const jsonFile = join(folder, 'report.json')
+      const summaryFile = join(folder, 'summary.txt')
+      const reportLinkFile = join(folder, 'link.txt')
+      mockGenerateReport.mockReturnValue({
+        ok: true,
+        data: getUnhealthyReport(),
+      })
+      try {
+        const outcome = await outputScanReport(
+          { ok: true, data: { scan: [] } },
+          {
+            orgSlug: 'test-org',
+            scanId: 'test-scan',
+            includeLicensePolicy: false,
+            outputKind: 'json',
+            filepath: '-',
+            fold: 'none',
+            reportLevel: 'error',
+            reportOnly: true,
+            short: false,
+            companionPaths: { jsonFile, summaryFile, reportLinkFile },
+          },
+        )
+
+        expect(JSON.parse(await readFile(jsonFile, 'utf8'))).toMatchObject({
+          ok: true,
+          data: { healthy: false },
+        })
+        expect(await readFile(summaryFile, 'utf8')).toContain('envVars')
+        expect(await readFile(reportLinkFile, 'utf8')).toBe(
+          outcome?.reportUrl + '\n',
+        )
+        expect(process.exitCode).toBeUndefined()
+      } finally {
+        await rm(folder, { recursive: true, force: true })
+      }
+    })
+
+    it('keeps the branch scan link and SBOM when the report could not be fetched', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'socket-branch-report-'))
+      const jsonFile = join(folder, 'report.json')
+      const summaryFile = join(folder, 'summary.txt')
+      const reportLinkFile = join(folder, 'link.txt')
+      const sbomFile = join(folder, 'sbom.json')
+      queryApiSafeJson.mockResolvedValueOnce({
+        ok: true,
+        data: { bomFormat: 'CycloneDX' },
+      })
+      try {
+        const failure = { ok: false, message: 'Report unavailable' } as const
+        await outputScanReport(failure, {
+          orgSlug: 'test-org',
+          scanId: 'test-scan',
+          includeLicensePolicy: false,
+          outputKind: 'json',
+          filepath: '-',
+          fold: 'none',
+          reportLevel: 'error',
+          short: false,
+          companionPaths: { jsonFile, summaryFile, reportLinkFile, sbomFile },
+        })
+
+        expect(JSON.parse(await readFile(jsonFile, 'utf8'))).toEqual(failure)
+        expect(await readFile(summaryFile, 'utf8')).toBe(
+          'Scan failed: Report unavailable\n',
+        )
+        expect(await readFile(reportLinkFile, 'utf8')).toContain(
+          '/sbom/test-scan',
+        )
+        expect(JSON.parse(await readFile(sbomFile, 'utf8'))).toEqual({
+          bomFormat: 'CycloneDX',
+        })
+        expect(process.exitCode).toBe(1)
+      } finally {
+        await rm(folder, { recursive: true, force: true })
+      }
     })
 
     it('sets exit code to 1 when report is unhealthy', async () => {

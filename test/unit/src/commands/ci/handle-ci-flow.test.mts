@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -111,6 +115,7 @@ import {
   getCiEnv,
   handleCi,
 } from '../../../../../src/commands/ci/handle-ci.mts'
+import { parseCiReportFlags } from '../../../../../src/commands/ci/report-files.mts'
 
 const cleanOutcome = { blocking: false, incomplete: false, reportUrl: null }
 
@@ -197,6 +202,39 @@ describe('CI scan orchestration', () => {
       error: { message: expect.stringContaining('pull request comparison') },
     })
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+  })
+
+  it('passes branch report paths to the full scan', async () => {
+    const reportFiles = parseCiReportFlags({ saveReport: true })
+
+    await handleCi(false, false, false, { reportFiles })
+
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({ fullScanArtifacts: true, reportFiles }),
+    )
+    expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
+  })
+
+  it('saves the comparison error when a PR job has no usable PR ID', async () => {
+    vi.stubEnv('GITHUB_EVENT_NAME', 'pull_request')
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'socket-ci-no-pr-'))
+    const jsonFile = path.join(dir, 'report.json')
+    const summaryFile = path.join(dir, 'summary.txt')
+    const reportFiles = parseCiReportFlags({ jsonFile, summaryFile })
+    try {
+      await handleCi(false, false, false, { reportFiles })
+
+      const output = JSON.parse(mocks.loggerLog.mock.calls[0]![0])
+      expect(output.comparison_status).toBe('unsupported')
+      expect(JSON.parse(await readFile(jsonFile, 'utf8'))).toEqual(output)
+      expect(await readFile(summaryFile, 'utf8')).toBe(
+        'Comparison unsupported. Decision: unknown.\n',
+      )
+      expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+      expect(mocks.setCiExitCode).toHaveBeenCalledWith('usage')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('posts a report-only full scan verdict to the GitLab branch commit', async () => {

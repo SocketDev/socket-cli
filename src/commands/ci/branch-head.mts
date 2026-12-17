@@ -94,7 +94,7 @@ async function scanBranchName(cwd: string, current: string, branch: string) {
 }
 
 // A CI job may know the event type even when it has no PR number.
-function isPullRequest(env: NodeJS.ProcessEnv): boolean {
+export function isPullRequest(env: NodeJS.ProcessEnv): boolean {
   const event = env['GITHUB_EVENT_NAME']?.toLowerCase()
   const buildkitePr = Number(env['BUILDKITE_PULL_REQUEST'])
   return !!(
