@@ -77,13 +77,12 @@ beforeAll(async () => {
       body = { diff_scan: { id: 'diff' } }
     } else if (req.method === 'GET' && route === '/orgs/team/diff-scans/diff') {
       const response = structuredClone(diff)
-      if (scenario?.bucket === null) {
+      const bucket = scenario?.bucket
+      if (bucket !== undefined && bucket !== 'unchanged') {
+        if (bucket !== null) {
+          response.artifacts[bucket] = response.artifacts.unchanged
+        }
         response.artifacts.unchanged = []
-      } else if (scenario?.bucket === 'added') {
-        Object.assign(response.artifacts, {
-          added: response.artifacts.unchanged,
-          unchanged: [],
-        })
       }
       body = {
         diff_scan: { ...response, incomplete: scenario?.name === 'incomplete' },
@@ -304,6 +303,10 @@ it.each(python.cases)(
     expect(
       report.new_alerts.map((alert: { key: string }) => alert.key),
     ).toEqual(expected.alerts)
+    if (entry.bucket === 'removed') {
+      // Python omits removed alerts from its JSON. Socket records them separately.
+      expect(report.removed_alerts).toMatchObject([{ key: 'existing' }])
+    }
     expect(requestedBase).toBe(expected.base)
     if (skipped) {
       // Python falls back to a full scan. Socket CLI avoids that upload.

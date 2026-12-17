@@ -1,5 +1,5 @@
 {
-  "version": "2.16.6",
+  "version": "2.16.8",
   "cases": [
     {
       "name": "pass",
@@ -37,6 +37,32 @@
         "alerts": ["existing"],
         "failed": true,
         "code": 1,
+        "link": "https://socket.dev/dashboard/org/team/sbom/head"
+      }
+    },
+    {
+      "name": "updated",
+      "bucket": "updated",
+      "strict": false,
+      "expected": {
+        "files": ["package.json"],
+        "base": "base",
+        "alerts": ["existing"],
+        "failed": true,
+        "code": 1,
+        "link": "https://socket.dev/dashboard/org/team/sbom/head"
+      }
+    },
+    {
+      "name": "removed",
+      "bucket": "removed",
+      "strict": false,
+      "expected": {
+        "files": ["package.json"],
+        "base": "base",
+        "alerts": [],
+        "failed": false,
+        "code": 0,
         "link": "https://socket.dev/dashboard/org/team/sbom/head"
       }
     },

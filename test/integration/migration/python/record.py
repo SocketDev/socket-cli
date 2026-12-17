@@ -86,6 +86,7 @@ def main():
 
     inputs = [
         ("pass", "unchanged"), ("block", "added"), ("strict", "unchanged", True),
+        ("updated", "updated"), ("removed", "removed"),
         ("skip",), ("incomplete",),
     ]
     cases = []

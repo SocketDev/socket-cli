@@ -1,12 +1,14 @@
 # Compare CI jobs
 
-Run both CLIs on a pass, a new block, a strict block, a source-only
-change, and a partial result. Both use a fake API. No live key is needed.
+Run both CLIs on a pass, a new block, a strict block, an updated package, a
+removed package, a source-only change, and a partial result. Both use a fake API.
+No live key is needed.
 
 The Python CLI sends a full scan for a source-only change. Socket CLI
 checks Git and skips that upload. Both exit 0. Only Python saves a link.
 For a partial result, both exit 3. Socket CLI also saves a JSON file
-that says the check did not finish.
+that says the check did not finish. For a removed package, Socket CLI keeps the
+removed alert in a separate list. Both exit 0.
 
 ## Refresh the cases
 
