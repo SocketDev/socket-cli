@@ -167,7 +167,11 @@ describe('mapDiffScanToPythonJson', () => {
           id: 'artifact-replaced',
           name: 'replaced-widget',
           diffType: 'replaced',
-          alerts: [],
+          head: [],
+          base: [{ direct: true, manifestFiles: manifest }],
+          alerts: [
+            { action: 'error', key: 'alert-replaced', type: 'replacedFinding' },
+          ],
         }),
       ],
       unchanged: [
@@ -234,10 +238,15 @@ describe('mapDiffScanToPythonJson', () => {
       direct: true,
       manifest_files: manifest,
     })
-    expect(parsed.removed_alerts[0]).toMatchObject({
-      key: 'alert-removed',
-      ignore: true,
-    })
+    expect(parsed.removed_alerts).toEqual([
+      expect.objectContaining({ key: 'alert-removed', ignore: true }),
+      expect.objectContaining({
+        key: 'alert-replaced',
+        error: true,
+        direct: true,
+        manifest_files: manifest,
+      }),
+    ])
     expect(parsed.new_packages).toHaveLength(1)
     expect(parsed.new_packages[0]).toMatchObject({
       id: 'artifact-1',

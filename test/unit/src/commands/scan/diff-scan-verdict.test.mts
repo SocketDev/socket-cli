@@ -35,6 +35,25 @@ describe('getDiffScanBlocking', () => {
     expect(getDiffScanBlocking(diff)).toBe(true)
   })
 
+  it('only blocks on the current side of a package replacement', () => {
+    const historicalBlocker = { alerts: [{ action: 'error' }] }
+    const diff = {
+      ...cleanDiff,
+      artifacts: {
+        ...cleanDiff.artifacts,
+        replaced: [historicalBlocker],
+        added: [{ alerts: [] }],
+      },
+    } as unknown as DiffScanData['diff_scan']
+    expect(getDiffScanBlocking(diff)).toBe(false)
+    expect(getDiffScanBlocking(diff, true)).toBe(false)
+
+    diff.artifacts.added[0] =
+      historicalBlocker as (typeof diff.artifacts.added)[number]
+    expect(getDiffScanBlocking(diff)).toBe(true)
+    expect(getDiffScanBlocking(diff, true)).toBe(true)
+  })
+
   it('includes unchanged blocking findings only in strict mode', () => {
     const diff = {
       artifacts: {
