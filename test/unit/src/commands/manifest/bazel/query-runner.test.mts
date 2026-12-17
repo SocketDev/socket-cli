@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buildMetadataCqueryArgv } from '../../../../../../src/commands/manifest/bazel/cquery.mts'
+import { BazelTimeoutError } from '../../../../../../src/commands/manifest/bazel/process.mts'
 import {
   _internalArgvBuilders,
   buildMavenProbeFor,
@@ -98,6 +99,12 @@ describe('Bazel query processes', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     rmSync(cwd, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  it('reports a timed-out PyPI probe as a timeout', async () => {
+    writeFileSync(bin, 'setInterval(() => {}, 1000)\n')
+    const probe = buildPypiProbeFor({ ...opts, timeoutMs: 50 })
+    await expect(probe('pypi')).rejects.toBeInstanceOf(BazelTimeoutError)
   })
 
   it('runs a query in the supplied workspace and environment', async () => {

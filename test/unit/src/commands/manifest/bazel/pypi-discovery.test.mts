@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { BazelTimeoutError } from '../../../../../../src/commands/manifest/bazel/process.mts'
 import {
   discoverPypiHubs,
   parseBazelModPipExtensionCandidates,
@@ -634,6 +635,12 @@ describe('pypi-discovery', () => {
       expect(loggedLines()).toContain(
         '[VERBOSE] discovery: probe @unavailable: REJECT (code=1)',
       )
+    })
+
+    it('propagates probe timeouts', async () => {
+      const error = new BazelTimeoutError(50, undefined)
+      const probe = vi.fn().mockRejectedValue(error)
+      await expect(validatePypiHub('pypi', probe)).rejects.toBe(error)
     })
 
     it('validatePypiHub logs REJECT (probe threw) under verbose', async () => {

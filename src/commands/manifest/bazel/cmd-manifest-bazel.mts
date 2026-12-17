@@ -233,10 +233,7 @@ export function evaluateEcosystemOutcomes(
 // Map the legacy PyPI result shape (single manifestPath + ok/noEcosystem
 // booleans) into the shared status vocabulary so both ecosystems flow through
 // one success gate. PyPI has no partial state. Only a `complete` outcome
-// carries a manifest path; `noEcosystem`/`hardFailure` carry none, preserving
-// the invariant that a non-success outcome produced no usable output (a
-// detected-but-empty PyPI run writes a stub file but is still a hard failure,
-// and that stub must not be surfaced as produced output).
+// carries a manifest path; `noEcosystem`/`hardFailure` carry none.
 function pypiOutcome(result: {
   manifestPath?: string | undefined
   noEcosystemFound?: boolean | undefined
@@ -333,10 +330,6 @@ async function run(
         `Using default --per-repo-timeout from ${SOCKET_JSON}:`,
         perRepoTimeout,
       )
-    } else {
-      // Explicit invocation default; longer than the auto-manifest default
-      // because the user is waiting on this single extraction.
-      perRepoTimeout = EXPLICIT_PER_REPO_TIMEOUT_MS
     }
   }
 
@@ -399,7 +392,7 @@ async function run(
         bin: bazel as string | undefined,
         cwd,
         out: out as string,
-        perRepoTimeoutMs: perRepoTimeout,
+        perRepoTimeoutMs: perRepoTimeout ?? EXPLICIT_PER_REPO_TIMEOUT_MS,
         verbose: Boolean(verbose),
       })
       outcomes.push({
@@ -417,6 +410,7 @@ async function run(
         bin: bazel as string | undefined,
         cwd,
         out: out as string,
+        perRepoTimeoutMs: perRepoTimeout,
         verbose: Boolean(verbose),
         explicitEcosystem: wasExplicitEcosystemSelection,
       })
