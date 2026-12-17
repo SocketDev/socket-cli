@@ -216,10 +216,12 @@ async function handleMarkdown(data: DiffScanData) {
   logger.log(`- [${beforeScan.id}](${SOCKET_SBOM_URL_PREFIX}${beforeScan.id})`)
   logger.log(`- [${afterScan.id}](${SOCKET_SBOM_URL_PREFIX}${afterScan.id})`)
   logger.log('')
-  logger.log(
-    `You can [view this report in your dashboard](${diffScan.html_url})`,
-  )
-  logger.log('')
+  if (diffScan.html_url) {
+    logger.log(
+      `You can [view this report in your dashboard](${diffScan.html_url})`,
+    )
+    logger.log('')
+  }
   logger.log('## Changes')
   logger.log('')
   logger.log(`- Added packages: ${diffScan.artifacts.added.length}`)

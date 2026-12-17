@@ -1,6 +1,21 @@
+import { isRecord } from '../../utils/objects.mts'
+
 import type { DiffScanData } from './fetch-diff-scan.mts'
 
 type DiffScan = DiffScanData['diff_scan']
+
+function isArtifactBucket(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      artifact =>
+        isRecord(artifact) &&
+        (artifact['alerts'] == null ||
+          (Array.isArray(artifact['alerts']) &&
+            artifact['alerts'].every(isRecord))),
+    )
+  )
+}
 
 export function getMissingDiffFields(
   diff: DiffScan | undefined,
@@ -15,7 +30,9 @@ export function getMissingDiffFields(
     'unchanged',
   ] as const
   const incompleteFields = [
-    ...(typeof diff?.id === 'string' && diff.id ? [] : ['diff_scan.id']),
+    ...(diff?.source === 'legacy' || (typeof diff?.id === 'string' && diff.id)
+      ? []
+      : ['diff_scan.id']),
     ...(typeof diff?.before_full_scan?.id === 'string' &&
     diff.before_full_scan.id
       ? []
@@ -24,7 +41,9 @@ export function getMissingDiffFields(
       ? []
       : ['diff_scan.after_full_scan.id']),
     ...groups.flatMap(group =>
-      Array.isArray(artifacts?.[group]) ? [] : [`diff_scan.artifacts.${group}`],
+      isArtifactBucket(artifacts?.[group])
+        ? []
+        : [`diff_scan.artifacts.${group}`],
     ),
     ...(responseIncomplete ? ['incomplete'] : []),
     ...(diff?.incomplete === true ? ['diff_scan.incomplete'] : []),
