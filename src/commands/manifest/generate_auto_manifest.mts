@@ -1,3 +1,4 @@
+import { resolveBazelManifestSettings } from './bazel/bazel-socket-json-trust.mts'
 import { extractBazelToMaven } from './bazel/extract_bazel_to_maven.mts'
 import { rejectRootIncludeToolingOptOut } from './build-root-config.mts'
 import { convertDotnetToFacts } from './convert-dotnet-to-facts.mts'
@@ -15,6 +16,7 @@ import {
   SOCKET_JSON,
 } from '../../constants.mts'
 import { envAsBoolean } from '../../utils/env.mts'
+import { InputError } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { readOrDefaultSocketJson } from '../../utils/socket-json.mts'
 
@@ -86,6 +88,32 @@ export async function generateAutoManifest({
 }): Promise<GenerateAutoManifestResult> {
   const generatedFiles: string[] = []
   const hints: BuildOptionHints = { ...AUTO_MANIFEST_HINTS, ...commandHints }
+
+  const bazelConfig = sockJson.defaults?.manifest?.bazel
+  const bazelSettings =
+    detected.bazel && !bazelConfig?.disabled
+      ? resolveBazelManifestSettings({
+          cli: {
+            bazel: undefined,
+            bazelFlags: undefined,
+            bazelOutputBase: undefined,
+            bazelRc: undefined,
+            out: undefined,
+          },
+          cwd,
+          defaultOut: cwd,
+          socketJson: sockJson,
+          trustSocketJson: false,
+        })
+      : undefined
+  if (bazelSettings && !bazelSettings.ok) {
+    throw new InputError(
+      [
+        bazelSettings.message,
+        'Remove the Bazel settings from socket.json to use auto-manifest defaults, or generate the manifest separately with socket manifest bazel --trust-socket-json for a trusted project.',
+      ].join('\n'),
+    )
+  }
 
   if (verbose) {
     logger.info(`Using this ${SOCKET_JSON} for defaults:`, sockJson)
@@ -205,23 +233,22 @@ export async function generateAutoManifest({
     }
   }
 
-  if (!sockJson?.defaults?.manifest?.bazel?.disabled && detected.bazel) {
-    const bazelConfig = sockJson?.defaults?.manifest?.bazel
-
+  if (bazelSettings?.ok) {
+    const { data: settings } = bazelSettings
     logger.log(
       'Detected a Bazel workspace, extracting Maven dependencies via bazel query...',
     )
-    const configuredOut = bazelConfig?.out
-    const out = typeof configuredOut === 'string' && configuredOut
     const mavenResult = await extractBazelToMaven({
-      bazelFlags: bazelConfig?.bazelFlags,
-      bazelOutputBase: bazelConfig?.bazelOutputBase,
-      bazelRc: bazelConfig?.bazelRc,
-      bin: bazelConfig?.bazel ?? bazelConfig?.bin,
+      bazelFlags: settings.bazelFlags,
+      bazelOutputBase: settings.bazelOutputBase,
+      bazelRc: settings.bazelRc,
+      bin: settings.bazel,
       cwd,
-      out: out || cwd,
+      out: settings.out,
       outLayout: 'flat',
-      outSource: out ? 'socket.json' : 'default',
+      outSource: settings.socketJsonDefaults.some(item => item.flag === '--out')
+        ? 'socket.json'
+        : 'default',
       verbose: envAsBoolean(bazelConfig?.verbose) || verbose,
     })
 

@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Mock the helpers BEFORE importing generateAutoManifest.
@@ -150,7 +152,7 @@ describe('generateAutoManifest — bazel branch', () => {
     expect(extractBazelToMaven).not.toHaveBeenCalled()
   })
 
-  it('plumbs bazel and bazelFlags from socket.json defaults', async () => {
+  it('uses the standalone command for project-defined Bazel execution settings', async () => {
     vi.mocked(readOrDefaultSocketJson).mockReturnValue({
       defaults: {
         manifest: {
@@ -161,41 +163,20 @@ describe('generateAutoManifest — bazel branch', () => {
         },
       },
     } as SocketJson)
-    await generateAutoManifest({
-      cwd: '/tmp/repo',
-      detected: { ...baseDetected, bazel: true, count: 1 },
-      outputKind: 'text',
-      verbose: false,
-    })
-    expect(extractBazelToMaven).toHaveBeenCalledWith(
-      expect.objectContaining({
-        bin: '/usr/local/bin/bazelisk',
-        bazelFlags: '--config=ci',
+    await expect(
+      generateAutoManifest({
+        cwd: '/tmp/repo',
+        detected: { ...baseDetected, bazel: true, count: 1 },
+        outputKind: 'text',
+        verbose: false,
+        hints: { flags: new Set() },
       }),
-    )
-  })
-
-  it('falls back to defaults.manifest.bazel.bin for compatibility', async () => {
-    vi.mocked(readOrDefaultSocketJson).mockReturnValue({
-      defaults: {
-        manifest: {
-          bazel: {
-            bin: '/compat/bin/bazelisk',
-          },
-        },
-      },
-    } as SocketJson)
-    await generateAutoManifest({
-      cwd: '/tmp/repo',
-      detected: { ...baseDetected, bazel: true, count: 1 },
-      outputKind: 'text',
-      verbose: false,
+    ).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'socket manifest bazel --trust-socket-json',
+      ),
     })
-    expect(extractBazelToMaven).toHaveBeenCalledWith(
-      expect.objectContaining({
-        bin: '/compat/bin/bazelisk',
-      }),
-    )
+    expect(extractBazelToMaven).not.toHaveBeenCalled()
   })
 
   it('returns generated Bazel Maven sidecar manifest by default', async () => {
@@ -344,14 +325,14 @@ describe('generateAutoManifest — bazel branch', () => {
       },
     } as SocketJson)
     await generateAutoManifest({
-      cwd: '/tmp/repo',
+      cwd: process.cwd(),
       detected: { ...baseDetected, bazel: true, count: 1 },
       outputKind: 'text',
       verbose: false,
     })
     expect(extractBazelToMaven).toHaveBeenCalledWith(
       expect.objectContaining({
-        out: './.socket-auto-manifest',
+        out: path.join(process.cwd(), '.socket-auto-manifest'),
         outLayout: 'flat',
         outSource: 'socket.json',
       }),

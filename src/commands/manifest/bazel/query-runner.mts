@@ -1,4 +1,5 @@
 import {
+  BazelTimeoutError,
   buildBazelStartupFlags as buildStartupFlags,
   spawnBazel,
 } from './process.mts'
@@ -18,10 +19,9 @@ export type BazelQueryOptions = {
   // Per-invocation `--output_user_root` for server isolation. When set, all
   // argv builders inject it as a startup flag so a timed-out Bazel server
   // can be reaped via `bazel --output_user_root=<this> shutdown` + `rm -rf`
-  // without disturbing the user's shared output_user_root. The Maven
-  // orchestrator mkdtemp's a fresh path per invocation; the legacy PyPI
-  // path may leave it unset for now.
+  // without disturbing the user's shared output_user_root.
   outputUserRoot?: string
+  timeoutMs?: number | undefined
   env?: NodeJS.ProcessEnv
   verbose?: boolean
 }
@@ -30,6 +30,7 @@ export type BazelQueryResult = {
   stdout: string
   stderr: string
   code: number
+  timeoutError?: BazelTimeoutError
 }
 
 // Default per-invocation timeout for bazel queries. Bazel cold-cache starts
@@ -228,8 +229,8 @@ function logBazelTrace({
     stderrBytes,
     stdoutBytes,
     step,
-    timedOut: false,
-    timeoutMs: BAZEL_QUERY_TIMEOUT_MS,
+    timedOut: result.timeoutError !== undefined,
+    timeoutMs: opts.timeoutMs ?? BAZEL_QUERY_TIMEOUT_MS,
   })
   if (result.code !== 0 && result.stderr) {
     logger.log(
@@ -249,6 +250,7 @@ function normalizeSpawnError(error: unknown): BazelQueryResult {
     stdout?: unknown
   }
   return {
+    ...(error instanceof BazelTimeoutError ? { timeoutError: error } : {}),
     code: numericExitCode(e?.code) ?? numericExitCode(e?.status) ?? -1,
     stderr: stringField(e?.stderr),
     stdout: stringField(e?.stdout),
@@ -277,7 +279,7 @@ export async function runBazelQuery(
     spinner.start(`Running bazel query (${queryStr.slice(0, 80)})...`)
     const output = await spawnBazel(opts.bin, argv, {
       cwd: opts.cwd,
-      timeout: BAZEL_QUERY_TIMEOUT_MS,
+      timeout: opts.timeoutMs ?? BAZEL_QUERY_TIMEOUT_MS,
       ...(opts.env ? { env: opts.env } : {}),
     })
     const { code, stderr, stdout } = output
@@ -318,7 +320,7 @@ async function runBazelOneShot(
   try {
     const output = await spawnBazel(opts.bin, argv, {
       cwd: opts.cwd,
-      timeout: BAZEL_QUERY_TIMEOUT_MS,
+      timeout: opts.timeoutMs ?? BAZEL_QUERY_TIMEOUT_MS,
       ...(opts.env ? { env: opts.env } : {}),
     })
     const { code, stderr, stdout } = output
@@ -413,6 +415,9 @@ export function buildPypiProbeFor(opts: BazelQueryOptions): RepoProbe {
   return async (hubName: string) => {
     const queryStr = `@${hubName}//...`
     const result = await runBazelQuery(queryStr, opts)
+    if (result.timeoutError) {
+      throw result.timeoutError
+    }
     return { code: result.code, stdout: result.stdout, stderr: result.stderr }
   }
 }

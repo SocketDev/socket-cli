@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
+import { BazelTimeoutError } from './process.mts'
 import { errorMessage } from '../../../utils/errors.mts'
 import { logger } from '../../../utils/logger.mts'
 
@@ -446,6 +447,9 @@ export async function validatePypiHub(
     }
     return { valid, stdout: result.stdout }
   } catch (e) {
+    if (e instanceof BazelTimeoutError) {
+      throw e
+    }
     if (verbose) {
       logger.log(
         `[VERBOSE] discovery: probe @${hubName}: REJECT (probe threw):`,

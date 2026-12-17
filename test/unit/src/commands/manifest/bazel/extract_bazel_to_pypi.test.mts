@@ -18,6 +18,18 @@ vi.mock(
     getBazelInvocationFlags: vi.fn(() => []),
   }),
 )
+vi.mock(
+  '../../../../../../src/commands/manifest/bazel/cleanup.mts',
+  async importOriginal => ({
+    ...(await importOriginal<
+      typeof import('../../../../../../src/commands/manifest/bazel/cleanup.mts')
+    >()),
+    cleanUpBazelOutputRoot: vi.fn(async (root: string) => {
+      rmSync(root, { recursive: true, force: true })
+      return true
+    }),
+  }),
+)
 vi.mock('../../../../../../src/commands/manifest/bazel/bin-detect.mts', () => ({
   resolveBazelBinary: vi.fn(async () => '/usr/local/bin/bazel'),
 }))
@@ -74,8 +86,10 @@ vi.mock(
   }),
 )
 
+import { cleanUpBazelOutputRoot } from '../../../../../../src/commands/manifest/bazel/cleanup.mts'
 import { extractBazelToPypi as extractBazelToPypiImpl } from '../../../../../../src/commands/manifest/bazel/extract_bazel_to_pypi.mts'
 import { validateOutputBase } from '../../../../../../src/commands/manifest/bazel/output-base-check.mts'
+import { BazelTimeoutError } from '../../../../../../src/commands/manifest/bazel/process.mts'
 import {
   discoverPypiHubs,
   parseBazelModPipExtensionCandidates,
@@ -413,12 +427,7 @@ describe('extractBazelToPypi', () => {
     vi.mocked(runBazelQuery)
       .mockResolvedValueOnce({
         code: 0,
-        stdout: '@pypi//requests:pkg',
-        stderr: '',
-      })
-      .mockResolvedValueOnce({
-        code: 0,
-        stdout: '@other//requests:pkg',
+        stdout: '@pypi//requests:pkg\n@other//requests:pkg',
         stderr: '',
       })
       .mockResolvedValueOnce({
@@ -661,7 +670,7 @@ describe('extractBazelToPypi', () => {
     log.mockRestore()
   })
 
-  it('returns an empty extraction when the reached-target query fails', async () => {
+  it('keeps existing requirements when the workspace query fails', async () => {
     const { logger } = await import('../../../../../../src/utils/logger.mts')
     const fail = vi.spyOn(logger, 'fail').mockImplementation(() => logger)
     vi.mocked(discoverPypiHubs).mockResolvedValue(
@@ -683,6 +692,9 @@ describe('extractBazelToPypi', () => {
       stdout: '',
     })
 
+    const previous = path.join(tmp, 'requirements.txt')
+    writeFileSync(previous, 'requests==2.33.1\n')
+
     const result = await extractBazelToPypi({
       bazelFlags: undefined,
       bazelOutputBase: undefined,
@@ -695,9 +707,107 @@ describe('extractBazelToPypi', () => {
 
     expect(result).toMatchObject({ artifactCount: 0, ok: false })
     expect(fail).toHaveBeenCalledWith(
-      expect.stringContaining('No PyPI packages extracted'),
+      expect.stringContaining(
+        'Bazel could not query the PyPI dependency graph',
+      ),
+    )
+    expect(readFileSync(previous, 'utf8')).toBe('requests==2.33.1\n')
+    expect(cleanUpBazelOutputRoot).toHaveBeenCalledWith(
+      expect.any(String),
+      new Map([
+        [tmp, expect.objectContaining({ outputUserRoot: expect.any(String) })],
+      ]),
     )
     fail.mockRestore()
+  })
+
+  it('queries the graph once for multiple hubs and preserves the configured timeout', async () => {
+    vi.mocked(discoverPypiHubs).mockResolvedValue(
+      new Map(
+        ['pypi', 'extra'].map(hubName => [
+          hubName,
+          {
+            hubName,
+            source: 'MODULE.bazel',
+            workspaceMode: 'bzlmod',
+            probeStdout: '',
+            requirementsLockLabel: '//:requirements_lock.txt',
+          },
+        ]),
+      ),
+    )
+    writeFileSync(
+      path.join(tmp, 'requirements_lock.txt'),
+      'requests==2.33.1\nnumpy==2.4.4\n',
+    )
+    vi.mocked(runBazelQuery).mockResolvedValueOnce({
+      code: 0,
+      stdout: '@pypi//requests:pkg\n@extra//numpy:pkg',
+      stderr: '',
+    })
+
+    const result = await extractBazelToPypi({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      perRepoTimeoutMs: 30_000,
+      verbose: false,
+    })
+
+    expect(result).toMatchObject({ artifactCount: 2, ok: true })
+    expect(runBazelQuery).toHaveBeenCalledOnce()
+    expect(runBazelQuery).toHaveBeenCalledWith(
+      expect.stringContaining('deps(kind('),
+      expect.objectContaining({
+        outputUserRoot: expect.any(String),
+        timeoutMs: 30_000,
+      }),
+      'label',
+    )
+  })
+
+  it('keeps existing requirements when a required spoke query times out', async () => {
+    vi.mocked(discoverPypiHubs).mockResolvedValue(
+      new Map([
+        [
+          'pypi',
+          {
+            hubName: 'pypi',
+            source: 'MODULE.bazel',
+            workspaceMode: 'bzlmod',
+            probeStdout: '',
+            requirementsLockLabel: '//:requirements_lock.txt',
+          },
+        ],
+      ]),
+    )
+    const manifest = path.join(tmp, 'requirements.txt')
+    writeFileSync(manifest, 'original==1.0\n')
+    writeFileSync(path.join(tmp, 'requirements_lock.txt'), 'requests==2.33.1\n')
+    vi.mocked(runBazelQuery)
+      .mockResolvedValueOnce({
+        code: 0,
+        stdout: '@pypi//requests:pkg\n@pypi//numpy:pkg',
+        stderr: '',
+      })
+      .mockResolvedValueOnce({
+        code: -1,
+        stdout: '',
+        stderr: '',
+        timeoutError: new BazelTimeoutError(30_000, undefined),
+      })
+
+    const result = await extractBazelToPypi({
+      cwd: tmp,
+      out: tmp,
+      perRepoTimeoutMs: 30_000,
+      verbose: false,
+    })
+    expect(result).toEqual({ artifactCount: 0, ok: false })
+    expect(readFileSync(manifest, 'utf8')).toBe('original==1.0\n')
   })
 
   it('sorts mixed-case names and removes the Python shim', async () => {
@@ -915,7 +1025,7 @@ describe('extractBazelToPypi', () => {
 
     expect(result).toMatchObject({ artifactCount: 0, ok: false })
     expect(log).toHaveBeenCalledWith(
-      expect.stringContaining('reached query failed for pypi:'),
+      expect.stringContaining('PyPI workspace query failed:'),
       'reached query unavailable',
     )
     log.mockRestore()

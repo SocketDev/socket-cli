@@ -2,7 +2,11 @@ import { existsSync, promises as fs, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { resolveBazelBinary } from './bin-detect.mts'
-import { removeBazelTempdir } from './cleanup.mts'
+import {
+  cleanUpBazelOutputRoot,
+  makeBazelOutputUserRoot,
+  removeBazelTempdir,
+} from './cleanup.mts'
 import { validateOutputBase } from './output-base-check.mts'
 import { getBazelAutoManifestDirectory } from './paths/manifest.mts'
 import { getBazelEnvironment } from './process.mts'
@@ -32,6 +36,7 @@ import {
   getBazelInvocationFlags,
 } from './workspace-detect.mts'
 import { InputError, errorMessage } from '../../../utils/errors.mts'
+import { replaceFileAtomically } from '../../../utils/fs.mts'
 import { logger } from '../../../utils/logger.mts'
 
 import type { PypiHubCandidate } from './pypi-discovery.mts'
@@ -47,6 +52,7 @@ export type ExtractBazelToPypiOptions = {
   env?: NodeJS.ProcessEnv
   out: string
   outLayout?: 'flat' | 'standalone'
+  perRepoTimeoutMs?: number | undefined
   platform?: NodeJS.Platform
   verbose: boolean
   explicitEcosystem?: boolean
@@ -89,6 +95,7 @@ export async function extractBazelToPypi(
   logger.groupEnd()
 
   let pythonShimDir: string | undefined
+  let queryOpts: (BazelQueryOptions & { outputUserRoot: string }) | undefined
   try {
     if ((opts.platform ?? process.platform) === 'win32') {
       throw new InputError(
@@ -126,7 +133,7 @@ export async function extractBazelToPypi(
     }
 
     // Step 3: build the shared query options object.
-    const queryOpts: BazelQueryOptions = {
+    queryOpts = {
       bin,
       cwd,
       invocationFlags,
@@ -136,6 +143,8 @@ export async function extractBazelToPypi(
         ? { bazelOutputBase: opts.bazelOutputBase }
         : {}),
       env: baseEnv,
+      outputUserRoot: makeBazelOutputUserRoot(baseEnv, cwd),
+      timeoutMs: opts.perRepoTimeoutMs,
       verbose,
     }
 
@@ -198,16 +207,36 @@ export async function extractBazelToPypi(
       }
     }
 
-    // Step 5: for each hub, resolve the requirements lockfile (fast path),
-    // run the reached-closure query, and collect name==version pairs.
+    const inputs = await Promise.all(
+      Array.from(hubs, async ([hubName, hubInfo]) => ({
+        hubName,
+        lockfileMap: await resolveHubLockfile(hubInfo, cwd, verbose),
+      })),
+    )
+    // The reached dependency graph spans the workspace. Query it once, then
+    // filter labels for each discovered hub.
+    const reachedResult = await runBazelQuery(
+      'deps(kind("py_library|py_binary|py_test", //...))',
+      queryOpts,
+      'label',
+    )
+    if (reachedResult.code !== 0) {
+      if (reachedResult.timeoutError) {
+        throw reachedResult.timeoutError
+      }
+      if (verbose) {
+        logger.log(
+          '[VERBOSE] PyPI workspace query failed:',
+          reachedResult.stderr.slice(-4_096),
+        )
+      }
+      throw new InputError('Bazel could not query the PyPI dependency graph.')
+    }
     const allLines: Array<{ name: string; version: string; source: string }> =
       []
     const warnings: string[] = []
-    for (const [hubName, hubInfo] of hubs) {
-      // eslint-disable-next-line no-await-in-loop
-      const lockfileMap = await resolveHubLockfile(hubInfo, cwd, verbose)
-      // eslint-disable-next-line no-await-in-loop
-      const reached = await queryReachedPypiLabels(hubName, queryOpts, verbose)
+    for (const { hubName, lockfileMap } of inputs) {
+      const reached = filterReachedPypiPackages(reachedResult.stdout, hubName)
       const labelsToQuery = lockfileMap
         ? reached.filter(label => !lockfileMap.has(label.normalizedName))
         : reached
@@ -215,6 +244,7 @@ export async function extractBazelToPypi(
       // eslint-disable-next-line no-await-in-loop
       const spokeTagLookup = await buildSpokeTagLookup(
         divergenceLabels,
+        lockfileMap,
         queryOpts,
         verbose,
       )
@@ -257,7 +287,17 @@ export async function extractBazelToPypi(
       crossHubVersions.set(normalized, l.version)
     }
 
-    // Step 7: sort and write requirements.txt.
+    for (const warning of warnings) {
+      logger.warn(warning)
+    }
+    if (!allLines.length) {
+      logger.fail(
+        'No PyPI packages extracted. failureCategory=ecosystem-detected-but-empty. See warnings above.',
+      )
+      return { artifactCount: 0, ok: false }
+    }
+
+    // Publish only a complete, nonempty result.
     const sorted = sortPackageLines(allLines)
     const lines = sorted.map(p => `${p.name}==${p.version}\n`)
     const layout = opts.outLayout ?? 'standalone'
@@ -265,7 +305,9 @@ export async function extractBazelToPypi(
       layout === 'flat' ? getBazelAutoManifestDirectory(out) : out
     mkdirSync(manifestDir, { recursive: true })
     const manifestPath = path.join(manifestDir, 'requirements.txt')
-    await fs.writeFile(manifestPath, lines.join(''), 'utf8')
+    await replaceFileAtomically(manifestPath, staged =>
+      fs.writeFile(staged, lines.join(''), 'utf8'),
+    )
 
     if (verbose) {
       logger.log('[VERBOSE] outputs:', {
@@ -279,16 +321,6 @@ export async function extractBazelToPypi(
       })
     }
 
-    for (const w of warnings) {
-      logger.warn(w)
-    }
-
-    if (!allLines.length) {
-      logger.fail(
-        'No PyPI packages extracted. failureCategory=ecosystem-detected-but-empty. See warnings above.',
-      )
-      return { artifactCount: 0, manifestPath, ok: false }
-    }
     logger.success(
       `Wrote ${allLines.length} package(s) to ${path.relative(cwd, manifestPath)}.`,
     )
@@ -308,8 +340,17 @@ export async function extractBazelToPypi(
     }
     return { artifactCount: 0, ok: false }
   } finally {
-    if (pythonShimDir) {
-      await removeBazelTempdir(pythonShimDir)
+    try {
+      if (queryOpts) {
+        await cleanUpBazelOutputRoot(
+          queryOpts.outputUserRoot,
+          new Map([[cwd, queryOpts]]),
+        )
+      }
+    } finally {
+      if (pythonShimDir) {
+        await removeBazelTempdir(pythonShimDir)
+      }
     }
   }
 }
@@ -339,31 +380,12 @@ async function resolveHubLockfile(
   return result
 }
 
-// Run the reached-closure query for Python targets and filter to hub labels.
-async function queryReachedPypiLabels(
-  hubName: string,
-  queryOpts: BazelQueryOptions,
-  verbose: boolean,
-): Promise<ReachedPypiLabel[]> {
-  const queryStr = 'deps(kind("py_library|py_binary|py_test", //...))'
-  const result = await runBazelQuery(queryStr, queryOpts, 'label')
-  if (result.code !== 0) {
-    if (verbose) {
-      logger.log(
-        `[VERBOSE] reached query failed for ${hubName}:`,
-        result.stderr,
-      )
-    }
-    return []
-  }
-  return filterReachedPypiPackages(result.stdout, hubName)
-}
-
 // Build a spoke-tag lookup map for reached labels that don't have lockfile
 // entries. For each reached label, if the lockfile missed it, resolve the
 // actual target via `--output=build` and extract pypi_name/pypi_version.
 async function buildSpokeTagLookup(
   reached: ReachedPypiLabel[],
+  lockfile: ReadonlyMap<string, ExtractedPypiPackage> | undefined,
   queryOpts: BazelQueryOptions,
   verbose: boolean,
 ): Promise<Map<string, ExtractedPypiPackage>> {
@@ -379,6 +401,9 @@ async function buildSpokeTagLookup(
       verbose: false,
     })
     if (buildResult.code !== 0) {
+      if (buildResult.timeoutError && !lockfile?.has(label.normalizedName)) {
+        throw buildResult.timeoutError
+      }
       if (verbose) {
         logger.log(
           `[VERBOSE] spoke build query failed for ${label.apparentLabel}:`,
@@ -398,11 +423,19 @@ async function buildSpokeTagLookup(
         })
         if (actualResult.code === 0) {
           parsed = parsePypiTagsFromBuildOutput(actualResult.stdout)
-        } else if (verbose) {
-          logger.log(
-            `[VERBOSE] spoke actual query failed for ${actualLabel}:`,
-            actualResult.stderr,
-          )
+        } else {
+          if (
+            actualResult.timeoutError &&
+            !lockfile?.has(label.normalizedName)
+          ) {
+            throw actualResult.timeoutError
+          }
+          if (verbose) {
+            logger.log(
+              `[VERBOSE] spoke actual query failed for ${actualLabel}:`,
+              actualResult.stderr,
+            )
+          }
         }
       }
     }

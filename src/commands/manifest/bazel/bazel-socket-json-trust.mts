@@ -56,11 +56,13 @@ function readSetting(
 export function resolveBazelManifestSettings({
   cli,
   cwd,
+  defaultOut = getDefaultBazelManifestDirectory(cwd),
   socketJson,
   trustSocketJson,
 }: {
   cli: BazelManifestCliSettings
   cwd: string
+  defaultOut?: string
   socketJson: SocketJson
   trustSocketJson: boolean
 }): BazelManifestSettingsResult {
@@ -117,9 +119,7 @@ export function resolveBazelManifestSettings({
   const socketJsonOut = config.out
   const outFromSocketJson = !cliOut && typeof socketJsonOut === 'string'
   const outValue = cliOut ?? socketJsonOut
-  const resolvedOut = outValue
-    ? path.resolve(cwd, outValue)
-    : getDefaultBazelManifestDirectory(cwd)
+  const resolvedOut = outValue ? path.resolve(cwd, outValue) : defaultOut
   if (
     outFromSocketJson &&
     !trustSocketJson &&
