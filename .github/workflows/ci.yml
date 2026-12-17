@@ -161,7 +161,7 @@ jobs:
 
   test:
     needs: [lint, typecheck]
-    name: ${{ matrix.suite == 'e2e' && format('e2e-tests ({0}, {1})', matrix.node-version == 26 && '26.13.0' || matrix.node-version, matrix.os) || matrix.suite == 'mid' && format('Integration tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) || format('🧪 Tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) }}
+    name: ${{ matrix.suite == 'e2e' && format('e2e-tests ({0}, {1})', matrix.node-version == 26 && '26.15.1' || matrix.node-version, matrix.os) || matrix.suite == 'mid' && format('Integration tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) || format('🧪 Tests • {0} • Node {1} • {2}', matrix.os, matrix.node-version, matrix.shell) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -170,7 +170,7 @@ jobs:
     # The live API caps concurrent fix computations per org. Share one E2E
     # slot per Node version across PRs and manual runs. Queue every waiting PR.
     concurrency:
-      group: ${{ matrix.suite == 'e2e' && format('live-fix-node-{0}', matrix.node-version == 26 && '26.13.0' || matrix.node-version) || format('test-{0}-{1}', github.run_id, matrix.lane) }}
+      group: ${{ matrix.suite == 'e2e' && format('live-fix-node-{0}', matrix.node-version == 26 && '26.15.1' || matrix.node-version) || format('test-{0}-{1}', github.run_id, matrix.lane) }}
       queue: max
     permissions:
       actions: write
@@ -236,7 +236,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          NODE_VERSION: ${{ matrix.suite == 'e2e' && matrix.node-version == 26 && '26.13.0' || matrix.node-version }}
+          NODE_VERSION: ${{ matrix.suite == 'e2e' && matrix.node-version == 26 && '26.15.1' || matrix.node-version }}
         run: node scripts/setup/node.mts --version "$NODE_VERSION"
 
       - &test-windows-node
