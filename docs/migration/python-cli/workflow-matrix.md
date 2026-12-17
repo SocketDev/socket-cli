@@ -34,6 +34,7 @@ For the Python examples, set `PR_NUMBER` to the PR number from GitHub.
 | Task | Socket Python CLI | Socket CLI |
 | --- | --- | --- |
 | Check a GitHub PR | `socketcli --scm github --pr-number "$PR_NUMBER"` | `socket ci` |
+| Keep the Python CLI's default PR baseline | `socketcli --scm github --pr-number "$PR_NUMBER"` | `socket ci --baseline-strategy repo-head` |
 | Block on old alerts too | `socketcli --scm github --strict-blocking` | `socket ci --strict-blocking` |
 | Turn off ignore comments | `socketcli --scm github --disable-ignore` | `socket ci --disable-ignore` |
 | Print the PR result as JSON | `socketcli --scm github --enable-json` | `socket ci --json-format python-v1` |
@@ -45,6 +46,9 @@ Let one job post comments. On GitHub, give that job a token with write
 access to PRs. On GitLab, turn on notes with `SOCKET_CLI_ENABLE_GITLAB_MR_NOTES=true`
 or status with `SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS=true`.
 See [CI settings](../../commands/ci.md) for access rules and merge checks.
+
+With `repo-head`, run a scan on the Socket repository's default branch before
+running the PR job. Use the same workspace and scan type for both jobs.
 
 ## Read the result
 

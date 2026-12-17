@@ -76,6 +76,11 @@ const config: CliCommandConfig = {
       type: 'string',
       description: 'Compare with this full scan ID.',
     },
+    baselineStrategy: {
+      type: 'string',
+      description:
+        'Choose the automatic PR baseline: pr-base (default) or repo-head.',
+    },
     repo: {
       type: 'string',
       description: 'Set the Socket repository slug.',
@@ -204,6 +209,16 @@ async function run(
     setCiExitCode('usage')
     return
   }
+  const baselineStrategy = cli.flags['baselineStrategy']
+  if (
+    baselineStrategy !== undefined &&
+    baselineStrategy !== 'pr-base' &&
+    baselineStrategy !== 'repo-head'
+  ) {
+    logger.fail('--baseline-strategy must be pr-base or repo-head.')
+    setCiExitCode('usage')
+    return
+  }
 
   const workspaceScan = resolveWorkspaceScan(cli.flags, process.cwd())
   if (workspaceScan && cli.input.length) {
@@ -310,6 +325,7 @@ async function run(
       authorization: ignoreAuthorization as 'enforce' | 'strict' | 'off',
       baseCommitSha: baseCommitSha?.toLowerCase(),
       baseScanId: baseScanId?.trim(),
+      baselineStrategy,
       disabled: Boolean(cli.flags['disableIgnore']),
       manifestDiscovery,
       reach,

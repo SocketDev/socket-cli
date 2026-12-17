@@ -15,7 +15,11 @@ import {
 import { publishGitLabMergeRequestNotes } from './publish-gitlab-mr-notes.mts'
 import { publishPullRequestComments } from './publish-pr-comments.mts'
 import { type CiReportFiles, writeCiReports } from './report-files.mts'
-import { selectBaselineScan } from './select-baseline-scan.mts'
+import {
+  type BaselineStrategy,
+  selectBaselineScan,
+  selectRepoHeadBaselineScan,
+} from './select-baseline-scan.mts'
 import {
   checkCiManifestChanges,
   hasTrackedManifestInputs,
@@ -160,6 +164,7 @@ export async function handleCi(
   options: {
     baseCommitSha?: string | undefined
     baseScanId?: string | undefined
+    baselineStrategy?: BaselineStrategy | undefined
     reportFiles?: CiReportFiles | undefined
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
     ref?: CiRef | undefined
@@ -184,6 +189,7 @@ export async function handleCi(
   const {
     baseCommitSha,
     baseScanId,
+    baselineStrategy,
     reach = parseReachFlags({}),
     ref: explicitRef = {},
     reportFiles,
@@ -291,6 +297,7 @@ export async function handleCi(
     pullRequest &&
     !baseScanId &&
     !baseCommitSha &&
+    baselineStrategy !== 'repo-head' &&
     !autoManifest &&
     !reach.runReachabilityAnalysis &&
     !strictBlocking &&
@@ -363,6 +370,7 @@ export async function handleCi(
         scanRef,
         baseCommitSha,
         baseScanId,
+        baselineStrategy,
         configuredBranch: ref.branch,
         cwd,
         strictBlocking,
@@ -389,6 +397,7 @@ async function runCiScan({
   autoManifest,
   baseCommitSha,
   baseScanId,
+  baselineStrategy,
   configuredBranch,
   cwd,
   disableIgnore,
@@ -411,6 +420,7 @@ async function runCiScan({
   scanRef: Awaited<ReturnType<typeof resolveBranchHead>>
   baseCommitSha?: string | undefined
   baseScanId?: string | undefined
+  baselineStrategy?: BaselineStrategy | undefined
   configuredBranch?: string | undefined
   cwd: string
   strictBlocking: boolean
@@ -438,20 +448,27 @@ async function runCiScan({
   async function resolvePrBaseline(
     scanType: string,
   ): Promise<CResult<string | undefined>> {
-    const baselineCResult = await selectBaselineScan({
-      // An explicit commit may have been scanned on another branch.
-      branch: baseCommitSha
-        ? ''
-        : (configuredBranch ?? pullRequestContext.baseBranch ?? ''),
-      commitHash: baseCommitSha ?? pullRequestContext.baseCommitHash ?? '',
+    const config = {
       orgSlug,
       repo: repoName,
       scanType,
       ...(workspace ? { workspace } : {}),
-    })
+    }
+    const useRepoHead = !baseCommitSha && baselineStrategy === 'repo-head'
+    const baselineCResult = useRepoHead
+      ? await selectRepoHeadBaselineScan(config)
+      : await selectBaselineScan({
+          ...config,
+          // An explicit commit may have been scanned on another branch.
+          branch: baseCommitSha
+            ? ''
+            : (configuredBranch ?? pullRequestContext.baseBranch ?? ''),
+          commitHash: baseCommitSha ?? pullRequestContext.baseCommitHash ?? '',
+        })
     if (!baselineCResult.ok) {
       const canScanWithoutAzureBaseline =
         !baseCommitSha &&
+        !useRepoHead &&
         pullRequestContext.provider === 'azure' &&
         baselineCResult.code === undefined &&
         (baselineCResult.message === 'Cannot select PR scan baseline' ||
@@ -459,7 +476,7 @@ async function runCiScan({
       if (!canScanWithoutAzureBaseline) {
         setCiExitCode(
           baselineCResult.code === undefined ? 'infrastructure' : 'api',
-          baseCommitSha ? 3 : (baselineCResult.code ?? 1),
+          baseCommitSha || useRepoHead ? 3 : (baselineCResult.code ?? 1),
         )
         const failure = createPythonDiffJsonFailure(
           baselineCResult.message,
@@ -482,7 +499,10 @@ async function runCiScan({
       return { ok: true, data: undefined }
     }
     const { id } = baselineCResult.data
-    debugFn('notice', `Selected PR baseline scan ${id}`)
+    debugFn(
+      'notice',
+      `Selected PR baseline scan ${id} (${useRepoHead ? 'repository head' : 'base commit'})`,
+    )
     return { ok: true, data: id }
   }
 
