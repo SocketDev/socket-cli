@@ -19,6 +19,15 @@ Each [named workspace](../../commands/scan/workspace.md) has its own scan
 history. Use the same name and paths on the base branch and in the pull
 request (PR). Your policy still sets which alerts block the job.
 
+For reach checks in a repo with more than one app, use one CI job per app.
+Give each job its own workspace name and pass one `--sub-path`. Run the
+same jobs on the base branch and in the PR.
+
+```sh
+socket ci --reach --workspace-name web --sub-path apps/web
+socket ci --reach --workspace-name api --sub-path apps/api
+```
+
 To scan one uv member, run `socket scan create --uv-members packages/api`.
 The member needs a `pyproject.toml` file. The workspace needs a `uv.lock` file.
 
@@ -104,6 +113,23 @@ socket scan diff BASE HEAD --json-format python-v1 --save-report
 The Socket CLI command for full SARIF reads a local facts file from a reach scan.
 Python’s [`--only-facts-file` option][flow] can still send package files.
 Check the list of files sent before you switch.
+
+### Save reach facts and SARIF
+
+To keep the facts file from a CI reach scan, add `--reach-retain-facts-file`.
+Save `.socket.facts.json` with the job's artifacts and remove the local copy
+before the next scan. For a reach check on its own, run these commands from
+the repo root. Use a new path for the SARIF file.
+
+```sh
+mkdir -p reports
+socket scan reach apps/web --output reports/web.facts.json
+socket scan reach-sarif reports/web.facts.json --file reports/web.sarif
+```
+
+[Full reach SARIF](../../commands/scan/reach-sarif.md) reads the local facts
+file and supports `--sarif-reachability`. Diff SARIF lists changes between
+two scans and does not accept that filter.
 
 ## Send alerts
 
