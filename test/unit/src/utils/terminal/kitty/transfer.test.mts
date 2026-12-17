@@ -5,11 +5,11 @@ import { PassThrough } from 'node:stream'
 
 import { expect, it, vi } from 'vitest'
 
+import { getHelpLogo } from '../../../../../../src/utils/terminal/header/render.mts'
 import {
   supportsLocalImages,
   transferSheet,
 } from '../../../../../../src/utils/terminal/kitty/transfer.mts'
-import { getHelpLogo } from '../../../../../../src/utils/terminal/header/render.mts'
 
 vi.mock(
   import('../../../../../../src/utils/terminal/session.mts'),
@@ -52,6 +52,7 @@ it.each(['OK', 'error', 'timeout', 'exit'])(
       })
       const output = new PassThrough()
       const graphics = getHelpLogo()
+      const enable = vi.spyOn(graphics, 'useSharedLights')
       const data: string[] = []
       output.on('data', bytes => data.push(String(bytes)))
       const sent = once(output, 'data')
@@ -87,6 +88,8 @@ it.each(['OK', 'error', 'timeout', 'exit'])(
         ).toBe(true)
       }
       await done
+      graphics.hide()
+      expect(enable).not.toHaveBeenCalled()
       expect(renderer.removeInputHandler).toHaveBeenCalledWith(reply)
       expect(renderer.listenerCount('destroy')).toBe(0)
       await expect(fs.stat(path.dirname(file))).rejects.toMatchObject({
@@ -95,6 +98,8 @@ it.each(['OK', 'error', 'timeout', 'exit'])(
       if (result === 'error' || result === 'timeout') {
         expect(data.length).toBe(2)
         expect(data[1]!.startsWith('\x1b_Ga=t,f=100,t=d,')).toBe(true)
+      } else if (result === 'OK') {
+        expect(data[1]).toContain('a=t,f=32,o=z,t=d,')
       } else {
         expect(data.length).toBe(1)
       }
@@ -110,9 +115,14 @@ it('falls back once when the temporary directory is unavailable', async () => {
     prependInputHandler: vi.fn(),
     removeInputHandler: vi.fn(),
   })
+  const sheet = Buffer.from('sample')
+  const read = vi.fn(() => sheet)
   const graphics = {
     sheetId: 7,
-    sheet: Buffer.alloc(0),
+    get sheet() {
+      return read()
+    },
+    uploadLocal: vi.fn(),
     upload: vi.fn(() => 'direct'),
   }
   const output = new PassThrough()
@@ -122,7 +132,8 @@ it('falls back once when the temporary directory is unavailable', async () => {
   try {
     await transferSheet(renderer, graphics, local, output)
     expect(create).toHaveBeenCalledOnce()
-    expect(graphics.upload).toHaveBeenCalledExactlyOnceWith()
+    expect(read).toHaveBeenCalledOnce()
+    expect(graphics.upload).toHaveBeenCalledExactlyOnceWith(sheet)
     expect(output.read().toString()).toBe('direct')
     expect(renderer.prependInputHandler).not.toHaveBeenCalled()
   } finally {
@@ -142,6 +153,7 @@ it.each(['OK', 'error', 'exit'])(
     })
     const output = new PassThrough()
     const graphics = getHelpLogo()
+    const enable = vi.spyOn(graphics, 'useSharedLights')
     const data: string[] = []
     output.on('data', bytes => data.push(String(bytes)))
     const done = transferSheet(renderer, graphics, local, output)
@@ -158,6 +170,8 @@ it.each(['OK', 'error', 'exit'])(
       ).toBe(true)
     }
     await done
+    graphics.hide()
+    expect(enable).toHaveBeenCalledTimes(result === 'OK' ? 1 : 0)
     expect(release).toHaveBeenCalledOnce()
     expect(renderer.listenerCount('destroy')).toBe(0)
     expect(data).toHaveLength(result === 'error' ? 2 : 1)

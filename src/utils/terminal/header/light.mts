@@ -1,9 +1,11 @@
 import {
+  type GleamColors,
   gleamChannel,
   gleamRadius,
   gleamWeight,
   headerColumns,
   headerImageColumns,
+  shieldTileWidth,
 } from './art.mts'
 
 // One byte per pixel. The top bit chooses violet for pale ink or white for
@@ -88,7 +90,7 @@ export function createMaskReader(
 }
 
 export function lightBounds(part: 'shield' | 'word', width: number) {
-  const split = (width * 7) / headerImageColumns
+  const split = shieldTileWidth(width)
   return part === 'shield'
     ? { left: 0, width: split }
     : { left: split, width: width - split }
@@ -132,13 +134,13 @@ export function paintStrip(
   mask: Uint8Array,
   strip: NonNullable<ReturnType<typeof lightStrip>>,
   height: number,
-  pixels: Uint8Array | Uint8ClampedArray = new Uint8Array(
-    strip.width * height * 4,
-  ),
+  gleamColors: GleamColors,
+  pixels: Uint8Array | Uint8ClampedArray,
 ) {
   const { left, offset, origin, position, scale, stride, width } = strip
   // The caller may reuse storage. Clear transparent gaps from the previous frame.
   pixels.fill(0)
+  let visible = 0
   const colors = new Uint8ClampedArray(6)
   for (let x = 0; x < width; x++) {
     const weight = gleamWeight((left + x - origin) / scale, position)
@@ -147,7 +149,9 @@ export function paintStrip(
     }
     const alpha = weight + (1 - weight) * Math.max(0, (weight - 0.8) / 0.2)
     for (let c = 0; c < 6; c++) {
-      colors[c] = Math.round(gleamChannel(0, c % 3, weight, c >= 3) / alpha)
+      colors[c] = Math.round(
+        gleamChannel(0, c % 3, weight, c >= 3, gleamColors) / alpha,
+      )
     }
     for (let y = 0; y < height; y++) {
       const code = mask[y * stride + offset + x]!
@@ -159,8 +163,10 @@ export function paintStrip(
       pixels[i] = colors[color]!
       pixels[i + 1] = colors[color + 1]!
       pixels[i + 2] = colors[color + 2]!
-      pixels[i + 3] = Math.round(((code & 127) * alpha * 255) / 127)
+      const opacity = Math.round(((code & 127) * alpha * 255) / 127)
+      pixels[i + 3] = opacity
+      visible |= opacity
     }
   }
-  return pixels
+  return visible !== 0
 }

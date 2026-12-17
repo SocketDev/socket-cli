@@ -1,6 +1,7 @@
 import { density, layouts } from './design.mts'
 import { animationTiming } from './timing.mts'
 import {
+  gleamPause,
   gleamRadius,
   headerColumns,
 } from '../../../src/utils/terminal/header/art.mts'
@@ -23,7 +24,7 @@ export function textMotionData(
     wordParticleMs: motion.periods.word,
     shieldSweepMs: motion.sweep.handoff,
     sweepMs: motion.sweepMs,
-    cycleMs: motion.sweepMs + motion.loopMs,
+    cycleMs: motion.sweepMs + gleamPause,
     shieldGleam: Boolean(rates.shield),
     wordGleam: Boolean(rates.word),
   }
@@ -71,6 +72,8 @@ function mapTrack(
     to: { x: endX, y: endY },
     delay,
     fade,
+    // The v1.x grid has room for one or two glints at once.
+    visibleFraction: 0.45,
     radius: (4 * density * radius) / Math.min(field.width, field.height),
   }
 }

@@ -104,12 +104,26 @@ export class Spinner {
     this.#spinning = true
     this.#render()
     if (this.#interactive) {
-      this.#timer = setInterval(
-        () => this.#render(),
-        this.workingHeader?.interval ?? this.spinner.interval ?? 80,
-      )
+      this.#schedule()
     }
     return this
+  }
+
+  #schedule(): void {
+    const header = this.workingHeader
+    const interval = header?.interval ?? this.spinner.interval ?? 80
+    this.#timer = setInterval(() => {
+      this.#render()
+      // A late display probe or resize can change the active clock.
+      if (
+        header &&
+        this.#spinning &&
+        this.workingHeader?.interval !== interval
+      ) {
+        clearInterval(this.#timer)
+        this.#schedule()
+      }
+    }, interval)
   }
 
   stop(finalText?: string): this {
@@ -119,17 +133,22 @@ export class Spinner {
     if (this.#timer) {
       clearInterval(this.#timer)
     }
-    this.workingHeader?.stop()
+    const header = this.workingHeader
     this.workingHeader = undefined
     this.#timer = undefined
     this.#spinning = false
-    if (this.#interactive) {
-      this.#stream.write('\r\u001b[K\u001b[?25h')
-    }
-    if (finalText) {
-      this.#stream.write(
-        `${' '.repeat(this.#indent)}${finalText.trimStart()}\n`,
-      )
+    const clear = this.#interactive ? '\r\u001b[K\u001b[?25h' : ''
+    const message = finalText
+      ? `${' '.repeat(this.#indent)}${finalText.trimStart()}\n`
+      : ''
+    // Restore the logo, cursor and final status in a single terminal write.
+    if (header?.stream === this.#stream) {
+      header.stop(clear + message)
+    } else {
+      header?.stop()
+      if (clear || message) {
+        this.#stream.write(clear + message)
+      }
     }
     this.text = ''
     return this

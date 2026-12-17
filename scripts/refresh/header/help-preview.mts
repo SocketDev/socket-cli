@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync, gzipSync } from 'node:zlib'
 
 import { babel } from '@rollup/plugin-babel'
+import jsonPlugin from '@rollup/plugin-json'
 import { rollup } from 'rollup'
 
 import { readHelpCatalog } from './help-commands.mts'
@@ -12,6 +13,7 @@ import {
   headerImageColumns,
   headerInkColumns,
   headerLogoGap,
+  sheetPatch,
 } from '../../../src/utils/terminal/header/art.mts'
 import { headerLabels } from '../../../src/utils/terminal/header/metadata.mts'
 import { sheetUrl } from '../../../src/utils/terminal/header/sheet.mts'
@@ -65,6 +67,7 @@ export async function bundleHeaderClient(
   const bundle = await rollup({
     input: fileURLToPath(new URL(entry, import.meta.url)),
     plugins: [
+      (jsonPlugin as unknown as typeof jsonPlugin.default)(),
       babel({
         babelHelpers: 'bundled',
         babelrc: false,
@@ -152,7 +155,8 @@ export async function renderHelpPreview(template: string, editable: boolean) {
     read('theme-icons.html'),
     editable ? '' : readFile(sheetUrl, 'base64'),
   ])
-  const { dots, masks, ...layout } = sprites
+  const { crops, dots, masks, opening, ...layout } = sprites
+  const compact = sheetPatch(crops, 60)
   const lightMasks = editable
     ? ''
     : JSON.stringify({
@@ -162,7 +166,7 @@ export async function renderHelpPreview(template: string, editable: boolean) {
       })
   const logo = editable
     ? '<div class="logo-slot"><svg id="header-logo" class="logo" role="img" aria-label="Socket logo"></svg></div>'
-    : `<canvas class="logo" width="${layout.width}" height="${layout.height}" role="img" aria-label="Socket logo" data-layout='${JSON.stringify(layout)}' style="--still:url(data:image/png;base64,${dots})"></canvas>`
+    : `<canvas class="logo" width="${layout.width}" height="${layout.height}" role="img" aria-label="Socket logo" data-layout='${JSON.stringify({ ...layout, compact })}' style="--still:url(data:image/png;base64,${dots})"></canvas>`
   const preview = markup
     .replace('PREVIEW_LOGO', () => logo)
     .replace('HELP_META', () => meta)

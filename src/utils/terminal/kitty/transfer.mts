@@ -8,9 +8,12 @@ import { isMac, isSshSession } from '../session.mts'
 import type { CliRenderer } from '@opentui/core'
 
 type Graphics = {
-  readonly sheet: Uint8Array
+  readonly sheet: Buffer
   readonly sheetId: number
-  upload(name?: string, medium?: 's' | 't'): string
+  prepareLights?: () => string
+  useSharedLights?: (share: typeof shareImage) => void
+  upload(sheet: Buffer): string
+  uploadLocal(name: string, medium: 's' | 't'): string
 }
 type Terminal = Pick<
   CliRenderer,
@@ -41,8 +44,8 @@ async function sendLocal(
   renderer: Terminal,
   graphics: Graphics,
   output: NodeJS.WritableStream,
+  sheet: Buffer,
 ) {
-  const sheet = graphics.sheet
   const shared = shareImage(sheet)
   let dir: string | undefined
   try {
@@ -57,7 +60,7 @@ async function sendLocal(
       return false
     }
     const prefix = '\x1b_Gi=' + graphics.sheetId + ';'
-    return await new Promise<boolean>(resolve => {
+    const accepted = await new Promise<boolean>(resolve => {
       function finish(ok: boolean) {
         clearTimeout(timer)
         renderer.off('destroy', cancel)
@@ -78,11 +81,15 @@ async function sendLocal(
       renderer.once('destroy', cancel)
       renderer.prependInputHandler(reply)
       try {
-        output.write(graphics.upload(name, shared ? 's' : 't'))
+        output.write(graphics.uploadLocal(name, shared ? 's' : 't'))
       } catch {
         cancel()
       }
     })
+    if (accepted && shared) {
+      graphics.useSharedLights?.(shareImage)
+    }
+    return accepted
   } finally {
     // Also remove unread files after a rejection, timeout or early exit.
     shared?.release()
@@ -98,14 +105,20 @@ export async function transferSheet(
   env: NodeJS.ProcessEnv,
   output: NodeJS.WritableStream = process.stderr,
 ) {
-  if (supportsLocalImages(env)) {
-    if (await sendLocal(renderer, graphics, output).catch(() => false)) {
-      return
-    }
+  if (renderer.isDestroyed) {
+    return
   }
-  if (!renderer.isDestroyed) {
-    await new Promise<void>(resolve =>
-      output.write(graphics.upload(), () => resolve()),
-    )
+  // A rejected local transfer can reuse the same bytes for direct chunks.
+  const sheet = graphics.sheet
+  const local =
+    supportsLocalImages(env) &&
+    (await sendLocal(renderer, graphics, output, sheet).catch(() => false))
+  if (renderer.isDestroyed) {
+    return
+  }
+  const upload =
+    (local ? '' : graphics.upload(sheet)) + (graphics.prepareLights?.() ?? '')
+  if (upload) {
+    await new Promise<void>(resolve => output.write(upload, () => resolve()))
   }
 }

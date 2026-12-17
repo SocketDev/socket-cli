@@ -1,25 +1,21 @@
-/* global document getComputedStyle location history window HTMLElement HTMLCanvasElement HTMLButtonElement SVGStopElement */
+/* eslint-disable n/no-unsupported-features/node-builtins -- This module runs in the browser. */
+/* global Blob document getComputedStyle history Image location URL window HTMLButtonElement HTMLElement SVGStopElement requestAnimationFrame */
 
+import { sampleBlockArtwork } from './block-artwork.mts'
+import { buildHeaderArtwork, imageHeight, imageWidth } from './logo-artwork.mts'
 import { motionLighting } from './motion-lights.mts'
-import {
-  headerBlockGlyphs,
-  sextantMask,
-  textLogoRows,
-} from './text-fallback.mts'
-import {
-  headerBoltColor,
-  headerCellColor,
-  headerCellHasBolt,
-  headerInkWidth,
-  headerShieldColumns,
-  headerWordmarkColumn,
-} from '../../../src/utils/terminal/header/art.mts'
+import { headerImageColumns } from '../../../src/utils/terminal/header/art.mts'
+import { blockTiles } from '../../../src/utils/terminal/header/block-grid.mts'
 import {
   projectTextMotion,
   textMotionColor,
 } from '../../../src/utils/terminal/header/text-motion.mts'
+import fallback from '../../../src/utils/terminal/header/unicode-block.generated.json' with {
+  type: 'json',
+}
 
 import type { Design } from './design.mts'
+import type { BlockArtwork } from '../../../src/utils/terminal/header/block-grid.mts'
 import type {
   TextLightStop,
   TextMotionLayers,
@@ -54,18 +50,47 @@ function readMotionLights() {
   return motionLighting(stopsFor)
 }
 
-const rgb = (color: string) => color.split(';').map(Number)
+async function rasterize(markup: string) {
+  const image = new Image()
+  const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }))
+  try {
+    image.src = url
+    await image.decode()
+    const surface = document.createElement('canvas')
+    surface.width = imageWidth
+    surface.height = imageHeight
+    const context = surface.getContext('2d')!
+    context.drawImage(image, 0, 0, surface.width, surface.height)
+    return context.getImageData(0, 0, surface.width, surface.height)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
 
-export function mountTextFallback({
+function appearanceKey({
+  gleam: _gleam,
+  particles: _particles,
+  ...appearance
+}: Design) {
+  return JSON.stringify(appearance)
+}
+
+export function mountUnicodeBlockFallback({
+  fields,
   imageSlot,
   initialText,
   onModeChange,
   onShow,
+  saved,
   settings,
+  source,
   wordShear,
 }: {
   imageSlot: HTMLElement
   settings: Design
+  saved: Design
+  fields: Parameters<typeof buildHeaderArtwork>[0]
+  source: { refs: Parameters<typeof buildHeaderArtwork>[2]; shield: string }
   initialText: boolean
   onModeChange: (showText: boolean) => void
   onShow: () => void
@@ -75,131 +100,123 @@ export function mountTextFallback({
     document.querySelectorAll<HTMLButtonElement>('[data-logo-mode]'),
   )
   const logo = document.createElement('canvas')
-  logo.className = 'text-fallback-logo'
+  logo.className = 'unicode-block-logo'
   logo.setAttribute('role', 'img')
-  logo.setAttribute('aria-label', 'Socket text logo')
+  logo.setAttribute('aria-label', 'Socket logo, Unicode block fallback')
   imageSlot.after(logo)
 
-  const logoContext = logo.getContext('2d')!
-  const fontSize = 12
-  const family = 'Monaco, Menlo, monospace'
-  const scale = 4
-  logoContext.font = `${fontSize}px ${family}`
-  const primary = logoContext.measureText('M')
-  const columnWidth = Math.round(primary.width)
-  const rowHeight =
-    primary.fontBoundingBoxAscent + primary.fontBoundingBoxDescent + 2
+  const context = logo.getContext('2d')!
   const head = imageSlot.parentElement!
-  head.style.setProperty('--text-logo-font', family)
-  head.style.setProperty(
-    '--text-logo-line-height',
-    String(rowHeight / fontSize),
-  )
-
-  const height = settings.textShield.length * rowHeight
-  const halfWidth = columnWidth / 2
-  const boltColor = rgb(headerBoltColor)
-  // Snap adjoining tiles to the same canvas pixel.
-  const boundary = (tileRow: number, rows: number) =>
-    Math.round((tileRow * rowHeight * scale) / rows) / scale
-  const rows = textLogoRows(settings.textShield, settings.blockFallback)
-  const previewColumns = headerInkWidth(rows)
-  const width = previewColumns * columnWidth
-  const wordSlant = (wordShear * height) / width
-  logo.width = width * scale
-  logo.height = height * scale
-  logo.style.inlineSize = `${width / fontSize}em`
-  logo.dataset['tileColumnWidth'] = String(columnWidth * scale)
   const lighting = readMotionLights()
   const originalLighting = {
     ...lighting,
     particles: lighting.originalParticles,
   }
-  logoContext.scale(scale, scale)
-
-  const shieldTileRows = 3
-  const tiles = rows.flatMap((line, row) =>
-    Array.from(line).flatMap((glyph, column) => {
-      if (column === headerShieldColumns) {
-        return []
-      }
-      const shield = column < headerShieldColumns
-      const tileRows = shield ? shieldTileRows : 2
-      const boltCell = headerCellHasBolt(row, column)
-      const ink = rgb(headerCellColor(row, column))
-      const mask = shield
-        ? sextantMask(glyph)
-        : headerBlockGlyphs.indexOf(glyph)
-      const cells = []
-      for (let tile = 0; tile < tileRows * 2; tile++) {
-        const filled = (mask & (1 << tile)) !== 0
-        if (!filled && !boltCell) {
-          continue
-        }
-        const tileRow = Math.floor(tile / 2)
-        const y = row * rowHeight + boundary(tileRow, tileRows)
-        const bolt = boltCell && !filled
-        cells.push({
-          x: column * columnWidth + (tile % 2) * halfWidth,
-          y,
-          height: boundary(tileRow + 1, tileRows) - boundary(tileRow, tileRows),
-          kind: bolt ? 'bolt' : shield ? 'shield' : 'word',
-          color: bolt ? boltColor : ink,
-        } as const)
-      }
-      return cells
-    }),
+  const family = 'Monaco, Menlo, monospace'
+  const fontSize = 12
+  const scale = 4
+  context.font = `${fontSize}px ${family}`
+  const font = context.measureText('M')
+  const cellWidth = Math.round(font.width) * scale
+  const cellHeight =
+    (font.fontBoundingBoxAscent + font.fontBoundingBoxDescent + 2) * scale
+  head.style.setProperty('--unicode-block-font', family)
+  head.style.setProperty(
+    '--unicode-block-line-height',
+    String(cellHeight / scale / fontSize),
   )
-  const shield = tiles.filter(tile => tile.kind !== 'word')
-  const right = Math.max(...shield.map(tile => tile.x + halfWidth))
-  const top = Math.min(...shield.map(tile => tile.y))
-  const bottom = Math.max(...shield.map(tile => tile.y + tile.height))
-  const word = tiles.filter(tile => tile.kind === 'word')
-  // A custom design can leave the wordmark blank.
-  const wordLeft = word.length
-    ? Math.min(...word.map(tile => tile.x))
-    : headerWordmarkColumn * columnWidth
-  const wordRight = Math.max(...word.map(tile => tile.x + halfWidth))
-  const wordTop = Math.min(...word.map(tile => tile.y))
-  const wordBottom = Math.max(...word.map(tile => tile.y + tile.height))
-  const handoff = (right + wordLeft) / (2 * width)
-  const points = tiles.map(tile => {
-    const x = tile.x + halfWidth / 2
-    const y = tile.y + tile.height / 2
-    return {
-      ...tile,
-      u: x / width,
-      v: y / height - 0.5,
-      driftX:
-        tile.kind === 'word'
-          ? ((x - wordLeft) * 2) / (wordRight - wordLeft) - 1
-          : (x * 2) / right - 1,
-      driftY:
-        tile.kind === 'word'
-          ? ((y - wordTop) * 2) / (wordBottom - wordTop) - 1
-          : ((y - top) * 2) / (bottom - top) - 1,
-    }
-  })
-  function draw(
-    frame?: ReturnType<typeof projectTextMotion>,
-    layers?: TextMotionLayers,
-    originalShield = false,
-  ) {
-    logoContext.clearRect(0, 0, width, height)
-    for (const point of points) {
-      const color =
+  let artwork: BlockArtwork = fallback.artwork as unknown as BlockArtwork
+  let columns = headerImageColumns
+  let frame: ReturnType<typeof projectTextMotion> | undefined
+  let layers: TextMotionLayers | undefined
+  let originalShield = false
+  let scheduled = false
+  const savedKey = appearanceKey(saved)
+  let previous = savedKey
+  let tiles: ReturnType<typeof blockTiles>
+  const colors: string[] = []
+
+  function setColumns(value: number) {
+    columns = value
+    logo.style.inlineSize = `${(artwork.inkColumns * cellWidth * columns) / (fontSize * scale * headerImageColumns)}em`
+  }
+
+  function resize() {
+    logo.width = artwork.inkColumns * cellWidth
+    logo.height = artwork.rows.length * cellHeight
+    setColumns(columns)
+    logo.dataset['tileColumnWidth'] = String(cellWidth)
+    tiles = blockTiles(artwork, cellWidth, cellHeight)
+    colors.length = 0
+  }
+  function draw() {
+    const slant = (wordShear * logo.height) / logo.width
+    for (const [i, tile] of tiles.entries()) {
+      const rgb =
         frame && layers
           ? textMotionColor(
-              point,
+              tile,
               frame,
               layers,
-              wordSlant,
+              slant,
               originalShield ? originalLighting : lighting,
             )
-          : point.color
-      logoContext.fillStyle = `rgb(${color.map(Math.round).join(' ')})`
-      logoContext.fillRect(point.x, point.y, halfWidth, point.height)
+          : tile.color
+      const color = `rgb(${rgb.map(Math.round).join(' ')})`
+      if (colors[i] !== color) {
+        colors[i] = color
+        context.fillStyle = color
+        context.fillRect(tile.x, tile.y, tile.width, tile.height)
+      }
     }
+  }
+  function refresh() {
+    if (logo.hidden || scheduled) {
+      return
+    }
+    scheduled = true
+    requestAnimationFrame(async () => {
+      const key = appearanceKey(settings)
+      if (key === previous || logo.hidden) {
+        scheduled = false
+        return
+      }
+      try {
+        if (key === savedKey) {
+          // Reset to the exact generated colors, independent of browser antialiasing.
+          artwork = fallback.artwork as unknown as BlockArtwork
+          previous = key
+          resize()
+          onShow()
+          return
+        }
+        const art = buildHeaderArtwork(
+          fields,
+          settings,
+          source.refs,
+          source.shield,
+          false,
+        )
+        const [image, bolt] = await Promise.all([
+          rasterize(art.artwork()),
+          rasterize(art.boltMask),
+        ])
+        if (!logo.hidden && key === appearanceKey(settings)) {
+          previous = key
+          artwork = sampleBlockArtwork(image, bolt, art.inkSplit, settings)
+          resize()
+          onShow()
+          draw()
+        }
+      } catch {
+        previous = ''
+      } finally {
+        scheduled = false
+        if (key !== appearanceKey(settings)) {
+          refresh()
+        }
+      }
+    })
   }
 
   function show(text: boolean, notify = true) {
@@ -209,14 +226,16 @@ export function mountTextFallback({
         String((button.dataset['logoMode'] === 'text') === text),
       )
     }
-    head.toggleAttribute('data-text-logo', text)
+    head.toggleAttribute('data-unicode-block-logo', text)
     imageSlot.hidden = text
     logo.hidden = !text
-    if (text && notify) {
-      onShow()
+    if (text) {
+      refresh()
+      if (notify) {
+        onShow()
+      }
     }
   }
-
   for (const button of buttons) {
     button.addEventListener('click', () => {
       const text = button.dataset['logoMode'] === 'text'
@@ -234,35 +253,37 @@ export function mountTextFallback({
       show(true)
     }
   })
+  resize()
   show(initialText, false)
   draw()
   return {
     get visible() {
       return !logo.hidden
     },
+    refresh,
+    setColumns,
     paint(
       position: number,
       activity: number,
       split: number,
       shield: TextParticleLayer,
       word: TextParticleLayer,
-      layers: TextMotionLayers,
-      originalShield: boolean,
+      effects: TextMotionLayers,
+      original: boolean,
       bolt: Parameters<typeof projectTextMotion>[6],
     ) {
-      draw(
-        projectTextMotion(
-          position,
-          activity,
-          split,
-          handoff,
-          shield,
-          word,
-          bolt,
-        ),
-        layers,
-        originalShield,
+      frame = projectTextMotion(
+        position,
+        activity,
+        split,
+        (artwork.wordColumn - 0.5) / artwork.inkColumns,
+        shield,
+        word,
+        bolt,
       )
+      layers = effects
+      originalShield = original
+      draw()
     },
   }
 }

@@ -8,10 +8,11 @@ import { expect, it, vi } from 'vitest'
 import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
 import { REDACTED } from '../../../../src/constants/redaction.mts'
 import { createSystemAppearanceReader } from '../../../../src/utils/terminal/appearance.mts'
+import { blockRgb } from '../../../../src/utils/terminal/header/block-grid.mts'
 import {
-  headerCellHasBolt,
   headerRows,
-} from '../../../../src/utils/terminal/header/art.mts'
+  unicodeBlockArtwork,
+} from '../../../../src/utils/terminal/header/block-logo.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 import { createHelpComparison } from '../../../lib/termless/help-preview.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
@@ -28,7 +29,7 @@ describeTuiSnapshots('sea', [binary], rows =>
   createNativeTerminalFixture(rows, process.env, 120),
 )
 
-it('shows the two-color sextant logo when graphics are unavailable', async () => {
+it('shows the generated Unicode block fallback when graphics are unavailable', async () => {
   const { cwd, terminal } = await createNativeTerminalFixture(
     32,
     process.env,
@@ -50,18 +51,22 @@ it('shows the two-color sextant logo when graphics are unavailable', async () =>
   } finally {
     vi.unstubAllEnvs()
   }
-  const boltRow = 1
-  const line = headerRows[boltRow].trimEnd()
+  const boltRow = unicodeBlockArtwork.rows.findIndex(row =>
+    row.some(cell => cell[2] !== undefined),
+  )
+  const boltColumn = unicodeBlockArtwork.rows[boltRow]!.findIndex(
+    cell => cell[2] !== undefined,
+  )
+  const [r, g, b] = blockRgb(
+    unicodeBlockArtwork.rows[boltRow]![boltColumn]![2]!,
+  )
+  const line = headerRows[boltRow]!.trimEnd()
   await terminal.waitFor(line, 10_000)
   const start = terminal.findText(line)!
-  const boltColumn = Array.from(line).findIndex((_, col) =>
-    headerCellHasBolt(boltRow, col),
-  )
-  expect(boltColumn).toBeGreaterThanOrEqual(0)
   expect(terminal.cell(start.row, start.col + boltColumn).bg).toMatchObject({
-    r: 247,
-    g: 243,
-    b: 239,
+    r,
+    g,
+    b,
   })
   await quitTerminal(terminal)
 }, 15_000)

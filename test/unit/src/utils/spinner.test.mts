@@ -175,8 +175,7 @@ describe('Spinner output lifecycle', () => {
       await vi.advanceTimersByTimeAsync(20)
 
       expect(chunks.filter(value => value.includes('working'))).toHaveLength(3)
-      expect(chunks.at(-2)).toBe('\r\u001b[K\u001b[?25h')
-      expect(chunks.at(-1)).toBe('complete\n')
+      expect(chunks.at(-1)).toBe('\r\u001b[K\u001b[?25hcomplete\n')
     } finally {
       if (originalCi === undefined) {
         delete process.env['CI']

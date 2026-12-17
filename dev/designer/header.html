@@ -856,6 +856,27 @@
     .rates th, .rates td { text-align: left; padding: 5px 0; }
     .rates tbody tr { border-top: var(--panel-border); }
     .cycle-content dd { font-size: 14px; }
+    .traffic-heading, .traffic .rates dl > div {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--control-gap);
+    }
+    .traffic-options { display: flex; flex-wrap: wrap; gap: var(--control-gap); }
+    .traffic-heading { flex-wrap: wrap; margin-bottom: var(--control-gap); font-size: 13px; font-weight: 600; }
+    .traffic .stats { grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); padding: 0 0 var(--control-gap); }
+    .traffic .stats dd { font-size: 16px; }
+    .traffic .rates dl { margin: 0; font-size: 13px; }
+    .traffic .rates dl > div { padding: 5px 0; border-top: var(--panel-border); }
+    .traffic .rates dd { margin: 0; font: 13px var(--mono); text-align: right; }
+    .traffic .rates summary { margin-bottom: var(--control-gap); }
+    .traffic .rates .panel-tip { margin-bottom: var(--control-gap); }
+    .traffic .rates .total { font-weight: 650; }
+    .traffic .rates .part {
+      padding-left: var(--control-row-gap);
+      color: var(--secondary);
+    }
+    .traffic dd { -webkit-user-select: text; user-select: text; }
     .guide-panel .design-actions { padding: var(--control-row-gap) var(--panel-padding); border-top: var(--panel-border); }
     .gap-brush-content { display: grid; gap: var(--control-row-gap); }
     .gap-settings { display: grid; gap: var(--control-gap); min-width: 0; }
@@ -951,19 +972,20 @@
     }
     .logo-mode { margin-block-end: var(--control-gap); }
     .logo-slot[hidden] { display: none; }
-    .text-fallback-logo {
+    .unicode-block-logo {
       flex: none;
       max-inline-size: 100%;
       block-size: auto;
     }
     #header-logo { aspect-ratio: auto; }
     .help-preview .head { gap: clamp(10px, 2cqi, 24px); }
-    .help-preview .head[data-text-logo] {
-      font-family: var(--text-logo-font);
+    .help-preview .head[data-unicode-block-logo] {
+      font-family: var(--unicode-block-font);
+      gap: 1ch;
     }
-    .help-preview .head[data-text-logo] .meta {
+    .help-preview .head[data-unicode-block-logo] .meta {
       font-size: inherit;
-      line-height: var(--text-logo-line-height);
+      line-height: var(--unicode-block-line-height);
     }
     @container (max-width: 720px) {
       .help-preview .meta { flex: 1; min-inline-size: 0; white-space: normal; }
@@ -1103,7 +1125,7 @@
         <article class="preview-panel" aria-label="Console demo">
           <div class="actions logo-mode" role="group" aria-label="Logo preview">
             <button type="button" data-logo-mode="image" aria-pressed="true">Image</button>
-            <button type="button" data-logo-mode="text" aria-pressed="false">Text fallback</button>
+            <button type="button" data-logo-mode="text" aria-pressed="false">Unicode block fallback</button>
           </div>
           <div class="help-preview">HELP_PREVIEW</div>
           <details class="settings-group shape-section preview-options" data-panel="layout-columns">
@@ -1167,6 +1189,47 @@
                       <thead><tr><th scope="col">Playback</th><th scope="col">Opening</th><th scope="col">Loop</th><th scope="col">Total</th></tr></thead>
                       <tbody id="sprite-counts"></tbody>
                     </table>
+                  </details>
+                </div>
+              </details>
+              <details class="shape-section animation-details traffic" id="traffic" data-panel="traffic">
+                <summary>Terminal traffic</summary>
+                <div class="panel-content">
+                  <div class="traffic-heading">
+                    <label for="traffic-rate">Playback estimate</label>
+                    <span class="traffic-options">
+                      <span class="layout-picker">
+                        <select id="traffic-transfer" aria-label="Image transfer">
+                          <option value="local">Shared memory</option>
+                          <option value="direct">Direct</option>
+                        </select>
+                      </span>
+                      <span class="layout-picker"><select id="traffic-rate"></select></span>
+                    </span>
+                  </div>
+                  <p class="panel-tip">Compare terminal output. These settings only change the estimate.</p>
+                  <dl class="stats">
+                    <div><dt>Draft graphics</dt><dd id="draft-rate"></dd></div>
+                    <div><dt>Built graphics</dt><dd id="graphic-rate"></dd></div>
+                    <div><dt>Built Unicode block</dt><dd id="block-rate"></dd></div>
+                  </dl>
+                  <p class="panel-tip" id="traffic-draft"></p>
+                  <details class="rates" data-panel="traffic-start">
+                    <summary>First draw</summary>
+                    <p class="panel-tip">A local terminal can read the sheet from shared memory. Otherwise, the CLI can send it as Base64 text in small chunks.</p>
+                    <dl id="traffic-start"></dl>
+                    <p class="panel-tip" id="sheet-note" hidden></p>
+                    <p class="panel-tip" id="cache-note" hidden></p>
+                  </details>
+                  <details class="rates" data-panel="traffic-motion" open>
+                    <summary>10 seconds of motion</summary>
+                    <p class="panel-tip" id="transfer-note"></p>
+                    <dl id="traffic-motion"></dl>
+                  </details>
+                  <details class="rates" data-panel="traffic-bars">
+                    <summary>Selection bars</summary>
+                    <p class="panel-tip" id="bar-note"></p>
+                    <dl id="traffic-bars"></dl>
                   </details>
                 </div>
               </details>
@@ -1268,7 +1331,7 @@
     <script type="module">
       HEADER_COPY
       EDITOR_CLIENT
-      try { mountHeaderEditor({ saved: EDITOR_SETTINGS, encoded: EDITOR_FIELDS, frameBoxes: FRAME_VIEW_BOXES, feedbackMs: copyFeedbackMs }) } finally { document.documentElement.removeAttribute("data-initializing") }
+      try { mountHeaderEditor({ saved: EDITOR_SETTINGS, encoded: EDITOR_FIELDS, artworkSource: EDITOR_ARTWORK, frameBoxes: FRAME_VIEW_BOXES, feedbackMs: copyFeedbackMs, traffic: EDITOR_TRAFFIC }) } finally { document.documentElement.removeAttribute("data-initializing") }
     </script>
   </body>
 </html>

@@ -9,6 +9,7 @@ import {
 } from '@opentui/core'
 
 import { commandList } from './commands.mts'
+import { writeHelpFrame } from './frame.mts'
 import { watchSystemAppearance } from '../../utils/terminal/appearance.mts'
 import { helpPalette } from '../../utils/terminal/help/palette.mts'
 import {
@@ -23,6 +24,10 @@ import type { HelpSection } from '../../utils/terminal/help/commands.mts'
 import type { CliRenderer, TextChunk } from '@opentui/core'
 
 type Theme = keyof typeof helpPalette
+
+function legendChunk(text: string, fg: RGBA): TextChunk {
+  return { __isChunk: true, text, fg, attributes: 0 }
+}
 
 export function mountHelp(
   renderer: CliRenderer,
@@ -203,13 +208,13 @@ export function mountHelp(
       border?: string,
     ) {
       if (!row) {
-        return bar(0, 0, 0)
+        return bar(0, 0, 0, fill, border, repaint)
       }
       const y = row.y - 1
       const top = Math.max(y, scroll.y)
       const bottom = Math.min(y + row.height + 2, scroll.y + scroll.height)
       if (bottom <= top) {
-        return bar(0, 0, 0)
+        return bar(0, 0, 0, fill, border, repaint)
       }
       return bar(row.x, top, row.width, fill, border, repaint, {
         lines: row.height,
@@ -250,7 +255,7 @@ export function mountHelp(
         )
       repaint = false
       if (output) {
-        process.stderr.write(output)
+        writeHelpFrame(renderer, output)
       }
     })
     if (!animate) {
@@ -271,12 +276,6 @@ export function mountHelp(
     selectable: false,
     flexShrink: 0,
   })
-  const chunk = (text: string, fg = labels): TextChunk => ({
-    __isChunk: true,
-    text,
-    fg,
-    attributes: 0,
-  })
   let pressed = ''
   function renderLegend() {
     const idle = RGBA.fromHex(colors.shortcut)
@@ -284,12 +283,12 @@ export function mountHelp(
     const chunks: TextChunk[] = []
     for (const { action, keys } of groups) {
       if (chunks.length) {
-        chunks.push(chunk('   '))
+        chunks.push(legendChunk('   ', labels))
       }
       for (const [name, label] of Object.entries(keys)) {
-        chunks.push(chunk(label, pressed === name ? active : idle))
+        chunks.push(legendChunk(label, pressed === name ? active : idle))
       }
-      chunks.push(chunk(' ' + action))
+      chunks.push(legendChunk(' ' + action, labels))
     }
     footer.content = new StyledText(chunks)
   }

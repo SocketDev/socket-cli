@@ -11,7 +11,7 @@ import {
 import { createElement, insertNode, render, setProp } from '@opentui/solid'
 
 import { formatAnalyticsTrend } from './analytics-chart.mts'
-import { addHelpLogo, addHelpTextLogo, helpDetails } from './help/header.mts'
+import { addHelpBlockLogo, addHelpLogo, helpDetails } from './help/header.mts'
 import { mountHelp } from './help/panel.mts'
 import { watchPointer } from './help/pointer.mts'
 import { watchHelpResize } from './help/resize.mts'
@@ -210,7 +210,7 @@ export async function browseHelp(
   animate: boolean,
   command: string,
   env: NodeJS.ProcessEnv,
-  textLogo = false,
+  blockLogo: { color: boolean } | undefined,
 ): Promise<boolean> {
   const localClipboard = isMac && !isSshSession(env)
   const readAppearance = createSystemAppearanceReader(env)
@@ -238,8 +238,12 @@ export async function browseHelp(
             env,
             localClipboard,
           })
-        } else if (textLogo) {
-          addHelpTextLogo(renderer, panel, header, command, localClipboard)
+        } else if (blockLogo) {
+          addHelpBlockLogo(renderer, panel, header, command, localClipboard, {
+            animate,
+            color: blockLogo.color,
+            env,
+          })
         } else {
           panel.add(
             helpDetails(renderer, header, command, localClipboard, panel),

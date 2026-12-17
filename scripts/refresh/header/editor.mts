@@ -34,6 +34,7 @@ import {
   renderHelpPreview,
 } from './help-preview.mts'
 import { createEditorServer } from './serve-editor.mts'
+import { measureTraffic } from './traffic.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
 
 export function renderAppearance(
@@ -171,8 +172,12 @@ export async function buildLogoEditor() {
         ),
       ),
     )
+    .replace('EDITOR_TRAFFIC', () => JSON.stringify(measureTraffic()))
     .replace('EDITOR_SETTINGS', () => JSON.stringify(parseDesign(rawDesign)))
     .replace('EDITOR_FIELDS', () => JSON.stringify(packed))
+    .replace('EDITOR_ARTWORK', () =>
+      JSON.stringify({ refs: outlines, shield: shieldDefinition(source) }),
+    )
     .replace('EDITOR_CLIENT', () => client)
 }
 

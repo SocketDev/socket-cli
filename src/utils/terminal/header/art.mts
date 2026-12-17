@@ -1,32 +1,11 @@
-import { headerRows } from './fallback.generated.mts'
-
-export { headerRows }
-
-// Keep the vector gleam calibrated independently of the wider text shield.
+// The primary sprite sweep uses this coordinate range.
 export const headerColumns = 28
-export const headerShieldColumns = 5
-export const headerWordmarkColumn = headerShieldColumns + 1
-export const headerWordmarkOffset = headerShieldColumns - 4
-export const headerTextColumns = headerColumns + headerWordmarkOffset
-export function headerInkWidth(rows: readonly string[]) {
-  return Math.max(
-    headerWordmarkColumn + 1,
-    ...rows.map(row => Array.from(row.trimEnd()).length),
-  )
-}
-export const headerBoltColor = '247;243;239'
-const shieldColors = [
-  '255;0;170',
-  '226;31;198',
-  '198;48;222',
-  '169;63;239',
-  '140;80;255',
-]
-const boltColumns = [[], [1, 2, 3], [2]]
-
 export const headerImageColumns = 40
 export const headerLogoGap = 4
-
+// The particle sheet stores the shield and lettering side by side.
+export function shieldTileWidth(width: number) {
+  return (width * 7) / headerImageColumns
+}
 // Sprite rows include transparent space beyond the rightmost letter.
 export function headerInkColumns(width: number, right: number) {
   return Math.ceil(((right + 1) * headerImageColumns) / width)
@@ -35,28 +14,20 @@ export function headerInkColumns(width: number, right: number) {
 export const headerFps = 120
 export const copyFeedbackMs = 3000
 
-const shades = [
-  'ACIDFFFFGFFGFFGEFFFHHFFGFFEF',
-  'AIIDFFFFGFEFFFFFFEFFFEEEGFEF',
-  'AICDFGEEFGFFGFFGGFGGHGFFHFFF',
-]
-const palette = [
-  '255;0;170',
-  '220;35;204',
-  '181;58;233',
-  '140;80;255',
-  '247;243;239',
-  '233;228;230',
-  '216;209;220',
-  '191;181;201',
-  '255;255;255',
-]
-
 export const gleamDuration = 1000
 export const gleamInterval = 4000
+export const gleamPause = gleamInterval - gleamDuration
+
+export function gleamCyclePhase(elapsed: number, duration: number) {
+  return elapsed % (duration + gleamPause)
+}
+// Ease the Unicode block lighting in and out at the ends of the sweep.
+export function gleamActivity(phase: number, duration: number) {
+  return Math.max(0, Math.min(1, Math.min(phase, duration - phase) / 120))
+}
+
 export const gleamRadius = 3
-const peakColor = [255, 250, 255]
-const edgeColor = [134, 83, 239]
+export type GleamColors = Record<'peak' | 'edge' | 'shield', readonly number[]>
 
 // Cull the sweep and repeating particles independently. Keep both endpoints
 // exact even when a display period doesn't divide the animation duration.
@@ -107,20 +78,26 @@ export function frameSchedule(
   }
 }
 
-// Only the 60 Hz schedule stays inside the shared PNG prefix. Independent
-// particle tracks can seek to any tile and need the complete sheet.
-export function useCompactSheet(
-  periods: { shield: number; word: number },
-  fps: number,
-) {
-  const { shield, word } = periods
-  return fps === 60 && !(shield && word && shield !== word)
+// Independent particle clocks can seek beyond the sampled tiles.
+export function canCropSheet({
+  shield,
+  word,
+}: {
+  shield: number
+  word: number
+}) {
+  return !shield || !word || shield === word
 }
 
-export function compactPng(
-  sheet: string,
-  compact: { prefix: string; end: number; suffix: string },
+type SheetPatch = { prefix: string; end: number; suffix: string }
+export function sheetPatch(
+  crops: Array<SheetPatch & { rates: number[] }>,
+  fps: number,
 ) {
+  return crops.find(crop => crop.rates.includes(fps))
+}
+
+export function compactPng(sheet: string, compact: SheetPatch) {
   return (
     compact.prefix +
     sheet.slice(compact.prefix.length, compact.end) +
@@ -170,13 +147,7 @@ export function particleCrops(
   elapsed: number,
 ) {
   const { frameEnds, loopStartMs, periods } = layout
-  if (
-    loopStartMs === null ||
-    elapsed < loopStartMs ||
-    !periods.shield ||
-    !periods.word ||
-    periods.shield === periods.word
-  ) {
+  if (loopStartMs === null || elapsed < loopStartMs || canCropSheet(periods)) {
     return undefined
   }
   function crop(period: number) {
@@ -186,7 +157,7 @@ export function particleCrops(
   }
   const shield = crop(periods.shield)
   const word = crop(periods.word)
-  const split = (layout.width * 7) / headerImageColumns
+  const split = shieldTileWidth(layout.width)
   return {
     shield: { ...shield, width: split },
     word: { ...word, left: word.left + split, width: layout.width - split },
@@ -205,6 +176,17 @@ export function headerLayers(
   const duration = (ends.at(-1) ?? 0) - offset
   const phase = duration ? offset + (elapsed % duration) : 0
   const base = duration ? timedSpriteFrame(ends, phase) : -1
+  // Both tracks start together. Sample the first sweep at the scheduled
+  // particle tick so a late timer cannot pick the next light for this dot.
+  // A restart or an independent loop keeps its own clock.
+  if (
+    base >= split &&
+    gleamElapsed === elapsed &&
+    elapsed < offset &&
+    elapsed < duration
+  ) {
+    gleamElapsed = ends[base - 1]! - offset + 0.001
+  }
   const overlay =
     gleamElapsed < offset ? timedSpriteFrame(ends, gleamElapsed) : -1
   const delay =
@@ -260,70 +242,11 @@ export function gleamChannel(
   channel: number,
   weight: number,
   pale: boolean,
+  colors: GleamColors,
 ): number {
-  const peak = peakColor[channel]!
-  const edge = pale ? edgeColor[channel]! : peak
+  const peak = (pale ? colors.peak : colors.shield)[channel]!
+  const edge = pale ? colors.edge[channel]! : peak
   const tinted = value + (edge - value) * weight
   const center = Math.max(0, (weight - 0.8) / 0.2)
   return Math.round(tinted + (peak - tinted) * center)
-}
-
-function headerShade(row: number, column: number) {
-  return shades[row]!.charCodeAt(column) - 65
-}
-
-export function headerCellColor(row: number, column: number) {
-  return column < headerShieldColumns
-    ? shieldColors[column]!
-    : palette[headerShade(row, column - headerWordmarkOffset)]!
-}
-
-export function headerCellHasBolt(row: number, column: number) {
-  return boltColumns[row]?.includes(column) === true
-}
-
-export function headerRow(
-  row: number,
-  color: boolean,
-  sweep = -Infinity,
-  paint?: (base: string, column: number, bolt: boolean) => string,
-): string {
-  const text = headerRows[row]!
-  if (!color) {
-    return text
-  }
-  let result = ''
-  let previous = ''
-  let background = ''
-  for (const [i, glyph] of Array.from(text).entries()) {
-    const base = headerCellColor(row, i)
-    const weight = gleamWeight(i, sweep)
-    const shade = weight
-      ? base
-          .split(';')
-          .map((value, channel) =>
-            gleamChannel(
-              Number(value),
-              channel,
-              weight,
-              i >= headerWordmarkColumn,
-            ),
-          )
-          .join(';')
-      : base
-    const bolt = headerCellHasBolt(row, i)
-      ? (paint?.(headerBoltColor, i, true) ?? headerBoltColor)
-      : ''
-    if (bolt !== background) {
-      result += bolt ? `\x1b[48;2;${bolt}m` : '\x1b[49m'
-      background = bolt
-    }
-    const foreground = paint && glyph !== ' ' ? paint(shade, i, false) : shade
-    if (foreground !== previous) {
-      result += `\x1b[38;2;${foreground}m`
-      previous = foreground
-    }
-    result += glyph
-  }
-  return result + '\x1b[39m'
 }

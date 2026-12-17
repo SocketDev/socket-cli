@@ -87,14 +87,9 @@ function svgMotionProfile(template: string) {
   return motionLighting(stopsFor)
 }
 
-export function textMotionSource(
-  design: Design,
-  artwork: Pick<
-    Awaited<ReturnType<typeof prepareHeaderArtwork>>,
-    'fields' | 'particles'
-  >,
-  template: string,
-) {
+const channels = ({ b, g, r }: TextLightStop) => [r, g, b]
+
+export function headerMotionProfile(template: string) {
   const angle =
     /<linearGradient id="word-gleam"[^>]*gradientTransform="skewX\((-?[\d.]+)\)"/u.exec(
       template,
@@ -103,15 +98,37 @@ export function textMotionSource(
     throw new Error('The SVG word gleam must specify a skewX angle.')
   }
   const wordShear = -Math.tan((Number(angle) * Math.PI) / 180)
-  return (
-    JSON.stringify(
-      {
-        ...textMotionData(design, artwork.fields, artwork.particles),
-        wordShear,
-        lighting: svgMotionProfile(template),
-      },
-      null,
-      2,
-    ) + '\n'
+  const lighting = svgMotionProfile(template)
+  const peak = lighting.word.reduce((best, stop) =>
+    Math.abs(stop.offset - 0.5) < Math.abs(best.offset - 0.5) ? stop : best,
   )
+  const edge =
+    lighting.word.find(stop => stop.opacity && stop.offset < peak.offset) ??
+    peak
+  const shield = lighting.shield.reduce((best, stop) =>
+    stop.opacity > best.opacity ? stop : best,
+  )
+  return {
+    lighting,
+    wordShear,
+    gleamColors: {
+      peak: channels(peak),
+      edge: channels(edge),
+      shield: channels(shield),
+    },
+  }
+}
+
+export function unicodeBlockMotion(
+  design: Design,
+  artwork: Pick<
+    Awaited<ReturnType<typeof prepareHeaderArtwork>>,
+    'fields' | 'particles'
+  >,
+  template: string,
+) {
+  return {
+    ...textMotionData(design, artwork.fields, artwork.particles),
+    ...headerMotionProfile(template),
+  }
 }

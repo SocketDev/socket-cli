@@ -11,16 +11,26 @@ import {
   TextRenderable,
 } from '@opentui/core'
 
+import { writeHelpFrame } from './frame.mts'
 import { watchModifier } from './modifiers.mts'
-import { animatedTextLogo } from './text-logo.mts'
 import {
   copyFeedbackMs,
+  gleamCyclePhase,
+  gleamPause,
   headerLayers,
   headerLogoGap,
+} from '../../utils/terminal/header/art.mts'
+import {
+  blockHasMotion,
+  createBlockFrame,
+  headerRow,
   headerRows,
   headerTextColumns,
-} from '../../utils/terminal/header/art.mts'
-import { detectTerminalFps } from '../../utils/terminal/header/cadence.mts'
+} from '../../utils/terminal/header/block-logo.mts'
+import {
+  canProbeDisplay,
+  detectTerminalFps,
+} from '../../utils/terminal/header/cadence.mts'
 import { headerLabels } from '../../utils/terminal/header/metadata.mts'
 import { transferSheet } from '../../utils/terminal/kitty/transfer.mts'
 import { isMac } from '../../utils/terminal/session.mts'
@@ -29,7 +39,7 @@ import type { getHelpLogo } from '../../utils/terminal/header/render.mts'
 import type { CliRenderer, MouseEvent, TextChunk } from '@opentui/core'
 
 // Translate the foreground, background, and bold styles emitted by the CLI header.
-function styledHeader(header: string): StyledText {
+export function styledHeader(header: string): StyledText {
   // eslint-disable-next-line no-control-regex -- Split SGR styles from their text.
   const spans = header.split(/\x1b\[([0-9;]*)m/u)
   const chunks: TextChunk[] = []
@@ -184,7 +194,8 @@ export function helpDetails(
       }
       // OpenTUI skips unchanged cells (such as the 'o' in both 'socket' and
       // 'Copied!'). Clear the entire decorated span, including its padding.
-      process.stderr.write(
+      writeHelpFrame(
+        renderer,
         `\x1b7\x1b[${y + 1};${x + 1}H\x1b[0;1m${underline ? '\x1b[4:4m' : ''}${feedback ?? command}\x1b8`,
       )
     })
@@ -243,12 +254,61 @@ export function helpDetails(
   return label
 }
 
-export function addHelpTextLogo(
+function blockColor(ink: number) {
+  return RGBA.fromInts(ink >>> 16, (ink >>> 8) & 255, ink & 255)
+}
+
+// Build OpenTUI runs directly from the cell colors. Only the inline terminal
+// needs ANSI escapes. Keep unchanged rows and never mutate a published run.
+export function createStyledBlockLogo() {
+  const frame = createBlockFrame()
+  const cache: TextChunk[][] = []
+  return (elapsed: number) => {
+    if (!frame.update(elapsed)) {
+      return undefined
+    }
+    const chunks: TextChunk[] = []
+    for (const [index, row] of frame.rows.entries()) {
+      let runs = cache[index]
+      if (!runs || row.end) {
+        runs = []
+        if (index) {
+          runs.push({ __isChunk: true, text: '\n', attributes: 0 })
+        }
+        let foreground: number | undefined
+        let background: number | undefined
+        let run: TextChunk | undefined
+        for (const [glyph, ink, bolt] of row.cells) {
+          const next = glyph === ' ' ? foreground : ink
+          if (!run || next !== foreground || bolt !== background) {
+            foreground = next
+            background = bolt
+            run = { __isChunk: true, text: '', attributes: 0 }
+            if (foreground !== undefined) {
+              run.fg = blockColor(foreground)
+            }
+            if (background !== undefined) {
+              run.bg = blockColor(background)
+            }
+            runs.push(run)
+          }
+          run.text += glyph
+        }
+        cache[index] = runs
+      }
+      chunks.push(...runs)
+    }
+    return new StyledText(chunks)
+  }
+}
+
+export function addHelpBlockLogo(
   renderer: CliRenderer,
   panel: BoxRenderable,
   details: string,
   command: string,
   localClipboard: boolean,
+  { animate = true, color = true, env = process.env } = {},
 ) {
   const context = renderer.root.ctx
   const header = new BoxRenderable(context, {
@@ -258,9 +318,9 @@ export function addHelpTextLogo(
     flexShrink: 0,
     gap: 1,
   })
-  let previous = animatedTextLogo(0)
+  const still = headerRows.map((_, row) => headerRow(row, color)).join('\n')
   const logo = new TextRenderable(context, {
-    content: styledHeader(previous),
+    content: styledHeader(still),
     width: headerTextColumns,
     height: headerRows.length,
     selectable: false,
@@ -272,19 +332,37 @@ export function addHelpTextLogo(
   header.add(label)
   panel.add(header)
 
+  if (!animate || !color || !blockHasMotion) {
+    return
+  }
   const started = performance.now()
-  // Text colors change at cell resolution. Let OpenTUI repaint the logo
+  const nextFrame = createStyledBlockLogo()
+  // Block colors change at cell resolution. Let OpenTUI repaint the logo
   // with the rest of the screen and skip work while resize has it hidden.
-  const timer = setInterval(() => {
-    if (!panel.visible || renderer.isDestroyed) {
+  function paint() {
+    if (
+      !panel.visible ||
+      renderer.isDestroyed ||
+      process.stderr.writableNeedDrain
+    ) {
       return
     }
-    const frame = animatedTextLogo(performance.now() - started)
-    if (frame !== previous) {
-      previous = frame
-      logo.content = styledHeader(frame)
+    const frame = nextFrame(performance.now() - started)
+    if (frame) {
+      logo.content = frame
     }
-  }, 50)
+  }
+  let timer = setInterval(paint, 1000 / 60)
+  async function selectRate() {
+    const fps = await detectTerminalFps(true, env)
+    if (!renderer.isDestroyed && fps !== 60) {
+      clearInterval(timer)
+      timer = setInterval(paint, 1000 / fps)
+    }
+  }
+  if (canProbeDisplay(env)) {
+    void selectRate()
+  }
   renderer.once('destroy', () => clearInterval(timer))
 }
 
@@ -362,8 +440,14 @@ function animateLogo(
   let redraw = true
   let timer: ReturnType<typeof setTimeout> | undefined
   // Paint with the menu, before the display probes and atlas transfer.
+  const { stderr } = process
   let playing = false
   let started = 0
+  let waiting = false
+  function resume() {
+    waiting = false
+    advance()
+  }
   renderer.on('frame', () => {
     if (!panel.visible) {
       return
@@ -374,41 +458,50 @@ function animateLogo(
     if (playing) {
       clearTimeout(timer)
       advance()
-    } else {
-      process.stderr.write(graphics.preview(logo.x, logo.y))
+    } else if (!stderr.writableNeedDrain) {
+      writeHelpFrame(renderer, graphics.preview(logo.x, logo.y))
     }
   })
   renderer.once('destroy', () => {
     clearTimeout(timer)
+    stderr.off('drain', resume)
     graphics.clear()
   })
 
   function advance() {
     // Resume on the first frame at the new size, using the live clock.
-    if (!playing || renderer.isDestroyed || !panel.visible) {
+    if (!playing || waiting || renderer.isDestroyed || !panel.visible) {
+      return
+    }
+    // Wait once, even if the menu repaints. Resume from the live clock so
+    // the last strip is cleared even when the sweep ended during the stall.
+    if (stderr.writableNeedDrain) {
+      waiting = true
+      stderr.once('drain', resume)
       return
     }
     const elapsed = performance.now() - started
+    const phase = gleamCyclePhase(elapsed, graphics.sweepMs)
     const { base, delay, overlay } = headerLayers(
       graphics.frameEnds,
       graphics.loopFrame,
       elapsed,
+      phase,
     )
-    if (
-      (base !== previous || overlay !== previousOverlay || redraw) &&
-      !process.stderr.writableNeedDrain
-    ) {
+    if (base !== previous || overlay !== previousOverlay || redraw) {
       const refresh = redraw || (previousOverlay >= 0 && overlay < 0)
-      process.stderr.write(
+      writeHelpFrame(
+        renderer,
         graphics.place(base, overlay, logo.x, logo.y, refresh, elapsed),
       )
       previous = base
       previousOverlay = overlay
       redraw = false
     }
-    if (delay || redraw || previousOverlay !== overlay) {
-      // Rendering and writing the strip consume part of this frame.
-      const remaining = started + elapsed + delay - performance.now()
+    if (delay || graphics.sweepMs) {
+      // Stay idle between sweeps when there is no particle loop.
+      const next = delay || graphics.sweepMs + gleamPause - phase
+      const remaining = started + elapsed + next - performance.now()
       timer = setTimeout(advance, Math.max(1, Math.ceil(remaining)))
     }
   }
@@ -422,7 +515,12 @@ function animateLogo(
       return
     }
     graphics.setRate(fps)
-    await transferSheet(renderer, graphics, env)
+    try {
+      await transferSheet(renderer, graphics, env)
+    } catch {
+      // The animation is optional. Keep the preview if the sheet cannot load.
+      return
+    }
     if (!renderer.isDestroyed) {
       playing = true
       started = performance.now()

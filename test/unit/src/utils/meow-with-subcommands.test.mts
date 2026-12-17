@@ -48,7 +48,7 @@ import {
   meowOrExit,
   meowWithSubcommands,
 } from '../../../../src/utils/meow-with-subcommands.mts'
-import { headerRows } from '../../../../src/utils/terminal/header/art.mts'
+import { headerRows } from '../../../../src/utils/terminal/header/block-logo.mts'
 
 const importMeta = { url: 'file:///socket-cli-test.mts' } as ImportMeta
 
@@ -662,7 +662,7 @@ describe('subcommand dispatch', () => {
         expect(header).toContain(`\x1b[38;2;153;152;159m${missing}\x1b[39m`)
         if (help) {
           expect(header).toContain('\x1b[38;2;153;152;159m·\x1b[39m')
-          expect(header.split('\n')).toHaveLength(3)
+          expect(header.split('\n')).toHaveLength(headerRows.length)
         }
         expect(stripVTControlCharacters(header)).toContain(headerRows[0])
         expect(Boolean(constants.spinner.workingHeader?.visible())).toBe(

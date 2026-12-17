@@ -14,6 +14,11 @@ import {
   wordRimBleed,
   wordRimDots,
 } from './design.mts'
+import {
+  particleAge,
+  particleOpacity,
+  particleRadiusAt,
+} from '../../../src/utils/terminal/header/particle-sample.mts'
 
 import type { Design, Field, ParticleSettings } from './design.mts'
 
@@ -651,14 +656,12 @@ export function sampleParticle(
   sample = { x: 0, y: 0, radius: 0, opacity: 0 },
   boundary?: Field,
 ) {
-  const elapsed = phase - track.delay
-  const age = elapsed - Math.floor(elapsed)
   // Reset only at zero opacity. Size and distance increase throughout the pass.
-  const fade = Math.min(1, Math.min(age, 1 - age) / track.fade)
+  const age = particleAge(phase - track.delay)
   sample.x = track.x + track.dx * age
   sample.y = track.y + track.dy * age
-  sample.radius = track.radius * (1 + 0.1 * age)
-  sample.opacity = fade * fade * (3 - 2 * fade)
+  sample.radius = particleRadiusAt(track.radius, age)
+  sample.opacity = particleOpacity(age, track.fade)
   if (boundary) {
     sample.radius = fitParticleRadius(
       boundary,

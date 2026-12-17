@@ -130,21 +130,31 @@ export async function createHelpComparison(
       const logoGap = () =>
         designer.locator('.help-preview .head').evaluate(head => {
           const mark = head.querySelector(
-            '.logo-slot:not([hidden]), .text-fallback-logo:not([hidden])',
+            '.logo-slot:not([hidden]), .unicode-block-logo:not([hidden])',
           )!
           return (
             head.querySelector('.meta')!.getBoundingClientRect().left -
             mark.getBoundingClientRect().right
           )
         })
-      const imageGap = await logoGap()
-      expect(imageGap).toBeGreaterThan(0)
-      await designer
-        .getByRole('button', { name: 'Text fallback', exact: true })
-        .click()
-      const logo = designer.locator('canvas.text-fallback-logo')
+      expect(await logoGap()).toBeGreaterThan(0)
+      const fallback = designer.getByRole('button', {
+        name: 'Unicode block fallback',
+        exact: true,
+      })
+      expect(await fallback.isVisible()).toBe(true)
+      await fallback.click()
+      const logo = designer.getByRole('img', {
+        name: 'Socket logo, Unicode block fallback',
+      })
       expect(await logo.isVisible()).toBe(true)
-      expect(await logoGap()).toBeCloseTo(imageGap, 0)
+      // The native block header leaves one text column before the details.
+      const column = await logo.evaluate(el => {
+        const context = document.createElement('canvas').getContext('2d')!
+        context.font = getComputedStyle(el).font
+        return context.measureText('0').width
+      })
+      expect(await logoGap()).toBeCloseTo(column, 0)
       await designer.close()
       const scrollModes = await page
         .locator('html, body, #console .shell, #console .head, #list')

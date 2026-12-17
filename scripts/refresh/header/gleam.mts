@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -6,11 +7,14 @@ import { brotliCompressSync, constants as zlib } from 'node:zlib'
 import { decodePngRgba, encodePng } from '@termless/core'
 
 import { designPath, prepareHeaderArtwork, readLogo } from './artwork.mts'
+import { sampleBlockArtwork } from './block-artwork.mts'
 import { parseDesign } from './design.mts'
-import { textMotionSource } from './motion-asset.mts'
-import { headerRowsSource } from './text-fallback.mts'
+import { buildHighlights } from './highlights.mts'
+import { headerMotionProfile, unicodeBlockMotion } from './motion-asset.mts'
 import { animationTiming, mapGleamPhase } from './timing.mts'
 import {
+  type GleamColors,
+  canCropSheet,
   frameSchedule,
   gleamChannel,
   gleamDuration,
@@ -19,13 +23,17 @@ import {
   headerColumns,
   headerFps,
   headerImageColumns,
+  shieldTileWidth,
   spriteCrop,
 } from '../../../src/utils/terminal/header/art.mts'
 import {
   inkMask,
   lightBounds,
 } from '../../../src/utils/terminal/header/light.mts'
-import { sheetUrl } from '../../../src/utils/terminal/header/sheet.mts'
+import {
+  highlightsUrl,
+  sheetUrl,
+} from '../../../src/utils/terminal/header/sheet.mts'
 import { optimizeLosslessPng } from '../../assets/oxipng.mts'
 import { writeAssetAtomically } from '../../assets/write.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
@@ -43,7 +51,19 @@ export const headerSources = [
 export const headerSprites = 'src/utils/terminal/header/sprites.generated.json'
 
 // Read the ink bounds from the resting image. Its right padding is outside the letters.
-function createGleamPainter({ data, height, width }: RgbaImage) {
+const designerTemplate = new URL(
+  '../../../dev/designer/header.html',
+  import.meta.url,
+)
+
+function readGleamColors() {
+  return headerMotionProfile(readFileSync(designerTemplate, 'utf8')).gleamColors
+}
+
+function createGleamPainter(
+  { data, height, width }: RgbaImage,
+  colors: GleamColors = readGleamColors(),
+) {
   const ink: Array<{
     offset: number
     x: number
@@ -99,7 +119,7 @@ function createGleamPainter({ data, height, width }: RgbaImage) {
       for (let channel = 0; channel < 3; channel++) {
         const color = Math.min(
           255,
-          gleamChannel(0, channel, weight, pale) / alpha,
+          gleamChannel(0, channel, weight, pale, colors) / alpha,
         )
         pixels[offset + channel] = Math.round(
           (color * lit + pixels[offset + channel]! * behind) / total,
@@ -213,6 +233,7 @@ function packHeaderSprites(
   const cell = Number.isInteger(width / headerImageColumns)
     ? width / headerImageColumns
     : width
+  let firstGleam = loopFrame
   const gleamWidths: number[] = []
   const gleamOffsets = frames.slice(0, loopFrame).map(({ data }) => {
     let left = width
@@ -224,12 +245,15 @@ function packHeaderSprites(
         right = Math.max(right, x + 1)
       }
     }
+    if (right && firstGleam === loopFrame) {
+      firstGleam = gleamWidths.length
+    }
     const start = right ? Math.floor(left / cell) * cell : 0
     // A blank tile still clears the previous Kitty placement.
     gleamWidths.push(Math.max(cell, Math.ceil(right / cell) * cell - start))
     return start
   })
-  const split = (width * 7) / headerImageColumns
+  const split = shieldTileWidth(width)
   let loopWidth = width
   if (Number.isInteger(split) && loopFrame < frames.length) {
     const still = Buffer.from(
@@ -282,6 +306,7 @@ function packHeaderSprites(
   pack(loopFrame, frames.length, true)
   const compactHeight = rows * height
   pack(0, loopFrame, false)
+  const sweepHeight = rows * height
   pack(loopFrame, frames.length, false)
   const sheetHeight = rows * height
   const layout = {
@@ -289,6 +314,7 @@ function packHeaderSprites(
     height,
     sheetWidth,
     sheetHeight,
+    firstGleam,
     gleamWidths,
     gleamOffsets,
     loopWidth,
@@ -307,17 +333,43 @@ function packHeaderSprites(
       )
     }
   }
+  function encodeRows(height: number) {
+    return encodePng({
+      width: sheetWidth,
+      height,
+      data: data.subarray(0, sheetWidth * height * 4),
+    })
+  }
+  const periods = motion?.periods ?? { shield: 0, word: 0 }
+  // Some slower rates sample different gleam tiles but still use only
+  // the first particle rows. Check every source tile once at build time.
+  const crops = new Map<number, number[]>()
+  if (canCropSheet(periods)) {
+    for (let fps = 1; fps < headerFps; fps++) {
+      const timeline = frameSchedule({ frameEnds, loopFrame }, fps)
+      let required = height
+      for (let i = 0; i < timeline.frameEnds.length; i++) {
+        const crop = spriteCrop(layout, timeline.source(i))
+        required = Math.max(required, crop.top + height)
+      }
+      const limit = required <= compactHeight ? compactHeight : sweepHeight
+      if (required <= limit && limit < sheetHeight) {
+        const rates = crops.get(limit) ?? []
+        rates.push(fps)
+        crops.set(limit, rates)
+      }
+    }
+  }
   return {
     ...layout,
     frameEnds,
     loopStartMs,
-    periods: motion?.periods ?? { shield: 0, word: 0 },
-    sheet: encodePng({ width: sheetWidth, height: sheetHeight, data }),
-    compactPng: encodePng({
-      width: sheetWidth,
-      height: compactHeight,
-      data: data.subarray(0, sheetWidth * compactHeight * 4),
-    }),
+    periods,
+    sheet: encodeRows(sheetHeight),
+    cropped: Array.from(crops, ([size, rates]) => ({
+      rates,
+      png: encodeRows(size),
+    })),
   }
 }
 
@@ -355,25 +407,50 @@ export function encodeMaskBlock(masks: readonly Uint8Array[]) {
   return data.subarray(0, end)
 }
 
+function pngPatch(full: string, compactPng: Buffer) {
+  // PNG dimensions and checksums differ. Share only the equal base64
+  // span after the IDAT header. No PNG parsing is needed at startup.
+  const short = compactPng.toString('base64')
+  const start = Math.ceil((compactPng.indexOf('IDAT') + 4) / 3) * 4
+  let end = start
+  while (end < short.length && short[end] === full[end]) {
+    end++
+  }
+  // Align the shared range to whole Base64 groups for binary reads.
+  end -= end % 4
+  return {
+    prefix: short.slice(0, start),
+    end,
+    suffix: short.slice(end),
+  }
+}
+
 export async function refreshHeaderGleam(check = false, config?: string) {
   const root = new URL('../../../', import.meta.url)
   const design = parseDesign(await readFile(config ?? designPath, 'utf8'))
   const artwork = await prepareHeaderArtwork(await readLogo(), design)
   const images = artwork.images
   const dotted = decodePngRgba(images[2])
-  const painter = createGleamPainter(dotted)
+  const template = await readFile(designerTemplate, 'utf8')
+  const blockMotion = unicodeBlockMotion(design, artwork, template)
+  const painter = createGleamPainter(dotted, blockMotion.gleamColors)
   const motion = await buildHeaderMotion(artwork, design, painter)
   const frames = motion?.frames ?? paintGleamFrames(painter.paint)
-  const {
-    compactPng: small,
-    sheet,
-    ...layout
-  } = packHeaderSprites(dotted, frames, motion)
-  const [packed, still, animation, compactPng] = await Promise.all([
+  const { cropped, sheet, ...layout } = packHeaderSprites(
+    dotted,
+    frames,
+    motion,
+  )
+  const [packed, still, animation, optimized] = await Promise.all([
     Promise.all(images.map(image => optimizeLosslessPng(image))),
     optimizeLosslessPng(encodePng(dotted), 'zopfli'),
     optimizeLosslessPng(sheet, 6),
-    optimizeLosslessPng(small, 6),
+    Promise.all(
+      cropped.map(async ({ png, rates }) => ({
+        rates,
+        png: await optimizeLosslessPng(png, 6),
+      })),
+    ),
   ])
   const timing = animationTiming(design, artwork.fields)
   const { left, right } = painter
@@ -423,38 +500,49 @@ export async function refreshHeaderGleam(check = false, config?: string) {
     shield: masksFor('shield'),
     word: masksFor('word'),
   }
+  const light = {
+    left,
+    right,
+    positions,
+    shield: !!masks.shield.length,
+    word: !!masks.word.length,
+  }
+  const { data, opening } = buildHighlights(
+    layout,
+    frames,
+    light,
+    blockMotion.gleamColors,
+  )
   const outputs: Array<[URL, Buffer | string]> = headerSources.map(
     (source, i) => [new URL(source, root), packed[i]!],
   )
-  // PNG dimensions and checksums differ. Share only the equal base64
-  // span after the IDAT header. No PNG parsing is needed at startup.
   const full = animation.toString('base64')
-  const short = compactPng.toString('base64')
-  const start = Math.ceil((compactPng.indexOf('IDAT') + 4) / 3) * 4
-  let end = start
-  while (end < short.length && short[end] === full[end]) {
-    end++
-  }
-  // Align the shared range to whole Base64 groups for binary reads.
-  end -= end % 4
-  const compact = {
-    prefix: short.slice(0, start),
-    end,
-    suffix: short.slice(end),
+  const crops = []
+  for (const { png, rates } of optimized) {
+    const patch = pngPatch(full, png)
+    // If compression changes the shared bytes, ship only the full sheet.
+    if (patch.prefix.length + patch.suffix.length < png.length / 20) {
+      crops.push({ rates, ...patch })
+    }
   }
   outputs.push(
     [sheetUrl, animation],
+    [highlightsUrl, data],
     [
-      new URL('src/utils/terminal/header/fallback.generated.mts', root),
-      headerRowsSource(design.textShield, design.blockFallback),
-    ],
-    [
-      new URL('src/utils/terminal/header/text-motion.generated.json', root),
-      textMotionSource(
-        design,
-        artwork,
-        await readFile(new URL('dev/designer/header.html', root), 'utf8'),
-      ),
+      new URL('src/utils/terminal/header/unicode-block.generated.json', root),
+      JSON.stringify(
+        {
+          artwork: sampleBlockArtwork(
+            dotted,
+            decodePngRgba(await artwork.boltMask()),
+            artwork.inkSplit,
+            design,
+          ),
+          motion: blockMotion,
+        },
+        null,
+        2,
+      ) + '\n',
     ],
   )
   outputs.push([
@@ -463,15 +551,10 @@ export async function refreshHeaderGleam(check = false, config?: string) {
       {
         ...layout,
         masks,
-        light: {
-          left,
-          right,
-          positions,
-          shield: !!masks.shield.length,
-          word: !!masks.word.length,
-        },
+        light,
+        opening,
         dots: still.toString('base64'),
-        compact,
+        crops,
       },
       null,
       2,

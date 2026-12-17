@@ -43,7 +43,26 @@ function openLibrary(ffi: Ffi) {
   })
 }
 
-// Publish one immutable PNG. Only its name survives until iTerm opens it.
+// Overlapping transfers share the same native bindings until the last
+// mapping is released. A still frame leaves no handles open.
+let library: ReturnType<typeof openLibrary> | undefined
+let references = 0
+
+function releaseLibrary(ffi: Ffi) {
+  if (--references === 0 && library) {
+    const { lib } = library
+    library = undefined
+    ffi.dlclose(lib)
+  }
+}
+
+// Eighteen ASCII bytes become 24 unpadded characters on the wire.
+// Base64url keeps all 96 random bits without introducing path separators.
+export function sharedImageName() {
+  return '/s' + randomBytes(12).toString('base64url')
+}
+
+// Publish one immutable image. Only its name survives until iTerm opens it.
 // If a runtime lacks FFI or a Darwin symbol, use the file transport.
 export function shareImage(data: Uint8Array) {
   if (!isMac || !data.length || !process.getBuiltinModule) {
@@ -54,15 +73,22 @@ export function shareImage(data: Uint8Array) {
     if (!ffi) {
       return undefined
     }
-    const name = '/socket-' + randomBytes(10).toString('hex')
-    const { functions, lib } = openLibrary(ffi)
-    const fd = functions.__shm_open(
-      name,
-      constants.O_CREAT | constants.O_EXCL | constants.O_RDWR,
-      0o600,
-    )
+    const name = sharedImageName()
+    const { functions } = (library ??= openLibrary(ffi))
+    references++
+    let fd: number
+    try {
+      fd = functions.__shm_open(
+        name,
+        constants.O_CREAT | constants.O_EXCL | constants.O_RDWR,
+        0o600,
+      )
+    } catch {
+      releaseLibrary(ffi)
+      return undefined
+    }
     if (fd < 0) {
-      ffi.dlclose(lib)
+      releaseLibrary(ffi)
       return undefined
     }
     let released = false
@@ -75,7 +101,7 @@ export function shareImage(data: Uint8Array) {
       // Kitty unlinks the name when it opens the mapping. If we can
       // still unlink it ourselves, the terminal never picked it up.
       const consumed = functions.shm_unlink(name) !== 0
-      ffi!.dlclose(lib)
+      releaseLibrary(ffi!)
       return consumed
     }
     try {

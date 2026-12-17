@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { stripVTControlCharacters } from 'node:util'
 
+import { decodePngRgba } from '@termless/core'
 import { expect, it } from 'vitest'
 
 import {
@@ -8,40 +9,102 @@ import {
   prepareHeaderArtwork,
   readLogo,
 } from '../../../../../scripts/refresh/header/artwork.mts'
+import { sampleBlockArtwork } from '../../../../../scripts/refresh/header/block-artwork.mts'
 import { parseDesign } from '../../../../../scripts/refresh/header/design.mts'
-import { textMotionSource } from '../../../../../scripts/refresh/header/motion-asset.mts'
+import { unicodeBlockMotion } from '../../../../../scripts/refresh/header/motion-asset.mts'
 import {
-  headerRowsSource,
-  parseBlockWordmark,
-  parseSextantShield,
-  sextantMask,
-  textLogoRows,
-} from '../../../../../scripts/refresh/header/text-fallback.mts'
-import {
-  headerCellHasBolt,
   headerRow,
   headerRows,
   headerTextColumns,
-} from '../../../../../src/utils/terminal/header/art.mts'
+} from '../../../../../src/utils/terminal/header/block-logo.mts'
+import {
+  particleAge,
+  particleOpacity,
+  particleRadiusAt,
+} from '../../../../../src/utils/terminal/header/particle-sample.mts'
+import { sampleTextParticle } from '../../../../../src/utils/terminal/header/text-motion.mts'
+import generated from '../../../../../src/utils/terminal/header/unicode-block.generated.json' with {
+  type: 'json',
+}
 
-it('generates the same sextant logo for the designer and terminal', async () => {
+const shield = (logo: ReturnType<typeof sampleBlockArtwork>) =>
+  logo.rows.map(row => row.slice(0, 5))
+
+const glyphs = (logo: ReturnType<typeof sampleBlockArtwork>) =>
+  logo.rows.map(row => row.map(([glyph]) => glyph))
+
+const green = (logo: ReturnType<typeof sampleBlockArtwork>) =>
+  logo.rows
+    .flat()
+    .some(
+      ([, color]) =>
+        ((color >> 8) & 255) > color >> 16 &&
+        ((color >> 8) & 255) > (color & 255),
+    )
+
+async function blocks(source: string, design: ReturnType<typeof parseDesign>) {
+  const artwork = await prepareHeaderArtwork(source, design)
+  return sampleBlockArtwork(
+    decodePngRgba(artwork.images[2]),
+    decodePngRgba(await artwork.boltMask()),
+    artwork.inkSplit,
+    design,
+  )
+}
+
+it('projects colors onto the original shield, bolt, and lettering glyphs', async () => {
   const design = parseDesign(await readFile(designPath, 'utf8'))
-  const generated = new URL(
-    '../../../../../src/utils/terminal/header/fallback.generated.mts',
-    import.meta.url,
+  const source = await readLogo()
+  const artwork = await blocks(source, design)
+  expect(artwork).toEqual(generated.artwork)
+  expect(artwork.columns).toBe(29)
+  expect(headerRows).toEqual([
+    '🬭🬹🬹🬹🬭 ▗▄▖       ▗       ▖    ',
+    '█🬴 🬸█ ▚▄ ▗▀▚ ▞▀▘▐▄▘ ▞▚ ▝▛▘   ',
+    '🬁🬎🬻🬎🬀 ▄▄▘▝▄▞ ▚▄▖▐ ▚ ▜▙  ▚▄   ',
+  ])
+  expect(
+    artwork.rows.map(row =>
+      row.flatMap((cell, column) => (cell[2] === undefined ? [] : [column])),
+    ),
+  ).toEqual([[], [1, 2, 3], [2]])
+  for (const row of shield(artwork)) {
+    expect(row.map(cell => cell[1])).toEqual([
+      0xff00aa, 0xe21fc6, 0xc630de, 0xa93fef, 0x8c50ff,
+    ])
+  }
+  expect(artwork.rows.flat().flatMap(cell => cell.slice(2))).toEqual(
+    Array(4).fill(0xf7f3ef),
   )
-  expect(await readFile(generated, 'utf8')).toEqual(
-    headerRowsSource(design.textShield, design.blockFallback),
-  )
-  const rows = textLogoRows(design.textShield, design.blockFallback)
-  expect(rows).toEqual(headerRows)
-  expect(rows.map(row => Array.from(row).length)).toEqual(
-    rows.map(() => headerTextColumns),
-  )
-  expect(stripVTControlCharacters(headerRow(0, true))).toBe(rows[0])
-  expect(headerRow(1, true)).toContain('\x1b[48;2;247;243;239m')
-  expect(headerRow(1, true)).toContain('\x1b[49m')
-  expect(headerRow(0, false)).toBe(rows[0])
+  for (const [row, line] of headerRows.entries()) {
+    expect(Array.from(line)).toHaveLength(headerTextColumns)
+    expect(stripVTControlCharacters(headerRow(row, true))).toBe(line)
+    expect(headerRow(row, false)).toBe(line)
+  }
+
+  const larger = await blocks(source, { ...design, layout: 'larger' })
+  const tighter = await blocks(source, { ...design, layout: 'tighter' })
+  expect(glyphs(larger)).toEqual(glyphs(artwork))
+  expect(shield(larger)).toEqual(shield(artwork))
+  expect(shield(tighter)).toEqual(shield(artwork))
+  expect(glyphs(tighter)).toEqual(glyphs(artwork))
+
+  const smallerDots = await blocks(source, {
+    ...design,
+    shield: { ...design.shield, size: 65, taper: 20, edgeTaper: 5 },
+  })
+  expect(glyphs(smallerDots)).toEqual(glyphs(artwork))
+  expect(shield(smallerDots)).toEqual(shield(artwork))
+  const outlined = await blocks(source, {
+    ...design,
+    shieldOutline: true,
+    shieldOutlineColor: '#16a34a',
+    shieldOutlineWidth: 1.4,
+  })
+  expect(glyphs(outlined)).toEqual(glyphs(artwork))
+  expect(outlined).not.toEqual(artwork)
+  expect(green(artwork)).toBe(false)
+  expect(green(outlined)).toBe(true)
 })
 
 it('generates terminal motion from the drawn SVG tracks and gradient styles', async () => {
@@ -51,15 +114,37 @@ it('generates terminal motion from the drawn SVG tracks and gradient styles', as
     'utf8',
   )
   const artwork = await prepareHeaderArtwork(await readLogo(), design)
-  const source = textMotionSource(design, artwork, template)
-  const generated = new URL(
-    '../../../../../src/utils/terminal/header/text-motion.generated.json',
-    import.meta.url,
+  const source = unicodeBlockMotion(design, artwork, template)
+  expect(source).toEqual(generated.motion)
+  const faster = {
+    ...design,
+    particles: {
+      ...design.particles,
+      shield: { ...design.particles.shield, speed: 1.6 },
+    },
+  }
+  const fasterMotion = unicodeBlockMotion(faster, artwork, template)
+  expect(fasterMotion.timing.particleMs).toBe(source.timing.particleMs / 2)
+  expect(fasterMotion.particles).toEqual(source.particles)
+  const reversedGravity = {
+    ...design,
+    particles: {
+      ...design.particles,
+      shield: { ...design.particles.shield, gravity: 1 },
+    },
+  }
+  const changedArtwork = await prepareHeaderArtwork(
+    await readLogo(),
+    reversedGravity,
   )
-  expect(await readFile(generated, 'utf8')).toBe(source)
+  expect(
+    unicodeBlockMotion(reversedGravity, changedArtwork, template).particles,
+  ).not.toEqual(source.particles)
   for (const gleam of [{ shield: 1 }, { word: 1 }, {}]) {
-    const { timing } = JSON.parse(
-      textMotionSource({ ...design, gleam }, artwork, template),
+    const { timing } = unicodeBlockMotion(
+      { ...design, gleam },
+      artwork,
+      template,
     )
     expect(timing).toMatchObject({
       shieldGleam: Boolean(gleam.shield),
@@ -70,82 +155,26 @@ it('generates terminal motion from the drawn SVG tracks and gradient styles', as
   const changed = template
     .replace('skewX(-37)', 'skewX(-45)')
     .replace('stop-color: #fffaff', 'stop-color: lime')
-  const motion = JSON.parse(textMotionSource(design, artwork, changed))
+  const motion = unicodeBlockMotion(design, artwork, changed)
   expect(motion.wordShear).toBeCloseTo(1)
   expect(motion.lighting.word[2]).toMatchObject({ r: 0, g: 255, b: 0 })
-  expect(motion.particles).toEqual(JSON.parse(source).particles)
+  expect(motion.particles).toEqual(source.particles)
+  expect(motion.gleamColors.peak).toEqual([0, 255, 0])
 
   const css = template.replace('#fffaff', 'rgb(0% 100% 0% / 50%)')
-  const { lighting } = JSON.parse(textMotionSource(design, artwork, css))
+  const { lighting } = unicodeBlockMotion(design, artwork, css)
   expect(lighting.word[2]).toMatchObject({ r: 0, g: 255, b: 0, opacity: 0.5 })
 })
 
-it('keeps the tapered shield and stepped bolt within five cells', () => {
-  const pixels = parseSextantShield(undefined).flatMap((row, y) => {
-    const masks = Array.from(row, sextantMask)
-    return [0, 2, 4].map(bit =>
-      masks
-        .map((mask, column) =>
-          [bit, bit + 1]
-            .map(i =>
-              mask & (1 << i) ? '#' : headerCellHasBolt(y, column) ? '+' : '.',
-            )
-            .join(''),
-        )
-        .join(''),
-    )
-  })
-  expect(pixels).toEqual([
-    '..........',
-    '..######..',
-    '##########',
-    '####++####',
-    '###++++###',
-    '####++####',
-    '.###+####.',
-    '..######..',
-    '....##....',
-  ])
-})
-
-it('round-trips custom shield and wordmark rows', async () => {
-  const design = parseDesign(await readFile(designPath, 'utf8'))
-  const textShield = ['█🬹🬹🬹🬭', ...design.textShield.slice(1)]
-  const blockFallback = parseBlockWordmark([
-    '     █▄▖' + ' '.repeat(120),
-    ...design.blockFallback.slice(1),
-  ])
-  expect(Array.from(textLogoRows(textShield, blockFallback)[0]!).length).toBe(
-    headerTextColumns,
-  )
-  expect(
-    parseDesign(JSON.stringify({ ...design, textShield, blockFallback })),
-  ).toEqual({ ...design, textShield, blockFallback })
-  const { textShield: _, ...legacyDesign } = design
-  expect(
-    parseDesign(JSON.stringify({ ...legacyDesign, sextantShield: textShield })),
-  ).toEqual({ ...design, textShield })
-})
-
-it('fits older shield drafts to five cells', () => {
-  expect(parseSextantShield(['🬻█🬬🬺', '█🬐🬠█', '🬊🬺█🬆'])).toEqual(
-    parseSextantShield(undefined),
-  )
-  expect(parseSextantShield(['🬹█🬝█🬹', '█🬴 🬸█', '🬂🬬🬻🬝🬂'])).toEqual(
-    parseSextantShield(undefined),
-  )
-  expect(
-    parseSextantShield(['██████', '██████', '██████']).map(
-      row => Array.from(row).length,
-    ),
-  ).toEqual([5, 5, 5])
-  expect(sextantMask('▌')).toBe(21)
-  expect(sextantMask('▐')).toBe(42)
-  expect(sextantMask('█')).toBe(63)
-  expect(() => parseSextantShield(['🬀', '    ', '    '])).toThrow(
-    'Use 5 text shield cells',
-  )
-  expect(() => parseBlockWordmark(['⣿', '', ''])).toThrow(
-    'Use block characters',
-  )
+it('uses the raster fade, growth, and direction within the v1.x glint window', () => {
+  const track = generated.motion.particles[0]!
+  expect(track.visibleFraction).toBe(0.45)
+  for (const phase of [0.01, 0.07, 0.25, 0.48, 0.75, 1.25]) {
+    const age = Math.min(1, particleAge(phase - track.delay) / 0.45)
+    const sample = sampleTextParticle(track, phase)
+    expect(sample.light).toBe(particleOpacity(age, track.fade))
+    expect(sample.radius).toBe(particleRadiusAt(track.radius, age))
+    expect(sample.x).toBeCloseTo(track.from.x * (1 - age) + track.to.x * age)
+    expect(sample.y).toBeCloseTo(track.from.y * (1 - age) + track.to.y * age)
+  }
 })

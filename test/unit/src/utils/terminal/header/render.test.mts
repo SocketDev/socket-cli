@@ -6,19 +6,29 @@ import { Spinner } from '../../../../../../src/utils/spinner.mts'
 import {
   headerImageColumns,
   headerLayers,
-  headerRow,
   spriteCrop,
 } from '../../../../../../src/utils/terminal/header/art.mts'
-import { terminalFps } from '../../../../../../src/utils/terminal/header/cadence.mts'
+import {
+  animatedBlockRows,
+  encodeBlockCells,
+  headerRow,
+  headerRows,
+} from '../../../../../../src/utils/terminal/header/block-logo.mts'
+import {
+  detectTerminalFps,
+  terminalFps,
+} from '../../../../../../src/utils/terminal/header/cadence.mts'
 import {
   animateHelpHeader,
   clearTerminalHeaderImage,
   getHelpLogo,
   headerVersionLines,
+  helpBarPixels,
   renderTerminalHeader,
   sheetForRate,
   trackWorkingHeader,
 } from '../../../../../../src/utils/terminal/header/render.mts'
+import { readHighlights } from '../../../../../../src/utils/terminal/header/sheet.mts'
 import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
 }
@@ -29,7 +39,7 @@ vi.mock(
   import('../../../../../../src/utils/terminal/header/cadence.mts'),
   async original => ({
     ...(await original()),
-    detectTerminalFps: async () => 60,
+    detectTerminalFps: vi.fn(async () => 60),
   }),
 )
 
@@ -58,6 +68,7 @@ function stubTerminal(program: string) {
   const writes: string[] = []
   const stderr = {
     bytesWritten: 0,
+    writableNeedDrain: false,
     columns: 120,
     rows: 24,
     isTTY: true,
@@ -144,29 +155,93 @@ it('keeps the override intact and repaints above a fourth metadata row', () => {
   header.stop()
 })
 
-it('starts with the resting graphic and preloads the motion sheet before repainting', () => {
+it.each([15, 30, 60, 120])(
+  'uses the probed %i Hz rate for first paint and spinner ticks',
+  async fps => {
+    const { stderr, writes } = stubTerminal('iTerm.app')
+    vi.stubEnv('SSH_TTY', undefined)
+    vi.stubEnv('SSH_CONNECTION', undefined)
+    vi.useFakeTimers()
+    vi.mocked(detectTerminalFps).mockResolvedValueOnce(fps)
+    const spinner = new Spinner({
+      stream: stderr as unknown as NodeJS.WriteStream,
+    })
+    const header = trackWorkingHeader(renderTerminalHeader(details))!
+    const render = vi.spyOn(header, 'render')
+    spinner.workingHeader = header
+    try {
+      spinner.start('Loading')
+      await vi.advanceTimersByTimeAsync(440)
+      expect(writes).toEqual(['\r\x1b[KLoading'])
+      await vi.advanceTimersByTimeAsync(159)
+      expect(writes).toEqual(['\r\x1b[KLoading'])
+      await vi.advanceTimersByTimeAsync(80)
+      const first = writes.find(write => write.includes('a=t,f=100'))!
+      expect(
+        imagePayload(
+          first.split('\x1b_Ga=t,f=32')[0]!.split('\x1b[?2026h')[0]!,
+        ) === sheetForRate(fps).toString('base64'),
+      ).toBe(true)
+      render.mockClear()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(render.mock.calls.length).toBeLessThanOrEqual(
+        Math.ceil(1000 / Math.floor(1000 / fps)),
+      )
+      expect(render.mock.calls.length).toBeGreaterThanOrEqual(fps)
+    } finally {
+      spinner.stop()
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  },
+)
+
+it('uses the full sheet when the display probe is still pending at first paint', () => {
+  vi.stubEnv('SSH_TTY', undefined)
+  vi.stubEnv('SSH_CONNECTION', undefined)
   const { writes } = stubTerminal('iTerm.app')
   const banner = renderTerminalHeader(details)
   expect(imagePayload(banner)).toBe(sprites.dots)
   const header = trackWorkingHeader(banner)!
   expect(header.render('Loading', 500)).toBe(true)
-  expect(
-    imagePayload(writes.at(-1)!) === sheetForRate(120).toString('base64'),
-  ).toBe(true)
+  expect(writes).toEqual(['\r\x1b[KLoading'])
   const sheetId = process.pid * 128 + 1
-  const firstWidth = sprites.gleamWidths[0]!
   const firstFrameEnd = getHelpLogo(60).frameEnds[0]!
   expect(header.render('Loading', 600 + firstFrameEnd - 1)).toBe(true)
-  expect(writes.at(-1)).not.toContain('q=1;')
-  expect(writes.at(-1)).toContain(
-    `a=p,i=${sheetId},p=3,x=${sprites.width},y=0,w=${firstWidth},h=${sprites.height},c=${(firstWidth * headerImageColumns) / sprites.width},z=1,C=1,`,
+  const upload = writes.at(-1)!.split('\x1b[?2026h')[0]!
+  expect(imagePayload(upload) === sheetForRate(120).toString('base64')).toBe(
+    true,
   )
-  expect(header.render('Loading', 600 + Math.ceil(firstFrameEnd))).toBe(true)
-  expect(writes.at(-1)).toContain(`x=${sprites.width + firstWidth},y=0,`)
+  expect(writes.at(-1)).not.toContain('q=1;')
+  expect(writes.at(-1)).not.toContain(',p=3,')
+  expect(header.render('Loading', 600 + Math.ceil(2 * firstFrameEnd))).toBe(
+    true,
+  )
+  expect(writes.at(-1)).not.toContain(',p=3,')
   expect(writes.at(-1)).toContain('a=T,f=32,o=z,')
+  const beforeStop = writes.length
   header.stop()
-  expect(writes.join('')).toContain(`a=d,d=I,i=${sheetId},`)
+  expect(writes).toHaveLength(beforeStop + 1)
+  expect(writes.at(-1)).toContain(`a=d,d=I,i=${sheetId},`)
 })
+
+it.each(['ssh', 'failed allocation'])(
+  'skips direct upload when a %s spinner stops before animation',
+  async mode => {
+    const { writes } = stubTerminal('iTerm.app')
+    vi.stubEnv('TERM_PROGRAM_VERSION', '3.7.10')
+    vi.stubEnv('SSH_CONNECTION', undefined)
+    vi.stubEnv('SSH_TTY', mode === 'ssh' ? '/dev/pts/1' : undefined)
+    shareImage.mockClear()
+    const header = trackWorkingHeader(renderTerminalHeader(details))!
+    header.render('Loading', 450)
+    await Promise.resolve()
+    header.render('Loading', 500)
+    header.render('Loading', 599)
+    header.stop()
+    expect(shareImage).toHaveBeenCalledTimes(mode === 'ssh' ? 0 : 1)
+    expect(writes.join('')).not.toContain('a=t,')
+  },
+)
 
 it.each([500, 700])(
   'uploads the compact spinner sheet once when the first tick is at %i ms',
@@ -180,36 +255,230 @@ it.each([500, 700])(
     header.render('Loading', elapsed + 200)
     const uploads = writes.filter(write => write.includes('a=t,f=100'))
     expect(uploads).toHaveLength(1)
-    const sheet = imagePayload(uploads[0]!.split('\x1b[?2026h')[0]!)
+    const sheet = imagePayload(
+      uploads[0]!.split('\x1b_Ga=t,f=32')[0]!.split('\x1b[?2026h')[0]!,
+    )
     expect(sheet === sheetForRate(60).toString('base64')).toBe(true)
     header.stop()
   },
 )
 
-it.each(['claimed', 'missed', 'stopped'])(
+it.each(['claimed', 'missed', 'stopped', 'unavailable'])(
   'cleans up a %s inline shared image without consuming input',
-  outcome => {
+  async outcome => {
     const { writes } = stubTerminal('iTerm.app')
     for (const key of ['SSH_TTY', 'SSH_CONNECTION']) {
       vi.stubEnv(key, undefined)
     }
     vi.stubEnv('TERM_PROGRAM_VERSION', '3.7.10')
     const release = vi.fn(() => outcome === 'claimed')
-    shareImage.mockReturnValueOnce({ name: '/socket-test', release })
+    if (outcome !== 'unavailable') {
+      shareImage.mockReturnValueOnce({ name: '/socket-test', release })
+    }
     const header = trackWorkingHeader(renderTerminalHeader(details))!
+    header.render('Loading', 450)
+    await Promise.resolve()
     header.render('Loading', 500)
-    expect(writes.at(-1)).toContain('a=t,f=100,t=s,')
-    expect(writes.at(-1)).toContain('q=2;')
+    if (outcome !== 'unavailable') {
+      expect(writes.at(-1)).toContain('a=t,f=100,t=s,')
+      expect(writes.at(-1)).toContain('q=2;')
+    }
     if (outcome !== 'stopped') {
-      header.render('Loading', 610)
+      const free = vi.fn(() => true)
+      if (outcome === 'claimed') {
+        shareImage.mockReturnValueOnce({ name: '/socket-light', release: free })
+      }
+      header.render('Loading', 1100)
+      expect(writes.at(-1)).toContain(
+        outcome === 'claimed' ? 'a=T,f=32,o=z,t=s,' : 'a=T,f=32,o=z,t=d,',
+      )
       expect(writes.at(-1)!.includes('a=t,f=100,t=d,')).toBe(
-        outcome === 'missed',
+        outcome !== 'claimed',
       )
     }
     header.stop()
-    expect(release).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledTimes(outcome === 'unavailable' ? 0 : 1)
   },
 )
+
+it('falls back when the requested rate, file or digest is missing', () => {
+  const entry = sprites.opening[60]
+  expect(
+    readHighlights(entry, new URL('./missing.bin', import.meta.url)),
+  ).toBeUndefined()
+  expect(readHighlights({ ...entry, digest: 'old' })).toBeUndefined()
+  expect(getHelpLogo(90).prepareLights()).toBe('')
+})
+
+it.each([15, 30, 60, 120] as const)(
+  'places pixel-identical opening strips at %i Hz even when ticks arrive late',
+  fps => {
+    stubTerminal('iTerm.app')
+    const logo = getHelpLogo(fps)
+    const { height, width } = sprites.opening[fps]
+    expect(width).toBeLessThanOrEqual(10_000)
+    expect(height).toBeLessThanOrEqual(10_000)
+    const upload = logo.prepareLights()
+    expect(logo.prepareLights()).toBe('')
+    const pixels = inflateSync(Buffer.from(imagePayload(upload), 'base64'))
+    expect(pixels.length).toBe(width * height * 4)
+    const frames = []
+    for (let i = 0; i < logo.loopFrame; i++) {
+      const t = (i * 1000) / fps + 0.001
+      const { base, overlay } = headerLayers(logo.frameEnds, logo.loopFrame, t)
+      const late = headerLayers(logo.frameEnds, logo.loopFrame, t + 4)
+      if (late.base === base && t + 4 < logo.sweepMs) {
+        expect(late.overlay).toBe(overlay)
+      }
+      const frame = logo.place(base, overlay, 0, 0, false, t)
+      expect(frame).not.toContain('a=T,')
+      const tile = /,p=1,x=(\d+),y=(\d+),w=(\d+),h=(\d+),c=\d+,z=2,/u.exec(
+        frame,
+      )
+      if (tile) {
+        expect(Number(tile[4])).toBe(sprites.height)
+        frames.push({
+          base,
+          overlay,
+          left: Number(tile[1]),
+          top: Number(tile[2]),
+          columns: Number(tile[3]),
+        })
+      }
+    }
+    expect(frames.length).toBeGreaterThan(0)
+    logo.hide()
+    for (const { base, columns, left, overlay, top } of frames) {
+      const live = logo.place(base, overlay, 0, 0, false, logo.sweepMs + 1)
+      const data = inflateSync(Buffer.from(imagePayload(live), 'base64'))
+      expect(data.length).toBe(columns * sprites.height * 4)
+      for (let y = 0; y < sprites.height; y++) {
+        const start = ((top + y) * width + left) * 4
+        if (
+          !pixels
+            .subarray(start, start + columns * 4)
+            .equals(data.subarray(y * columns * 4, (y + 1) * columns * 4))
+        ) {
+          throw new Error(`Wrong highlight for frame ${base}, row ${y}`)
+        }
+      }
+    }
+    logo.hide()
+  },
+)
+
+it('switches between cached and live strips without leaving an old light behind', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo(60)
+  const id = /,i=(\d+),/u.exec(logo.prepareLights())![1]
+  const paint = (tick: number) =>
+    logo.place(logo.loopFrame + tick, 29, 0, 0, true, 500)
+  expect(paint(30)).toContain(`a=p,i=${id},p=1,`)
+  const miss = paint(31)
+  expect(miss).toContain(`a=d,d=i,i=${id},p=1,`)
+  expect(miss).toContain('a=T,f=32,')
+  const hit = paint(30)
+  expect(hit).toContain(`a=d,d=I,i=${logo.sheetId + 1},`)
+  expect(hit).toContain(`a=p,i=${id},p=1,`)
+  const end = () => logo.place(logo.loopFrame, -1, 0, 0, true, logo.sweepMs)
+  expect(end()).toContain(`a=d,d=I,i=${id},`)
+  expect(end()).not.toContain(`i=${id},`)
+  logo.hide()
+})
+
+it('releases an unread opening image and retries with live strips', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo(60)
+  const release = vi.fn(() => false)
+  logo.useSharedLights(() => ({ name: '/socket-test', release }))
+  expect(logo.prepareLights()).toContain('t=s,')
+  const paint = () => logo.place(logo.loopFrame + 30, 29, 0, 0, false, 500)
+  for (let i = 0; i < 3; i++) {
+    expect(paint()).not.toContain('a=T,')
+  }
+  const retry = paint()
+  expect(retry).toContain('a=d,d=I,')
+  expect(retry).toContain('a=T,f=32,o=z,t=d,')
+  logo.hide()
+  expect(release).toHaveBeenCalledOnce()
+})
+
+it('shares the same compressed light pixels and reuses the placement on a repaint', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo()
+  const paint = () => logo.place(logo.loopFrame, 60, 0, 0, true, 0)
+  const direct = Buffer.from(imagePayload(paint()), 'base64')
+  logo.hide()
+  const release = vi.fn(() => true)
+  const share = vi.fn((_data: Uint8Array) => ({
+    name: '/socket-test',
+    release,
+  }))
+  logo.useSharedLights(share)
+  const first = paint()
+  const data = share.mock.calls[0]![0]
+  expect(first).toContain(`a=T,f=32,o=z,t=s,S=${data.length},`)
+  expect(first).toContain(
+    'q=2;' + Buffer.from('/socket-test').toString('base64'),
+  )
+  expect(direct.equals(data)).toBe(true)
+  expect(paint()).not.toContain('a=T,')
+  expect(share).toHaveBeenCalledOnce()
+  logo.hide()
+  expect(release).toHaveBeenCalledOnce()
+  expect(paint()).toContain('t=s,')
+  logo.clear()
+  expect(release).toHaveBeenCalledTimes(2)
+})
+
+it.each(['missed', 'failed'])(
+  'falls back after a %s highlight transfer',
+  outcome => {
+    stubTerminal('iTerm.app')
+    const logo = getHelpLogo()
+    const release = vi.fn(() => false)
+    const share = vi.fn(() =>
+      outcome === 'missed' ? { name: '/socket-test', release } : undefined,
+    )
+    logo.useSharedLights(share)
+    for (let i = 0; i < 10; i++) {
+      const frame = logo.place(logo.loopFrame + i, 60, 0, 0, false, i * 10)
+      const local = outcome === 'missed' && i < 4
+      expect(frame).toContain(local ? 't=s,' : 't=d,')
+    }
+    logo.hide()
+    expect(share).toHaveBeenCalledTimes(outcome === 'missed' ? 4 : 1)
+    expect(release).toHaveBeenCalledTimes(outcome === 'missed' ? 4 : 0)
+  },
+)
+
+it('skips empty light strips and removes the previous light just once', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo()
+  const place = (overlay: number) =>
+    logo.place(logo.loopFrame, overlay, 0, 0, false, 0)
+  expect(place(0)).not.toContain('a=T,f=32')
+  const lit = place(60)
+  expect(lit).toContain('a=T,f=32')
+  expect(place(0)).toContain('a=d,d=I,')
+  expect(place(1)).not.toContain('a=d,')
+  expect(place(60)).toBe(lit)
+})
+
+it('skips transparent sweep placements and clears a visible sweep once', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo()
+  const place = (overlay: number) =>
+    logo.place(logo.loopFrame, overlay, 0, 0, false, 0)
+  expect(sprites.firstGleam).toBeGreaterThan(0)
+  expect(place(sprites.firstGleam - 1)).not.toContain(',p=3,')
+  expect(place(sprites.firstGleam)).toContain(',p=3,')
+  expect(place(0)).toContain(',p=3,')
+  expect(place(1)).not.toContain(',p=3,')
+  expect(place(sprites.firstGleam)).toContain(',p=3,')
+  expect(place(-1)).toContain(',p=3,')
+  expect(place(-1)).not.toContain(',p=3,')
+})
 
 it('places a compact gleam at its original column and restores the cursor', () => {
   stubTerminal('iTerm.app')
@@ -243,6 +512,28 @@ it('can restart the gleam at any particle phase without resetting the loop', () 
   }
 })
 
+it.each(['light', 'dark'] as const)(
+  'preserves %s bar pixels at narrow and wide sizes',
+  theme => {
+    stubTerminal('iTerm.app')
+    const { selection } = getHelpLogo()
+    const { border, fill } = helpPalette[theme]
+    for (const columns of [44, 92, 300, 512]) {
+      for (const lines of [1, 2]) {
+        const output = selection(1, 2, columns, fill, border, false, {
+          lines,
+          rows: lines + 2,
+          offset: 0,
+        })
+        const pixels = inflateSync(Buffer.from(imagePayload(output), 'base64'))
+        expect(
+          pixels.equals(helpBarPixels(columns, fill, border, lines).pixels),
+        ).toBe(true)
+      }
+    }
+  },
+)
+
 it('restores the selection after a full repaint at the same coordinates', () => {
   stubTerminal('iTerm.app')
   const logo = getHelpLogo()
@@ -252,6 +543,33 @@ it('restores the selection after a full repaint at the same coordinates', () => 
   expect(first).toContain('c=120,r=3,z=-1')
   expect(logo.selection(...row)).toBe('')
   expect(logo.selection(...row, true)).toBe(first)
+})
+
+it('reuses both uploaded bar heights and discards hidden images after a repaint', () => {
+  stubTerminal('iTerm.app')
+  const { selection } = getHelpLogo()
+  const { border, fill } = helpPalette.dark
+  const draw = (lines: number) =>
+    selection(1, 2, 92, fill, border, false, {
+      lines,
+      offset: 0,
+      rows: lines + 2,
+    })
+  const first = draw(1)
+  const wrapped = draw(2)
+  expect(first).toContain('a=T,')
+  expect(wrapped).toContain('r=4,')
+  const id = /,i=(\d+),/u.exec(first)![1]
+  const other = /a=T,.*?,i=(\d+),/u.exec(wrapped)![1]
+  expect(other).not.toBe(id)
+  expect(wrapped).toContain(`a=d,d=i,i=${id},`)
+  const back = draw(1)
+  expect(back).toContain(`a=d,d=i,i=${other},`)
+  expect(back).toContain(`a=p,i=${id},`)
+  expect(draw(2)).toContain(`a=p,i=${other},`)
+  expect(draw(2)).toBe('')
+  expect(selection(1, 2, 92, fill, border, true)).toContain('a=T,')
+  expect(draw(2)).toContain('a=T,')
 })
 
 it('reuses a moved selection until its pixels change or are freed', () => {
@@ -330,7 +648,10 @@ it('lights the current dots and leaves the space between them transparent', () =
     return inflateSync(Buffer.from(imagePayload(output), 'base64'))
   }
   const first = pixels(0)
-  expect(pixels(0).equals(first)).toBe(true)
+  const repaint = logo.place(logo.loopFrame, 60, 3, 2, true, 0)
+  expect(repaint).toContain(`a=p,i=${logo.sheetId + 1},p=1,`)
+  expect(repaint).toContain('z=2,C=1,q=2;')
+  expect(repaint).not.toContain('a=T,')
   logo.hide()
   expect(pixels(0).equals(first)).toBe(true)
   const later = pixels(120)
@@ -376,7 +697,9 @@ it.each([
     expect(writes.join('')).not.toContain('a=p,')
     vi.advanceTimersByTime(100)
     const activeFrame = writes.at(-1)!
-    expect(activeFrame).toContain(graphical ? 'a=p,' : '\x1b[4A')
+    expect(activeFrame).toContain(
+      graphical ? 'a=p,' : `\x1b[${headerRows.length + 1}A`,
+    )
     const beforeStop = writes.length
     if (outcome === 'abort') {
       abort.abort()
@@ -385,6 +708,8 @@ it.each([
     } else {
       spinner.successAndStop('done')
     }
+    expect(writes).toHaveLength(beforeStop + 1)
+    expect(writes.at(-1)).toContain('\x1b[?25h')
     const restingLogo = graphical ? sprites.dots : headerRow(0, true)
     expect(
       writes
@@ -401,35 +726,89 @@ it.each([
   },
 )
 
-const colorsOf = (row: string) => {
-  // eslint-disable-next-line no-control-regex -- The bolt adds ANSI backgrounds.
-  const foreground = row.replaceAll(/\x1b\[(?:48;2;\d+;\d+;\d+|49)m/gu, '')
-  return [
-    ...foreground.matchAll(/\[38;2;([\d;]+)m([ ▀-▟\u{1fb00}-\u{1fb3b}]+)/gu),
-  ].flatMap(([, color, cells]) =>
-    Array.from(cells!, cell => (cell === ' ' ? '' : color)),
-  )
+// Replay only the cursor and color commands emitted by the inline logo.
+function paintCells(output: string, rows: string[][] = [[], [], []]) {
+  let row = 0
+  let column = 0
+  let foreground = ''
+  let background = ''
+  // eslint-disable-next-line no-control-regex -- Decode ANSI cursor and color escapes.
+  const tokenPattern = /\x1b\[([\d;]*)([BCEm])|./gu
+  for (const [token, value, command] of output.matchAll(tokenPattern)) {
+    if (command === 'B' || command === 'E') {
+      row += Number(value || 1)
+      column = 0
+    } else if (command === 'C') {
+      column += Number(value || 1)
+    } else if (command === 'm') {
+      if (value!.startsWith('4')) {
+        background = value === '49' ? '' : value!
+      } else {
+        foreground = value === '39' ? '' : value!
+      }
+    } else {
+      rows[row]![column++] =
+        token + '/' + (token === ' ' ? '' : foreground) + '/' + background
+    }
+  }
+  return rows
 }
 
-it('sweeps the sextant header from the shield to the final t', () => {
+function replayMark(output: string, rows: string[][]) {
+  const mark = output.split('\x1b[4A')[1]
+  return mark ? paintCells(mark.slice(0, -2), rows) : rows
+}
+
+it('moves past unchanged cells between two glints without rewriting their color', () => {
+  const fragment = encodeBlockCells(
+    [
+      ['█', 0xff0000],
+      ['🬸', 0xffffff, 0xaabbcc],
+      [' ', 0],
+      ['▚', 0xff0000],
+    ],
+    0,
+    4,
+    Uint8Array.of(1, 0, 0, 1),
+  )
+  expect(fragment).toBe('\x1b[38;2;255;0;0m█\x1b[2C▚\x1b[39m')
+})
+
+it('matches every full Unicode frame when sending only changed cells', () => {
   const { writes } = stubTerminal('xterm')
   const header = trackWorkingHeader(renderTerminalHeader(details))!
-  const resting = colorsOf(headerRow(0, true))
-  for (const [elapsed, left, right] of [
-    [800, 0, 6],
-    [1120, 10, 17],
-    [1440, 24, 28],
-  ] as const) {
-    expect(header.render('Loading', elapsed)).toBe(true)
-    const painted = colorsOf(writes.at(-1)!.split('\x1b[1B')[0]!)
-    expect(painted).toHaveLength(resting.length)
-    const changed = painted.flatMap((color, i) =>
-      color !== resting[i] ? [i] : [],
+  const rows = paintCells(animatedBlockRows(0).join('\x1b[1B\r'))
+  let skipped = 0
+  for (let i = 0; i < 320; i++) {
+    const elapsed = i * 17
+    const count = writes.length
+    expect(header.render('Loading', elapsed + 600)).toBe(true)
+    if (writes.length > count) {
+      replayMark(writes.at(-1)!, rows)
+    } else {
+      skipped++
+    }
+    expect(rows).toEqual(
+      paintCells(animatedBlockRows(elapsed).join('\x1b[1B\r')),
     )
-    expect(changed.length).toBeGreaterThan(0)
-    expect(Math.min(...changed)).toBeGreaterThanOrEqual(left)
-    expect(Math.max(...changed)).toBeLessThanOrEqual(right)
   }
+  expect(skipped).toBeGreaterThan(0)
+  expect(writes.some(write => write.includes('\x1b[C'))).toBe(true)
+})
+
+it('keeps status text while output drains and resumes at the current frame', () => {
+  const { stderr, writes } = stubTerminal('xterm')
+  const header = trackWorkingHeader(renderTerminalHeader(details))!
+  stderr.writableNeedDrain = true
+  header.render('Loading', 900)
+  header.render('Loading', 950)
+  expect(writes).toEqual(['\r\x1b[KLoading'])
+  stderr.writableNeedDrain = false
+  header.render('Loading', 1100)
+  const rows = paintCells(animatedBlockRows(0).join('\x1b[1B\r'))
+  expect(replayMark(writes.at(-1)!, rows)).toEqual(
+    paintCells(animatedBlockRows(500).join('\x1b[1B\r')),
+  )
 })
 
 it('does not attach a repaintable header when motion is disabled', () => {
@@ -528,16 +907,27 @@ it('limits interactive and inline playback by iTerm settings, displays and power
   expect(terminalFps('', '', {}, true, true)).toBe(60)
 })
 
-it.each([10, 15, 24, 30, 60, 75, 90, 120])(
-  'selects frames from the same sheet at a %i Hz ceiling',
-  fps => {
+it.each([
+  [10, 5],
+  [12, 4],
+  [15, 5],
+  [20, 4],
+  [24, 8],
+  [30, 5],
+  [60, 4],
+  [75, 8],
+  [90, 8],
+  [120, 8],
+] as const)(
+  'selects frames at %i Hz from the first %i rows of the same sheet',
+  (fps, rows) => {
     stubTerminal('iTerm.app')
     const logo = getHelpLogo(fps)
-    const expected =
-      fps === 60
-        ? sheetForRate(60).toString('base64')
-        : sheetForRate(120).toString('base64')
-    expect(imagePayload(logo.upload()) === expected).toBe(true)
+    const expected = sheetForRate(fps)
+    expect(expected.readUInt32BE(20)).toBe(rows * sprites.height)
+    expect(imagePayload(logo.upload()) === expected.toString('base64')).toBe(
+      true,
+    )
     expect(logo.frameEnds.at(-1)).toBe(sprites.frameEnds.at(-1))
     expect(logo.frameEnds[logo.loopFrame - 1]).toBe(sprites.loopStartMs)
     expect(logo.frameEnds.length).toBe(
@@ -599,6 +989,8 @@ it('keeps the gleam on the selected particle frame across mask blocks and loop w
   for (const i of [0, boundary - 2, boundary, last, 0]) {
     const elapsed = (i * 1000) / 120
     const reference = full.place(full.loopFrame + i, 60, 0, 0, true, elapsed)
+    // Force a fresh upload for both clocks instead of a cached placement.
+    full.hide()
     const actual = half.place(half.loopFrame + i / 2, 30, 0, 0, true, elapsed)
     expect(reference).toContain('a=T,f=32,o=z,')
     expect(actual).toBe(reference)
