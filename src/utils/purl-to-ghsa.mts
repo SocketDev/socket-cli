@@ -1,4 +1,5 @@
-import { LATEST } from '../constants.mts'
+import { createHash } from 'node:crypto'
+
 import { errorMessage } from './errors.mts'
 import { cacheFetch, getOctokit } from './github.mts'
 import { getPurlObject } from './purl.mts'
@@ -35,7 +36,7 @@ export async function convertPurlToGhsas(
       }
     }
 
-    const { name, type: ecosystem, version } = purlObj
+    const { name, namespace, type: ecosystem, version } = purlObj
 
     // Map PURL ecosystem to GitHub ecosystem.
     const githubEcosystem = PURL_TO_GITHUB_ECOSYSTEM_MAPPING[ecosystem]
@@ -46,21 +47,25 @@ export async function convertPurlToGhsas(
       }
     }
 
-    // Search for advisories affecting this package.
-    const cacheKey = `purl-to-ghsa-${ecosystem}-${name}-${version || LATEST}`
+    const packageName = namespace
+      ? `${namespace}${ecosystem === 'maven' ? ':' : '/'}${name}`
+      : name
+    const affects = version ? `${packageName}@${version}` : packageName
+    const key = createHash('sha256')
+      .update(JSON.stringify([githubEcosystem, affects]))
+      .digest('hex')
     const octokit = getOctokit()
-    const affects = version ? `${name}@${version}` : name
-
-    const response = await cacheFetch(cacheKey, () =>
-      octokit.rest.securityAdvisories.listGlobalAdvisories({
+    const advisories = await cacheFetch(`purl-to-ghsa-v2-${key}`, () =>
+      octokit.paginate(octokit.rest.securityAdvisories.listGlobalAdvisories, {
         ecosystem: githubEcosystem as any,
         affects,
+        per_page: 100,
       }),
     )
 
     return {
       ok: true,
-      data: response.data.map(a => a.ghsa_id),
+      data: [...new Set(advisories.map(advisory => advisory.ghsa_id))],
     }
   } catch (e) {
     return {

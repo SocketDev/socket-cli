@@ -121,7 +121,7 @@ describe('Socket fix --id functionality', () => {
       // Mock the GitHub API call for PURL to GHSA conversion.
       nock('https://api.github.com')
         .get('/advisories')
-        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20' })
+        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20', per_page: 100 })
         .reply(200, [
           {
             ghsa_id: 'GHSA-35jh-r3h4-6jhm',
@@ -142,11 +142,13 @@ describe('Socket fix --id functionality', () => {
     it('should handle scoped packages with pkg: prefix', async () => {
       const scopedPurl = 'pkg:npm/@types/lodash@4.14.165'
 
-      // Mock the GitHub API call - note: current implementation only uses name part.
-      // This is likely a bug that should be fixed to use full scoped package name.
       nock('https://api.github.com')
         .get('/advisories')
-        .query({ ecosystem: 'npm', affects: 'lodash@4.14.165' })
+        .query({
+          ecosystem: 'npm',
+          affects: '@types/lodash@4.14.165',
+          per_page: 100,
+        })
         .reply(200, [])
 
       const result = await convertIdsToGhsas([scopedPurl])
@@ -179,7 +181,7 @@ describe('Socket fix --id functionality', () => {
 
       nock('https://api.github.com')
         .get('/advisories')
-        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20' })
+        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20', per_page: 100 })
         .reply(200, [
           {
             ghsa_id: 'GHSA-4xc9-xhrj-v574',
@@ -207,7 +209,7 @@ describe('Socket fix --id functionality', () => {
       // Mock GitHub API call for the valid PURL.
       nock('https://api.github.com')
         .get('/advisories')
-        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20' })
+        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20', per_page: 100 })
         .reply(200, [
           {
             ghsa_id: 'GHSA-4xc9-xhrj-v574',
@@ -235,7 +237,11 @@ describe('Socket fix --id functionality', () => {
       // Mock GitHub API call for the Maven PURL (which will return no results).
       nock('https://api.github.com')
         .get('/advisories')
-        .query({ ecosystem: 'maven', affects: 'jackson-databind' })
+        .query({
+          ecosystem: 'maven',
+          affects: 'com.fasterxml.jackson.core:jackson-databind',
+          per_page: 100,
+        })
         .reply(200, [])
 
       const result = await convertIdsToGhsas(invalidIds)
@@ -268,7 +274,7 @@ describe('Socket fix --id functionality', () => {
       // Mock GitHub API to timeout.
       nock('https://api.github.com')
         .get('/advisories')
-        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20' })
+        .query({ ecosystem: 'npm', affects: 'lodash@4.17.20', per_page: 100 })
         .replyWithError('ETIMEDOUT')
 
       const result = await convertIdsToGhsas([purlId])
