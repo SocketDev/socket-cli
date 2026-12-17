@@ -1265,7 +1265,13 @@ describe('Socket API query and write results', () => {
       write: vi.fn(),
     }
     mockHttpsRequest.mockImplementationOnce(() => {
-      queueMicrotask(() => handlers['error']?.(new Error('connection refused')))
+      queueMicrotask(() =>
+        handlers['error']?.(
+          Object.assign(new Error('connection refused'), {
+            code: 'ECONNREFUSED',
+          }),
+        ),
+      )
       return request
     })
     const { sendApiRequest } = await import('../../../../src/utils/api.mts')
@@ -1279,6 +1285,7 @@ describe('Socket API query and write results', () => {
       ok: false,
       message: 'API request failed',
       cause: 'Error: connection refused (path: scans/new)',
+      data: { code: 'ECONNREFUSED' },
     })
     const constants = await import('../../../../src/constants.mts')
     expect(constants.default.spinner.failAndStop).toHaveBeenCalledWith(
