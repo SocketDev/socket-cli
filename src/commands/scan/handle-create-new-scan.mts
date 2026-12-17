@@ -635,6 +635,7 @@ async function createNewScan(
     const uploadCwd = snapshot?.cwd ?? cwd
     const compressed = await compressSocketFactsForUpload(
       snapshot?.paths ?? scanPaths,
+      uploadCwd,
     )
     let submittedPaths = scanPaths
     let fullScanCResult: Awaited<ReturnType<typeof fetchCreateOrgFullScan>>
