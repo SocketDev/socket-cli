@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import constants, { FLAG_HELP } from '../../../../../src/constants.mts'
+import { withTmpDir } from '../../../../../src/utils/fs.mts'
 import { LOG_SYMBOLS } from '../../../../../src/utils/logger.mts'
 import { spawn } from '../../../../../src/utils/spawn.mts'
 import { cleanOutput, cmdit, spawnCdxgenHelp } from '../../../../utils.mts'
@@ -42,6 +43,14 @@ describe('socket manifest cdxgen', async () => {
     },
   }
 
+  const spawnInTempProject = (...args: string[]) =>
+    withTmpDir('socket-manifest-cli-', cwd =>
+      spawn(constants.execPath, [binCliPath, 'manifest', 'cdxgen', ...args], {
+        ...spawnOpts,
+        cwd,
+      }),
+    )
+
   describe('command forwarding', async () => {
     for (const flag of ['-h', FLAG_HELP]) {
       cmdit(
@@ -60,11 +69,7 @@ describe('socket manifest cdxgen', async () => {
     it('should not forward an unknown short flag to cdxgen', async () => {
       const command = '-u'
       await expect(
-        spawn(
-          constants.execPath,
-          [binCliPath, 'manifest', 'cdxgen', command],
-          spawnOpts,
-        ),
+        spawnInTempProject(command),
         // @ts-ignore toHaveStderrInclude is defined above.
       ).rejects.toHaveStderrInclude(
         `${LOG_SYMBOLS.fail} Unknown argument: ${command}`,
@@ -74,11 +79,7 @@ describe('socket manifest cdxgen', async () => {
     it('should not forward an unknown flag to cdxgen', async () => {
       const command = '--unknown'
       await expect(
-        spawn(
-          constants.execPath,
-          [binCliPath, 'manifest', 'cdxgen', command],
-          spawnOpts,
-        ),
+        spawnInTempProject(command),
         // @ts-ignore toHaveStderrInclude is defined above
       ).rejects.toHaveStderrInclude(
         `${LOG_SYMBOLS.fail} Unknown argument: ${command}`,
@@ -87,12 +88,7 @@ describe('socket manifest cdxgen', async () => {
 
     it('should not forward multiple unknown flags to cdxgen', async () => {
       await expect(
-        () =>
-          spawn(
-            constants.execPath,
-            [binCliPath, 'manifest', 'cdxgen', '-u', '-h', '--unknown'],
-            spawnOpts,
-          ),
+        () => spawnInTempProject('-u', '-h', '--unknown'),
         // @ts-ignore toHaveStderrInclude is defined above
       ).rejects.toHaveStderrInclude(
         `${LOG_SYMBOLS.fail} Unknown arguments: -u and --unknown`,
