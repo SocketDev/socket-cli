@@ -17,7 +17,10 @@ import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { OutputKind } from '../../types.mts'
-import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
+import type {
+  PrIgnoreCommand,
+  PrIgnoreEffects,
+} from '../ci/pr-ignore-commands.mts'
 
 export async function handleDiffScan({
   companionPaths,
@@ -94,6 +97,12 @@ export async function handleDiffScan({
   }
 }
 
+export type PrDiffReportCallback = (
+  diffScanId: string | undefined,
+  outcome: ReturnType<typeof getDiffScanVerdict>,
+  ignoreEffects: PrIgnoreEffects,
+) => Promise<void>
+
 export async function handlePrDiffScan({
   externalHref,
   id1,
@@ -113,16 +122,7 @@ export async function handlePrDiffScan({
   id1: string
   id2: string
   reportFiles?: CiReportFiles | undefined
-  onDiffReport?:
-    | ((
-        diffScanId: string | undefined,
-        outcome: {
-          blocking: boolean
-          incomplete: boolean
-          reportUrl: string | null
-        },
-      ) => Promise<void>)
-    | undefined
+  onDiffReport?: PrDiffReportCallback | undefined
   orgSlug: string
   outputKind: OutputKind
   pythonJsonFormat?: boolean | undefined
@@ -146,9 +146,10 @@ export async function handlePrDiffScan({
     strictBlocking,
     responseIncomplete,
   )
-  const result = originalVerdict.incomplete
-    ? fetched
-    : applyPrIgnoreCommands(fetched, ignoreCommands)
+  const { effects, result } = applyPrIgnoreCommands(
+    fetched,
+    originalVerdict.incomplete ? [] : ignoreCommands,
+  )
   await outputDiffScan(result, {
     depth: 2,
     file: '',
@@ -176,6 +177,7 @@ export async function handlePrDiffScan({
       originalVerdict.incomplete
         ? originalVerdict
         : getDiffScanVerdict(result.data?.diff_scan, strictBlocking),
+      effects,
     )
   }
 }

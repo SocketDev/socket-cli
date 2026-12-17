@@ -159,11 +159,19 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs())
 
+const emptyIgnoreEffects = {
+  effectiveCommands: [],
+  removedPackages: [],
+  retainedPackages: [],
+  downgradedPackages: [],
+}
+
 async function reportDiff() {
   await handleCi(true)
   await mocks.handleCreateNewScan.mock.calls[0]![0].onDiffReport(
     'diff-17',
     cleanOutcome,
+    emptyIgnoreEffects,
   )
 }
 
@@ -573,7 +581,7 @@ describe('CI scan orchestration', () => {
       pullRequest: 42,
     })
     vi.stubEnv('SOCKET_CLI_DISABLE_OVERVIEW_COMMENT', 'false')
-    await scanOptions.onDiffReport('diff-123', cleanOutcome)
+    await scanOptions.onDiffReport('diff-123', cleanOutcome, emptyIgnoreEffects)
     expect(mocks.publishPullRequestComments).toHaveBeenCalledWith(
       expect.objectContaining({
         diffScanId: 'diff-123',
@@ -612,7 +620,7 @@ describe('CI scan orchestration', () => {
       cwd: process.cwd(),
       baselineScanId: 'base',
     })
-    await scan.onDiffReport('diff-123', cleanOutcome)
+    await scan.onDiffReport('diff-123', cleanOutcome, emptyIgnoreEffects)
     expect(mocks.publishPullRequestComments).toHaveBeenCalledWith(
       expect.objectContaining({
         owner: 'SocketDev',
@@ -636,7 +644,11 @@ describe('CI scan orchestration', () => {
     try {
       await handleCi(false)
       const scanOptions = mocks.handleCreateNewScan.mock.calls[0]?.[0]
-      await scanOptions.onDiffReport('diff-456', cleanOutcome)
+      await scanOptions.onDiffReport(
+        'diff-456',
+        cleanOutcome,
+        emptyIgnoreEffects,
+      )
 
       expect(stderr).toHaveBeenCalledWith(
         expect.stringContaining('Socket could not publish the scan comments'),

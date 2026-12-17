@@ -204,11 +204,20 @@ describe('handling diff scan results', () => {
       outputKind: 'json',
       strictBlocking: false,
     })
-    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
-      blocking: false,
-      incomplete: false,
-      reportUrl: null,
-    })
+    expect(onDiffReport).toHaveBeenCalledWith(
+      'diff-id',
+      {
+        blocking: false,
+        incomplete: false,
+        reportUrl: null,
+      },
+      {
+        effectiveCommands: [],
+        removedPackages: [],
+        retainedPackages: [],
+        downgradedPackages: [],
+      },
+    )
 
     vi.mocked(fetchDiffScan).mockResolvedValue({
       ok: false,
@@ -284,11 +293,15 @@ describe('handling diff scan results', () => {
     await handlePrDiffScan({ ...diffArgs, onDiffReport, strictBlocking: true })
 
     expect(fetchScanData).toHaveBeenCalledExactlyOnceWith('team', 'after')
-    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
-      blocking: true,
-      incomplete: false,
-      reportUrl: null,
-    })
+    expect(onDiffReport).toHaveBeenCalledWith(
+      'diff-id',
+      {
+        blocking: true,
+        incomplete: false,
+        reportUrl: null,
+      },
+      expect.any(Object),
+    )
     const [result] = vi.mocked(outputDiffScan).mock.calls[0]!
     const report = mapDiffScanToPythonJson(result, { strictBlocking: true })
     expect(report).toMatchObject({ decision: 'fail', scan_failed: true })
@@ -344,11 +357,15 @@ describe('handling diff scan results', () => {
       ],
     })
 
-    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
-      blocking: false,
-      incomplete: false,
-      reportUrl: null,
-    })
+    expect(onDiffReport).toHaveBeenCalledWith(
+      'diff-id',
+      {
+        blocking: false,
+        incomplete: false,
+        reportUrl: null,
+      },
+      expect.any(Object),
+    )
   })
 
   it('skips full-scan lookup for newly added packages and non-strict comparisons', async () => {
@@ -408,11 +425,15 @@ describe('handling diff scan results', () => {
         comparison_status: 'incomplete',
         decision: 'unknown',
       })
-      expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
-        blocking: false,
-        incomplete: true,
-        reportUrl: null,
-      })
+      expect(onDiffReport).toHaveBeenCalledWith(
+        'diff-id',
+        {
+          blocking: false,
+          incomplete: true,
+          reportUrl: null,
+        },
+        expect.any(Object),
+      )
     },
   )
 })

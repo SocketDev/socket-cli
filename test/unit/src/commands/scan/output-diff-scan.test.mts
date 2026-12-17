@@ -126,11 +126,15 @@ describe('outputDiffScan strict blocking', () => {
     })
 
     expect(process.exitCode).toBe(1)
-    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
-      blocking: true,
-      incomplete: false,
-      reportUrl: '',
-    })
+    expect(onDiffReport).toHaveBeenCalledWith(
+      'diff-id',
+      {
+        blocking: true,
+        incomplete: false,
+        reportUrl: '',
+      },
+      expect.any(Object),
+    )
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining('"decision": "fail"'),
     )
@@ -224,11 +228,15 @@ describe('outputDiffScan strict blocking', () => {
     })
 
     expect(process.exitCode).toBe(3)
-    expect(onDiffReport).toHaveBeenCalledWith('diff-id', {
-      blocking: false,
-      incomplete: true,
-      reportUrl: '',
-    })
+    expect(onDiffReport).toHaveBeenCalledWith(
+      'diff-id',
+      {
+        blocking: false,
+        incomplete: true,
+        reportUrl: '',
+      },
+      expect.any(Object),
+    )
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining('"key": "alert-1"'),
     )

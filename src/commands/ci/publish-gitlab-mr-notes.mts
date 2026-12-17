@@ -3,7 +3,7 @@ import { fetchRenderedPullRequestComments } from './publish-pr-comments.mts'
 import { getGitLabServerUrl, gitLabApiRequest } from '../../utils/gitlab.mts'
 import { filterPrAlertComment } from './pr-ignore-commands.mts'
 
-import type { PrIgnoreCommand } from './pr-ignore-commands.mts'
+import type { PrIgnoreEffects } from './pr-ignore-commands.mts'
 
 export const {
   overview: GITLAB_OVERVIEW_NOTE_MARKER,
@@ -34,7 +34,7 @@ export async function publishGitLabMergeRequestNotes({
   disableIgnore = false,
   disableOverview,
   disableSecurity,
-  ignoreCommands = [],
+  ignoreEffects,
   mergeRequestIid,
   orgSlug,
   projectId,
@@ -47,7 +47,7 @@ export async function publishGitLabMergeRequestNotes({
   disableOverview: boolean
   disableSecurity: boolean
   orgSlug: string
-  ignoreCommands?: PrIgnoreCommand[] | undefined
+  ignoreEffects?: PrIgnoreEffects | undefined
   mergeRequestIid: number
   projectId: string
   projectUrl: string
@@ -111,14 +111,14 @@ export async function publishGitLabMergeRequestNotes({
 
   const alerts = filterPrAlertComment(
     comments.alerts,
-    disableIgnore ? [] : ignoreCommands,
+    disableIgnore ? undefined : ignoreEffects,
   )
   await Promise.all([
     disableOverview || upsertNote(markers.overview, comments.overview),
     disableSecurity ||
     !(
       alerts.trim() ||
-      (!disableIgnore && ignoreCommands.length > 0) ||
+      (!disableIgnore && (ignoreEffects?.removedPackages.length ?? 0) > 0) ||
       notes.some(
         note =>
           note.author?.id === actor.id &&

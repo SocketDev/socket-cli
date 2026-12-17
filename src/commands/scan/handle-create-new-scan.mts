@@ -7,7 +7,10 @@ import { applyFullExcludePaths } from './exclude-paths.mts'
 import { fetchCreateOrgFullScan } from './fetch-create-org-full-scan.mts'
 import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.mts'
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
-import { handlePrDiffScan } from './handle-diff-scan.mts'
+import {
+  type PrDiffReportCallback,
+  handlePrDiffScan,
+} from './handle-diff-scan.mts'
 import { handleScanReport } from './handle-scan-report.mts'
 import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
@@ -132,16 +135,7 @@ export type HandleCreateNewScanConfig = {
     | ((scanType: string) => Promise<CResult<string | undefined>>)
     | undefined
   bazel?: BazelScan | undefined
-  onDiffReport?:
-    | ((
-        diffScanId: string | undefined,
-        outcome: {
-          blocking: boolean
-          incomplete: boolean
-          reportUrl: string | null
-        },
-      ) => Promise<void>)
-    | undefined
+  onDiffReport?: PrDiffReportCallback | undefined
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
   strictBlocking?: boolean | undefined
