@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   publishGitLabMergeRequestNotes: vi.fn(),
   readPrIgnoreCommands: vi.fn(),
   selectBaselineScan: vi.fn(),
+  selectRepoHeadBaselineScan: vi.fn(),
   setCiExitCode: vi.fn(),
   loggerLog: vi.fn(),
   debugDir: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock(
 )
 vi.mock('../../../../../src/commands/ci/select-baseline-scan.mts', () => ({
   selectBaselineScan: mocks.selectBaselineScan,
+  selectRepoHeadBaselineScan: mocks.selectRepoHeadBaselineScan,
 }))
 vi.mock('../../../../../src/commands/scan/handle-create-new-scan.mts', () => ({
   handleCreateNewScan: mocks.handleCreateNewScan,
@@ -143,6 +145,10 @@ beforeEach(() => {
   mocks.getRepoName.mockResolvedValue('socket-cli')
   mocks.readOrDefaultSocketJsonUp.mockResolvedValue({})
   mocks.selectBaselineScan.mockResolvedValue({ ok: true, data: { id: 'base' } })
+  mocks.selectRepoHeadBaselineScan.mockResolvedValue({
+    ok: true,
+    data: { id: 'repository-head' },
+  })
   mocks.handleCreateNewScan.mockResolvedValue(undefined)
   mocks.publishPullRequestComments.mockResolvedValue(undefined)
 })
@@ -272,6 +278,7 @@ describe('CI scan orchestration', () => {
     const baseCommitSha = 'b'.repeat(40)
     await handleCi(false, false, false, {
       baseCommitSha,
+      baselineStrategy: 'repo-head',
       workspaceScan: { name: 'web', targets: ['apps/web'] },
     })
 
@@ -285,6 +292,63 @@ describe('CI scan orchestration', () => {
     expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({ baselineScanId: 'base' }),
     )
+    expect(mocks.selectRepoHeadBaselineScan).not.toHaveBeenCalled()
+  })
+
+  it('compares a PR with a moving repository head in the scan workspace', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      number: 42,
+      baseBranch: 'release',
+      baseCommitHash: 'a'.repeat(40),
+      provider: 'github',
+    })
+
+    await handleCi(false, false, false, {
+      baselineStrategy: 'repo-head',
+      workspace: 'my-workspace',
+    })
+
+    expect(mocks.selectRepoHeadBaselineScan).toHaveBeenCalledWith({
+      orgSlug: 'socket',
+      repo: 'socket-cli',
+      scanType: 'socket',
+      workspace: 'my-workspace',
+    })
+    expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({ baselineScanId: 'repository-head' }),
+    )
+  })
+
+  it('keeps an explicit scan ID ahead of repository-head lookup', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({ number: 42 })
+
+    await handleCi(false, false, false, {
+      baseScanId: 'chosen',
+      baselineStrategy: 'repo-head',
+    })
+
+    expect(mocks.selectRepoHeadBaselineScan).not.toHaveBeenCalled()
+    expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
+    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+      expect.objectContaining({ baselineScanId: 'chosen' }),
+    )
+  })
+
+  it('reports an incomplete comparison when the repository has no matching head', async () => {
+    mocks.detectCiPullRequestContext.mockResolvedValue({ number: 42 })
+    mocks.selectRepoHeadBaselineScan.mockResolvedValue({
+      ok: false,
+      message: 'No matching repository head scan found',
+    })
+
+    await handleCi(false, true, false, { baselineStrategy: 'repo-head' })
+
+    expect(mocks.setCiExitCode).toHaveBeenCalledWith('infrastructure', 3)
+    expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
+      comparison_status: 'incomplete',
+    })
+    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
   })
 
   it.each([false, true])(

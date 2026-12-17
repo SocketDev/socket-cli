@@ -1,5 +1,7 @@
+import { HTTP_STATUS_NOT_FOUND } from '../../constants.mts'
 import { debugFn } from '../../utils/debug.mts'
 import { spawn } from '../../utils/spawn.mts'
+import { fetchViewRepo } from '../repository/fetch-view-repo.mts'
 import { fetchOrgFullScanList } from '../scan/fetch-list-scans.mts'
 
 import type { CResult } from '../../types.mts'
@@ -14,19 +16,19 @@ export type SelectBaselineScanConfig = {
   workspace?: string | undefined
 }
 
+export type BaselineStrategy = 'pr-base' | 'repo-head'
+
 const ANCESTOR_WALK_MAX_DEPTH = 100
 const SCAN_LOOKUP_PAGE_SIZE = 100
 const SCAN_LOOKUP_MAX_PAGES = 100
 
-function isUsableScan(
-  scan: FullScanItem,
-): scan is FullScanItem & { commit_hash: string; id: string } {
+function isUsableScan(scan: FullScanItem, scanType?: string): boolean {
   return Boolean(
     typeof scan.id === 'string' &&
       scan.id &&
       !(scan as FullScanItem & { tmp?: boolean }).tmp &&
-      typeof scan.commit_hash === 'string' &&
-      scan.commit_hash,
+      // Some older responses omit the type. Trust the query in that case.
+      (!scanType || !scan.scan_type || scan.scan_type === scanType),
   )
 }
 
@@ -59,11 +61,7 @@ export function findBaselineScan(
   scanType?: string,
 ): FullScanItem | undefined {
   return scans.find(
-    scan =>
-      scan.commit_hash === commitHash &&
-      // Some older responses omit the type. Trust the query in that case.
-      (!scanType || !scan.scan_type || scan.scan_type === scanType) &&
-      isUsableScan(scan),
+    scan => scan.commit_hash === commitHash && isUsableScan(scan, scanType),
   )
 }
 
@@ -101,14 +99,16 @@ async function firstParentCommits(
   return commits
 }
 
-async function scanForCommit({
+async function findListedBaselineScan({
   branch,
   commitHash,
   orgSlug,
   repo,
   scanType,
   workspace,
-}: SelectBaselineScanConfig): Promise<CResult<FullScanItem | undefined>> {
+}: Omit<SelectBaselineScanConfig, 'commitHash'> & {
+  commitHash?: string | undefined
+}): Promise<CResult<FullScanItem | undefined>> {
   let page = 1
   for (let pageCount = 0; pageCount < SCAN_LOOKUP_MAX_PAGES; pageCount += 1) {
     // eslint-disable-next-line no-await-in-loop -- Pagination must consume one page at a time.
@@ -128,24 +128,19 @@ async function scanForCommit({
     if (!scansCResult.ok) {
       return scansCResult
     }
-    const scan = findBaselineScan(
-      scansCResult.data.results,
-      commitHash,
-      scanType,
-    )
+    const { nextPage, results } = scansCResult.data
+    const scan = commitHash
+      ? findBaselineScan(results, commitHash, scanType)
+      : results.find(
+          scan =>
+            (!scan.branch || scan.branch === branch) &&
+            (!workspace || !scan.workspace || scan.workspace === workspace) &&
+            isUsableScan(scan, scanType),
+        )
     if (scan) {
       return { ok: true, data: scan }
     }
-    const results = scansCResult.data.results
-    const nextPageCResult = getNextScanPage(
-      (
-        scansCResult.data as typeof scansCResult.data & {
-          nextPage?: number | null
-        }
-      ).nextPage,
-      page,
-      results.length,
-    )
+    const nextPageCResult = getNextScanPage(nextPage, page, results.length)
     if (!nextPageCResult.ok) {
       return nextPageCResult
     }
@@ -157,11 +152,37 @@ async function scanForCommit({
       return {
         ok: false,
         message: 'Cannot select PR scan baseline',
-        cause: `Full-scan listing exceeded ${SCAN_LOOKUP_MAX_PAGES} pages while searching for commit ${commitHash}.`,
+        cause: `Full-scan listing exceeded ${SCAN_LOOKUP_MAX_PAGES} pages while searching for ${commitHash ? `commit ${commitHash}` : `the head of ${repo}/${branch}`}.`,
       }
     }
   }
   return { ok: true, data: undefined }
+}
+
+export async function selectRepoHeadBaselineScan(
+  config: Omit<SelectBaselineScanConfig, 'branch' | 'commitHash'>,
+): Promise<CResult<FullScanItem>> {
+  const repository = await fetchViewRepo(config.orgSlug, config.repo, {
+    workspace: config.workspace,
+  })
+  if (!repository.ok && repository.code !== HTTP_STATUS_NOT_FOUND) {
+    return repository
+  }
+  const branch = repository.ok ? repository.data.default_branch : undefined
+  if (branch) {
+    const scan = await findListedBaselineScan({ ...config, branch })
+    if (!scan.ok) {
+      return scan
+    }
+    if (scan.data) {
+      return { ok: true, data: scan.data }
+    }
+  }
+  return {
+    ok: false,
+    message: 'No matching repository head scan found',
+    cause: `Run a scan with the same scan type and workspace on the Socket repository's default branch (${branch ?? 'not configured'}) for ${config.repo}, or pass --base-scan-id.`,
+  }
 }
 
 export async function selectBaselineScan(
@@ -175,7 +196,7 @@ export async function selectBaselineScan(
       cause: 'The CI checkout does not provide a commit SHA.',
     }
   }
-  const exact = await scanForCommit(config)
+  const exact = await findListedBaselineScan(config)
   if (!exact.ok) {
     return exact
   }
@@ -199,7 +220,10 @@ export async function selectBaselineScan(
   }
   for (const [index, ancestor] of history.slice(1).entries()) {
     // eslint-disable-next-line no-await-in-loop -- Query nearest first and stop once a baseline is found.
-    const result = await scanForCommit({ ...config, commitHash: ancestor })
+    const result = await findListedBaselineScan({
+      ...config,
+      commitHash: ancestor,
+    })
     if (!result.ok) {
       return result
     }

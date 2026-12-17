@@ -33,6 +33,14 @@ SHA, Socket uses the latest saved scan for that commit. If there is none,
 it checks up to 100 local commits along the first-parent chain. The job
 fails if it finds no scan.
 
+To keep the Python CLI's automatic PR baseline, use
+`socket ci --baseline-strategy repo-head`. It compares with the newest saved
+scan of the same type and workspace on the Socket repository's default branch.
+This can be newer than the PR's base commit, so source-only PRs also run a
+comparison. The API token needs repository read access (`repo:list`) in addition
+to full-scan access. Run a matching default-branch scan before the first PR
+comparison. `--base-scan-id` and `--base-commit-sha` override the strategy.
+
 To give a monorepo component its own scan and PR baseline, run from the
 repository root. Use the same name and subpaths on branch and PR builds.
 

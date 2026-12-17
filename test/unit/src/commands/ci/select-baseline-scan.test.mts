@@ -3,12 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   findBaselineScan,
   selectBaselineScan,
+  selectRepoHeadBaselineScan,
 } from '../../../../../src/commands/ci/select-baseline-scan.mts'
+import { fetchViewRepo } from '../../../../../src/commands/repository/fetch-view-repo.mts'
 import { fetchOrgFullScanList } from '../../../../../src/commands/scan/fetch-list-scans.mts'
 import { spawn } from '../../../../../src/utils/spawn.mts'
 
 vi.mock('../../../../../src/commands/scan/fetch-list-scans.mts', () => ({
   fetchOrgFullScanList: vi.fn(),
+}))
+vi.mock('../../../../../src/commands/repository/fetch-view-repo.mts', () => ({
+  fetchViewRepo: vi.fn(),
 }))
 vi.mock('../../../../../src/utils/spawn.mts', () => ({
   spawn: vi.fn(),
@@ -30,6 +35,86 @@ const scan = {
   commit_hash: 'base-sha',
   branch: 'main',
 }
+
+describe('selectRepoHeadBaselineScan', () => {
+  const config = {
+    orgSlug: 'test-org',
+    repo: 'test-repo',
+    scanType: 'socket',
+    workspace: 'web',
+  }
+
+  beforeEach(() => {
+    vi.mocked(fetchViewRepo)
+      .mockReset()
+      .mockResolvedValue({
+        ok: true,
+        data: {
+          default_branch: 'main',
+          head_full_scan_id: 'head-pointer-for-another-type',
+        },
+      } as Awaited<ReturnType<typeof fetchViewRepo>>)
+    vi.mocked(fetchOrgFullScanList).mockReset()
+    vi.mocked(spawn).mockReset()
+  })
+
+  it('uses the latest persisted scan matching the default branch, workspace, and type', async () => {
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue({
+      ok: true,
+      data: {
+        results: [
+          { ...scan, id: 'temporary', tmp: true },
+          { ...scan, id: 'another-scan-type', scan_type: 'socket_tier1' },
+          { ...scan, id: 'another-workspace', workspace: 'api' },
+          { ...scan, id: 'another-branch', branch: 'release' },
+          { ...scan, id: 'current-head', commit_hash: 'later-sha' },
+          scan,
+        ],
+      },
+    } as Awaited<ReturnType<typeof fetchOrgFullScanList>>)
+
+    await expect(selectRepoHeadBaselineScan(config)).resolves.toMatchObject({
+      ok: true,
+      data: { id: 'current-head' },
+    })
+    expect(fetchViewRepo).toHaveBeenCalledWith('test-org', 'test-repo', {
+      workspace: 'web',
+    })
+    expect(fetchOrgFullScanList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...config,
+        branch: 'main',
+        direction: 'desc',
+        sort: 'created_at',
+      }),
+    )
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('gives first-scan guidance when the default branch has no matching scan', async () => {
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue({
+      ok: true,
+      data: { results: [] },
+    })
+
+    await expect(selectRepoHeadBaselineScan(config)).resolves.toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('default branch (main)'),
+    })
+  })
+
+  it('preserves API permission errors', async () => {
+    const failure = {
+      ok: false,
+      code: 403,
+      message: 'Permission denied',
+    } as const
+    vi.mocked(fetchViewRepo).mockResolvedValue(failure)
+
+    await expect(selectRepoHeadBaselineScan(config)).resolves.toEqual(failure)
+    expect(fetchOrgFullScanList).not.toHaveBeenCalled()
+  })
+})
 
 describe('selectBaselineScan', () => {
   beforeEach(() => {

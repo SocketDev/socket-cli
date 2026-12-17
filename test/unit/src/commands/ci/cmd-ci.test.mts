@@ -29,6 +29,7 @@ describe('socket ci', async () => {
   it.each([
     ['--base-scan-id', '  ', 'full scan ID'],
     ['--base-commit-sha', 'HEAD', 'full Git commit SHA'],
+    ['--baseline-strategy', 'newest', 'must be pr-base or repo-head'],
   ])('rejects invalid %s values', async (flag, value, message) => {
     const result = await spawnSocketCli(binCliPath, [
       'ci',
@@ -81,6 +82,7 @@ describe('socket ci', async () => {
           Options
             --auto-manifest     Run \`socket manifest auto\` before the scan.
             --base-commit-sha   Compare with the latest scan for this commit or its nearest scanned parent.
+            --baseline-strategy  Choose the automatic PR baseline: pr-base (default) or repo-head.
             --base-scan-id      Compare with this full scan ID.
             --branch            Set the scan branch.
             --commit-sha        Set the scan commit.
