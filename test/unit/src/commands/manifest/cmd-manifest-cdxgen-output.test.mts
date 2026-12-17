@@ -22,6 +22,7 @@ describe('socket manifest cdxgen output', () => {
   beforeEach(async () => {
     exitCode = process.exitCode
     dir = await mkdtemp(path.join(tmpdir(), 'socket-cdxgen-'))
+    vi.spyOn(process, 'cwd').mockReturnValue(dir)
     vi.spyOn(logger, 'info').mockReturnValue(logger)
     vi.spyOn(logger, 'log').mockReturnValue(logger)
     vi.spyOn(logger, 'warn').mockReturnValue(logger)
@@ -84,6 +85,49 @@ describe('socket manifest cdxgen output', () => {
     )
   })
 
+  it('waits for cleanup and returns the child failure code', async () => {
+    vi.mocked(isSea).mockReturnValue(false)
+    const child = Object.assign(new EventEmitter(), {
+      exitCode: 7,
+      signalCode: null,
+    })
+    let finishCleanup!: () => void
+    const cleanup = new Promise<void>(resolve => {
+      finishCleanup = resolve
+    })
+    vi.mocked(runCdxgen).mockImplementation(
+      async () =>
+        ({
+          spawnPromise: Object.assign(
+            cleanup.then(() => {
+              throw Object.assign(new Error('command failed'), {
+                args: [],
+                cmd: 'cdxgen',
+                code: 7,
+              })
+            }),
+            { process: child },
+          ),
+        }) as Awaited<ReturnType<typeof runCdxgen>>,
+    )
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation(() => undefined as never)
+    const command = cmdManifestCdxgen.run([dir], import.meta, {
+      parentName: 'socket manifest',
+    })
+    try {
+      await vi.waitFor(() => expect(runCdxgen).toHaveBeenCalled())
+      child.emit('exit', 7, null)
+      expect(exit).not.toHaveBeenCalled()
+      expect(process.exitCode).toBe(1)
+    } finally {
+      finishCleanup()
+      await command
+    }
+    expect(process.exitCode).toBe(7)
+  })
+
   it.each(['missing', 'invalid', 'stdout'])(
     'does not warn about empty components for %s output',
     async state => {
@@ -123,14 +167,14 @@ describe('socket manifest cdxgen output', () => {
     'handles a successful scan with $components (standalone: $standalone)',
     async ({ components, standalone, warns }) => {
       vi.mocked(isSea).mockReturnValue(standalone)
-      const output = path.join(dir, 'bom.json')
+      const output = 'bom.json'
       const child = new EventEmitter()
       const exit = vi
         .spyOn(process, 'exit')
         .mockImplementation(() => undefined as never)
       vi.mocked(runCdxgen).mockImplementation(async () => {
         const spawnPromise = writeFile(
-          output,
+          path.join(dir, output),
           JSON.stringify({ bomFormat: 'CycloneDX', components }),
         ).then(() => {
           child.emit('exit', 0, null)

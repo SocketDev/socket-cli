@@ -1,7 +1,6 @@
 /* eslint-disable no-await-in-loop -- Nested lockfile annotations are written in traversal order. */
 
-import { createHash } from 'node:crypto'
-import { open, readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { workerData } from 'node:worker_threads'
 
@@ -24,13 +23,10 @@ async function main(): Promise<void> {
     !ipc ||
     typeof ipc.projectPath !== 'string' ||
     typeof ipc.outputPath !== 'string' ||
-    typeof ipc.tempDev !== 'string' ||
-    typeof ipc.tempIno !== 'string' ||
-    path.dirname(path.resolve(ipc.outputPath)) !==
-      path.resolve(ipc.projectPath) ||
-    !/^\.socket-cdxgen-lock-[a-f\d-]+\.tmp$/i.test(
-      path.basename(ipc.outputPath),
-    )
+    path.basename(ipc.outputPath) !== 'package-lock.json' ||
+    !path
+      .basename(path.dirname(ipc.outputPath))
+      .startsWith('socket-cdxgen-api-')
   ) {
     throw new Error('Invalid Socket Synp Worker request')
   }
@@ -179,29 +175,10 @@ async function main(): Promise<void> {
       entry.dev = true
     }
   }
-  const bytes = Buffer.from(`${JSON.stringify(converted, null, 2)}\n`)
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  let handle
-  try {
-    handle = await open(outputPath, 'r+')
-    const createdStat = await handle.stat()
-    if (
-      String(createdStat.dev) !== ipc.tempDev ||
-      String(createdStat.ino) !== ipc.tempIno
-    ) {
-      throw new Error(
-        'Synp temporary output ownership changed before conversion',
-      )
-    }
-    await handle.truncate(0)
-    await handle.writeFile(bytes)
-    await handle.sync()
-    process.stdout.write(
-      `${JSON.stringify({ dev: String(createdStat.dev), ino: String(createdStat.ino), size: bytes.length, sha256: digest })}\n`,
-    )
-  } finally {
-    await handle?.close()
-  }
+  await writeFile(outputPath, `${JSON.stringify(converted, null, 2)}\n`, {
+    flag: 'wx',
+    mode: 0o600,
+  })
 }
 
 main().catch(error => {

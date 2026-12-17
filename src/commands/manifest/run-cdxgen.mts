@@ -1,16 +1,14 @@
 import { EventEmitter } from 'node:events'
-import { existsSync, promises as fs, rmSync } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import constants, { FLAG_HELP, NPM, PNPM, YARN } from '../../constants.mts'
 import { runCdxgen as runEmbeddedCdxgen } from '../../sea/adapters/cdxgen.mts'
-import {
-  convertYarnClassicToNpmLock,
-  removeOwnedPackageLock,
-} from '../../sea/adapters/synp.mts'
 import { assertEmbeddedToolAvailable, isSea } from '../../sea/runtime.mts'
 import { spawnCdxgenDlx, spawnSynpDlx } from '../../utils/dlx.mts'
 import { findUp } from '../../utils/fs.mts'
+import { logger } from '../../utils/logger.mts'
 import { isYarnBerry } from '../../utils/yarn-version.mts'
 
 import type { ShadowBinResult } from '../../shadow/npm/bin.mts'
@@ -63,6 +61,41 @@ function argvObjectToArray(argvObj: ArgvObject): string[] {
     result.push('--', ...argsAfterDoubleHyphen)
   }
   return result
+}
+
+async function stageYarnLockForCdxgen(
+  cwd: string,
+  convert: (sourceFile: string) => Promise<void>,
+): Promise<string> {
+  const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-cdxgen-'))
+  try {
+    // cdxgen uses the scan directory's basename as its default project name.
+    const project = path.join(stage, path.basename(cwd) || 'project')
+    await fs.mkdir(project)
+    const stagedYarnLock = path.join(project, YARN_LOCK)
+    await fs.copyFile(path.join(cwd, YARN_LOCK), stagedYarnLock)
+    await fs.copyFile(
+      path.join(cwd, 'package.json'),
+      path.join(project, 'package.json'),
+    )
+    // Synp reads installed package metadata next to the source lockfile.
+    await fs.symlink(
+      path.join(cwd, 'node_modules'),
+      path.join(project, 'node_modules'),
+      'junction',
+    )
+    await convert(stagedYarnLock)
+    if (!(await fs.lstat(path.join(project, PACKAGE_LOCK_JSON))).isFile()) {
+      throw new Error(
+        'The Yarn lockfile converter did not write a regular file.',
+      )
+    }
+    await fs.unlink(stagedYarnLock)
+    return project
+  } catch (error) {
+    await fs.rm(stage, { recursive: true, force: true })
+    throw error
+  }
 }
 
 export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
@@ -207,9 +240,6 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
         'The standalone cdxgen build does not support projects with both npm and Yarn lockfiles.',
       )
     }
-    let generatedLock:
-      | Awaited<ReturnType<typeof convertYarnClassicToNpmLock>>
-      | undefined
     const abortController = new AbortController()
     const onSigint = () =>
       abortController.abort(
@@ -277,34 +307,6 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
       }
       assertEmbeddedToolAvailable('cdxgen', 'manifest-cdxgen-yarn-classic')
       assertEmbeddedToolAvailable('synp')
-      installSignalHandlers()
-      try {
-        generatedLock = await convertYarnClassicToNpmLock(
-          root,
-          abortController.signal,
-        )
-      } catch (error) {
-        removeSignalHandlers()
-        if (abortController.signal.aborted) {
-          const reason = abortController.signal.reason as { code?: unknown }
-          if (typeof reason?.code === 'string') {
-            if (isSea()) {
-              await removeOwnedPackageLock(generatedLock)
-              const canceled = Promise.resolve({
-                code: null,
-                signal: reason.code as NodeJS.Signals,
-                cancelled: true,
-              }) as unknown as ShadowBinResult['spawnPromise']
-              Object.defineProperty(canceled, 'process', {
-                value: new EventEmitter(),
-              })
-              return { spawnPromise: canceled }
-            }
-            process.kill(process.pid, reason.code as NodeJS.Signals)
-          }
-        }
-        throw error
-      }
     } else {
       throw new Error(
         'The standalone cdxgen build requires npm package-lock v3 or Yarn Classic lockfile v1 with node_modules.',
@@ -316,9 +318,7 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
         ? argvObj['output']
         : 'socket-cdx.json'
     const outputPath = output === '-' ? '-' : path.resolve(root, output)
-    if (generatedLock && outputPath === packageLockPath) {
-      await removeOwnedPackageLock(generatedLock)
-      removeSignalHandlers()
+    if (hasYarnLock && outputPath === packageLockPath) {
       throw new Error(
         'The standalone cdxgen build cannot use package-lock.json as the SBOM output path.',
       )
@@ -328,16 +328,30 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
       const embedded = await runEmbeddedCdxgen(
         root,
         outputPath,
-        { stdio: 'inherit', signal: abortController.signal },
-        async () => {
-          removeSignalHandlers()
-          await removeOwnedPackageLock(generatedLock)
+        {
+          convertYarnLock: hasYarnLock,
+          stdio: 'inherit',
+          signal: abortController.signal,
         },
+        removeSignalHandlers,
       )
       return embedded as ShadowBinResult
     } catch (error) {
       removeSignalHandlers()
-      await removeOwnedPackageLock(generatedLock)
+      if (abortController.signal.aborted) {
+        const reason = abortController.signal.reason as { code?: unknown }
+        if (typeof reason?.code === 'string') {
+          const canceled = Promise.resolve({
+            code: null,
+            signal: reason.code as NodeJS.Signals,
+            cancelled: true,
+          }) as unknown as ShadowBinResult['spawnPromise']
+          Object.defineProperty(canceled, 'process', {
+            value: new EventEmitter(),
+          })
+          return { spawnPromise: canceled }
+        }
+      }
       throw error
     }
   }
@@ -368,47 +382,79 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
 
   const agent = pnpmLockPath ? PNPM : yarnLockPath && isYarnBerry() ? YARN : NPM
 
-  let cleanupPackageLock = false
+  let stagedProject: string | undefined
+  const type = argvMutable['type']
+  const singleType = Array.isArray(type) && type.length === 1 ? type[0] : type
+  const targets = argvMutable['_']
+  const cwd = process.cwd()
+  const scansCurrentProject =
+    !Array.isArray(targets) ||
+    targets.length === 0 ||
+    (targets.length === 1 && path.relative(cwd, String(targets[0])) === '')
+  // The staged project contains dependency metadata only. Source and build
+  // scans still need the original tree.
+  const scansDependencyMetadata =
+    (!argvMutable['lifecycle'] || argvMutable['lifecycle'] === 'pre-build') &&
+    !argvMutable['install-deps'] &&
+    !argvMutable['deep'] &&
+    !argvMutable['evidence'] &&
+    !argvMutable['include-formulation'] &&
+    !argvMutable['multi-project'] &&
+    !argvMutable['recurse']
   if (
+    scansCurrentProject &&
+    scansDependencyMetadata &&
     yarnLockPath &&
-    argvMutable['type'] !== YARN &&
-    nodejsPlatformTypes.has(argvMutable['type'] as string)
+    path.relative(cwd, yarnLockPath) === YARN_LOCK &&
+    typeof singleType === 'string' &&
+    nodejsPlatformTypes.has(singleType) &&
+    !argvMutable['help'] &&
+    !argvMutable['version'] &&
+    !argvMutable['server']
   ) {
-    if (npmLockPath) {
-      argvMutable['type'] = NPM
-    } else {
-      // Use synp to create a package-lock.json from the yarn.lock,
-      // based on the node_modules folder, for a more accurate SBOM.
-      try {
-        const synpResult = await spawnSynpDlx(
-          ['--source-file', `./${YARN_LOCK}`],
-          {
-            ...shadowOpts,
-            agent,
-          },
-        )
+    try {
+      stagedProject = await stageYarnLockForCdxgen(cwd, async sourceFile => {
+        const synpResult = await spawnSynpDlx(['--source-file', sourceFile], {
+          ...shadowOpts,
+          agent,
+        })
         await synpResult.spawnPromise
-        argvMutable['type'] = NPM
-        cleanupPackageLock = true
-      } catch {}
+      })
+      argvMutable['type'] = NPM
+      argvMutable['_'] = [stagedProject]
+    } catch {
+      // Keep the original cdxgen input when Yarn lock conversion fails.
     }
   }
 
-  // Use appropriate package manager for cdxgen.
-  const shadowResult = await spawnCdxgenDlx(argvObjectToArray(argvMutable), {
-    ...shadowOpts,
-    agent,
-  })
-
-  shadowResult.spawnPromise.process.on('exit', () => {
-    if (cleanupPackageLock) {
-      try {
-        // TODO: Consider using trash instead of rmSync for safer deletion.
-        // This removes the temporary package-lock.json we created for cdxgen.
-        rmSync(`./${PACKAGE_LOCK_JSON}`)
-      } catch {}
+  const cleanup = async () => {
+    if (stagedProject) {
+      await fs
+        .rm(path.dirname(stagedProject), { recursive: true, force: true })
+        .catch(() => {
+          logger.warn('Could not remove the temporary directory for cdxgen.')
+        })
     }
-  })
+  }
 
-  return shadowResult
+  try {
+    const shadowResult = await spawnCdxgenDlx(argvObjectToArray(argvMutable), {
+      ...shadowOpts,
+      agent,
+    })
+    if (!stagedProject) {
+      return shadowResult
+    }
+    const { spawnPromise } = shadowResult
+    return {
+      ...shadowResult,
+      spawnPromise: Object.assign(spawnPromise.finally(cleanup), {
+        process: spawnPromise.process,
+        stdin: spawnPromise.stdin,
+      }),
+    }
+  } catch (error) {
+    await cleanup()
+    throw error
+  }
 }

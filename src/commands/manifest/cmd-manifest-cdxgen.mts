@@ -16,6 +16,7 @@ import { filterFlags, isHelpFlag } from '../../utils/cmd.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { isPath } from '../../utils/path.mts'
+import { isSpawnError } from '../../utils/spawn.mts'
 import { pluralize } from '../../utils/words.mts'
 
 import type {
@@ -341,39 +342,19 @@ Only one npm project is supported in this standalone build. Other cdxgen modes a
 
   const { spawnPromise } = await runCdxgen(yargv)
 
-  if (isSea()) {
-    // The embedded Worker exposes an awaited result. Avoid translating its
-    // synthetic exit event into process.exit(), which can bypass CLI error
-    // formatting and telemetry drain on rejection or cancellation.
-    const result = (await spawnPromise) as unknown as {
-      code: number | null
-      signal: NodeJS.Signals | null
+  // Wait for the child and any lockfile cleanup before returning its status.
+  const result = (await spawnPromise.catch((error: unknown) => {
+    const { exitCode, signalCode } = spawnPromise.process
+    if (signalCode || (isSpawnError(error) && exitCode !== null)) {
+      return { code: exitCode, signal: signalCode }
     }
-    if (result.signal) {
-      process.exitCode = 128 + (os.constants.signals[result.signal] ?? 1)
-    } else {
-      process.exitCode = typeof result.code === 'number' ? result.code : 1
-      if (result.code === 0) {
-        await reportOutput(yargv.output)
-      }
-    }
-    return
-  }
+    throw error
+  })) as { code: number | null; signal: NodeJS.Signals | null }
 
-  // See https://nodejs.org/api/child_process.html#event-exit.
-  spawnPromise.process.on('exit', (code, signalName) => {
-    if (signalName) {
-      process.kill(process.pid, signalName)
-    } else if (code) {
-      // eslint-disable-next-line n/no-process-exit
-      process.exit(code)
-    }
-  })
-
-  await spawnPromise
-  process.exitCode = 0
-
-  if (!yargv.help && !yargv.version && !yargv.server) {
+  process.exitCode = result.signal
+    ? 128 + (os.constants.signals[result.signal] ?? 1)
+    : (result.code ?? 1)
+  if (result.code === 0 && !yargv.help && !yargv.version && !yargv.server) {
     await reportOutput(yargv.output)
   }
 }

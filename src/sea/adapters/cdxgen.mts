@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { runEmbeddedJsTool } from '../runtime.mts'
+import { convertYarnClassicToNpmLock } from './synp.mts'
 
 import type { DlxOptions } from '../../utils/dlx.mts'
 import type { EmbeddedToolRunResult } from '../runtime.mts'
@@ -11,8 +12,8 @@ import type { EmbeddedToolRunResult } from '../runtime.mts'
 export async function runCdxgen(
   projectPath: string,
   outputPath: string,
-  options?: DlxOptions,
-  beforeExit?: (() => Promise<void>) | undefined,
+  options?: DlxOptions & { convertYarnLock?: boolean },
+  beforeExit?: (() => void) | undefined,
 ): Promise<{
   spawnPromise: Promise<EmbeddedToolRunResult> & { process: EventEmitter }
 }> {
@@ -28,16 +29,16 @@ export async function runCdxgen(
       // name; retain the user's project identity while scanning the temp root.
       packageJson['name'] = path.basename(path.resolve(projectPath))
     }
-    await Promise.all([
-      fs.writeFile(
-        path.join(isolatedRoot, 'package.json'),
-        `${JSON.stringify(packageJson)}\n`,
-      ),
-      fs.copyFile(
-        path.join(projectPath, 'package-lock.json'),
-        path.join(isolatedRoot, 'package-lock.json'),
-      ),
-    ])
+    await fs.writeFile(
+      path.join(isolatedRoot, 'package.json'),
+      `${JSON.stringify(packageJson)}\n`,
+    )
+    const lockPath = path.join(isolatedRoot, 'package-lock.json')
+    if (options?.convertYarnLock) {
+      await convertYarnClassicToNpmLock(projectPath, lockPath, options.signal)
+    } else {
+      await fs.copyFile(path.join(projectPath, 'package-lock.json'), lockPath)
+    }
   } catch (error) {
     await fs.rm(isolatedRoot, { recursive: true, force: true })
     throw error
@@ -62,23 +63,15 @@ export async function runCdxgen(
     code: number | null,
     signal: NodeJS.Signals | null,
   ) => {
-    const cleanupResults = await Promise.allSettled([
-      cleanTemp(),
-      Promise.resolve().then(async () => await beforeExit?.()),
-    ])
-    const cleanupErrors = cleanupResults.flatMap(result =>
-      result.status === 'rejected' ? [result.reason] : [],
-    )
-    const failure =
-      cleanupErrors.length === 0
-        ? undefined
-        : cleanupErrors.length === 1
-          ? cleanupErrors[0]
-          : new AggregateError(cleanupErrors, 'cdxgen cleanup failed')
-    process.emit('exit', failure ? 1 : code, failure ? null : signal)
-    if (failure) {
-      throw failure
+    try {
+      await cleanTemp()
+    } catch (error) {
+      process.emit('exit', 1, null)
+      throw error
+    } finally {
+      beforeExit?.()
     }
+    process.emit('exit', code, signal)
   }
   const spawnPromise = embeddedPromise.then(
     async result => {
