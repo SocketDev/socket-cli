@@ -122,7 +122,7 @@ describe('publishPullRequestComments', () => {
     })
     await publishPullRequestComments(config)
     expect(upsertPullRequestComment).toHaveBeenCalledExactlyOnceWith({
-      body: PR_SECURITY_COMMENT_MARKER,
+      body: `${PR_SECURITY_COMMENT_MARKER}\nNo security findings to show for this scan.`,
       marker: PR_SECURITY_COMMENT_MARKER,
       owner: 'SocketDev',
       pullRequest: 42,
