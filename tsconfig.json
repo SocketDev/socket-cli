@@ -13,6 +13,7 @@
   ],
   "exclude": [
     "src/**/*.test.mts",
+    "src/commands/optimize/packages/npm/**",
     ".cache/**",
     ".claude/**",
     "binaries/**",

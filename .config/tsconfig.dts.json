@@ -15,6 +15,7 @@
   "include": ["../src/**/*.mts", "../src/**/*.json"],
   "exclude": [
     "../test",
+    "../src/commands/optimize/packages/npm/**",
     "../**/*.test.mts",
     "../src/sea/build-sea.mts",
     "../src/sea/stage/**/*.mts"

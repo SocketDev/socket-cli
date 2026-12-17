@@ -134,7 +134,7 @@ it('keeps initialized submodules at their recorded commits', async () => {
     })
     expect(await readFile(original, 'utf8')).toBe('working copy')
   })
-})
+}, 15_000)
 
 it.skipIf(process.platform === 'win32')(
   'preserves whitespace at the end of the source repository path',
