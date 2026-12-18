@@ -1,3 +1,7 @@
+import {
+  isInvalidFactsMarker,
+  warnInvalidFacts,
+} from './invalid-facts-marker.mts'
 import { queryApiSafeTextWithStatus } from '../../utils/api.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 
@@ -56,11 +60,17 @@ export function parseArtifactsNdjson(
   // This is nd-json; each line is a json object.
   const lines = jsonsString.split('\n').filter(Boolean)
   const data: SocketArtifact[] = []
+  let invalidFacts = false
 
   for (let i = 0, { length } = lines; i < length; i += 1) {
     const line = lines[i]!
     try {
-      data.push(JSON.parse(line))
+      const artifact: SocketArtifact = JSON.parse(line)
+      if (isInvalidFactsMarker(artifact)) {
+        invalidFacts = true
+      } else {
+        data.push(artifact)
+      }
     } catch (e) {
       debugFn('error', 'Failed to parse scan result line as JSON')
       debugDir('error', { error: e, line })
@@ -73,5 +83,8 @@ export function parseArtifactsNdjson(
     }
   }
 
+  if (invalidFacts) {
+    warnInvalidFacts()
+  }
   return { ok: true, data }
 }

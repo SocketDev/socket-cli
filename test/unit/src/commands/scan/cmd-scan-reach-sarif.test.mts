@@ -56,19 +56,32 @@ describe('socket scan reach-sarif', () => {
     const read = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(new Error())
     try {
       await expect(run(facts)).rejects.toThrow(
-        `Could not read reachability facts from ${facts}: Unknown error`,
+        `Could not read reachability facts from ${facts}. Check that the file can be read. Unknown error`,
       )
     } finally {
       read.mockRestore()
     }
   })
+  it('asks for a file path when the input is a folder', async () => {
+    await expect(run(dir)).rejects.toThrow(
+      'This path is a folder. Give the path to the facts file.',
+    )
+  })
+
   it('reports a missing or malformed input without creating an output', async () => {
     const facts = path.join(dir, 'missing.json')
     const dest = path.join(dir, 'out.sarif')
-    await expect(run(facts, '--file', dest)).rejects.toThrow('missing.json')
-    await fs.writeFile(facts, '{')
     await expect(run(facts, '--file', dest)).rejects.toThrow(
-      'Could not read reachability facts',
+      'Check the file path',
+    )
+    await fs.writeFile(facts, 'private input text')
+    await expect(run(facts, '--file', dest)).rejects.toThrow(
+      `Invalid JSON in reachability facts file ${facts}. Run \`socket scan reach\``,
+    )
+    await expect(run(facts)).rejects.not.toThrow('private input text')
+    await fs.writeFile(facts, '{"components":false}')
+    await expect(run(facts, '--file', dest)).rejects.toThrow(
+      `Could not use ${facts}. Invalid reachability facts at components`,
     )
     await expect(fs.stat(dest)).rejects.toMatchObject({ code: 'ENOENT' })
   })

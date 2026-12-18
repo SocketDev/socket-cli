@@ -18,7 +18,7 @@ vi.mock('../../../../../src/utils/errors.mts', () => ({
   formatErrorWithDetail: vi.fn(() => 'request detail'),
 }))
 vi.mock('../../../../../src/utils/logger.mts', () => ({
-  logger: { info: vi.fn() },
+  logger: { info: vi.fn(), warn: vi.fn() },
 }))
 vi.mock('../../../../../src/constants.mts', () => ({
   default: { spinner: { start: vi.fn(), stop: vi.fn() } },
@@ -48,6 +48,22 @@ describe('fetching scan report data', () => {
       'Scan result: requested...',
     )
     expect(constants.spinner.stop).toHaveBeenCalledOnce()
+  })
+
+  it('warns once when the full scan has more than one invalid facts marker', async () => {
+    const marker = '{"type":"generic","name":"invalid-socket-facts"}'
+    vi.mocked(queryApiSafeText).mockResolvedValue({
+      ok: true,
+      data: `${marker}\n{"type":"npm","name":"demo"}\n${marker}\n`,
+    } as any)
+
+    await expect(fetchScanData('org', 'scan')).resolves.toEqual({
+      ok: true,
+      data: { scan: [{ type: 'npm', name: 'demo' }] },
+    })
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Run `socket scan reach`'),
+    )
   })
 
   it('returns API failures and malformed line responses with diagnostics', async () => {

@@ -22,3 +22,6 @@ When writing to a file, choose a new path.
 
 A valid file with no selected findings produces an empty report. Missing or
 malformed facts cause the command to exit with an error.
+
+If the facts file is missing or broken, check the path or run
+`socket scan reach` to make a new file. Then try the export again.

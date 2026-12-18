@@ -3,6 +3,10 @@ import {
   CACHED_POLL_MAX_DELAY_MS,
   CACHED_POLL_TIMEOUT_MS,
 } from './fetch-scan.mts'
+import {
+  isInvalidFactsMarker,
+  warnInvalidFacts,
+} from './invalid-facts-marker.mts'
 import { queryApiSafeTextWithStatus, sendApiRequest } from '../../utils/api.mts'
 import { logger } from '../../utils/logger.mts'
 import { isRecord } from '../../utils/objects.mts'
@@ -157,7 +161,41 @@ async function fetchLegacyDiff(
   }
 }
 
-export async function fetchDiffScan({
+export async function fetchDiffScan(
+  options: Parameters<typeof fetchDiffScanResult>[0],
+) {
+  const result = await fetchDiffScanResult(options)
+  if (!result.ok) {
+    return result
+  }
+  const artifacts = result.data?.diff_scan?.artifacts
+  if (!artifacts) {
+    return result
+  }
+
+  let invalidFacts = false
+  for (const bucket of [
+    'added',
+    'updated',
+    'removed',
+    'replaced',
+    'unchanged',
+  ] as const) {
+    const entries = artifacts[bucket]
+    if (Array.isArray(entries) && entries.some(isInvalidFactsMarker)) {
+      artifacts[bucket] = entries.filter(
+        artifact => !isInvalidFactsMarker(artifact),
+      )
+      invalidFacts = true
+    }
+  }
+  if (invalidFacts) {
+    warnInvalidFacts()
+  }
+  return result
+}
+
+async function fetchDiffScanResult({
   externalHref,
   id1,
   id2,
