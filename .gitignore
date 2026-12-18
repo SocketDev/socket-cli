@@ -734,6 +734,7 @@
 !/src/commands/scan/fetch-report-data.mts
 !/src/commands/scan/fetch-scan-metadata.mts
 !/src/commands/scan/fetch-scan.mts
+!/src/commands/scan/invalid-facts-marker.mts
 !/src/commands/scan/fetch-scan.test.mts
 !/src/commands/scan/fetch-supported-scan-file-names.mts
 !/src/commands/scan/finalize-tier1-scan.mts

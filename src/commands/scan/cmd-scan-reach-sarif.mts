@@ -76,20 +76,45 @@ export const cmdScanReachSarif: CliSubcommand = {
       return
     }
     const filename = cli.input[0] ?? DOT_SOCKET_DOT_FACTS_JSON
+    const retry =
+      'Run `socket scan reach` to make a new facts file, then try again.'
+    let contents: string
+    try {
+      contents = await fs.readFile(filename, 'utf8')
+    } catch (error) {
+      const code =
+        error instanceof Error && 'code' in error ? error.code : undefined
+      let reason = `Check that the file can be read. ${errorMessage(error)}`
+      if (code === 'ENOENT') {
+        reason =
+          'Check the file path, or make a new file with `socket scan reach`.'
+      } else if (code === 'EISDIR') {
+        reason = 'This path is a folder. Give the path to the facts file.'
+      }
+      throw new InputError(
+        `Could not read reachability facts from ${filename}. ${reason}`,
+      )
+    }
     let data: unknown
     try {
-      data = JSON.parse(await fs.readFile(filename, 'utf8'))
-    } catch (error) {
+      data = JSON.parse(contents)
+    } catch {
       throw new InputError(
-        `Could not read reachability facts from ${filename}: ${errorMessage(error)}`,
+        `Invalid JSON in reachability facts file ${filename}. ${retry}`,
       )
     }
     const { createReachabilitySarif } = await import('./reach-sarif.mts')
-    const report = createReachabilitySarif(
-      data,
-      sarifGrouping,
-      sarifReachability,
-    )
+    let report: ReturnType<typeof createReachabilitySarif>
+    try {
+      report = createReachabilitySarif(data, sarifGrouping, sarifReachability)
+    } catch (error) {
+      if (!(error instanceof InputError)) {
+        throw error
+      }
+      throw new InputError(
+        `Could not use ${filename}. ${error.message} ${retry}`,
+      )
+    }
     const json = JSON.stringify(report, null, 2)
     if (typeof file === 'string' && file && file !== '-') {
       await fs.mkdir(path.dirname(file), { recursive: true })

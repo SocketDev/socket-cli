@@ -105,6 +105,13 @@ describe('parseArtifactsNdjson', () => {
     })
   })
 
+  it('does not return the invalid facts marker as a package', () => {
+    const result = parseArtifactsNdjson(
+      '{"type":"generic","name":"invalid-socket-facts","version":"1.0.0"}\n',
+    )
+    expect(result).toEqual({ ok: true, data: [] })
+  })
+
   it('returns an error when a line is not valid JSON', () => {
     const result = parseArtifactsNdjson('{"ok":true}\nnot-json\n')
     expect(result.ok).toBe(false)

@@ -1,3 +1,7 @@
+import {
+  isInvalidFactsMarker,
+  warnInvalidFacts,
+} from './invalid-facts-marker.mts'
 import constants from '../../constants.mts'
 import { queryApiSafeText } from '../../utils/api.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
@@ -32,9 +36,15 @@ export async function fetchScanData(
     }
 
     const data: SocketArtifact[] = []
+    let invalidFacts = false
     for (const line of result.data.split('\n').filter(Boolean)) {
       try {
-        data.push(JSON.parse(line))
+        const artifact: SocketArtifact = JSON.parse(line)
+        if (isInvalidFactsMarker(artifact)) {
+          invalidFacts = true
+        } else {
+          data.push(artifact)
+        }
       } catch (error) {
         debugFn('error', 'Failed to parse report data line as JSON')
         debugDir('error', { error, line })
@@ -51,6 +61,9 @@ export async function fetchScanData(
 
     spinner.stop()
     logger.info('Scan result: success.')
+    if (invalidFacts) {
+      warnInvalidFacts()
+    }
     return { ok: true, data: { scan: data } }
   } catch (error) {
     spinner.stop()

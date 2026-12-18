@@ -250,6 +250,41 @@ describe('fetchDiffScan', () => {
     expect(nock.isDone()).toBe(true)
   })
 
+  it('drops invalid facts markers and keeps real packages in a diff', async () => {
+    const marker = {
+      type: 'generic',
+      name: 'invalid-socket-facts',
+      version: '2.0.0',
+    }
+    const pkg = { type: 'npm', name: 'invalid-socket-facts', version: '1.0.0' }
+    nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids')
+      .query(true)
+      .reply(200, {
+        ...DIFF_SCAN,
+        diff_scan: {
+          ...DIFF_SCAN.diff_scan,
+          id: undefined,
+          artifacts: {
+            ...DIFF_SCAN.diff_scan.artifacts,
+            added: [marker, pkg],
+            unchanged: [marker],
+          },
+        },
+      })
+
+    expect(
+      await fetchDiffScan({
+        id1: 'scan-before',
+        id2: 'scan-after',
+        orgSlug: 'test-org',
+      }),
+    ).toMatchObject({
+      ok: true,
+      data: { diff_scan: { artifacts: { added: [pkg], unchanged: [] } } },
+    })
+  })
+
   it('uses an existing diff scan when the API detects a duplicate', async () => {
     nock(BASE_HOST)
       .post('/v0/orgs/test-org/diff-scans/from-ids')
