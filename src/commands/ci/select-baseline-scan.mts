@@ -186,9 +186,9 @@ export async function selectRepoHeadBaselineScan(
 }
 
 export async function selectBaselineScan(
-  config: SelectBaselineScanConfig,
+  config: SelectBaselineScanConfig & { fallbackBranch?: string | undefined },
 ): Promise<CResult<FullScanItem>> {
-  const { branch, commitHash, repo } = config
+  const { branch, commitHash, fallbackBranch, repo } = config
   if (!commitHash) {
     return {
       ok: false,
@@ -196,7 +196,25 @@ export async function selectBaselineScan(
       cause: 'The CI checkout does not provide a commit SHA.',
     }
   }
-  const exact = await findListedBaselineScan(config)
+  async function findForCommit(sha: string) {
+    const result = await findListedBaselineScan({ ...config, commitHash: sha })
+    if (
+      !result.ok ||
+      result.data ||
+      !branch ||
+      !fallbackBranch ||
+      fallbackBranch === branch
+    ) {
+      return result
+    }
+    return await findListedBaselineScan({
+      ...config,
+      branch: fallbackBranch,
+      commitHash: sha,
+    })
+  }
+
+  const exact = await findForCommit(commitHash)
   if (!exact.ok) {
     return exact
   }
@@ -220,10 +238,7 @@ export async function selectBaselineScan(
   }
   for (const [index, ancestor] of history.slice(1).entries()) {
     // eslint-disable-next-line no-await-in-loop -- Query nearest first and stop once a baseline is found.
-    const result = await findListedBaselineScan({
-      ...config,
-      commitHash: ancestor,
-    })
+    const result = await findForCommit(ancestor)
     if (!result.ok) {
       return result
     }
@@ -234,9 +249,14 @@ export async function selectBaselineScan(
       return { ok: true, data: result.data }
     }
   }
+  const branchScope = branch ? `${repo}/${branch}` : repo
+  const scope =
+    branch && fallbackBranch && fallbackBranch !== branch
+      ? `${branchScope} or ${repo}/${fallbackBranch}`
+      : branchScope
   return {
     ok: false,
     message: 'No matching PR scan baseline found',
-    cause: `No scan exists for commit ${commitHash} or a scanned first-parent ancestor within ${ANCESTOR_WALK_MAX_DEPTH} commits on ${branch ? `${repo}/${branch}` : repo}. Scan the base commit or pass --base-scan-id.`,
+    cause: `No scan exists for commit ${commitHash} or a scanned first-parent ancestor within ${ANCESTOR_WALK_MAX_DEPTH} commits on ${scope}. Scan the base commit or pass --base-scan-id.`,
   }
 }

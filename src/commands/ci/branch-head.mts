@@ -68,7 +68,11 @@ function resolveCommit(cwd: string, ref: string) {
   )
 }
 
-async function scanBranchName(cwd: string, current: string, branch: string) {
+export async function resolveScanBranchName(
+  cwd: string,
+  current: string,
+  branch: string,
+): Promise<string> {
   if (!branch.startsWith('origin/') || branch === current) {
     return branch.replace(/^refs\/(?:heads|remotes\/origin)\//u, '') || current
   }
@@ -120,7 +124,7 @@ export async function resolveBranchHead(
   ref: CiRef,
 ) {
   const branchName = ref.branch
-    ? await scanBranchName(cwd, currentBranch, ref.branch)
+    ? await resolveScanBranchName(cwd, currentBranch, ref.branch)
     : currentBranch
   const explicitCommit = ref.commitSha
     ? await resolveCommit(cwd, ref.commitSha)

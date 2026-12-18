@@ -528,30 +528,46 @@ describe('CI scan orchestration', () => {
     },
   )
 
-  it('looks for the PR base commit under the configured scan branch', async () => {
-    const baseCommitHash = 'a'.repeat(40)
-    mocks.detectCiPullRequestContext.mockResolvedValue({
-      number: 42,
-      baseBranch: 'main',
-      baseCommitHash,
-      provider: 'github',
-    })
-    mocks.readOrDefaultSocketJsonUp.mockResolvedValue({
-      defaults: { scan: { create: { branch: 'release' } } },
-    })
+  it.each([
+    { branchFlag: undefined, configuredBranch: 'refs/heads/release' },
+    { branchFlag: 'feature', configuredBranch: undefined },
+    { branchFlag: 'feature', configuredBranch: 'refs/heads/release' },
+  ])(
+    'uses the PR target and optional configured fallback for %j',
+    async ({ branchFlag, configuredBranch }) => {
+      const baseCommitHash = 'a'.repeat(40)
+      mocks.detectCiPullRequestContext.mockResolvedValue({
+        number: 42,
+        baseBranch: 'main',
+        baseCommitHash,
+        provider: 'github',
+      })
+      if (configuredBranch) {
+        mocks.readOrDefaultSocketJsonUp.mockResolvedValue({
+          defaults: { scan: { create: { branch: configuredBranch } } },
+        })
+      }
 
-    await handleCi(false, false, false)
+      await handleCi(
+        false,
+        false,
+        false,
+        branchFlag ? { ref: { branch: branchFlag } } : {},
+      )
 
-    expect(mocks.selectBaselineScan).toHaveBeenCalledWith(
-      expect.objectContaining({
-        branch: 'release',
+      expect(mocks.selectBaselineScan).toHaveBeenCalledExactlyOnceWith({
+        branch: 'main',
         commitHash: baseCommitHash,
-      }),
-    )
-    expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
-      expect.objectContaining({ branchName: 'release' }),
-    )
-  })
+        orgSlug: 'socket',
+        repo: 'socket-cli',
+        scanType: 'socket',
+        ...(configuredBranch && { fallbackBranch: 'release' }),
+      })
+      expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
+        expect.objectContaining({ branchName: branchFlag ?? 'release' }),
+      )
+    },
+  )
 
   it('fails when an explicit base is missing, even on Azure', async () => {
     mocks.detectCiPullRequestContext.mockResolvedValue({
