@@ -1,14 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Preview › Command › Help</title>
+<title>PREVIEW_TITLE</title>
 HEADER_FAVICONS
 <script>THEME_INIT</script>
 <style>
-html{background:light-dark(#ede9e5,#111)}
 /* Keep trackpad drags from bouncing the page or the nested terminal panes. */
 html,body,#console :is(.shell,.head){overscroll-behavior:none}
 body{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;grid-template-columns:minmax(0,1fr);margin:0;padding:60px clamp(12px,3vw,48px) clamp(12px,3vw,48px)}
-.preview-stage{width:var(--preview-width,1050px);justify-self:safe center;position:relative}
+.preview-stage{width:var(--preview-width,100%);justify-self:safe center;position:relative}
 .resize-grip{position:absolute;inset-block:8px;width:14px;cursor:ew-resize;touch-action:none;user-select:none}
 .resize-grip[data-side="left"]{left:-7px}
 .resize-grip[data-side="right"]{right:-7px}
@@ -19,15 +18,15 @@ body{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;gri
   outline: 1px solid color-mix(in srgb, var(--console-shortcut) 65%, transparent);
   border-radius: 7px;
 }
-.preview-stage[data-rows] #console{height:var(--preview-height);display:flex;flex-direction:column}
-.preview-stage[data-rows] .shell{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
-.preview-stage[data-rows] #view{display:flex;flex-direction:column;flex:1;min-height:0}
-.preview-stage[data-rows] :is(.chrome,.head,.keys){flex:none}
-.preview-stage[data-rows] .list{flex:1 1 auto;min-height:3em;max-height:none}
+.preview-stage #console{height:var(--preview-height);display:flex;flex-direction:column}
+.preview-stage .shell{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+.preview-stage #view{display:flex;flex-direction:column;flex:1;min-height:0}
+.preview-stage :is(.chrome,.head,.keys){flex:none}
+.preview-stage .list{flex:1 1 auto;min-height:3em;max-height:none}
 #reset-size svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #reset-size:disabled{cursor:default}
 #reset-size:disabled svg{opacity:.4}
-/* Keep the readout in the bottom padding, outside the scrolling Help frame. */
+/* Keep the readout in the bottom padding, outside the scrolling terminal frame. */
 #console {
   --size-gutter: max(24px, var(--shell-padding));
   position: relative;

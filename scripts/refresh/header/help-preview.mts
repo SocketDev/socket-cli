@@ -27,6 +27,7 @@ import {
   commandStackWidth,
 } from '../../../src/utils/terminal/help/commands.mts'
 import { helpPalette } from '../../../src/utils/terminal/help/palette.mts'
+import { screenTitles } from '../../../src/utils/terminal/screen-titles.mts'
 
 export function helpPaletteCss(theme: keyof typeof helpPalette) {
   const { accent, border, fill, hover, shortcut } = helpPalette[theme]
@@ -38,7 +39,7 @@ export function helpPaletteCss(theme: keyof typeof helpPalette) {
 }
 
 const read = (name: string) => readFile(new URL(name, import.meta.url), 'utf8')
-const escapeText = (s: string) =>
+export const escapeText = (s: string) =>
   s
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -62,7 +63,11 @@ export async function renderFavicons() {
 }
 
 export async function bundleHeaderClient(
-  entry: 'editor-client.mjs' | 'help-preview.mjs',
+  entry:
+    | 'editor-client.mjs'
+    | 'help-preview.mjs'
+    | 'image-preview.mjs'
+    | 'report-frame.mjs',
 ) {
   const bundle = await rollup({
     input: fileURLToPath(new URL(entry, import.meta.url)),
@@ -129,32 +134,53 @@ export async function previewHeader() {
     .replace('HEADER_NO_ORG', headerLabels.noOrg)
 }
 
-export async function renderHelpPreview(template: string, editable: boolean) {
-  const [
-    styles,
-    markup,
-    meta,
-    body,
-    behavior,
-    sections,
-    copy,
-    favicons,
-    themeInit,
-    themeButton,
-    sheet,
-  ] = await Promise.all([
+export async function terminalShell(template: string) {
+  const [styles, copy, favicons, themeInit, themeButton] = await Promise.all([
     read('help-preview.css'),
-    read('help-preview.html'),
-    previewHeader(),
-    editable ? '' : read('help-sections.html'),
-    editable ? '' : bundleHeaderClient('help-preview.mjs'),
-    editable ? '' : renderSections(),
     read('copy-command.js'),
     renderFavicons(),
     read('theme.js'),
     read('theme-icons.html'),
-    editable ? '' : readFile(sheetUrl, 'base64'),
   ])
+  return template
+    .replace('THEME_INIT', () => themeInit)
+    .replace('THEME_BUTTON', () => themeButton)
+    .replace('HEADER_FAVICONS', () => favicons)
+    .replace('HELP_STYLES', () =>
+      styles
+        .replace('HELP_DARK_PALETTE', helpPaletteCss('dark'))
+        .replace('HELP_LIGHT_PALETTE', helpPaletteCss('light'))
+        .replaceAll('COMMAND_DETAIL_GUIDE', commandDetailGuide)
+        .replace('COMMAND_COLUMNS', String(commandColumns))
+        .replace('COMMAND_STACK_WIDTH', String(commandStackWidth))
+        .replace('HEADER_IMAGE_COLUMNS', String(headerImageColumns))
+        .replace('HEADER_LOGO_GAP', String(headerLogoGap))
+        .replace(
+          'HEADER_IMAGE_MARGIN',
+          String(
+            headerInkColumns(sprites.width, sprites.light.right) -
+              headerImageColumns,
+          ),
+        )
+        .replace('HEADER_IMAGE_ASPECT', `${sprites.width} / ${sprites.height}`),
+    )
+    .replace(
+      'HEADER_COPY',
+      () => `const copyFeedbackMs = ${copyFeedbackMs}\n${copy}`,
+    )
+}
+
+export async function renderHelpPreview(template: string, editable: boolean) {
+  const [shell, markup, meta, body, behavior, sections, sheet] =
+    await Promise.all([
+      terminalShell(template),
+      read('help-preview.html'),
+      previewHeader(),
+      editable ? '' : read('help-sections.html'),
+      editable ? '' : bundleHeaderClient('help-preview.mjs'),
+      editable ? '' : renderSections(),
+      editable ? '' : readFile(sheetUrl, 'base64'),
+    ])
   const { crops, dots, masks, opening, ...layout } = sprites
   const compact = sheetPatch(crops, 60)
   const lightMasks = editable
@@ -186,36 +212,8 @@ export async function renderHelpPreview(template: string, editable: boolean) {
         : `<button id="again" hidden>$ ${previewCommand} ↵</button>`,
     )
   return (
-    template
-      .replace('THEME_INIT', () => themeInit)
-      .replace('THEME_BUTTON', () => themeButton)
-      .replace('HEADER_FAVICONS', () => favicons)
-      .replace('HELP_STYLES', () =>
-        styles
-          .replace('HELP_DARK_PALETTE', helpPaletteCss('dark'))
-          .replace('HELP_LIGHT_PALETTE', helpPaletteCss('light'))
-          .replaceAll('COMMAND_DETAIL_GUIDE', commandDetailGuide)
-          .replace('COMMAND_COLUMNS', String(commandColumns))
-          .replace('COMMAND_STACK_WIDTH', String(commandStackWidth))
-          .replace('HEADER_IMAGE_COLUMNS', String(headerImageColumns))
-          .replace('HEADER_LOGO_GAP', String(headerLogoGap))
-          .replace(
-            'HEADER_IMAGE_MARGIN',
-            String(
-              headerInkColumns(sprites.width, sprites.light.right) -
-                headerImageColumns,
-            ),
-          )
-          .replace(
-            'HEADER_IMAGE_ASPECT',
-            `${sprites.width} / ${sprites.height}`,
-          ),
-      )
+    shell
       .replace('HELP_PREVIEW', () => preview)
-      .replace(
-        'HEADER_COPY',
-        () => `const copyFeedbackMs = ${copyFeedbackMs}\n${copy}`,
-      )
       .replace('HELP_BEHAVIOR', () => behavior)
       // Let the browser parse and paint the entire menu before the large atlas.
       .replace(
@@ -226,14 +224,20 @@ export async function renderHelpPreview(template: string, editable: boolean) {
   )
 }
 
-export async function buildStandaloneHelp() {
+export async function commandTemplate(title: string) {
   const template = await read('../../../dev/preview/command/help.html')
   const grips = ['left', 'right', 'top', 'bottom'].map(
     side =>
       `<div class="resize-grip" data-side="${side}" role="separator" aria-label="Resize ${side} edge" title="Drag or use arrow keys to resize" aria-orientation="${side === 'left' || side === 'right' ? 'vertical' : 'horizontal'}" aria-controls="console" tabindex="0"></div>`,
   )
+  return template
+    .replace('PREVIEW_TITLE', escapeText(title))
+    .replace('RESIZE_GRIPS', () => grips.join(''))
+}
+
+export async function buildStandaloneHelp() {
   return await renderHelpPreview(
-    template.replace('RESIZE_GRIPS', () => grips.join('')),
+    await commandTemplate(screenTitles.help),
     false,
   )
 }

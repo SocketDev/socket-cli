@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 
 import { optimizeImages } from './optimize.mts'
+import { loadImagePreview } from './preview.mts'
 import { csvPath, imageTable, reportText, saveImageCsv } from './report.mts'
 import { isSeaBuild } from '../../../build-target.mts'
 import constants from '../../../constants.mts'
@@ -68,10 +69,14 @@ export async function runImageCommand(
     csv === undefined
   ) {
     await withNativeUi(ui =>
-      ui.showImageReport(table, async destination => {
-        saved = await saveImageCsv(results, destination)
-        return saved
-      }),
+      ui.showImageReport(
+        table,
+        async destination => {
+          saved = await saveImageCsv(results, destination)
+          return saved
+        },
+        loadImagePreview,
+      ),
     )
     if (saved) {
       logger.log('Saved ' + reportText(saved))
@@ -91,7 +96,7 @@ export async function runImageCommand(
     }
     for (const [i, row] of results.entries()) {
       if (row.status === 'error' || row.status === 'skipped') {
-        status(detail(i))
+        status(detail(i, ' · '))
       }
     }
   }

@@ -615,6 +615,7 @@ describe('output-analytics', () => {
         }),
       ]),
       expect.objectContaining({ envVars: 636 }),
+      expect.any(Function),
     )
   })
 

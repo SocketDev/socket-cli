@@ -56,9 +56,9 @@ export function shortcutFeedback(show: (key: string) => void) {
 export type LegendGroup = { action: string; keys: Record<string, string> }
 
 export function reportLegend(
-  kind: 'analytics' | 'table' | 'images' | 'save',
+  kind: 'analytics' | 'table' | 'details' | 'images' | 'save',
   mac: boolean,
-  zoomed = false,
+  exportable = false,
 ): LegendGroup[] {
   if (kind === 'save') {
     return [
@@ -67,27 +67,47 @@ export function reportLegend(
     ]
   }
   const arrows = { up: '↑', down: '↓' }
+  const zoom = {
+    action: 'Zoom',
+    keys: { plus: '+', separator: '/', minus: '-' },
+  }
   const quit = {
     action: 'Quit',
-    keys: { q: 'q', separator: ' / ', escape: 'esc' },
+    keys: { q: 'q', separator: '/', escape: 'esc' },
+  }
+  const save = { action: '<path.csv>', keys: { save: ':save' } }
+  if (kind === 'details') {
+    return [
+      { action: 'Scroll', keys: arrows },
+      { action: 'Back', keys: { escape: 'esc' } },
+      ...(exportable ? [save] : []),
+      { action: 'Quit', keys: { q: 'q' } },
+    ]
   }
   if (kind === 'analytics') {
     return [
-      {
-        action: zoomed ? '⊖⸜' : '⊕⸜',
-        keys: { plus: '+', separator: '/', minus: '-' },
-      },
+      zoom,
       { action: 'Sample', keys: { sample: '●' } },
       { action: 'Alerts', keys: { a: 'A' } },
       { action: 'Scroll', keys: arrows },
+      ...(exportable ? [save] : []),
       quit,
     ]
   }
   return [
     { action: 'Move', keys: arrows },
-    kind === 'images'
-      ? { action: '<path.csv>', keys: { save: ':save' } }
-      : { action: 'Select', keys: { enter: '↵' } },
+    ...(kind === 'images'
+      ? [zoom]
+      : [{ action: 'Open details', keys: { enter: '↵' } }]),
+    ...(kind === 'images' || exportable ? [save] : []),
     quit,
   ]
+}
+
+export function zoomDirection(key: string) {
+  return ['+', '=', 'kpplus', 'kpequal'].includes(key)
+    ? 1
+    : key === '-' || key === 'kpminus'
+      ? -1
+      : 0
 }

@@ -113,19 +113,18 @@ export function styleReportList(
   palette: () => Palette,
 ) {
   list.showDescription = false
-  list.showSelectionIndicator = true
+  list.showSelectionIndicator = false
   list.focusedTextColor = list.textColor = '#e3e2e5'
   list.focusedBackgroundColor = list.backgroundColor = '#18181b'
   let hover = -1
-  function indexAt(row: number) {
-    const offset = Math.max(
+  function offset() {
+    return Math.max(
       0,
       Math.min(
         list.getSelectedIndex() - Math.floor(list.height / 2),
         list.options.length - list.height,
       ),
     )
-    return offset + row
   }
   function point(row: number) {
     if (hover !== row) {
@@ -137,7 +136,7 @@ export function styleReportList(
   list.onMouseOut = () => point(-1)
   list.onMouseDown = event => {
     if (event.button === 0 && list.focused) {
-      const index = indexAt(event.y - list.y)
+      const index = offset() + event.y - list.y
       if (list.options[index]) {
         list.setSelectedIndex(index)
       }
@@ -145,21 +144,38 @@ export function styleReportList(
   }
   list.on('selectionChanged', () => point(-1))
   list.renderAfter = buffer => {
-    if (hover < 0 || hover >= list.height || !list.focused || list.width < 5) {
+    if (!list.height || list.width < 5) {
       return
     }
-    const index = indexAt(hover)
-    const row = list.options[index]
-    if (!row || index === list.getSelectedIndex()) {
-      return
-    }
+    const selected = list.getSelectedIndex()
+    const first = offset()
     const colors = palette()
+    if (list.options[selected] && selected - first < list.height) {
+      buffer.drawText(
+        '•',
+        list.x + 1,
+        list.y + selected - first,
+        RGBA.fromHex(colors.accent),
+        RGBA.fromHex(colors.fill),
+      )
+    }
+    const index = first + hover
+    const row = list.options[index]
+    if (
+      hover < 0 ||
+      hover >= list.height ||
+      !list.focused ||
+      !row ||
+      index === selected
+    ) {
+      return
+    }
     const y = list.y + hover
     const bg = RGBA.fromHex(colors.hover)
     const width = list.width - Number(list.options.length > list.height)
     buffer.fillRect(list.x, y, width, 1, bg)
     buffer.drawTextFit(
-      '▶ ' + row.name,
+      '• ' + row.name.slice(2),
       list.x + 1,
       y,
       width - 1,

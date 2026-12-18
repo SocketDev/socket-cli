@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { isBuiltin } from 'node:module'
 import { endianness } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,7 +34,8 @@ import {
   bundleHeaderClient,
   renderHelpPreview,
 } from './help-preview.mts'
-import { createEditorServer } from './serve-editor.mts'
+import { buildImagePreview } from './image-preview.mts'
+import { createEditorServer, reportPage } from './serve-editor.mts'
 import { measureTraffic } from './traffic.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
 
@@ -186,6 +188,7 @@ if (isMainModule(import.meta.url)) {
     options: {
       output: { type: 'string' },
       'help-output': { type: 'string' },
+      'images-output': { type: 'string' },
       serve: { type: 'boolean' },
     },
   })
@@ -207,6 +210,11 @@ if (isMainModule(import.meta.url)) {
         ),
       ),
   )
+  const directory = path.dirname(help)
+  const images = reportPage(directory, 'optimize', '--images')
+  if (values['images-output']) {
+    images.file = path.resolve(values['images-output'])
+  }
   async function writePage(target: string, build: () => Promise<string>) {
     await mkdir(path.dirname(target), { recursive: true })
     await writeFile(target, await build())
@@ -214,14 +222,32 @@ if (isMainModule(import.meta.url)) {
   await Promise.all([
     writePage(file, buildLogoEditor),
     writePage(help, buildStandaloneHelp),
+    writePage(images.file, buildImagePreview),
   ])
-  console.log(file, help)
+  const reports = [images]
+  if (isBuiltin('node:ffi')) {
+    const { buildReportPreviews } = await import('./report-preview.mjs')
+    const previews = await buildReportPreviews()
+    for (const { html, name } of previews) {
+      const page = reportPage(directory, name)
+      // eslint-disable-next-line no-await-in-loop -- Publish the link only when the file exists.
+      await writePage(page.file, async () => html)
+      reports.push(page)
+    }
+  } else {
+    console.warn(
+      'Use Node 26 to include Analytics, Audit log and Threat feed previews.',
+    )
+  }
+  console.log(file, help, ...reports.map(page => page.file))
   if (values.serve) {
-    const server = createEditorServer(file, help)
+    const server = createEditorServer(file, help, reports)
     server.listen(Number(process.env['PORT'] ?? 0), '127.0.0.1', () => {
       const address = server.address()
       if (address && typeof address !== 'string') {
-        console.log(`http://127.0.0.1:${address.port}/designer/header.html`)
+        const origin =
+          process.env['PORTLESS_URL'] ?? `http://127.0.0.1:${address.port}`
+        console.log(`${origin}/designer/header.html`)
       }
     })
   }

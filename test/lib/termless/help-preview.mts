@@ -90,6 +90,10 @@ function headerDetails(root: Element) {
   })
 }
 
+// Both themes use the same markup. Build it once for this test file.
+let helpHtml: ReturnType<typeof buildStandaloneHelp> | undefined
+let designerHtml: ReturnType<typeof buildLogoEditor> | undefined
+
 export async function createHelpComparison(
   terminal: TestTerminal,
   colorScheme: 'light' | 'dark',
@@ -99,7 +103,7 @@ export async function createHelpComparison(
     ignoreDefaultArgs: ['--hide-scrollbars'],
   })
   onTestFinished(() => browser.close())
-  const html = await buildStandaloneHelp()
+  const html = await (helpHtml ??= buildStandaloneHelp())
   const newPage = () =>
     browser.newPage({
       viewport: { width: 1800, height: 950 },
@@ -114,7 +118,7 @@ export async function createHelpComparison(
     await page.setContent(html)
     if (state === 'category') {
       const designer = await newPage()
-      await designer.setContent(await buildLogoEditor())
+      await designer.setContent(await (designerHtml ??= buildLogoEditor()))
       const header = await page.locator('.meta').evaluate(headerDetails)
       expect(await designer.locator('.meta').evaluate(headerDetails)).toEqual(
         header,
@@ -139,7 +143,7 @@ export async function createHelpComparison(
         })
       expect(await logoGap()).toBeGreaterThan(0)
       const fallback = designer.getByRole('button', {
-        name: 'Unicode block fallback',
+        name: 'Fallback',
         exact: true,
       })
       expect(await fallback.isVisible()).toBe(true)

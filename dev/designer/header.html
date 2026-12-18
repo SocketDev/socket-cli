@@ -31,7 +31,6 @@
       --gap-small: #fff;
       --gap-edge: #191820;
       --gap-open: #ffda70;
-      background: light-dark(#efefee, #151519);
       color: var(--ink);
     }
     body {
@@ -1123,9 +1122,8 @@
       </aside>
       <main class="editor-main">
         <article class="preview-panel" aria-label="Console demo">
-          <div class="actions logo-mode" role="group" aria-label="Logo preview">
-            <button type="button" data-logo-mode="image" aria-pressed="true">Image</button>
-            <button type="button" data-logo-mode="text" aria-pressed="false">Unicode block fallback</button>
+          <div class="actions logo-mode">
+            <button type="button" id="fallback-toggle" aria-pressed="false" title="Toggle the Unicode block logo">Fallback</button>
           </div>
           <div class="help-preview">HELP_PREVIEW</div>
           <details class="settings-group shape-section preview-options" data-panel="layout-columns">

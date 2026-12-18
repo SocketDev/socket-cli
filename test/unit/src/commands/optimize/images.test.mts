@@ -224,14 +224,20 @@ it('shows units and readiness while keeping exact byte counts for small changes 
   }
   const table = imageTable([row], false, dir)
   expect(table.rows[0]?.map(value => value.trim())).toEqual([
-    '268.6 kB',
-    '224.9 kB',
+    '268.57 kB',
+    '224.90 kB',
     '16.3%',
     'ready',
     'logo2.png',
   ])
-  expect(table.detail(0)).toContain('268569 → 224898 bytes')
-  expect(table.summary).toContain('43.7 kB smaller')
+  expect(table.detail(0)).toBe(row.file + '\n268.57\u00a0kB → 224.90\u00a0kB')
+  const unchanged = imageTable(
+    [{ ...row, before: 125, after: 125 }],
+    false,
+    dir,
+  )
+  expect(unchanged.detail(0)).toBe(row.file + '\n0.13\u00a0kB')
+  expect(table.summary).toContain('43.67 kB smaller')
   expect(imageCsv([row])).toContain(',268569,224898,43671,16.3,preview,')
   const close = imageTable([{ ...row, after: 268568 }], false, dir)
   expect(close.rows[0]?.slice(0, 2)).toEqual(['268569 B', '268568 B'])

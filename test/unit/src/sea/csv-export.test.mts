@@ -25,8 +25,17 @@ it.skipIf(!isBuiltin('node:ffi'))(
       mountCsvExport(renderer, panel, list, save, finish)
       list.focus()
       await test.flush()
-      expect(test.captureCharFrame()).toContain('Create CSV')
-      await test.mockMouse.click(2, 2)
+      expect(test.captureCharFrame()).toContain('csv ↗')
+      const lines = test.captureCharFrame().split('\n')
+      const row = lines.findIndex(line => line.includes('csv ↗'))
+      const col = lines[row]!.indexOf('csv ↗')
+      await test.mockMouse.click(col, row)
+      await test.flush()
+      expect(test.captureCharFrame()).toContain('csv ↗')
+      await test.mockMouse.click(col, row, 0, {
+        modifiers:
+          process.platform === 'darwin' ? { alt: true } : { ctrl: true },
+      })
       await test.flush()
       expect(test.captureCharFrame()).toContain(
         process.platform === 'darwin' ? '↵ Save' : 'Enter Save',
@@ -40,12 +49,13 @@ it.skipIf(!isBuiltin('node:ffi'))(
       await test.flush()
       expect(save).toHaveBeenCalledWith('~/q one.csv')
       await mockInput.typeText(':save', 0)
+      expect(list.focused).toBe(false)
       mockInput.pressEscape()
-      await test.flush()
+      await expect.poll(() => list.focused).toBe(true)
       expect(finish).not.toHaveBeenCalled()
       expect(save).toHaveBeenCalledTimes(2)
       mockInput.pressKey('q')
-      expect(finish).toHaveBeenCalledOnce()
+      await expect.poll(() => finish.mock.calls.length).toBe(1)
     } finally {
       await test.dispose()
     }

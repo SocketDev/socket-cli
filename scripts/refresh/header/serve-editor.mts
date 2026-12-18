@@ -5,7 +5,87 @@ import path from 'node:path'
 
 import { parseDesign } from './design.mts'
 
-export function createEditorServer(editor: string, help: string) {
+type PreviewPage = {
+  path: string
+  title: string
+  file: string
+  flag?: string | undefined
+}
+
+export function reportPage(directory: string, command: string, flag?: string) {
+  const route = flag ? `${command}/${flag.slice(2)}` : command
+  return {
+    path: `/preview/command/${route}.html`,
+    title: `socket ${command}`,
+    flag,
+    file: path.join(directory, `${route}.generated.html`),
+  }
+}
+
+export function previewMenu(
+  commands: PreviewPage[],
+  designers: PreviewPage[],
+  current: PreviewPage,
+) {
+  const link = (page: PreviewPage) =>
+    `<a href="${page.path}"${page === current ? ' aria-current="page"' : ''}>${page.flag ?? page.title}</a>`
+  const groups = new Map<string, PreviewPage[]>()
+  for (const page of commands) {
+    const group = groups.get(page.title) ?? []
+    group.push(page)
+    groups.set(page.title, group)
+  }
+  const mockups = Array.from(groups, ([title, pages]) => {
+    const flags = pages.filter(page => page.flag)
+    const links = pages
+      .filter(page => !page.flag)
+      .map(link)
+      .join('')
+    if (!flags.length) {
+      return links
+    }
+    return `${links}<details${flags.includes(current) ? ' open' : ''}>
+      <summary>${title}</summary>
+      ${flags.map(link).join('')}
+    </details>`
+  })
+  return `<div class="preview-tools preview-menu">
+    <button type="button" popovertarget="preview-links" aria-label="Preview menu" title="Preview menu">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+    </button>
+  </div>
+  <nav id="preview-links" popover aria-label="Previews">
+    <div role="group" aria-labelledby="designers">
+      <strong id="designers">Designers</strong>
+      ${designers.map(link).join('')}
+    </div>
+    <div role="group" aria-labelledby="command-mockups">
+      <strong id="command-mockups">Mockups</strong>
+      ${mockups.join('')}
+    </div>
+  </nav>`
+}
+
+export function createEditorServer(
+  editor: string,
+  help: string,
+  reports: PreviewPage[],
+) {
+  const home = {
+    path: '/preview/command/help.html',
+    title: 'socket --help',
+    file: help,
+  }
+  const designer = {
+    path: '/designer/header.html',
+    title: 'Header',
+    file: editor,
+  }
+  const commands = [home, ...reports].sort((a, b) =>
+    a.title.localeCompare(b.title),
+  )
+  const designers = [designer]
+  const pages = [...commands, ...designers]
   return createServer(async (req, res) => {
     const host = req.headers.host ?? ''
     if (!/^(?:127\.0\.0\.1|(?:[\w-]+\.)*localhost)(?::\d+)?$/i.test(host)) {
@@ -53,36 +133,38 @@ export function createEditorServer(editor: string, help: string) {
         return
       }
 
-      const helpPath = '/preview/command/help.html'
+      const url = req.url ?? ''
       if (
         req.method === 'GET' &&
-        (req.url === '/preview' || req.url === '/preview/')
+        ['/', '/preview', '/preview/'].includes(url)
       ) {
-        res.writeHead(302, { Location: helpPath }).end()
+        res.writeHead(302, { Location: home.path }).end()
         return
       }
-      const isEditor = [
-        '/designer/header.html',
-        '/logo-options.html',
-        '/header-logo.html',
-      ].includes(req.url ?? '')
-      if (req.method !== 'GET' || (!isEditor && req.url !== helpPath)) {
+      const page = ['/logo-options.html', '/header-logo.html'].includes(url)
+        ? designer
+        : pages.find(item => item.path === url)
+      if (req.method !== 'GET' || !page) {
         res.writeHead(404).end()
         return
       }
-      const html = await readFile(isEditor ? editor : help, 'utf8')
+      let html = await readFile(page.file, 'utf8')
+      if (page.file === editor) {
+        html = html.replace(
+          '<html lang="en">',
+          '<html lang="en" data-save-endpoint="/save-design">',
+        )
+      }
       res
         .writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
         })
         .end(
-          isEditor
-            ? html.replace(
-                '<html lang="en">',
-                '<html lang="en" data-save-endpoint="/save-design">',
-              )
-            : html,
+          html.replace(
+            '<body>',
+            () => '<body>' + previewMenu(commands, designers, page),
+          ),
         )
     } catch {
       res.writeHead(500).end()

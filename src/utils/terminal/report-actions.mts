@@ -1,7 +1,7 @@
-// Shared by the native report and the standalone browser preview.
+// Shared by the native reports and standalone browser previews.
 export const reportLabels = {
   details: 'Details',
-  export: 'Create CSV ↗',
+  export: 'csv ↗',
   missing: 'Type :save followed by a file name, e.g. :save images.csv',
   extension: 'Choose a file ending in .csv.',
 }

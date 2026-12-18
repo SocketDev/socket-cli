@@ -15,8 +15,9 @@ Files sort by name, so `logo2.png` comes before `logo10.png`.
 A **ready** file passed the pixel check. Use `--write` to save it.
 The table uses 1,000 bytes per kB. Details, CSV and JSON show exact bytes.
 
-In the native CLI, use ↑ and ↓ to see each file. Click **Create CSV** or
-type `:save ~/Downloads/images.csv` and press Enter. Pick a new file name.
+In the native CLI, use ↑ and ↓ to see each file. Hold Command and click
+**csv ↗** on Mac. Use Control on Linux and Windows, or type
+`:save ~/Downloads/images.csv` and press Enter. Pick a new file name.
 Press `esc` to cancel or `q` to quit. Use `--csv` in a script or the npm CLI.
 
 Socket checks every PNG pixel, including transparency. It renders SVGs at

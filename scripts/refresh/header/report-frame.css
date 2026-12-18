@@ -1,0 +1,161 @@
+#view[data-report] {
+  --report-text: clamp(12px, 1.36cqi, 16px) / 1.45 var(--mono);
+  --report-rule: #424249;
+}
+.report-command {
+  color: #a6bcd0;
+  flex: none;
+  margin-bottom: 0.7lh;
+}
+.report-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 0.55lh;
+  margin-bottom: 0.6lh;
+  font: var(--report-text);
+}
+.report-table,
+.report-details {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.report-table {
+  container-type: inline-size;
+}
+.report-details {
+  flex: 0 1 auto;
+  max-height: 45%;
+  border-top: 1px solid var(--report-rule);
+  padding-top: 0.5lh;
+}
+.report-heading {
+  color: var(--console-accent);
+  flex: none;
+  margin-block-end: 0.2lh;
+}
+.report-content {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  outline: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #73717c var(--console-bg);
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: 1ch minmax(0, 1fr) minmax(0, 0.8fr) 10ch;
+  column-gap: 1.5ch;
+  padding: 0.09lh 1ch;
+}
+.report-grid::before {
+  grid-column: 1;
+  content: "";
+}
+.report-grid span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-columns {
+  color: #a6bcd0;
+  border-bottom: 1px solid var(--report-rule);
+  flex: none;
+}
+.report-table .report-row {
+  border-radius: 4px;
+}
+.report-table .report-row[aria-selected="true"]::before,
+#view:not([data-keyboard]) .report-grid[aria-selected="false"]:hover::before {
+  content: "•" / "";
+}
+@container (max-width: 53ch) {
+  .report-grid {
+    grid-template-columns: 1ch minmax(0, 1fr) minmax(0, 0.8fr);
+  }
+  .report-grid span:last-child {
+    display: none;
+  }
+}
+@container (min-width: 950px) {
+  .report-body {
+    flex-direction: row;
+    gap: 2ch;
+  }
+  .report-details {
+    flex: 0 1 36%;
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--report-rule);
+    padding: 0 0 0 2ch;
+  }
+}
+#report-detail {
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-full-details] .report-details {
+  flex: 1;
+  max-height: none;
+  border: 0;
+  padding: 0;
+}
+[data-full-details] #report-detail:focus {
+  outline: none;
+}
+.analytics-content {
+  font: var(--report-text);
+  margin-bottom: 0.5lh;
+}
+.analytics-content pre {
+  font: inherit;
+  margin: 0;
+  width: max-content;
+  white-space: pre;
+}
+.analytics-content span {
+  display: inline-block;
+  vertical-align: top;
+}
+.analytics-content :is([data-layout="medium"], [data-layout="wide"]) {
+  display: none;
+}
+@container (min-width: 650px) {
+  .analytics-content {
+    font-size: clamp(12px, calc((100cqi - 86px) / 44), 16px);
+  }
+  .analytics-content [data-layout="narrow"] {
+    display: none;
+  }
+  .analytics-content [data-layout="medium"]:not([hidden]) {
+    display: block;
+  }
+}
+@container (min-width: 1080px) {
+  .analytics-content {
+    font-size: clamp(13px, calc((100cqi - 100px) / 68), 18px);
+  }
+  .analytics-content [data-layout="medium"]:not([hidden]) {
+    display: none;
+  }
+  .analytics-content [data-layout="wide"]:not([hidden]) {
+    display: block;
+  }
+}
+/* A fallback Braille font may give a dot more than one terminal cell. */
+.analytics-content i {
+  display: inline-block;
+  width: 1ch;
+  font-style: normal;
+}

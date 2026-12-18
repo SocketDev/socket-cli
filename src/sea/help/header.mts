@@ -12,7 +12,7 @@ import {
 } from '@opentui/core'
 
 import { writeHelpFrame } from './frame.mts'
-import { watchModifier } from './modifiers.mts'
+import { linkModifier, linkModifierKey, watchModifier } from './modifiers.mts'
 import {
   copyFeedbackMs,
   headerLayers,
@@ -31,7 +31,6 @@ import {
 } from '../../utils/terminal/header/cadence.mts'
 import { headerLabels } from '../../utils/terminal/header/metadata.mts'
 import { transferSheet } from '../../utils/terminal/kitty/transfer.mts'
-import { isMac } from '../../utils/terminal/session.mts'
 
 import type { getHelpLogo } from '../../utils/terminal/header/render.mts'
 import type { CliRenderer, MouseEvent, TextChunk } from '@opentui/core'
@@ -148,15 +147,6 @@ export function helpDetails(
     const before = text.slice(0, offset)
     const after = text.slice(offset + command.length)
     let restore: ReturnType<typeof setTimeout> | undefined
-    // iTerm maps Command to the SGR mouse Meta bit (8), named alt by OpenTUI.
-    const copyModifier = (event: MouseEvent) =>
-      isMac
-        ? event.modifiers.alt && !event.modifiers.ctrl
-        : event.modifiers.ctrl
-    const modifierKey = (name: string) =>
-      isMac
-        ? name === 'leftsuper' || name === 'rightsuper'
-        : name === 'leftctrl' || name === 'rightctrl'
     let hovering = false
     let active = false
     let decorated = false
@@ -205,13 +195,13 @@ export function helpDetails(
     }
     renderer.on('blur', leave)
     renderer.keyInput.on('keypress', key => {
-      if (modifierKey(key.name)) {
+      if (linkModifierKey(key.name)) {
         modifier?.reported()
         setActive(hovering)
       }
     })
     renderer.keyInput.on('keyrelease', key => {
-      if (modifierKey(key.name)) {
+      if (linkModifierKey(key.name)) {
         modifier?.reported()
         setActive(false)
       }
@@ -227,11 +217,11 @@ export function helpDetails(
       }
       hovering = true
       modifier?.start()
-      setActive(copyModifier(event))
+      setActive(linkModifier(event))
     }
     label.onMouseOut = leave
     label.onMouseDown = async event => {
-      if (!copyModifier(event) || event.button !== 0 || !overCommand(event)) {
+      if (!linkModifier(event) || event.button !== 0 || !overCommand(event)) {
         return
       }
       const copied = await copyCommand(renderer, command, localClipboard)
