@@ -1,0 +1,64 @@
+{
+  "name": "@socketregistry/array-flatten",
+  "version": "1.0.12",
+  "description": "Socket.dev optimized package override for array-flatten",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/array-flatten",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/array-flatten"
+  },
+  "files": [
+    "*.d.ts",
+    "*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./array-flatten.js": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./dist/index.js": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./dist/index": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./array-flatten": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

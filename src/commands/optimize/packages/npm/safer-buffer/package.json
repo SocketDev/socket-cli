@@ -1,0 +1,56 @@
+{
+  "name": "@socketregistry/safer-buffer",
+  "version": "1.0.11",
+  "description": "Socket.dev optimized package override for safer-buffer",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/safer-buffer",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/safer-buffer"
+  },
+  "files": [
+    "*.d.ts",
+    "*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./safer.d.ts",
+      "default": "./safer.js"
+    },
+    "./dangerous": {
+      "types": "./dangerous.d.ts",
+      "default": "./dangerous.js"
+    },
+    "./safer": {
+      "types": "./safer.d.ts",
+      "default": "./safer.js"
+    },
+    "./package.json": "./package.json",
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

@@ -1042,6 +1042,20 @@
 !/translations.json
 !/tsconfig.json
 
+# Socket Registry package sources.
+!/src/commands/optimize/packages/
+!/src/commands/optimize/packages/npm/
+!/src/commands/optimize/packages/npm/**/
+!/src/commands/optimize/packages/npm/**/*.js
+!/src/commands/optimize/packages/npm/**/*.cjs
+!/src/commands/optimize/packages/npm/**/*.mjs
+!/src/commands/optimize/packages/npm/**/*.json
+!/src/commands/optimize/packages/npm/**/*.d.cts
+!/src/commands/optimize/packages/npm/**/*.d.mts
+!/src/commands/optimize/packages/npm/*/README.md
+!/src/commands/optimize/packages/npm/**/LICENSE
+!/src/commands/optimize/packages/npm/**/*.original
+
 # Local and generated files remain excluded even when they match an allowlist path.
 /.env
 /.env.local
@@ -1060,6 +1074,7 @@
 **/dist/
 **/node_modules/
 *.d.ts
+!/src/commands/optimize/packages/npm/**/*.d.ts
 *.d.ts.map
 *.tsbuildinfo
 /.repo-map/

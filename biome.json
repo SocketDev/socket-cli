@@ -16,6 +16,7 @@
       "!**/.vscode",
       "!.claude/worktrees",
       "!**/coverage",
+      "!src/commands/optimize/packages/npm",
       "!src/utils/terminal/header/sprites.generated.json",
       "!src/utils/terminal/header/unicode-block.generated.json",
       "!**/package.json",

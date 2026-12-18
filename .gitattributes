@@ -1,6 +1,9 @@
 * text=auto eol=lf
 src/utils/terminal/header/highlights.generated.bin binary linguist-generated=true
 
+# Keep imported overrides out of diffs while we bring them into the CLI.
+src/commands/optimize/packages/npm/** -diff linguist-vendored=true linguist-generated=true
+
 src/vendor/coana-*.generated.* linguist-generated=true
 
 # Generated terminal image baselines are reviewed through the screenshot report.

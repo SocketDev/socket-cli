@@ -1,0 +1,61 @@
+{
+  "name": "@socketregistry/es-to-primitive",
+  "version": "1.0.1",
+  "description": "Socket.dev optimized package override for es-to-primitive",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/es-to-primitive",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/es-to-primitive"
+  },
+  "files": [
+    "*.d.ts",
+    "*.js",
+    "helpers/*.js"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./es5": {
+      "types": "./es5.d.ts",
+      "default": "./es5.js"
+    },
+    "./es6": {
+      "types": "./es6.d.ts",
+      "default": "./es6.js"
+    },
+    "./es2015": {
+      "types": "./es2015.d.ts",
+      "default": "./es2015.js"
+    },
+    "./package.json": "./package.json",
+    "./*.js": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}

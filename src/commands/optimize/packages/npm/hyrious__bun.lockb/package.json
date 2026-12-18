@@ -1,0 +1,80 @@
+{
+  "name": "@socketregistry/hyrious__bun.lockb",
+  "version": "1.0.20",
+  "description": "Socket.dev optimized package override for @hyrious/bun.lockb",
+  "keywords": [
+    "Socket.dev",
+    "package-overrides"
+  ],
+  "homepage": "https://github.com/SocketDev/socket-registry/tree/main/packages/npm/hyrious__bun.lockb",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocketDev/socket-registry.git",
+    "directory": "packages/npm/hyrious__bun.lockb"
+  },
+  "bin": {
+    "lockb": "./cli.cjs"
+  },
+  "files": [
+    "*.d.cts",
+    "*.d.mts",
+    "*.cjs",
+    "*.js"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "node": {
+        "require": {
+          "types": "./index.d.cts",
+          "default": "./index.cjs"
+        },
+        "module-sync": {
+          "types": "./index.d.mts",
+          "default": "./index.js"
+        },
+        "default": {
+          "types": "./index.d.cts",
+          "default": "./index.cjs"
+        }
+      },
+      "default": {
+        "types": "./index.d.mts",
+        "default": "./index.js"
+      }
+    },
+    "./cli.cjs": {
+      "types": "./cli.d.cts",
+      "default": "./cli.cjs"
+    },
+    "./index.cjs": {
+      "types": "./index.d.cts",
+      "default": "./index.cjs"
+    },
+    "./index.d.cts": "./index.d.cts",
+    "./index.d.mts": "./index.d.mts",
+    "./package.json": "./package.json",
+    "./*.js": {
+      "types": "./*.d.mts",
+      "default": "./*.js"
+    },
+    "./*": {
+      "types": "./*.d.mts",
+      "default": "./*.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "socket": {
+    "categories": [
+      "cleanup"
+    ]
+  }
+}
