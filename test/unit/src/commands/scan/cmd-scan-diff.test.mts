@@ -19,6 +19,30 @@ describe('socket scan diff', async () => {
       'diff',
       'base',
       'head',
+      '--sarif-reachability',
+      'reachable',
+      FLAG_DRY_RUN,
+      FLAG_ORG,
+      'test-org',
+      FLAG_CONFIG,
+      '{}',
+    ],
+    'needs SARIF to filter by reachability',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stderr).toContain(
+        '--sarif-reachability reachable requires --sarif',
+      )
+    },
+  )
+
+  cmdit(
+    [
+      'scan',
+      'diff',
+      'base',
+      'head',
       '--sarif',
       FLAG_MARKDOWN,
       FLAG_DRY_RUN,
@@ -65,8 +89,10 @@ describe('socket scan diff', async () => {
             --license-file      Save the Socket license inventory to this file
             --markdown          Output as Markdown
             --org               Force override the organization slug, overrides the default org from config
+            --reach-facts       Read reachability from this file (default: .socket.facts.json)
             --report-link-file  Save the report URL to this file when available
             --sarif             Write scan diff findings as a SARIF 2.1.0 report
+            --sarif-reachability  Show all or only reachable findings in SARIF
             --save-report       Save the JSON report, summary, report link, and CycloneDX SBOM
             --sbom-file         Export the head scan as CycloneDX JSON to this file
             --strict-blocking   Fail when unchanged blocking alerts are present in the scan diff

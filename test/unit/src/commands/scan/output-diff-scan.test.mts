@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -76,6 +76,48 @@ describe('outputDiffScan strict blocking', () => {
     vi.clearAllMocks()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
+  })
+
+  it('keeps the blocking verdict when the SARIF filter leaves no results', async () => {
+    await outputDiffScan(
+      { ok: true, data: diff },
+      {
+        depth: 0,
+        file: '',
+        outputKind: 'json',
+        strictBlocking: true,
+        sarif: true,
+        includeSarifAlert: () => false,
+      },
+    )
+    const [report] = vi.mocked(logger.log).mock.calls[0]!
+    expect(JSON.parse(String(report)).runs[0].results).toEqual([])
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('preserves a facts file linked to the filtered SARIF destination', async () => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'diff-sarif-'))
+    try {
+      const facts = path.join(folder, 'facts.json')
+      const file = path.join(folder, 'diff.sarif')
+      await writeFile(facts, '{}')
+      await link(facts, file)
+      await outputDiffScan(
+        { ok: true, data: diff },
+        {
+          depth: 0,
+          file,
+          outputKind: 'json',
+          strictBlocking: false,
+          sarif: true,
+          includeSarifAlert: () => true,
+        },
+      )
+      expect(await readFile(facts, 'utf8')).toBe('{}')
+      expect(process.exitCode).toBe(3)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
   })
 
   it('evaluates the server-side PR diff created from the exact scan IDs', async () => {

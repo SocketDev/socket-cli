@@ -148,8 +148,8 @@ socket scan reach-sarif reports/web.facts.json --file reports/web.sarif
 ```
 
 [Full reach SARIF](../../commands/scan/reach-sarif.md) reads the local facts
-file and supports `--sarif-reachability`. Diff SARIF lists changes between
-two scans and does not accept that filter.
+file and supports all reach filters. For [diff SARIF](../../commands/scan-diff.md#export-sarif), use
+`--sarif-reachability reachable` to show only findings your code can reach.
 
 ## Send alerts
 
