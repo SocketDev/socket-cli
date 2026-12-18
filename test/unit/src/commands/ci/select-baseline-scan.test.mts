@@ -176,6 +176,97 @@ describe('selectBaselineScan', () => {
     )
   })
 
+  it.each(['main', 'release'])(
+    'selects the exact commit on %s before walking history',
+    async branch => {
+      const saved = { ...scan, branch }
+      vi.mocked(fetchOrgFullScanList).mockImplementation(async query => ({
+        ok: true,
+        data: { results: query.branch === branch ? [saved] : [] },
+      }))
+
+      await expect(
+        selectBaselineScan({
+          branch: 'main',
+          commitHash: 'base-sha',
+          fallbackBranch: 'release',
+          orgSlug: 'test-org',
+          repo: 'test-repo',
+          scanType: 'socket',
+          workspace: 'web',
+        }),
+      ).resolves.toEqual({ ok: true, data: saved })
+
+      const queries = vi
+        .mocked(fetchOrgFullScanList)
+        .mock.calls.map(({ 0: query }) => ({
+          branch: query.branch,
+          commitHash: query.commitHash,
+          scanType: query.scanType,
+          workspace: query.workspace,
+        }))
+      expect(queries).toEqual(
+        (branch === 'main' ? ['main'] : ['main', 'release']).map(branch => ({
+          branch,
+          commitHash: 'base-sha',
+          scanType: 'socket',
+          workspace: 'web',
+        })),
+      )
+      expect(spawn).not.toHaveBeenCalled()
+    },
+  )
+
+  it('uses the nearest scanned ancestor even when it is on the fallback branch', async () => {
+    const saved = { ...scan, branch: 'release', commit_hash: 'parent-1' }
+    vi.mocked(spawn)
+      .mockResolvedValueOnce({ stdout: 'base-sha' } as never)
+      .mockResolvedValueOnce({
+        stdout: 'base-sha\nparent-1\nparent-2',
+      } as never)
+    vi.mocked(fetchOrgFullScanList).mockImplementation(async query => ({
+      ok: true,
+      data: {
+        results:
+          query.branch === saved.branch &&
+          query.commitHash === saved.commit_hash
+            ? [saved]
+            : [],
+      },
+    }))
+
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'base-sha',
+        fallbackBranch: 'release',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toEqual({ ok: true, data: saved })
+    expect(fetchOrgFullScanList).toHaveBeenCalledTimes(4)
+  })
+
+  it('surfaces API errors before trying the fallback branch', async () => {
+    const failure = {
+      ok: false,
+      code: 403,
+      message: 'Permission denied',
+    } as const
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue(failure)
+
+    await expect(
+      selectBaselineScan({
+        branch: 'main',
+        commitHash: 'base-sha',
+        fallbackBranch: 'release',
+        orgSlug: 'test-org',
+        repo: 'test-repo',
+      }),
+    ).resolves.toEqual(failure)
+    expect(fetchOrgFullScanList).toHaveBeenCalledTimes(1)
+  })
+
   it('fails without a commit SHA', async () => {
     await expect(
       selectBaselineScan({

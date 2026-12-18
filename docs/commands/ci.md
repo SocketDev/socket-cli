@@ -24,8 +24,11 @@ the old head unless you force the update.
 run with `--repo`, `--branch`, and `--workspace`. The Socket workspace
 scopes both the scan and its automatic baseline lookup.
 
-By default, a PR uses the scan for its base branch and commit. To pick a
-base on any build, use one of these flags.
+By default, a PR looks for a scan on its target branch at the base commit.
+If you set a branch in `defaults.scan.create`, CI also checks that branch
+for the same commit before looking for scans on earlier commits. The
+`--branch` flag sets the branch for the new scan. To select a baseline
+explicitly, use one of these flags.
 
 ```sh
 socket ci --base-scan-id "$SCAN_ID"

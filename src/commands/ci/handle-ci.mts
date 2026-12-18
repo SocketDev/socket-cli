@@ -1,4 +1,9 @@
-import { type CiRef, isPullRequest, resolveBranchHead } from './branch-head.mts'
+import {
+  type CiRef,
+  isPullRequest,
+  resolveBranchHead,
+  resolveScanBranchName,
+} from './branch-head.mts'
 import {
   type CiPullRequestContext,
   buildkiteRepositoryPath,
@@ -408,6 +413,18 @@ export async function handleCi(
   }
 
   const repoName = configuredScanRepo ?? (await getRepoName(cwd))
+  const fallbackBaselineBranch =
+    pullRequest &&
+    !baseCommitSha &&
+    !baseScanId &&
+    baselineStrategy !== 'repo-head' &&
+    scanDefaults?.branch
+      ? await resolveScanBranchName(
+          cwd,
+          pullRequestContext.baseBranch ?? currentBranch,
+          scanDefaults.branch,
+        )
+      : undefined
   await withGitLabCommitStatus(
     pullRequestContext,
     async setOutcome => {
@@ -417,8 +434,8 @@ export async function handleCi(
         baseCommitSha,
         baseScanId,
         baselineStrategy,
-        configuredBranch: ref.branch,
         cwd,
+        fallbackBaselineBranch,
         fullScanArtifacts,
         strictBlocking,
         setOutcome,
@@ -450,9 +467,9 @@ async function runCiScan({
   baseCommitSha,
   baseScanId,
   baselineStrategy,
-  configuredBranch,
   cwd,
   disableIgnore,
+  fallbackBaselineBranch,
   fullScanArtifacts,
   ignoreAuthorization,
   manifestDiscovery,
@@ -475,8 +492,8 @@ async function runCiScan({
   baseCommitSha?: string | undefined
   baseScanId?: string | undefined
   baselineStrategy?: BaselineStrategy | undefined
-  configuredBranch?: string | undefined
   cwd: string
+  fallbackBaselineBranch?: string | undefined
   strictBlocking: boolean
   setOutcome: (outcome: GitLabScanOutcome) => void
   orgSlug: string
@@ -530,8 +547,13 @@ async function runCiScan({
               // An explicit commit may have been scanned on another branch.
               branch: baseCommitSha
                 ? ''
-                : (configuredBranch ?? pullRequestContext.baseBranch ?? ''),
+                : (pullRequestContext.baseBranch ??
+                  fallbackBaselineBranch ??
+                  ''),
               commitHash: baseCommit ?? '',
+              ...(fallbackBaselineBranch && {
+                fallbackBranch: fallbackBaselineBranch,
+              }),
             })
     if (!baselineCResult.ok) {
       const canScanWithoutAzureBaseline =
