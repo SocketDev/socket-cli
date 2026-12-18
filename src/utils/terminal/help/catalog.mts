@@ -18,7 +18,7 @@ const sharedCommands = {
     patch: 'Apply certified patches.',
   },
   'Optimize deps': {
-    optimize: 'Apply dependency overrides.',
+    optimize: 'Optimize dependencies or images.',
   },
   'Inspect packages': {
     package: 'Look up package scores.',

@@ -4,11 +4,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { sheetUrl } from '../../src/utils/terminal/header/sheet.mts'
-import { optimizeLosslessPng } from './oxipng.mts'
-import { PngQualityError, isSlimdeerPng } from './png-format.mts'
 import { optimizeSvgAsset } from './svg.mts'
-import { writeAssetAtomically } from './write.mts'
+import { optimizeLosslessPng } from '../../src/commands/optimize/images/codecs/oxipng.mts'
+import {
+  PngQualityError,
+  isSlimdeerPng,
+} from '../../src/commands/optimize/images/codecs/png-format.mts'
+import { writeAssetAtomically } from '../../src/commands/optimize/images/codecs/write.mts'
+import { sheetUrl } from '../../src/utils/terminal/header/sheet.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import { logoSource } from '../refresh/header/artwork.mts'

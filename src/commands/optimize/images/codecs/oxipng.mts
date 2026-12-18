@@ -1,17 +1,18 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { decodePngRgba } from '@termless/core'
+import UPNG from 'upng-js'
 
 import {
   PngQualityError,
+  hasPngBackground,
   isSimplePng,
   samePngDisplayMetadata,
 } from './png-format.mts'
-import { cachedDownload } from '../../src/sea/download-cache.mts'
+import { cachedDownload } from '../../../../sea/download-cache.mts'
 
 const version = '10.2.1'
 
@@ -118,6 +119,20 @@ export async function extractOxipng() {
 
 let executable: Promise<string> | undefined
 
+// Use the same decoder as Termless without loading the terminal test harness.
+export function decodePngRgba(png: Uint8Array) {
+  const image = UPNG.decode(Uint8Array.from(png).buffer)
+  const [frame] = UPNG.toRGBA8(image)
+  if (!frame) {
+    throw new PngQualityError('PNG has no frame.')
+  }
+  return {
+    width: image.width,
+    height: image.height,
+    data: new Uint8Array(frame),
+  }
+}
+
 export function assertSamePngPixels(
   original: Uint8Array,
   candidate: Uint8Array,
@@ -144,7 +159,7 @@ export async function optimizeLosslessPng(
   const original = Buffer.from(png)
   // Our RGBA8 verifier checks a single frame. Preserve files whose animation,
   // color depth, or other metadata it cannot validate.
-  if (!isSimplePng(original, true)) {
+  if (!isSimplePng(original, { keepBackground: true })) {
     return original
   }
   executable ??= extractOxipng().catch(error => {
@@ -153,14 +168,26 @@ export async function optimizeLosslessPng(
   })
   const options =
     level === 'zopfli' ? ['-o', '6', '-z', '--zi', '15'] : ['-o', String(level)]
-  const candidate = execFileSync(
-    await executable,
-    [...options, '--quiet', '--stdout', '-'],
-    {
-      input: original,
-      maxBuffer: original.length + 1024 * 1024,
-    },
-  )
+  if (hasPngBackground(original)) {
+    options.push('--keep', 'bKGD,pHYs,sRGB', '--np')
+  }
+  // Keep the terminal responsive while Oxipng compresses a large file.
+  const binary = await executable
+  const candidate = await new Promise<Buffer>((resolve, reject) => {
+    const child = execFile(
+      binary,
+      [...options, '--quiet', '--stdout', '-'],
+      { encoding: 'buffer', maxBuffer: original.length + 1024 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          reject(error)
+        } else {
+          resolve(stdout)
+        }
+      },
+    )
+    child.stdin?.on('error', reject).end(original)
+  })
   if (candidate.length >= original.length) {
     return original
   }

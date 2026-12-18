@@ -8,7 +8,6 @@ import { decodePngRgba, encodePng } from '@termless/core'
 import sharp from 'sharp'
 import { expect, it } from 'vitest'
 
-import { assertSamePngPixels } from '../../../../../scripts/assets/oxipng.mts'
 import {
   designPath,
   logoFields,
@@ -72,6 +71,7 @@ import {
   mapGleamPhase,
   replayIssue,
 } from '../../../../../scripts/refresh/header/timing.mts'
+import { assertSamePngPixels } from '../../../../../src/commands/optimize/images/codecs/oxipng.mts'
 import {
   canCropSheet,
   compactPng as compactPreview,

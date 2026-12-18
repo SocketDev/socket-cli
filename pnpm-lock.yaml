@@ -379,6 +379,9 @@ importers:
       '@pnpm/logger':
         specifier: 1001.0.0
         version: 1001.0.0
+      '@resvg/resvg-wasm':
+        specifier: 2.6.2
+        version: 2.6.2
       '@rollup/plugin-babel':
         specifier: 6.0.4
         version: 6.0.4(@babel/core@7.29.6(supports-color@7.2.0))(rollup@4.68.6)(supports-color@7.2.0)
@@ -466,6 +469,9 @@ importers:
       '@types/semver':
         specifier: 7.7.1
         version: 7.7.1
+      '@types/upng-js':
+        specifier: 2.1.5
+        version: 2.1.5
       '@types/which':
         specifier: 3.0.4
         version: 3.0.4
@@ -664,6 +670,9 @@ importers:
       unplugin-purge-polyfills:
         specifier: 0.1.0
         version: 0.1.0
+      upng-js:
+        specifier: 2.1.0
+        version: 2.1.0
       vitest:
         specifier: 5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@24.3.1)(@vitest/coverage-v8@5.1.1)(vite@8.3.8(@types/node@24.3.1)(jiti@2.7.0)(yaml@2.8.1))
@@ -2428,6 +2437,10 @@ packages:
     resolution: {integrity: sha512-xBaJish5OeGmniDj9cW5PRa/PtmuVU3ziqrbr5xJj901ZDN4TosrVaNZpEiLZAxdfnhAe7uQ7QFWfjPe9d9K2Q==}
     engines: {node: '>= 10'}
 
+  '@resvg/resvg-wasm@2.6.2':
+    resolution: {integrity: sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw==}
+    engines: {node: '>= 10'}
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -3095,6 +3108,9 @@ packages:
 
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
+
+  '@types/upng-js@2.1.5':
+    resolution: {integrity: sha512-CzXg1lcCcWzrmYmke9BLbBPzb2DpdC1bXuXf0BtK3Bygvsozslei8S1bheDI1QUfZzZpMeQI5fywfnMj4CxocQ==}
 
   '@types/which@3.0.4':
     resolution: {integrity: sha512-liyfuo/106JdlgSchJzXEQCVArk0CvevqPote8F8HgWgJ3dRCcTHgJIsLDuee0kxk/mhbInzIZk3QWSZJ8R+2w==}
@@ -8285,6 +8301,8 @@ snapshots:
       '@resvg/resvg-js-win32-x64-msvc': 2.6.2
     optional: true
 
+  '@resvg/resvg-wasm@2.6.2': {}
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
 
@@ -8803,6 +8821,8 @@ snapshots:
       '@types/node': 24.3.1
 
   '@types/unist@3.0.3': {}
+
+  '@types/upng-js@2.1.5': {}
 
   '@types/which@3.0.4': {}
 
@@ -11263,8 +11283,7 @@ snapshots:
       - kerberos
       - supports-color
 
-  pako@1.0.11:
-    optional: true
+  pako@1.0.11: {}
 
   parent-module@1.0.1:
     dependencies:
@@ -12106,7 +12125,6 @@ snapshots:
   upng-js@2.1.0:
     dependencies:
       pako: 1.0.11
-    optional: true
 
   uri-js@4.4.1:
     dependencies:

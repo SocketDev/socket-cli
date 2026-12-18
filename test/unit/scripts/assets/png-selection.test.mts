@@ -1,12 +1,12 @@
 import { encodePng } from '@termless/core'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { optimizeLosslessPng } from '../../../../scripts/assets/oxipng.mts'
-import { PngQualityError } from '../../../../scripts/assets/png-format.mts'
 import { optimizePerceptualPng } from '../../../../scripts/assets/png.mts'
 import { optimizeAsset } from '../../../../scripts/assets/run.mts'
+import { optimizeLosslessPng } from '../../../../src/commands/optimize/images/codecs/oxipng.mts'
+import { PngQualityError } from '../../../../src/commands/optimize/images/codecs/png-format.mts'
 
-vi.mock('../../../../scripts/assets/oxipng.mts', () => ({
+vi.mock('../../../../src/commands/optimize/images/codecs/oxipng.mts', () => ({
   optimizeLosslessPng: vi.fn(),
 }))
 vi.mock('../../../../scripts/assets/png.mts', () => ({
