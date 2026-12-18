@@ -61,8 +61,15 @@ export async function checkCiManifestChanges({
     // file modes too, so links and submodules can be treated conservatively.
     const diff = await spawn(
       'git',
-      ['diff', '--raw', '--no-renames', '-z', `${baseCommitHash}...HEAD`],
-      { cwd },
+      [
+        'diff',
+        '--raw',
+        '--no-relative',
+        '--no-renames',
+        '-z',
+        `${baseCommitHash}...HEAD`,
+      ],
+      { cwd, stripAnsi: false },
     )
     const rawEntries = diff.stdout.split('\0')
     const changedFiles: string[] = []
@@ -73,7 +80,7 @@ export async function checkCiManifestChanges({
       }
       const file = rawEntries[i + 1]
       if (file) {
-        changedFiles.push(file.replaceAll('\\', '/').replace(/^\.\//u, ''))
+        changedFiles.push(file)
       }
     }
 
@@ -96,10 +103,21 @@ export async function checkCiManifestChanges({
       changedFiles,
       supportedFiles,
     )
+    let prefix = ''
+    if (additionalIgnores.length && changedManifests.length) {
+      const { stdout } = await spawn('git', ['rev-parse', '--show-prefix'], {
+        cwd,
+        stdioString: false,
+      })
+      prefix = stdout.toString().replace(/\r?\n$/u, '')
+    }
     const needsScan = changedManifests.some(
       file =>
         !additionalIgnores.length ||
-        !micromatch.some(file, additionalIgnores, { dot: true }),
+        !file.startsWith(prefix) ||
+        !micromatch.some(file.slice(prefix.length), additionalIgnores, {
+          dot: true,
+        }),
     )
     return needsScan
       ? { decision: 'scan', reason: 'supported-manifest-changed' }

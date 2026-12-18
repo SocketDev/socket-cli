@@ -238,6 +238,7 @@ it.each([
     .mockResolvedValueOnce({
       stdout: `:100644 100644 abc def M\0${file}\0`,
     } as never)
+    .mockResolvedValueOnce({ stdout: Buffer.from('\n') } as never)
   const result = await checkCiManifestChanges({
     additionalIgnores: ['vendor/**'],
     baseCommitHash,

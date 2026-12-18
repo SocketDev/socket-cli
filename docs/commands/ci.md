@@ -57,7 +57,7 @@ Each named workspace runs a comparison even on source-only PRs. It posts its own
 overview and security comments on the checkout's pull or merge request.
 
 Use `socket ci --exclude-paths 'vendor/**'` to skip files in both scans
-and reach checks. The glob starts at each `--sub-path` or the repo root.
+and reach checks. Globs start at each `--sub-path` or the working directory.
 Repeat the flag to skip more paths. A change to an excluded file alone
 does not count as a manifest change.
 
