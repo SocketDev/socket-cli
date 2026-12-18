@@ -12,7 +12,7 @@ import {
   PngQualityError,
   isSimplePng,
   samePngDisplayMetadata,
-} from './png-format.mts'
+} from '../../src/commands/optimize/images/codecs/png-format.mts'
 
 import type { Image } from '@blazediff/ssim'
 
@@ -66,7 +66,7 @@ export async function samePngAppearance(
 export async function optimizePerceptualPng(source: Buffer): Promise<Buffer> {
   // Slimdeer's WASM encoder accepts at most 40 megapixels.
   if (
-    !isSimplePng(source, true) ||
+    !isSimplePng(source) ||
     source.readUInt32BE(16) * source.readUInt32BE(20) > 40_000_000
   ) {
     return source

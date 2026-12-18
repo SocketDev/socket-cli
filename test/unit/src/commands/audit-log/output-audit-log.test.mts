@@ -370,7 +370,8 @@ describe('output-audit-log', () => {
       },
     )
     const [title, , rows, detailsAt] = nativeTable.mock.calls[0]!
-    expect(title).toBe('Audit Logs for socket')
+    expect(title).toBe('Socket Audit Log')
+    expect(detailsAt(1)).toContain('Organization: socket')
     expect(rows[1]).toContain('122421')
     expect(detailsAt(1)).toContain('event_id: "122421"')
     expect(log).toHaveBeenCalledWith(

@@ -12,6 +12,8 @@ import { parseDesign } from './design.mts'
 import { buildHighlights, playbackRates } from './highlights.mts'
 import { headerMotionProfile, unicodeBlockMotion } from './motion-asset.mts'
 import { animationTiming, mapGleamPhase, replayIssue } from './timing.mts'
+import { optimizeLosslessPng } from '../../../src/commands/optimize/images/codecs/oxipng.mts'
+import { writeAssetAtomically } from '../../../src/commands/optimize/images/codecs/write.mts'
 import {
   type GleamColors,
   canCropSheet,
@@ -34,8 +36,6 @@ import {
   highlightsUrl,
   sheetUrl,
 } from '../../../src/utils/terminal/header/sheet.mts'
-import { optimizeLosslessPng } from '../../assets/oxipng.mts'
-import { writeAssetAtomically } from '../../assets/write.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
 
 import type { Design } from './design.mts'

@@ -77,30 +77,76 @@ describe('socket optimize', async () => {
   })
 
   cmdit(
+    ['optimize', '--images', FLAG_JSON, FLAG_CONFIG, '{}'],
+    'previews an image and saves the report without a package file',
+    async cmd => {
+      const dir = await promises.mkdtemp(path.join(tmpdir(), 'socket-image-'))
+      tempFixtures.push(dir)
+      const image = path.join(dir, 'my logo.svg')
+      const csv = path.join(dir, 'my report.csv')
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">  <path fill="#ffffff" d="M0 0L8 8H0Z"/>  </svg>'
+      await promises.writeFile(image, svg)
+      const { code, stdout } = await spawnSocketCli(binCliPath, [
+        ...cmd,
+        image,
+        '--csv',
+        csv,
+      ])
+      expect(code).toBe(0)
+      expect(JSON.parse(stdout)).toMatchObject({
+        write: false,
+        results: [{ status: 'preview' }],
+        saved: csv,
+      })
+      expect(await promises.readFile(csv, 'utf8')).toContain('my logo.svg')
+      expect(await promises.readFile(image, 'utf8')).toBe(svg)
+    },
+  )
+
+  cmdit(
+    ['optimize', '--images', '--write', FLAG_CONFIG, '{}'],
+    'requires an explicit target before writing images',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(1)
+      expect(stderr).toContain('Choose a file or folder to write')
+    },
+  )
+
+  cmdit(
     ['optimize', FLAG_HELP, FLAG_CONFIG, '{}'],
     `should support ${FLAG_HELP}`,
     async cmd => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(stdout).toMatchInlineSnapshot(
         `
-        "Optimize dependencies with @socketregistry overrides
+        "Optimize dependencies or shrink PNG and SVG files
 
           Usage
             $ socket optimize [options] [CWD=.]
+            $ socket optimize --images [path] [--write] [--csv report.csv]
 
-          API Token Requirements
+          API Token Requirements (dependencies only)
             - Quota: 100 units
             - Permissions: packages:list
 
           Options
+            --csv               Save the image report to a new .csv file
+            --images            Preview PNG and SVG savings in a file or folder
+            --json              Output as JSON
             --list-overrides    List pnpm override ownership and use
+            --markdown          Output as Markdown
             --pin               Pin overrides to latest version
             --prod              Add overrides for production dependencies only
             --prune             Remove unused pnpm overrides added by Socket
+            --write             Write smaller images after checking every pixel
 
           Examples
             $ socket optimize
-            $ socket optimize ./path/to/project --pin"
+            $ socket optimize ./path/to/project --pin
+            $ socket optimize --images ./assets
+            $ socket optimize --images logo.png --write --csv report.csv"
       `,
       )
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
@@ -726,7 +772,7 @@ describe('socket optimize', async () => {
       async cmd => {
         const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
         expect(stdout).toContain(
-          'Optimize dependencies with @socketregistry overrides',
+          'Optimize dependencies or shrink PNG and SVG files',
         )
         expect(code).toBe(0)
       },

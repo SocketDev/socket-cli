@@ -8,20 +8,35 @@ import {
   resolveRenderLib,
   setRenderLibPath,
 } from '@opentui/core'
-import { createElement, insertNode, render, setProp } from '@opentui/solid'
+import {
+  createElement,
+  insertNode,
+  render,
+  setProp,
+  useRenderer,
+} from '@opentui/solid'
 
 import { formatAnalyticsTrend } from './analytics-chart.mts'
+import { mountCsvExport } from './csv-export.mts'
 import { addHelpBlockLogo, addHelpLogo, helpDetails } from './help/header.mts'
 import { mountHelp } from './help/panel.mts'
 import { watchPointer } from './help/pointer.mts'
 import { watchHelpResize } from './help/resize.mts'
+import { mountLegend, styleReportList, watchTheme } from './screen.mts'
+import { reportLabels } from '../commands/optimize/images/view.mts'
 import { createSystemAppearanceReader } from '../utils/terminal/appearance.mts'
 import { copyFeedbackMs } from '../utils/terminal/header/art.mts'
+import { helpPalette } from '../utils/terminal/help/palette.mts'
 import { helpResizeDelay } from '../utils/terminal/help/resize.mts'
+import { reportLegend } from '../utils/terminal/help/shortcuts.mts'
+import { screenTitles } from '../utils/terminal/screen-titles.mts'
 import { isMac, isSshSession } from '../utils/terminal/session.mts'
 
+import type { Appearance } from './screen.mts'
+import type { ImageTable } from '../commands/optimize/images/report.mts'
 import type { getHelpLogo } from '../utils/terminal/header/render.mts'
 import type { HelpSection } from '../utils/terminal/help/commands.mts'
+import type { ScreenTitle } from '../utils/terminal/screen-titles.mts'
 import type {
   CliRenderer,
   InputRenderable,
@@ -66,15 +81,20 @@ async function showScreen<Result>(
   draw: (
     renderer: CliRenderer,
     finish: (value?: Result) => void,
+    theme: Appearance,
   ) => JSX.Element,
   {
     debounceDelay,
+    env,
     escapeToQuit = true,
     quitKey,
     reportModifiers,
     signal,
     syncGraphics,
+    title,
   }: {
+    title?: ScreenTitle
+    env?: NodeJS.ProcessEnv
     escapeToQuit?: boolean
     quitKey?: string
     signal?: AbortSignal
@@ -86,6 +106,8 @@ async function showScreen<Result>(
   if (signal?.aborted) {
     return undefined
   }
+  const readAppearance = title ? createSystemAppearanceReader(env) : undefined
+  const appearance = await readAppearance?.()
   const renderer = await createCliRenderer({
     screenMode: 'alternate-screen',
     externalOutputMode: 'passthrough',
@@ -98,6 +120,13 @@ async function showScreen<Result>(
       useKittyKeyboard: { events: true, allKeysAsEscapes: true },
     }),
   })
+  // OpenTUI clears OSC 0 on teardown. Restore the previous title after
+  // that last write on terminals with a title stack.
+  const setTitle = title && process.stdout.isTTY
+  if (setTitle) {
+    process.stdout.write('\x1b[22;0t')
+    renderer.setTerminalTitle(title)
+  }
   return await new Promise((resolve, reject) => {
     let result: Result | undefined
     let failure: { error: unknown } | undefined
@@ -111,12 +140,18 @@ async function showScreen<Result>(
     }
     const abort = () => finish()
     // Let OpenTUI drain its teardown before the CLI prints or opens another view.
-    void renderer.closed.then(() => {
-      if (failure) {
-        return reject(failure.error)
-      }
-      return resolve(result)
-    }, reject)
+    void renderer.closed
+      .finally(() => {
+        if (setTitle) {
+          process.stdout.write('\x1b[23;0t')
+        }
+      })
+      .then(() => {
+        if (failure) {
+          return reject(failure.error)
+        }
+        return resolve(result)
+      }, reject)
     renderer.once('destroy', () => {
       signal?.removeEventListener('abort', abort)
     })
@@ -136,7 +171,10 @@ async function showScreen<Result>(
       }
     })
 
-    void render(() => draw(renderer, finish), renderer).catch(error => {
+    void render(
+      () => draw(renderer, finish, { appearance, readAppearance }),
+      renderer,
+    ).catch(error => {
       failure = { error }
       finish()
     })
@@ -159,8 +197,8 @@ function addText(
 function addCommand(
   panel: Parameters<typeof insertNode>[0],
   renderer: CliRenderer,
+  command = currentCommand(),
 ): void {
-  const command = currentCommand()
   if (!command) {
     return
   }
@@ -213,17 +251,10 @@ export async function browseHelp(
   blockLogo: { color: boolean } | undefined,
 ): Promise<boolean> {
   const localClipboard = isMac && !isSshSession(env)
-  const readAppearance = createSystemAppearanceReader(env)
-  const appearance = await readAppearance?.()
   await showScreen(
-    (renderer, finish) => {
+    (renderer, finish, { appearance, readAppearance }) => {
       renderer.setMousePointer('default')
-      const panel = createPanel(' Help ') as BoxRenderable
-      panel.borderStyle = 'rounded'
-      panel.borderColor = '#73717c'
-      panel.backgroundColor = '#18181b'
-      panel.titleColor = '#bbb3be'
-      panel.height = '100%'
+      const panel = screenPanel('Help')
       panel.paddingX = graphics ? 2 : 1
       const roomy = renderer.height >= 28
       if (roomy && graphics) {
@@ -265,6 +296,8 @@ export async function browseHelp(
       return panel as unknown as JSX.Element
     },
     {
+      title: screenTitles.help,
+      env,
       syncGraphics: Boolean(graphics),
       quitKey: 'q',
       reportModifiers: true,
@@ -378,219 +411,376 @@ export async function showNativePrompt(
   )
 }
 
-function dashboardPanel(title: string, renderer: CliRenderer) {
-  const panel = createPanel(title)
-  setProp(panel, 'height', '100%')
-  setProp(panel, 'paddingX', 1)
-  addCommand(panel, renderer)
+function screenPanel(title: string) {
+  const panel = createPanel(' ' + title + ' ') as BoxRenderable
+  panel.borderStyle = 'rounded'
+  panel.borderColor = '#73717c'
+  panel.backgroundColor = '#18181b'
+  panel.titleColor = '#bbb3be'
+  panel.height = '100%'
   return panel
 }
 
+function dashboardPanel(title: string, renderer: CliRenderer, command: string) {
+  const panel = screenPanel(title)
+  panel.paddingX = 1
+  addCommand(panel, renderer, command)
+  return panel
+}
+
+type AnalyticsSections = ReadonlyArray<{
+  heading?: string | undefined
+  title: string
+  values: Record<string, number>
+}>
+
 export async function showAnalyticsDashboard(
-  sections: ReadonlyArray<{
-    heading?: string | undefined
-    title: string
-    values: Record<string, number>
-  }>,
+  sections: AnalyticsSections,
   topAlertTypes: Record<string, number>,
 ): Promise<void> {
   await showScreen(
-    renderer => {
-      const panel = dashboardPanel('Socket Alert Analytics', renderer)
-      setProp(panel, 'paddingTop', 1)
-      const chartArea = createElement('scrollbox') as ScrollBoxRenderable
-      setProp(chartArea, 'flexGrow', 1)
-      setProp(chartArea, 'minHeight', 0)
-      insertNode(panel, chartArea)
-
-      const heading = createElement('box')
-      setProp(heading, 'flexDirection', 'row')
-      setProp(heading, 'flexWrap', 'wrap')
-      setProp(heading, 'columnGap', 1)
-      setProp(heading, 'flexShrink', 0)
-      insertNode(chartArea, heading)
-      addText(heading, 'Top alert types', '#57c5ff')
-      setProp(heading, 'marginBottom', 1)
-      const topAlerts = Object.entries(topAlertTypes)
-      if (topAlerts.length) {
-        const max = Math.max(1, ...topAlerts.map(([, count]) => count))
-        const bars = createElement('box')
-        setProp(bars, 'flexDirection', 'row')
-        setProp(bars, 'flexWrap', 'wrap')
-        setProp(bars, 'columnGap', 3)
-        setProp(bars, 'flexShrink', 0)
-        insertNode(chartArea, bars)
-        const previewCount = 2
-        const labels = topAlerts.map(([name, count], index) => {
-          const bar = '━'.repeat(Math.round((Math.max(0, count) / max) * 18))
-          const title =
-            name === 'vuln'
-              ? 'Vulnerabilities'
-              : name === 'malware'
-                ? 'Malware'
-                : name
-          const label = addText(
-            bars,
-            `${title} ${bar} ${count}`,
-            name === 'malware' ? '#ff7878' : '#a5b6c8',
-          )
-          setProp(label, 'visible', index < previewCount)
-          return label
-        })
-        const hiddenLabels = labels.slice(previewCount)
-        if (hiddenLabels.length) {
-          let expanded = false
-          const expandHint = '(press A to expand)'
-          const hint = addText(heading, expandHint, '#a5b6c8')
-          renderer.keyInput.on('keypress', key => {
-            if (key.name.toLowerCase() === 'a' && !key.ctrl && !key.meta) {
-              expanded = !expanded
-              for (const label of hiddenLabels) {
-                setProp(label, 'visible', expanded)
-              }
-              setProp(
-                hint,
-                'content',
-                expanded ? '(press A to collapse)' : expandHint,
-              )
-            }
-          })
-        }
-      } else {
-        addText(chartArea, 'No alerts for this period')
-      }
-      addText(chartArea, ' ')
-
-      const grid = createElement('box')
-      setProp(grid, 'flexDirection', 'row')
-      setProp(grid, 'flexWrap', 'wrap')
-      setProp(grid, 'columnGap', 2)
-      setProp(grid, 'rowGap', 1)
-      setProp(grid, 'flexShrink', 0)
-      insertNode(chartArea, grid)
-
-      const cards = sections.map(({ heading, title, values }, index) => {
-        if (heading) {
-          setProp(addText(grid, heading, '#57c5ff'), 'width', '100%')
-        }
-        const card = createElement('box')
-        const accent = index % 2 === 0 ? '#57c5ff' : '#c4a7ff'
-        setProp(card, 'flexDirection', 'column')
-        setProp(card, 'flexShrink', 0)
-        setProp(card, 'backgroundColor', '#182232')
-        setProp(card, 'paddingX', 1)
-        insertNode(grid, card)
-        setProp(addText(card, title, accent), 'marginBottom', 1)
-        const entries = Object.entries(values)
-        const plot = addText(card, '', accent)
-        const maximum = entries.reduce(
-          (max, [, count]) => Math.max(max, count),
-          0,
-        )
-        const ceiling = Math.max(2, Math.ceil(maximum / 2) * 2)
-        return { card, ceiling, entries, plot }
-      })
-
-      const sharedCeiling = Math.max(2, ...cards.map(card => card.ceiling))
-      let zoomed = false
-      const controls = addText(panel, '', '#88a6bb')
-      const layout = (width: number) => {
-        // A circled sign and a low diagonal form the lens and its handle.
-        const zoomControl = zoomed ? '- ⊖⸜' : '+ ⊕⸜'
-        setProp(
-          controls,
-          'content',
-          `${zoomControl}   ● Sample   ↑/↓ Scroll   q / Esc Quit`,
-        )
-        // Leave room for the panel border, padding, and scroll indicator.
-        const available = Math.max(8, width - 6)
-        const columns = available >= 102 ? 2 : 1
-        const cardWidth =
-          columns === 2 ? Math.floor((available - 2) / 2) : available
-        const chartRows = Math.max(1, Math.ceil(cards.length / columns))
-        // Allow each alert bar to wrap onto its own row.
-        const headerAndFooter = 10 + Math.max(1, topAlerts.length)
-        // Each chart also needs a title, title spacing, date labels, and a gutter.
-        const room =
-          Math.floor((renderer.height - headerAndFooter) / chartRows) - 4
-        const plotRows = room >= 9 ? 9 : room >= 7 ? 7 : 5
-        for (const { card, ceiling, entries, plot } of cards) {
-          setProp(card, 'width', cardWidth)
-          setProp(
-            plot,
-            'content',
-            formatAnalyticsTrend(
-              entries,
-              cardWidth - 2,
-              plotRows,
-              zoomed ? ceiling : sharedCeiling,
-            ),
-          )
-        }
-      }
-      layout(renderer.width)
-      renderer.on('resize', layout)
-      renderer.once('destroy', () => renderer.off('resize', layout))
-
-      renderer.keyInput.on('keypress', key => {
-        if (key.ctrl || key.meta || key.super || key.hyper) {
-          return
-        }
-        // Accept = on keyboards where typing + requires Shift.
-        const zoomIn = ['+', '=', 'kpplus', 'kpequal'].includes(key.name)
-        const zoomOut = key.name === '-' || key.name === 'kpminus'
-        if ((zoomIn && !zoomed) || (zoomOut && zoomed)) {
-          zoomed = zoomIn
-          layout(renderer.width)
-        }
-      })
-      chartArea.focus()
-      return panel as unknown as JSX.Element
-    },
-    { quitKey: 'q' },
+    (_, __, theme) =>
+      mountAnalyticsDashboard(sections, topAlertTypes, currentCommand(), theme),
+    { quitKey: 'q', title: screenTitles.analytics },
   )
 }
 
+export function mountAnalyticsDashboard(
+  sections: AnalyticsSections,
+  topAlertTypes: Record<string, number>,
+  command: string,
+  theme: Appearance = {},
+) {
+  const renderer = useRenderer()
+  const panel = dashboardPanel(screenTitles.analytics, renderer, command)
+  let colors = helpPalette[theme.appearance ?? renderer.themeMode ?? 'dark']
+  setProp(panel, 'paddingTop', 1)
+  const chartArea = createElement('scrollbox') as ScrollBoxRenderable
+  setProp(chartArea, 'flexGrow', 1)
+  setProp(chartArea, 'minHeight', 0)
+  insertNode(panel, chartArea)
+
+  const heading = createElement('box')
+  setProp(heading, 'flexDirection', 'row')
+  setProp(heading, 'flexWrap', 'wrap')
+  setProp(heading, 'columnGap', 1)
+  setProp(heading, 'flexShrink', 0)
+  insertNode(chartArea, heading)
+  const headings = [addText(heading, 'Top alert types', colors.accent)]
+  setProp(heading, 'marginBottom', 1)
+  const topAlerts = Object.entries(topAlertTypes)
+  if (topAlerts.length) {
+    const max = Math.max(1, ...topAlerts.map(([, count]) => count))
+    const bars = createElement('box')
+    setProp(bars, 'flexDirection', 'row')
+    setProp(bars, 'flexWrap', 'wrap')
+    setProp(bars, 'columnGap', 3)
+    setProp(bars, 'flexShrink', 0)
+    insertNode(chartArea, bars)
+    const previewCount = 2
+    const labels = topAlerts.map(([name, count], index) => {
+      const bar = '━'.repeat(Math.round((Math.max(0, count) / max) * 18))
+      const title =
+        name === 'vuln'
+          ? 'Vulnerabilities'
+          : name === 'malware'
+            ? 'Malware'
+            : name
+      const label = addText(
+        bars,
+        `${title} ${bar} ${count}`,
+        name === 'malware' ? '#ff7878' : '#a5b6c8',
+      )
+      setProp(label, 'visible', index < previewCount)
+      return label
+    })
+    const hiddenLabels = labels.slice(previewCount)
+    if (hiddenLabels.length) {
+      let expanded = false
+      const expandHint = '(press A to expand)'
+      const hint = addText(heading, expandHint, '#a5b6c8')
+      renderer.keyInput.on('keypress', key => {
+        if (key.name.toLowerCase() === 'a' && !key.ctrl && !key.meta) {
+          expanded = !expanded
+          for (const label of hiddenLabels) {
+            setProp(label, 'visible', expanded)
+          }
+          setProp(
+            hint,
+            'content',
+            expanded ? '(press A to collapse)' : expandHint,
+          )
+        }
+      })
+    }
+  } else {
+    addText(chartArea, 'No alerts for this period')
+  }
+  addText(chartArea, ' ')
+
+  const grid = createElement('box')
+  setProp(grid, 'flexDirection', 'row')
+  setProp(grid, 'flexWrap', 'wrap')
+  setProp(grid, 'columnGap', 2)
+  setProp(grid, 'rowGap', 1)
+  setProp(grid, 'flexShrink', 0)
+  insertNode(chartArea, grid)
+
+  const cards = sections.map(({ heading, title, values }, index) => {
+    if (heading) {
+      const label = addText(grid, heading, colors.accent)
+      headings.push(label)
+      setProp(label, 'width', '100%')
+    }
+    const card = createElement('box')
+    const accent = index % 2 === 0 ? colors.accent : colors.shortcut
+    setProp(card, 'flexDirection', 'column')
+    setProp(card, 'flexShrink', 0)
+    setProp(card, 'backgroundColor', colors.fill)
+    setProp(card, 'paddingX', 1)
+    insertNode(grid, card)
+    const label = addText(card, title, accent)
+    setProp(label, 'marginBottom', 1)
+    const entries = Object.entries(values)
+    const plot = addText(card, '', accent)
+    const maximum = entries.reduce((max, [, count]) => Math.max(max, count), 0)
+    const ceiling = Math.max(2, Math.ceil(maximum / 2) * 2)
+    return { card, ceiling, entries, label, plot }
+  })
+
+  const sharedCeiling = Math.max(2, ...cards.map(card => card.ceiling))
+  let zoomed = false
+  const legend = mountLegend(
+    renderer,
+    panel,
+    reportLegend('analytics', isMac),
+    () => colors,
+  )
+  watchTheme(
+    renderer,
+    mode => {
+      colors = helpPalette[mode]
+      for (const heading of headings) {
+        setProp(heading, 'fg', colors.accent)
+      }
+      cards.forEach(({ card, label, plot }, index) => {
+        const accent = index % 2 === 0 ? colors.accent : colors.shortcut
+        setProp(card, 'backgroundColor', colors.fill)
+        setProp(label, 'fg', accent)
+        setProp(plot, 'fg', accent)
+      })
+      legend.refresh()
+    },
+    theme,
+  )
+  const layout = (width: number) => {
+    // Leave room for the panel border, padding, and scroll indicator.
+    const available = Math.max(8, width - 6)
+    const columns = available >= 102 ? 2 : 1
+    const cardWidth =
+      columns === 2 ? Math.floor((available - 2) / 2) : available
+    const chartRows = Math.max(1, Math.ceil(cards.length / columns))
+    // Allow each alert bar to wrap onto its own row.
+    const headerAndFooter = 10 + Math.max(1, topAlerts.length)
+    // Each chart also needs a title, title spacing, date labels, and a gutter.
+    const room = Math.floor((renderer.height - headerAndFooter) / chartRows) - 4
+    const plotRows = room >= 9 ? 9 : room >= 7 ? 7 : 5
+    for (const { card, ceiling, entries, plot } of cards) {
+      setProp(card, 'width', cardWidth)
+      setProp(
+        plot,
+        'content',
+        formatAnalyticsTrend(
+          entries,
+          cardWidth - 2,
+          plotRows,
+          zoomed ? ceiling : sharedCeiling,
+        ),
+      )
+    }
+  }
+  layout(renderer.width)
+  renderer.on('resize', layout)
+  renderer.once('destroy', () => renderer.off('resize', layout))
+
+  renderer.keyInput.on('keypress', key => {
+    if (key.ctrl || key.meta || key.super || key.hyper) {
+      return
+    }
+    // Accept = on keyboards where typing + requires Shift.
+    const zoomIn = ['+', '=', 'kpplus', 'kpequal'].includes(key.name)
+    const zoomOut = key.name === '-' || key.name === 'kpminus'
+    if ((zoomIn && !zoomed) || (zoomOut && zoomed)) {
+      zoomed = zoomIn
+      legend.refresh(reportLegend('analytics', isMac, zoomed))
+      layout(renderer.width)
+    }
+    if (zoomIn || zoomOut) {
+      legend.press(zoomIn ? 'plus' : 'minus')
+    } else if (['a', 'up', 'down'].includes(key.name)) {
+      legend.press(key.name)
+    }
+  })
+  chartArea.focus()
+  return panel as unknown as JSX.Element
+}
+
 export async function showNativeTable(
-  title: string,
-  headers: string[],
+  title: ScreenTitle,
+  headers: readonly string[],
   rows: string[][],
   details: (index: number) => string,
 ): Promise<number | undefined> {
   return await showScreen<number>(
-    (renderer, finish) => {
-      const panel = dashboardPanel(title, renderer)
-      addText(panel, headers.join('  │  '), '#57c5ff')
-      if (!rows.length) {
-        addText(panel, '(no results)')
-      } else {
-        const list = createSelect()
-        setProp(
-          list,
-          'options',
-          rows.map(row => ({
-            name: stripVTControlCharacters(row.join('  │  ')),
-            description: '',
-          })),
-        )
-        setProp(list, 'flexGrow', 1)
-        setProp(list, 'minHeight', 2)
-        insertNode(panel, list)
-        addText(panel, 'Details', '#57c5ff')
-        const detail = addText(panel, details(0))
-        setProp(detail, 'maxHeight', '45%')
-        setProp(detail, 'overflow', 'hidden')
-        list.on(SelectRenderableEvents.SELECTION_CHANGED, (index: number) => {
-          setProp(detail, 'content', stripVTControlCharacters(details(index)))
-        })
-        list.on(SelectRenderableEvents.ITEM_SELECTED, (index: number) => {
-          finish(index)
-        })
-        list.focus()
-      }
-      addText(panel, '↑/↓ Move   Enter Select   q / Esc Quit', '#88a6bb')
-      return panel as unknown as JSX.Element
+    (_renderer, finish, theme) =>
+      mountNativeTable(
+        title,
+        headers,
+        rows,
+        details,
+        currentCommand(),
+        finish,
+        theme,
+      ),
+    { quitKey: 'q', title },
+  )
+}
+
+export function mountNativeTable(
+  title: string,
+  headers: readonly string[],
+  rows: string[][],
+  details: (index: number) => string,
+  command: string,
+  finish: (index: number) => void,
+  theme: Appearance = {},
+) {
+  const renderer = useRenderer()
+  const panel = dashboardPanel(title, renderer, command)
+  if (!rows.length) {
+    addText(panel, '(no results)')
+    mountLegend(
+      renderer,
+      panel,
+      reportLegend('table', isMac).slice(-1),
+      () => helpPalette.dark,
+    )
+  } else {
+    // Align columns once, outside the selection and theme handlers. The
+    // last column takes the remaining space and needs no padding.
+    const widths = headers.slice(0, -1).map(text => text.length)
+    const cells = rows.map(row =>
+      row.map((value, i) => {
+        const text = stripVTControlCharacters(value).trim()
+        if (i < widths.length) {
+          widths[i] = Math.min(
+            renderer.width,
+            Math.max(widths[i]!, text.length),
+          )
+        }
+        return text
+      }),
+    )
+    const format = (row: readonly string[]) =>
+      row.map((text, i) => text.padEnd(widths[i] ?? 0)).join('  │  ')
+    const list = addReportRows(
+      renderer,
+      panel,
+      theme,
+      format(headers),
+      cells.map(format),
+      details,
+    )
+    list.on(SelectRenderableEvents.ITEM_SELECTED, finish)
+  }
+  return panel as unknown as JSX.Element
+}
+
+type CsvWriter = (file: string) => Promise<string>
+
+function addReportRows(
+  renderer: CliRenderer,
+  panel: BoxRenderable,
+  theme: Appearance,
+  headers: string,
+  rows: string[],
+  detailAt: (index: number) => string,
+  csv?: { save: CsvWriter; finish: () => void },
+) {
+  let colors = helpPalette[theme.appearance ?? renderer.themeMode ?? 'dark']
+  const palette = () => colors
+  // One inset cell and two cells for the selection marker.
+  const headings = addText(panel, '   ' + headers, colors.accent)
+  const list = createSelect()
+  list.options = rows.map(name => ({ name, description: '' }))
+  const paint = styleReportList(list, palette)
+  list.flexGrow = 1
+  list.minHeight = 2
+  insertNode(panel, list)
+  const label = addText(panel, reportLabels.details, colors.accent)
+  const detail = addText(panel, detailAt(0), '#e3e2e5')
+  setProp(detail, 'maxHeight', csv ? '35%' : '45%')
+  setProp(detail, 'overflow', 'hidden')
+  list.on(SelectRenderableEvents.SELECTION_CHANGED, (index: number) => {
+    setProp(detail, 'content', stripVTControlCharacters(detailAt(index)))
+  })
+  const legend = csv
+    ? mountCsvExport(renderer, panel, list, csv.save, csv.finish, palette)
+    : mountLegend(renderer, panel, reportLegend('table', isMac), palette)
+  renderer.keyInput.on('keypress', key => {
+    if (list.focused && (key.name === 'up' || key.name === 'down')) {
+      legend.press(key.name)
+    }
+  })
+  paint()
+  watchTheme(
+    renderer,
+    mode => {
+      colors = helpPalette[mode]
+      setProp(headings, 'fg', colors.accent)
+      setProp(label, 'fg', colors.accent)
+      paint()
+      legend.refresh()
     },
-    { quitKey: 'q' },
+    theme,
+  )
+  list.focus()
+  return list
+}
+
+export function mountImageReport(
+  table: ImageTable,
+  save: CsvWriter,
+  finish: () => void,
+  command: string,
+  theme: Appearance = {},
+) {
+  const renderer = useRenderer()
+  const panel = dashboardPanel(
+    screenTitles.images + ' · ' + table.summary,
+    renderer,
+    command,
+  )
+  addReportRows(
+    renderer,
+    panel,
+    theme,
+    table.headers.join('  '),
+    table.rows.map(row => row.join('  ')),
+    table.detail,
+    { save, finish },
+  )
+  return panel as unknown as JSX.Element
+}
+
+export async function showImageReport(
+  table: ImageTable,
+  save: CsvWriter,
+  command = currentCommand(),
+) {
+  return await showScreen<void>(
+    (_renderer, finish, theme) =>
+      mountImageReport(table, save, finish, command, theme),
+    { escapeToQuit: false, title: screenTitles.images },
   )
 }

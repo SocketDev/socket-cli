@@ -2,32 +2,23 @@ import { stripVTControlCharacters } from 'node:util'
 
 import {
   BoxRenderable,
-  RGBA,
   ScrollBoxRenderable,
-  StyledText,
   TextRenderable,
 } from '@opentui/core'
 
 import { commandList } from './commands.mts'
 import { writeHelpFrame } from './frame.mts'
-import { watchSystemAppearance } from '../../utils/terminal/appearance.mts'
 import { helpPalette } from '../../utils/terminal/help/palette.mts'
-import {
-  helpLegend,
-  shortcutFeedback,
-} from '../../utils/terminal/help/shortcuts.mts'
+import { helpLegend } from '../../utils/terminal/help/shortcuts.mts'
 import { isMac } from '../../utils/terminal/session.mts'
+import { mountLegend, watchTheme } from '../screen.mts'
 
 import type { SystemAppearanceReader } from '../../utils/terminal/appearance.mts'
 import type { getHelpLogo } from '../../utils/terminal/header/render.mts'
 import type { HelpSection } from '../../utils/terminal/help/commands.mts'
-import type { CliRenderer, TextChunk } from '@opentui/core'
+import type { CliRenderer } from '@opentui/core'
 
 type Theme = keyof typeof helpPalette
-
-function legendChunk(text: string, fg: RGBA): TextChunk {
-  return { __isChunk: true, text, fg, attributes: 0 }
-}
 
 export function mountHelp(
   renderer: CliRenderer,
@@ -271,34 +262,7 @@ export function mountHelp(
       item.list?.resize()
     }
   })
-  const labels = RGBA.fromHex('#bbb3be')
-  const footer = new TextRenderable(renderer.root.ctx, {
-    selectable: false,
-    flexShrink: 0,
-  })
-  let pressed = ''
-  function renderLegend() {
-    const idle = RGBA.fromHex(colors.shortcut)
-    const active = RGBA.fromHex(colors.accent)
-    const chunks: TextChunk[] = []
-    for (const { action, keys } of groups) {
-      if (chunks.length) {
-        chunks.push(legendChunk('   ', labels))
-      }
-      for (const [name, label] of Object.entries(keys)) {
-        chunks.push(legendChunk(label, pressed === name ? active : idle))
-      }
-      chunks.push(legendChunk(' ' + action, labels))
-    }
-    footer.content = new StyledText(chunks)
-  }
-  renderLegend()
-  panel.add(footer)
-  const feedback = shortcutFeedback(name => {
-    pressed = name
-    renderLegend()
-  })
-  renderer.once('destroy', feedback.dispose)
+  const feedback = mountLegend(renderer, panel, groups, () => colors)
   renderer.keyInput.on('keypress', key => {
     const name = key.name === 'return' ? 'enter' : key.name
     if (!items[selected]!.list?.handle(name)) {
@@ -331,37 +295,7 @@ export function mountHelp(
       item.list?.paint()
     }
     items.forEach((_item, index) => update(index))
-    renderLegend()
+    feedback.refresh()
   }
-  let stopPolling = readAppearance
-    ? watchSystemAppearance(appearance, updatePalette, readAppearance)
-    : undefined
-  function stopFallback() {
-    stopPolling?.()
-    stopPolling = undefined
-  }
-  renderer.once('destroy', stopFallback)
-
-  // OpenTUI also emits theme_mode for its initial OSC 11 query. Only a
-  // subsequent change or a mode 2031 notification proves live support.
-  let previous = renderer.themeMode
-  function onBackground(theme: Theme) {
-    if (previous && previous !== theme) {
-      stopFallback()
-    }
-    previous = theme
-    if (!stopPolling || !appearance) {
-      updatePalette(theme)
-    }
-  }
-  renderer.on('theme_mode', onBackground)
-  renderer.prependInputHandler(sequence => {
-    if (sequence === '\x1b[?997;1n' || sequence === '\x1b[?997;2n') {
-      // The explicit scheme takes precedence over inferred background colors.
-      renderer.off('theme_mode', onBackground)
-      stopFallback()
-      updatePalette(sequence === '\x1b[?997;1n' ? 'dark' : 'light')
-    }
-    return false
-  })
+  watchTheme(renderer, updatePalette, { appearance, readAppearance })
 }

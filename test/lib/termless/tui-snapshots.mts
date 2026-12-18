@@ -121,11 +121,21 @@ export function describeTuiSnapshots(
           ],
           { cwd, env },
         )
-        for (const text of flow === 'analytics' && variant === 'sea'
-          ? ['Top alert types', 'Critical alerts']
+        const titles = {
+          analytics: 'Socket Analytics',
+          'audit-log': 'Socket Audit Log',
+          'threat-feed': 'Socket Threat Feed',
+        } as const
+        const title = titles[flow as keyof typeof titles]
+        for (const text of variant === 'sea'
+          ? [title, flow === 'analytics' ? 'Critical alerts' : visible[1]!]
           : visible) {
           // eslint-disable-next-line no-await-in-loop -- Report the first missing screen element.
           await waitFor(terminal, text)
+        }
+        if (variant === 'sea') {
+          // Pin the terminal's theme even if the host OS uses light mode.
+          terminal.type('\x1b[?997;1n')
         }
         await terminal.waitForStable(250, 10_000)
         const nativeAnalytics = flow === 'analytics' && variant === 'sea'
@@ -194,18 +204,19 @@ export function describeTuiSnapshots(
             expect(fullView).toMatch(/[\u2801-\u28ff]/u)
             expect(fullView).toContain('●')
             expect(fullView).toMatch(/34 ┤[^\n]+34 ┤/)
-            expect(fullView).toContain('+ ⊕⸜   ● Sample')
+            expect(fullView).toContain('+/- ⊕⸜   ● Sample')
             terminal.type('++')
-            await waitFor(terminal, '- ⊖⸜   ● Sample')
+            await waitFor(terminal, '+/- ⊖⸜   ● Sample')
+            await terminal.waitForStable(550, 10_000)
             expect(terminal.screen.getText()).toMatch(/14 ┤[^\n]+34 ┤/)
             screens.push(await captureCheckpoint(terminal, 'zoomed-in'))
             terminal.type('--')
-            await waitFor(terminal, '+ ⊕⸜   ● Sample')
+            await waitFor(terminal, '+/- ⊕⸜   ● Sample')
             expect(terminal.screen.getText()).toMatch(/34 ┤[^\n]+34 ┤/)
             terminal.type('=')
-            await waitFor(terminal, '- ⊖⸜   ● Sample')
+            await waitFor(terminal, '+/- ⊖⸜   ● Sample')
             terminal.type('-')
-            await waitFor(terminal, '+ ⊕⸜   ● Sample')
+            await waitFor(terminal, '+/- ⊕⸜   ● Sample')
             await waitFor(terminal, '(press A to expand)')
             terminal.press('A')
             await waitFor(terminal, 'unmaintained')
@@ -234,6 +245,14 @@ export function describeTuiSnapshots(
         await expect
           .poll(() => terminal.exitInfo, { timeout: 10_000 })
           .toBe('exit=0')
+        if (variant === 'sea') {
+          const output = terminal.output.getText()
+          const saved = output.indexOf('\x1b[22;0t')
+          const set = output.indexOf('\x1b]0;' + title + '\x07')
+          expect(saved).toBeGreaterThanOrEqual(0)
+          expect(set).toBeGreaterThan(saved)
+          expect(output.indexOf('\x1b[23;0t')).toBeGreaterThan(set)
+        }
         await expectTerminalAnimation(createRecording(screens), {
           flow,
           svgPlugins: nativeAnalytics ? [drawZoomIcon] : [],

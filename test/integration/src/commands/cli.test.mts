@@ -84,7 +84,7 @@ describe('socket root command', async () => {
             socket patch          Apply certified patches.
 
           Optimize deps
-            socket optimize       Apply dependency overrides.
+            socket optimize       Optimize dependencies or images.
 
           Inspect packages
             socket package        Look up package scores.

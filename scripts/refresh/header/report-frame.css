@@ -1,0 +1,31 @@
+.report-content {
+  flex: 1;
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #73717c var(--console-bg);
+  /* Fit the captured 110 columns inside the shared frame. */
+  font: clamp(12px, 1.36cqi, 16px) / 1.46 var(--mono);
+}
+.report-content pre {
+  font: inherit;
+  margin: 0;
+  width: max-content;
+  white-space: pre;
+}
+.report-content span {
+  display: inline-block;
+  vertical-align: top;
+}
+#selection {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A fallback Braille font may give a dot more than one terminal cell. */
+.report-content i {
+  display: inline-block;
+  width: 1ch;
+  font-style: normal;
+}

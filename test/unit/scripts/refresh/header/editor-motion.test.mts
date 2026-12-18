@@ -576,3 +576,20 @@ it('compares terminal costs at each rate without changing the design', async () 
   await page.locator('#theme-toggle').click()
   expect(await panel.locator('#bar-note').textContent()).toContain('light mode')
 }, 30_000)
+
+it.each(['light', 'dark'] as const)(
+  'uses the same %s page background for the designer and help',
+  async colorScheme => {
+    const page = await browser.newPage({ colorScheme, reducedMotion: 'reduce' })
+    onTestFinished(() => page.close())
+    const background = async (source: string) => {
+      await page.setContent(source)
+      return await page
+        .locator('html')
+        .evaluate(element => window.getComputedStyle(element).backgroundColor)
+    }
+    const expected = await background(help)
+    expect(expected).not.toBe('rgba(0, 0, 0, 0)')
+    expect(await background(html)).toBe(expected)
+  },
+)

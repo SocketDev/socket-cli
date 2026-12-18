@@ -13,6 +13,7 @@ import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { screenTitles } from '../../utils/terminal/screen-titles.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
@@ -75,19 +76,7 @@ export async function outputAuditLog(
   if (isSeaBuild()) {
     const { results } = result.data
     const index = await withNativeUi(ui =>
-      ui.showNativeTable(
-        `Audit Logs for ${orgSlug}`,
-        [
-          'Event id',
-          'Created at',
-          'Event type',
-          'User email',
-          'IP address',
-          'User agent',
-        ],
-        auditRows(results),
-        index => formatResult(results[index]),
-      ),
+      ui.showNativeTable(...auditLogTable(orgSlug, results)),
     )
     if (index !== undefined) {
       logger.log(
@@ -97,6 +86,26 @@ export async function outputAuditLog(
   } else {
     await outputWithBlessed(result.data, orgSlug)
   }
+}
+
+export function auditLogTable(
+  orgSlug: string,
+  results: SocketSdkSuccessResult<'getAuditLogEvents'>['data']['results'],
+) {
+  return [
+    screenTitles.auditLog,
+    [
+      'Event id',
+      'Created at',
+      'Event type',
+      'User email',
+      'IP address',
+      'User agent',
+    ],
+    auditRows(results),
+    (index: number) =>
+      `Organization: ${orgSlug}\n${formatResult(results[index])}`,
+  ] as const
 }
 
 function formatResult(

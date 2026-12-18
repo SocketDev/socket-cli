@@ -127,11 +127,7 @@ export async function outputAnalytics(
     if (canUseNativeUi()) {
       await withNativeUi(ui =>
         ui.showAnalyticsDashboard(
-          analyticsSeries(fdata).map(([, values, title, heading]) => ({
-            heading,
-            title,
-            values,
-          })),
+          analyticsSections(fdata),
           fdata.top_five_alert_types,
         ),
       )
@@ -157,6 +153,14 @@ export interface FormattedData {
   total_high_prevented: Record<string, number>
   total_medium_prevented: Record<string, number>
   total_low_prevented: Record<string, number>
+}
+
+export function analyticsSections(data: FormattedData) {
+  return analyticsSeries(data).map(([, values, title, heading]) => ({
+    heading,
+    title,
+    values,
+  }))
 }
 
 function analyticsSeries(

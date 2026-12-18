@@ -1,0 +1,72 @@
+#console .image-report {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.55;
+  color: #e3e2e5;
+  & :is(button, input) {
+    align-self: start;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    border-radius: 0;
+  }
+  & :is(.header-command, #hint) {
+    color: #a6bcd0;
+  }
+  & .header-command b {
+    font-weight: normal;
+  }
+  & #grid {
+    min-height: 4lh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: #73717c var(--console-bg);
+    scrollbar-width: thin;
+    margin-block: 0.5lh;
+    flex: 1;
+  }
+  & #headings {
+    position: sticky;
+    top: 0;
+    background: var(--console-bg);
+    color: var(--console-accent);
+  }
+  & :is(#headings, #list) {
+    min-width: max-content;
+    white-space: pre;
+    padding-inline: 3ch 1ch;
+  }
+  & #list {
+    outline: none;
+  }
+  & [role="option"] {
+    margin-inline: -3ch -1ch;
+    padding-inline: 3ch 1ch;
+    cursor: pointer;
+    scroll-margin-top: 1lh;
+  }
+  & #details,
+  & #export:hover {
+    color: var(--console-accent);
+  }
+  & #export {
+    color: var(--console-shortcut);
+  }
+  & #destination {
+    width: 100%;
+    color: inherit;
+    outline: none;
+    background: var(--console-selection);
+    caret-color: var(--console-shortcut);
+  }
+  & #detail {
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  & #hint {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

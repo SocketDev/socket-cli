@@ -7,6 +7,7 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { screenTitles } from '../../utils/terminal/screen-titles.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
 
 import type { ThreadFeedResponse, ThreatResult } from './types.mts'
@@ -38,11 +39,8 @@ export async function outputThreatFeed(
   }
 
   const { results } = result.data
-  const formattedOutput = formatResults(results)
-  const detailsAt = (index: number) => {
-    const row = formattedOutput[index]
-    return row ? formatDetailBox(row, results[index]!.description) : ''
-  }
+  const tableData = threatFeedTable(results)
+  const [, , formattedOutput, detailsAt] = tableData
   const logSelection = (index: number | undefined) => {
     if (index !== undefined && formattedOutput[index]) {
       logger.log(`Last selection:\n${detailsAt(index)}`)
@@ -52,19 +50,7 @@ export async function outputThreatFeed(
   if (isSeaBuild()) {
     if (canUseNativeUi()) {
       const selected = await withNativeUi(ui =>
-        ui.showNativeTable(
-          'Threat feed',
-          [
-            'Ecosystem',
-            'Name',
-            'Version',
-            'Threat type',
-            'Detected at',
-            'Details',
-          ],
-          formattedOutput,
-          detailsAt,
-        ),
+        ui.showNativeTable(...tableData),
       )
       logSelection(selected)
     } else {
@@ -180,6 +166,20 @@ export async function outputThreatFeed(
     screen.destroy()
     logSelection(selectedIndex)
   })
+}
+
+export function threatFeedTable(results: ThreatResult[]) {
+  const rows = formatResults(results)
+  const detailsAt = (index: number) => {
+    const row = rows[index]
+    return row ? formatDetailBox(row, results[index]!.description) : ''
+  }
+  return [
+    screenTitles.threatFeed,
+    ['Ecosystem', 'Name', 'Version', 'Threat type', 'Detected at', 'Details'],
+    rows,
+    detailsAt,
+  ] as const
 }
 
 function formatDetailBox(selectedRow: string[], description: string): string {

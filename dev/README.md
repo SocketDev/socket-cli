@@ -67,14 +67,37 @@ Run these from the repo root with the repo's development Node and pnpm.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run logo:serve` | Build and serve the designer and mockup with Portless. |
+| `pnpm run logo:serve` | Serve all previews with Portless. |
+| `pnpm run preview:images` | Open the sample image report in OpenTUI with Node 26. |
 | `pnpm run logo:edit` | Build standalone HTML in `build/designer` and `build/preview/command`. |
 | `pnpm run snapshots:header-gleam` | Rebuild the art, timing data, masks and cached highlights. |
 | `pnpm run snapshots:header-gleam --check` | Fail if generated art is stale. |
 | `pnpm run build:sea` | Build the native executable in `build/sea`. |
 
-Open [the designer](https://socket-cli.localhost/designer/header.html) or
-[command help](https://socket-cli.localhost/preview/command/help.html).
+Open [Socket CLI](https://socket-cli.localhost) and click the menu at the top left.
+
+- **Designers** let you edit the art. Pick [Header](https://socket-cli.localhost/designer/header.html).
+- **Mockups** show what the CLI prints. Pick [`socket --help`](https://socket-cli.localhost/preview/command/help.html)
+  or expand `socket optimize` and pick [`--images`](https://socket-cli.localhost/preview/command/optimize/images.html).
+
+Node 26 adds three mockups with sample data from OpenTUI.
+Try [`socket analytics`](https://socket-cli.localhost/preview/command/analytics.html),
+[`socket audit-log`](https://socket-cli.localhost/preview/command/audit-log.html), or
+[`socket threat-feed`](https://socket-cli.localhost/preview/command/threat-feed.html).
+Use A to expand alerts and + or - to zoom. In a table, use ↑ and ↓ to
+move and Enter to pick a row.
+
+Mockups start at 132 columns or less to fit the window. Drag an edge to
+resize one. Each saves its own size. Click **Reset terminal size** to
+restore the default for that mockup.
+
+Preview paths follow the command. For example, `socket optimize --images`
+maps to `/preview/command/optimize/images.html`.
+
+The image report uses byte counts from a real run on 14 logos. No scan runs.
+Use ↑ and ↓ to pick a file. Click **Create CSV** or type `:save images.csv`
+and press Enter. The browser downloads the CSV. In OpenTUI, you can give
+a full path to a new file. Both views use the CLI's table and CSV code.
 
 ### Save the art
 
@@ -96,7 +119,7 @@ fills the gap. This lets the terminal reuse the light on each pass.
    the designer’s `logo-motion-style` block to update both versions.
    The generator groups the light strips for each rate in
    `highlights.generated.bin`. The CLI reads just the group it needs.
-3. Run `pnpm run logo:edit` to build both pages at once. They share
+3. Run `pnpm run logo:edit` to build the previews. Help and the designer share
    [one sample header](../scripts/refresh/header/help-meta.html) and the
    SEA version. Only the designer edits the art. The help mockup plays
    the saved frames.
