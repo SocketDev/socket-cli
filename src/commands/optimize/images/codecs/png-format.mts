@@ -2,7 +2,7 @@
 export class PngQualityError extends Error {}
 
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
-const displayChunks = new Set(['sRGB', 'pHYs'])
+const displayChunks = new Set(['sRGB', 'pHYs', 'bKGD'])
 const structuralChunks = new Set(['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'])
 
 function* chunks(png: Buffer) {
@@ -48,16 +48,17 @@ export function isSlimdeerPng(png: Buffer): boolean {
 // A single RGBA8 frame cannot verify animation, color profiles, or custom metadata.
 export function isSimplePng(
   png: Buffer,
-  allowDisplayMetadata = false,
+  { keepBackground = false } = {},
 ): boolean {
   for (const { data, type } of chunks(png)) {
+    // An indexed background depends on the original palette order.
+    if (type === 'bKGD' && (!keepBackground || png[25] === 3)) {
+      return false
+    }
     if (type === 'IHDR' && data[8]! > 8) {
       return false
     }
-    if (
-      !structuralChunks.has(type) &&
-      !(allowDisplayMetadata && displayChunks.has(type))
-    ) {
+    if (!structuralChunks.has(type) && !displayChunks.has(type)) {
       return false
     }
   }
@@ -80,4 +81,17 @@ export function samePngDisplayMetadata(
     before.length === after.length &&
     before.every((value, i) => value === after[i])
   )
+}
+
+// Keep the original color type when a background is present.
+export function hasPngBackground(png: Buffer) {
+  for (const { type } of chunks(png)) {
+    if (type === 'bKGD') {
+      return true
+    }
+    if (type === 'IDAT') {
+      break
+    }
+  }
+  return false
 }

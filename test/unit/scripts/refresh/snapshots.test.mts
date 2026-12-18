@@ -55,7 +55,7 @@ describe('native snapshot runner', () => {
     expect(dependencySnapshotArgs('coana')).toEqual([
       'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
-      'captures native help for (fix|scan create|scan reach)',
+      'captures native help for (ci|fix|scan create|scan reach)$',
       '--update',
     ])
   })

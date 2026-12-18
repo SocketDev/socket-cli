@@ -63,14 +63,7 @@ export function captureExceptionSync(
   return Sentry.captureException(exception, hint) as string
 }
 
-export function isErrnoException(
-  value: unknown,
-): value is NodeJS.ErrnoException {
-  if (!(value instanceof Error)) {
-    return false
-  }
-  return (value as NodeJS.ErrnoException).code !== undefined
-}
+export { isErrnoException } from './errno.mts'
 
 /**
  * Extracts an error message from an unknown value.

@@ -67,9 +67,9 @@ describe('snapshot dependency hints', () => {
         },
       ]),
     ).toBe(
-      'Snapshot output for @coana-tech/cli@15.15.0 is stale:\n' +
+      'These screens do not match @coana-tech/cli@15.15.0.\n' +
         '  - test/snapshots/termless/cli.native.socket-help-fix.svg\n' +
-        'Run: pnpm snapshots:refresh:dep coana',
+        'Run pnpm snapshots:refresh:dep coana',
     )
   })
 })

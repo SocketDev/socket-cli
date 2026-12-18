@@ -52,3 +52,42 @@ export function shortcutFeedback(show: (key: string) => void) {
     },
   }
 }
+
+export type LegendGroup = { action: string; keys: Record<string, string> }
+
+export function reportLegend(
+  kind: 'analytics' | 'table' | 'images' | 'save',
+  mac: boolean,
+  zoomed = false,
+): LegendGroup[] {
+  if (kind === 'save') {
+    return [
+      { action: 'Save', keys: { enter: helpShortcuts(mac).enter } },
+      { action: 'Cancel', keys: { escape: 'esc' } },
+    ]
+  }
+  const arrows = { up: '↑', down: '↓' }
+  const quit = {
+    action: 'Quit',
+    keys: { q: 'q', separator: ' / ', escape: 'esc' },
+  }
+  if (kind === 'analytics') {
+    return [
+      {
+        action: zoomed ? '⊖⸜' : '⊕⸜',
+        keys: { plus: '+', separator: '/', minus: '-' },
+      },
+      { action: 'Sample', keys: { sample: '●' } },
+      { action: 'Alerts', keys: { a: 'A' } },
+      { action: 'Scroll', keys: arrows },
+      quit,
+    ]
+  }
+  return [
+    { action: 'Move', keys: arrows },
+    kind === 'images'
+      ? { action: '<path.csv>', keys: { save: ':save' } }
+      : { action: 'Select', keys: { enter: '↵' } },
+    quit,
+  ]
+}

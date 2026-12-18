@@ -537,6 +537,9 @@ export default async () => {
                 if (id.startsWith(`${utilsSrcPath}/`)) {
                   return UTILS
                 }
+                if (/\/(?:svgo|@resvg\/resvg-wasm|upng-js|pako)\//u.test(id)) {
+                  return 'image-codecs'
+                }
                 if (id.includes(SLASH_NODE_MODULES_SLASH)) {
                   return VENDOR
                 }
@@ -581,6 +584,10 @@ export default async () => {
                 packageUrlSource,
                 packageUrlDestination,
                 seaBuild ? distPath : undefined,
+              ),
+              fs.copyFile(
+                new URL(import.meta.resolve('@resvg/resvg-wasm/index_bg.wasm')),
+                path.join(distPath, 'resvg.generated.wasm'),
               ),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
               fs.copyFile(
