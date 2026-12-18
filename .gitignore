@@ -1042,7 +1042,7 @@
 !/translations.json
 !/tsconfig.json
 
-# Socket Registry package sources.
+# Socket Registry package sources and their compatibility suites.
 !/src/commands/optimize/packages/
 !/src/commands/optimize/packages/npm/
 !/src/commands/optimize/packages/npm/**/
@@ -1055,6 +1055,13 @@
 !/src/commands/optimize/packages/npm/*/README.md
 !/src/commands/optimize/packages/npm/**/LICENSE
 !/src/commands/optimize/packages/npm/**/*.original
+!/test/utils/assertions.mts
+!/test/utils/npm-fallback.mts
+!/test/utils/npm-package.mts
+!/test/utils/type-checker.mts
+!/test/fixtures/registry/
+!/test/fixtures/registry/bun.lockb
+!/test/fixtures/registry/yarn.lock
 
 # Local and generated files remain excluded even when they match an allowlist path.
 /.env
