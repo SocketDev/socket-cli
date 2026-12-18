@@ -32,8 +32,12 @@ export function renderSvg(source: Buffer, scale: number) {
   }
 }
 
-export async function assertSvgPixels(source: Buffer, candidate: Buffer) {
+export async function loadSvgRenderer() {
   await (ready ??= loadRenderer())
+}
+
+export async function assertSvgPixels(source: Buffer, candidate: Buffer) {
+  await loadSvgRenderer()
   for (const scale of [1, 2]) {
     const a = renderSvg(source, scale)
     const b = renderSvg(candidate, scale)

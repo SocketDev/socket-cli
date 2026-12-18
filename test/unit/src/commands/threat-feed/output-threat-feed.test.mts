@@ -62,7 +62,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-it('prints the selected threat details and stays quiet on cancel', async () => {
+it('renders threat details inline and stays quiet on close', async () => {
   vi.stubEnv('SOCKET_SEA_BUILD', 'true')
   for (const key of ['stdin', 'stdout'] as const) {
     const tty = Object.create(process[key], { isTTY: { value: true } })
@@ -70,16 +70,11 @@ it('prints the selected threat details and stays quiet on cancel', async () => {
   }
   const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
   const result = { ok: true as const, data: { nextPage: '', results } }
-  table.mockResolvedValueOnce(1).mockResolvedValueOnce(undefined)
 
   await outputThreatFeed(result, 'text')
-  const details = table.mock.calls[0]![3](1)
+  const details = table.mock.calls[0]![2](1)
   expect(details).toContain('Name:         second')
   expect(details).toContain('Description:  Threat in second')
-  expect(log).toHaveBeenCalledWith(`Last selection:\n${details}`)
-
-  log.mockClear()
-  await outputThreatFeed(result, 'text')
   expect(log).not.toHaveBeenCalled()
 })
 

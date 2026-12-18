@@ -1,3 +1,20 @@
+import { isMac } from '../../utils/terminal/session.mts'
+
+import type { MouseEvent } from '@opentui/core'
+
+// iTerm maps Command to the SGR mouse Meta bit, named alt by OpenTUI.
+export function linkModifier(event: MouseEvent) {
+  return isMac
+    ? event.modifiers.alt && !event.modifiers.ctrl
+    : event.modifiers.ctrl
+}
+
+export function linkModifierKey(name: string) {
+  return isMac
+    ? name === 'leftsuper' || name === 'rightsuper'
+    : name === 'leftctrl' || name === 'rightctrl'
+}
+
 // iTerm can report Command on mouse movement without sending a standalone
 // key event. Read only aggregate session flags, never individual keystrokes.
 export function commandHeld() {

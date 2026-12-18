@@ -1,3 +1,5 @@
+import { RGBA, StyledText } from '@opentui/core'
+
 const dotBits = [
   [1, 2, 4, 64],
   [8, 16, 32, 128],
@@ -10,11 +12,11 @@ export function formatAnalyticsTrend(
   width: number,
   plotRows: number,
   ceiling: number,
+  tickWidth = String(ceiling).length,
 ): string {
   if (!entries.length) {
     return 'No data for this period'
   }
-  const tickWidth = String(ceiling).length
   const plotWidth = Math.max(1, width - tickWidth - 3)
   const maxX = plotWidth * 2 - 1
   const maxY = plotRows * 4 - 1
@@ -85,4 +87,21 @@ export function formatAnalyticsTrend(
   }
   const axisIndent = ' '.repeat(tickWidth + 1)
   return [...lines, `${axisIndent}  ${dates}`].join('\n')
+}
+
+export function styleAnalyticsTrend(
+  text: string,
+  labels: string,
+  series: string,
+) {
+  const labelColor = RGBA.fromHex(labels)
+  const seriesColor = RGBA.fromHex(series)
+  return new StyledText(
+    text.split(/([●\u2800-\u28ff]+)/u).map((part, index) => ({
+      __isChunk: true,
+      text: part,
+      fg: index % 2 === 0 ? labelColor : seriesColor,
+      attributes: 0,
+    })),
+  )
 }

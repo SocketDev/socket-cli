@@ -96,9 +96,7 @@ export function mountUnicodeBlockFallback({
   onShow: () => void
   wordShear: number
 }) {
-  const buttons = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('[data-logo-mode]'),
-  )
+  const toggle = document.querySelector<HTMLButtonElement>('#fallback-toggle')!
   const logo = document.createElement('canvas')
   logo.className = 'unicode-block-logo'
   logo.setAttribute('role', 'img')
@@ -220,12 +218,7 @@ export function mountUnicodeBlockFallback({
   }
 
   function show(text: boolean, notify = true) {
-    for (const button of buttons) {
-      button.setAttribute(
-        'aria-pressed',
-        String((button.dataset['logoMode'] === 'text') === text),
-      )
-    }
+    toggle.setAttribute('aria-pressed', String(text))
     head.toggleAttribute('data-unicode-block-logo', text)
     imageSlot.hidden = text
     logo.hidden = !text
@@ -236,18 +229,16 @@ export function mountUnicodeBlockFallback({
       }
     }
   }
-  for (const button of buttons) {
-    button.addEventListener('click', () => {
-      const text = button.dataset['logoMode'] === 'text'
-      if (!text && ['#text', '#sextants'].includes(location.hash)) {
-        const url = new URL(location.href)
-        url.hash = ''
-        history.replaceState(history.state, '', url)
-      }
-      show(text)
-      onModeChange(text)
-    })
-  }
+  toggle.addEventListener('click', () => {
+    const text = logo.hidden
+    if (!text && ['#text', '#sextants'].includes(location.hash)) {
+      const url = new URL(location.href)
+      url.hash = ''
+      history.replaceState(history.state, '', url)
+    }
+    show(text)
+    onModeChange(text)
+  })
   window.addEventListener('hashchange', () => {
     if (['#text', '#sextants'].includes(location.hash)) {
       show(true)

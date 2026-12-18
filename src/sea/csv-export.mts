@@ -1,61 +1,77 @@
 import {
+  BoxRenderable,
   InputRenderable,
   InputRenderableEvents,
+  TextAttributes,
   TextRenderable,
 } from '@opentui/core'
 
+import {
+  linkModifier,
+  linkModifierKey,
+  watchModifier,
+} from './help/modifiers.mts'
 import { mountLegend } from './screen.mts'
-import { reportText } from '../commands/optimize/images/report.mts'
+import { helpPalette } from '../utils/terminal/help/palette.mts'
+import { reportLegend } from '../utils/terminal/help/shortcuts.mts'
 import {
   reportLabels,
   saveDestination,
-} from '../commands/optimize/images/view.mts'
-import { helpPalette } from '../utils/terminal/help/palette.mts'
-import { reportLegend } from '../utils/terminal/help/shortcuts.mts'
-import { isMac } from '../utils/terminal/session.mts'
+} from '../utils/terminal/report-actions.mts'
+import { reportText } from '../utils/terminal/report-csv.mts'
+import { isMac, isSshSession } from '../utils/terminal/session.mts'
 
 import type { Palette } from './screen.mts'
-import type {
-  BoxRenderable,
-  CliRenderer,
-  SelectRenderable,
-} from '@opentui/core'
+import type { LegendGroup } from '../utils/terminal/help/shortcuts.mts'
+import type { CliRenderer, Renderable } from '@opentui/core'
 
 export function mountCsvExport(
   renderer: CliRenderer,
   panel: BoxRenderable,
-  list: SelectRenderable,
+  target: Pick<Renderable, 'focus'>,
   save: (file: string) => Promise<string>,
   finish: () => void,
   palette: () => Palette = () => helpPalette[renderer.themeMode ?? 'dark'],
+  groups: () => LegendGroup[] = () => reportLegend('images', isMac),
+  back?: () => boolean,
 ) {
   const ctx = renderer.root.ctx
   const link = new TextRenderable(ctx, {
     content: reportLabels.export,
     fg: palette().shortcut,
-    alignSelf: 'flex-start',
+    marginLeft: 'auto',
     selectable: false,
+    flexShrink: 0,
   })
   const input = new InputRenderable(ctx, {
     visible: false,
     width: '100%',
+    flexShrink: 0,
     maxLength: 4096,
     focusedBackgroundColor: palette().fill,
     focusedTextColor: '#e3e2e5',
     cursorColor: palette().shortcut,
   })
-  const status = new TextRenderable(ctx, { visible: false, fg: '#a6bcd0' })
-  panel.add(link)
+  const status = new TextRenderable(ctx, {
+    visible: false,
+    fg: '#a6bcd0',
+    flexShrink: 0,
+  })
+  const footer = new BoxRenderable(ctx, {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    flexShrink: 0,
+    columnGap: 2,
+  })
   panel.add(input)
   panel.add(status)
-  const legend = mountLegend(
-    renderer,
-    panel,
-    reportLegend('images', isMac),
-    palette,
-  )
+  panel.add(footer)
+  const legend = mountLegend(renderer, footer, groups(), palette)
+  footer.add(link)
   let saving = false
   const edit = (value: string) => {
+    leave()
     link.visible = false
     input.visible = true
     input.focus()
@@ -68,26 +84,57 @@ export function mountCsvExport(
     input.blur()
     input.visible = false
     link.visible = true
-    list.focus()
+    target.focus()
     status.content = message
     status.visible = Boolean(message)
-    legend.refresh(reportLegend('images', isMac))
+    legend.refresh(groups())
   }
   let hovering = false
-  link.onMouseOver = () => {
-    hovering = true
-    link.fg = palette().accent
+  let active = false
+  const paintLink = () => {
+    link.fg = active ? palette().accent : palette().shortcut
+    link.attributes = active ? TextAttributes.UNDERLINE : 0
   }
-  link.onMouseOut = () => {
+  const setActive = (next: boolean) => {
+    if (active !== next) {
+      active = next
+      paintLink()
+      renderer.setMousePointer(active ? 'pointer' : 'default')
+    }
+  }
+  const modifier =
+    isMac && !isSshSession(process.env)
+      ? watchModifier(next => setActive(hovering && next))
+      : undefined
+  const leave = () => {
     hovering = false
-    link.fg = palette().shortcut
+    modifier?.stop()
+    setActive(false)
   }
+  renderer.on('blur', leave)
+  renderer.once('destroy', () => modifier?.stop())
+  renderer.keyInput.on('keyrelease', key => {
+    if (linkModifierKey(key.name)) {
+      modifier?.reported()
+      setActive(false)
+    }
+  })
+  link.onMouseOver = link.onMouseMove = event => {
+    hovering = true
+    modifier?.start()
+    setActive(linkModifier(event))
+  }
+  link.onMouseOut = leave
   link.onMouseDown = event => {
-    if (event.button === 0) {
+    if (event.button === 0 && linkModifier(event)) {
       edit(':save ')
     }
   }
   renderer.keyInput.on('keypress', key => {
+    if (linkModifierKey(key.name)) {
+      modifier?.reported()
+      setActive(hovering)
+    }
     if (key.ctrl || key.meta) {
       return
     }
@@ -108,7 +155,9 @@ export function mountCsvExport(
       edit(':')
     } else if (key.name === 'escape' || key.name === 'q') {
       key.preventDefault()
-      finish()
+      if (key.name !== 'escape' || !back?.()) {
+        finish()
+      }
     }
   })
   input.on(InputRenderableEvents.ENTER, async (value: string) => {
@@ -136,8 +185,8 @@ export function mountCsvExport(
     press: legend.press,
     refresh() {
       input.focusedBackgroundColor = palette().fill
-      link.fg = hovering ? palette().accent : palette().shortcut
-      legend.refresh()
+      paintLink()
+      legend.refresh(input.visible ? reportLegend('save', isMac) : groups())
     },
   }
 }

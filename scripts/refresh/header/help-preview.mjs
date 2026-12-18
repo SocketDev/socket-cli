@@ -1,5 +1,7 @@
 /* eslint-disable n/no-unsupported-features/node-builtins -- This module runs inside the browser preview. */
 /* global OffscreenCanvas, mac, window, document, matchMedia, Image, ResizeObserver, requestAnimationFrame, cancelAnimationFrame */
+import { mountPreviewLegend } from './preview-legend.mjs'
+import { mountPreviewSize } from './preview-size.mjs'
 import {
   compactPng,
   frameSchedule,
@@ -19,42 +21,15 @@ import {
   detailColumns,
   detailLeader,
 } from '../../../src/utils/terminal/help/detail-layout.mts'
-import {
-  helpResizeDelay,
-  minHelpColumns,
-} from '../../../src/utils/terminal/help/resize.mts'
-import {
-  helpLegend,
-  shortcutFeedback,
-} from '../../../src/utils/terminal/help/shortcuts.mts'
+import { helpLegend } from '../../../src/utils/terminal/help/shortcuts.mts'
 
+const terminal = document.querySelector('#console')
 const view = document.querySelector('#view'),
   list = document.querySelector('#list'),
   again = document.querySelector('#again'),
   heads = [...list.querySelectorAll(':scope > details > summary')],
   logo = document.querySelector('.logo')
-const legend = view.querySelector('.keys')
-const keys = new Map()
-for (const { action, keys: labels } of helpLegend(mac, true)) {
-  const group = document.createElement('span')
-  for (const [name, label] of Object.entries(labels)) {
-    const key = document.createElement('kbd')
-    key.textContent = label
-    if (name === 'pageup' || name === 'pagedown') {
-      key.title = name === 'pageup' ? 'Page Up' : 'Page Down'
-    }
-    keys.set(name, key)
-    group.append(key)
-  }
-  group.append(' ' + action)
-  legend.append(group)
-}
-let pressedKey
-const feedback = shortcutFeedback(name => {
-  pressedKey?.removeAttribute('data-pressed')
-  pressedKey = keys.get(name)
-  pressedKey?.setAttribute('data-pressed', '')
-})
+const { feedback, keys } = mountPreviewLegend(helpLegend(mac, true))
 
 const layout = JSON.parse(logo.dataset.layout)
 const context = logo.getContext('2d')
@@ -525,32 +500,7 @@ view.addEventListener('keydown', e => {
   }
 })
 
-// The window stays centered, so moving either edge changes both sides.
-const stage = document.querySelector('.preview-stage')
-const terminal = document.querySelector('#console')
-const grips = document.querySelectorAll('.resize-grip')
-const sizeLabel = document.querySelector('#preview-dimensions')
-const resetSize = document.querySelector('#reset-size')
-const storageKeys = {
-  columns: 'socket-cli.help-preview.columns.v1',
-  rows: 'socket-cli.help-preview.rows.v1',
-}
-const preferred = { columns: null, rows: null }
-const measure = document.createElement('span')
-measure.style.cssText = 'position:absolute;width:1ch;visibility:hidden'
-// Measure the font that lays out the rows, including preview font overrides.
-list.append(measure)
-let drag = null
-try {
-  for (const axis of Object.keys(storageKeys)) {
-    const value = Number(window.localStorage.getItem(storageKeys[axis]))
-    if (Number.isSafeInteger(value) && value > 0) {
-      preferred[axis] = value
-    }
-  }
-} catch {
-  /* Storage is optional. */
-}
+const measure = mountPreviewSize('help', list)
 
 function layoutOpenDetails() {
   const details = list.querySelector('[data-cmd][open] > dl')
@@ -582,171 +532,5 @@ function layoutOpenDetails() {
   }
 }
 
-function limits(axis) {
-  const body = window.getComputedStyle(document.body)
-  const rows = axis === 'rows'
-  const cell = rows
-    ? parseFloat(window.getComputedStyle(terminal).lineHeight)
-    : measure.getBoundingClientRect().width
-  const available = rows
-    ? window.innerHeight -
-      parseFloat(body.paddingTop) -
-      parseFloat(body.paddingBottom)
-    : document.body.clientWidth -
-      parseFloat(body.paddingLeft) -
-      parseFloat(body.paddingRight)
-  const max = Math.max(rows ? 1 : minHelpColumns, Math.floor(available / cell))
-  const min = rows ? Math.min(8, max) : minHelpColumns
-  const initial = Math.max(
-    min,
-    Math.min(
-      max,
-      Math.round(
-        (rows ? terminal.getBoundingClientRect().height : 1050) / cell,
-      ),
-    ),
-  )
-  return { cell, min, max, initial }
-}
-let resizeTimer
-let lastSize
-function refreshSize() {
-  // Read both dimensions together before changing the grid.
-  const bounds = { columns: limits('columns'), rows: limits('rows') }
-  const sizes = {}
-  for (const axis of ['columns', 'rows']) {
-    const { cell, initial, max, min } = bounds[axis]
-    const current = Math.max(min, Math.min(max, preferred[axis] ?? initial))
-    if (axis === 'columns') {
-      stage.style.setProperty('--preview-width', current * cell + 'px')
-    } else {
-      stage.toggleAttribute('data-rows', preferred.rows !== null)
-      stage.style.setProperty('--preview-height', current * cell + 'px')
-    }
-    sizes[axis] = { min, max, current }
-  }
-  const { height, width } = terminal.getBoundingClientRect()
-  sizes.rows.current = Math.round(height / bounds.rows.cell)
-  // Mirror terminal resize events. Pointer motion within a cell doesn't count.
-  const size = sizes.columns.current + 'x' + sizes.rows.current
-  if (lastSize && size !== lastSize) {
-    terminal.setAttribute('data-resizing', '')
-    sizeLabel.hidden = false
-    window.clearTimeout(resizeTimer)
-    resizeTimer = window.setTimeout(() => {
-      terminal.removeAttribute('data-resizing')
-      sizeLabel.hidden = true
-    }, helpResizeDelay)
-  }
-  lastSize = size
-  sizeLabel.textContent =
-    Math.round(width) +
-    ' × ' +
-    Math.round(height) +
-    ' px · ' +
-    sizes.columns.current +
-    ' cols × ' +
-    sizes.rows.current +
-    ' rows'
-  for (const grip of grips) {
-    const { current, max, min } =
-      sizes[
-        grip.getAttribute('aria-orientation') === 'horizontal'
-          ? 'rows'
-          : 'columns'
-      ]
-    grip.setAttribute('aria-valuemin', min)
-    grip.setAttribute('aria-valuemax', max)
-    grip.setAttribute('aria-valuenow', current)
-    grip.setAttribute('aria-valuetext', sizeLabel.textContent)
-  }
-  resetSize.disabled = preferred.columns === null && preferred.rows === null
-}
-function persistSize() {
-  try {
-    for (const axis of Object.keys(storageKeys)) {
-      if (preferred[axis] === null) {
-        window.localStorage.removeItem(storageKeys[axis])
-      } else {
-        window.localStorage.setItem(storageKeys[axis], String(preferred[axis]))
-      }
-    }
-  } catch {
-    /* Storage is optional. */
-  }
-}
-function chooseSize(axis, value) {
-  const { initial, max, min } = limits(axis)
-  const snapped = Math.max(min, Math.min(max, Math.round(value)))
-  preferred[axis] = axis === 'columns' && snapped === initial ? null : snapped
-  refreshSize()
-}
-for (const grip of grips) {
-  const side = grip.dataset.side
-  const vertical = side === 'top' || side === 'bottom'
-  const axis = vertical ? 'rows' : 'columns'
-  const coordinate = vertical ? 'clientY' : 'clientX'
-  const direction = side === 'left' || side === 'top' ? -1 : 1
-  grip.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || drag) {
-      return
-    }
-    grip.setPointerCapture(event.pointerId)
-    refreshSize()
-    drag = {
-      id: event.pointerId,
-      start: event[coordinate],
-      extent: terminal.getBoundingClientRect()[vertical ? 'height' : 'width'],
-    }
-  })
-  grip.addEventListener('pointermove', event => {
-    if (drag?.id === event.pointerId) {
-      chooseSize(
-        axis,
-        (drag.extent + 2 * direction * (event[coordinate] - drag.start)) /
-          limits(axis).cell,
-      )
-    }
-  })
-  grip.addEventListener('lostpointercapture', () => {
-    drag = null
-    persistSize()
-  })
-  grip.addEventListener('keydown', event => {
-    const { max, min } = limits(axis)
-    const current = Number(grip.getAttribute('aria-valuenow'))
-    const next = {
-      [vertical ? 'ArrowUp' : 'ArrowLeft']: current - direction,
-      [vertical ? 'ArrowDown' : 'ArrowRight']: current + direction,
-      Home: min,
-      End: max,
-    }[event.key]
-    if (next === undefined) {
-      return
-    }
-    event.preventDefault()
-    chooseSize(axis, next)
-    persistSize()
-  })
-}
-resetSize.addEventListener('click', () => {
-  if (!motion.matches) {
-    resetSize.querySelector('svg').animate(
-      [
-        { transform: 'rotate(0deg)', opacity: 1 },
-        { transform: 'rotate(-90deg)', offset: 0.6 },
-        { transform: 'rotate(0deg)', opacity: 1 },
-      ],
-      { duration: 380, easing: 'ease-in-out' },
-    )
-  }
-  preferred.columns = null
-  preferred.rows = null
-  stage.removeAttribute('data-rows')
-  refreshSize()
-  persistSize()
-})
 new ResizeObserver(layoutOpenDetails).observe(list)
-window.addEventListener('resize', refreshSize)
-refreshSize()
 openHelp(readPosition())

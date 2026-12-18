@@ -9,10 +9,12 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTableStringNumber } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { reportCsv, saveCsv } from '../../utils/terminal/report-csv.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
 import { fileLink } from '../../utils/terminal-link.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
+import type { AnalyticsSeverity } from '../../utils/terminal/analytics-palette.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
 import type { Widgets } from 'blessed' // Note: Widgets does not seem to actually work as code :'(
 import type { grid as ContribGrid } from 'blessed-contrib'
@@ -127,12 +129,17 @@ export async function outputAnalytics(
     if (canUseNativeUi()) {
       await withNativeUi(ui =>
         ui.showAnalyticsDashboard(
-          analyticsSeries(fdata).map(([, values, title, heading]) => ({
-            heading,
-            title,
-            values,
-          })),
+          analyticsSections(fdata),
           fdata.top_five_alert_types,
+          file =>
+            saveCsv(
+              file,
+              analyticsCsv(
+                scope === 'org'
+                  ? formatDataOrg(result.data, csvDate)
+                  : formatDataRepo(result.data, csvDate),
+              ),
+            ),
         ),
       )
     } else {
@@ -159,42 +166,83 @@ export interface FormattedData {
   total_low_prevented: Record<string, number>
 }
 
+function csvDate(value: string) {
+  return value.slice(0, 10)
+}
+
+export function analyticsCsv(data: FormattedData) {
+  const rows = METRICS.flatMap(metric =>
+    Object.entries(data[metric]).map(
+      ([date, count]) => [date, metric, count] as const,
+    ),
+  )
+  return reportCsv(
+    ['Date', 'Metric', 'Count'],
+    [
+      ...rows,
+      ...Object.entries(data.top_five_alert_types).map(
+        ([name, count]) => ['', 'Top alert type: ' + name, count] as const,
+      ),
+    ],
+  )
+}
+
+export function analyticsSections(data: FormattedData) {
+  return analyticsSeries(data).map(([, values, title, severity, heading]) => ({
+    heading,
+    severity,
+    title,
+    values,
+  }))
+}
+
 function analyticsSeries(
   data: FormattedData,
-): Array<[string, Record<string, number>, string, string?]> {
+): Array<[string, Record<string, number>, string, AnalyticsSeverity, string?]> {
   return [
-    ['Total critical alerts', data.total_critical_alerts, 'Critical alerts'],
-    ['Total high alerts', data.total_high_alerts, 'High alerts'],
+    [
+      'Total critical alerts',
+      data.total_critical_alerts,
+      'Critical alerts',
+      'critical',
+    ],
+    ['Total high alerts', data.total_high_alerts, 'High alerts', 'high'],
     [
       'Total critical alerts added to the main branch',
       data.total_critical_added,
       'Critical added',
+      'critical',
       'Main branch alerts',
     ],
     [
       'Total high alerts added to the main branch',
       data.total_high_added,
       'High added',
+      'high',
     ],
     [
       'Total critical alerts prevented from the main branch',
       data.total_critical_prevented,
       'Critical blocked',
+      'critical',
     ],
     [
       'Total high alerts prevented from the main branch',
       data.total_high_prevented,
       'High blocked',
+      'high',
     ],
     [
       'Total medium alerts prevented from the main branch',
       data.total_medium_prevented,
       'Medium blocked',
+      'medium',
     ],
     [
       'Total low alerts prevented from the main branch',
       data.total_low_prevented,
       'Low blocked',
+      'low',
     ],
   ]
 }
@@ -318,6 +366,7 @@ function displayAnalyticsScreen(data: FormattedData): void {
 
 export function formatDataRepo(
   data: SocketSdkSuccessResult<'getRepoAnalytics'>['data'],
+  dateLabel = formatDate,
 ): FormattedData {
   const totalTopAlerts: Record<string, number> = {}
 
@@ -345,7 +394,7 @@ export function formatDataRepo(
   }
   for (let i = 0, { length } = data; i < length; i += 1) {
     const entry = data[i]!
-    const date = formatDate(entry['created_at'])
+    const date = dateLabel(entry['created_at'])
     for (
       let j = 0, { length: metricCount } = METRICS;
       j < metricCount;
@@ -364,6 +413,7 @@ export function formatDataRepo(
 
 export function formatDataOrg(
   data: SocketSdkSuccessResult<'getOrgAnalytics'>['data'],
+  dateLabel = formatDate,
 ): FormattedData {
   const totalTopAlerts: Record<string, number> = {}
 
@@ -395,7 +445,7 @@ export function formatDataOrg(
     const formatted = formattedData[metric]
     for (let j = 0, { length: entryCount } = data; j < entryCount; j += 1) {
       const entry = data[j]!
-      const date = formatDate(entry['created_at'])
+      const date = dateLabel(entry['created_at'])
       if (formatted[date]) {
         formatted[date] += entry[metric]!
       } else {

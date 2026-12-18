@@ -1,11 +1,17 @@
-import { writeFile } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
 
-import { reportLabels } from './view.mts'
-import { isErrnoException } from '../../../utils/errno.mts'
 import { naturalCompare } from '../../../utils/sorts.mts'
+import {
+  csvCell,
+  reportText,
+  saveCsv,
+} from '../../../utils/terminal/report-csv.mts'
+
+export {
+  csvCell,
+  csvPath,
+  reportText,
+} from '../../../utils/terminal/report-csv.mts'
 
 export type ImageResult = {
   file: string
@@ -28,18 +34,13 @@ export function compareImageFiles(a: ImageResult, b: ImageResult) {
   )
 }
 
-export function reportText(value: string) {
-  return stripVTControlCharacters(value).replace(/\p{Cc}/gu, ' ')
-}
-
-export function csvCell(value: string) {
-  // Quoting alone does not prevent spreadsheets from evaluating formulas.
-  const safe = /^\s*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value
-  return '"' + safe.replaceAll('"', '""') + '"'
-}
-
 export function savings(before: number, after: number) {
   return before ? ((100 * (before - after)) / before).toFixed(1) : '0.0'
+}
+
+export function imageKilobytes(bytes: number) {
+  // Ten bytes make one hundredth of a decimal kilobyte.
+  return (Math.round(bytes / 10) / 100).toFixed(2) + ' kB'
 }
 
 // Use decimal units in the terminal. Keep exact byte counts in JSON and CSV.
@@ -47,8 +48,10 @@ export function imageSize(bytes: number) {
   if (bytes < 1000) {
     return bytes + ' B'
   }
-  const [unit, scale] =
-    bytes >= 1e9 ? ['GB', 1e9] : bytes >= 1e6 ? ['MB', 1e6] : ['kB', 1e3]
+  if (bytes < 1e6) {
+    return imageKilobytes(bytes)
+  }
+  const [unit, scale] = bytes >= 1e9 ? ['GB', 1e9] : ['MB', 1e6]
   const size = bytes / scale
   return size.toFixed(size < 10 ? 2 : 1) + ' ' + unit
 }
@@ -73,32 +76,11 @@ export function imageCsv(rows: readonly ImageResult[]) {
   return lines.join('\r\n') + '\r\n'
 }
 
-export function csvPath(destination: string) {
-  const file = path.resolve(
-    destination.startsWith('~/')
-      ? path.join(os.homedir(), destination.slice(2))
-      : destination,
-  )
-  if (!/\.csv$/iu.test(file)) {
-    throw new Error(reportLabels.extension)
-  }
-  return file
-}
-
 export async function saveImageCsv(
   rows: readonly ImageResult[],
   destination: string,
 ) {
-  const file = csvPath(destination)
-  try {
-    await writeFile(file, imageCsv(rows), { flag: 'wx', mode: 0o600 })
-  } catch (error) {
-    if (isErrnoException(error) && error.code === 'EEXIST') {
-      throw new Error('That file exists. Choose a new CSV name.')
-    }
-    throw error
-  }
-  return file
+  return await saveCsv(destination, imageCsv(rows))
 }
 
 export function imageTable(
@@ -141,15 +123,26 @@ export function imageTable(
       i < 3 ? v.padStart(widths[i]!) : i === 3 ? v.padEnd(widths[i]!) : v,
     )
   const summary = `${write ? 'Applied' : 'Preview'} · ${rows.length} ${rows.length === 1 ? 'image' : 'images'} · ${imageSize(before - after)} ${write ? 'saved' : 'smaller'} (${savings(before, after)}%)`
-  const detail = (index: number) => {
+  const detail = (index: number, separator = '\n') => {
     const row = rows[index]!
-    const bytes =
+    const original = imageKilobytes(row.before)
+    const size =
       row.before === row.after
-        ? row.before + ' bytes'
-        : `${row.before} → ${row.after} bytes`
-    return reportText(`${row.file} · ${bytes} · ${row.message}`)
+        ? original
+        : `${original} → ${imageKilobytes(row.after)}`
+    const lines = [reportText(row.file), size.replaceAll(' kB', '\u00a0kB')]
+    if (row.message && row.message !== '0 changed pixels') {
+      lines.push(reportText(row.message))
+    }
+    return lines.join(separator)
   }
-  return { summary, headers: pad(headings), rows: cells.map(pad), detail }
+  return {
+    summary,
+    headers: pad(headings),
+    rows: cells.map(pad),
+    detail,
+    file: (index: number) => rows[index]?.file,
+  }
 }
 
 export type ImageTable = ReturnType<typeof imageTable>

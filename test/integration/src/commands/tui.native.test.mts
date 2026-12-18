@@ -550,7 +550,7 @@ it.skipIf(process.platform !== 'darwin').each(['light', 'dark'] as const)(
     await compare('expanded')
     await quitTerminal(terminal)
   },
-  30_000,
+  60_000, // Cold Chromium startup and four pixel comparisons on a shared runner.
 )
 
 it.skipIf(process.platform !== 'darwin')(

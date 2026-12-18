@@ -80,7 +80,8 @@ it.each(['bitmap', 'canvas', 'refused'])(
     const second = await capture()
     expect(second.pixels === first.pixels).toBe(true)
     expect(second.writes - first.writes).toBe(mode === 'bitmap' ? 0 : 1)
-    await page.keyboard.press('q')
+    await page.locator('#list > details[open] > summary').press('q')
+    await page.locator('#again').waitFor({ state: 'visible', timeout: 10_000 })
     expect((await capture()).released).toBe(mode === 'bitmap' ? 1 : 0)
   },
   30_000,
@@ -197,9 +198,10 @@ it('uses the designer playback and effect toggles in the Unicode block fallback'
   await page.clock.fastForward(400)
   expect(await capture()).not.toEqual(paused)
 
-  await page
-    .locator('[data-logo-mode="image"]')
-    .evaluate((button: HTMLButtonElement) => button.click())
+  const toggle = page.getByRole('button', { name: 'Fallback', exact: true })
+  expect(await toggle.getAttribute('aria-pressed')).toBe('true')
+  await toggle.evaluate((button: HTMLButtonElement) => button.click())
+  expect(await toggle.getAttribute('aria-pressed')).toBe('false')
   expect(new URL(page.url()).hash).toBe('')
   await page.reload()
   expect(await logo.isVisible()).toBe(false)
@@ -576,3 +578,20 @@ it('compares terminal costs at each rate without changing the design', async () 
   await page.locator('#theme-toggle').click()
   expect(await panel.locator('#bar-note').textContent()).toContain('light mode')
 }, 30_000)
+
+it.each(['light', 'dark'] as const)(
+  'uses the same %s page background for the designer and help',
+  async colorScheme => {
+    const page = await browser.newPage({ colorScheme, reducedMotion: 'reduce' })
+    onTestFinished(() => page.close())
+    const background = async (source: string) => {
+      await page.setContent(source)
+      return await page
+        .locator('html')
+        .evaluate(element => window.getComputedStyle(element).backgroundColor)
+    }
+    const expected = await background(help)
+    expect(expected).not.toBe('rgba(0, 0, 0, 0)')
+    expect(await background(html)).toBe(expected)
+  },
+)

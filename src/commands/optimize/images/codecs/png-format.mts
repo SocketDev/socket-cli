@@ -45,6 +45,15 @@ export function isSlimdeerPng(png: Buffer): boolean {
   return false
 }
 
+export function isStaticPng(png: Buffer) {
+  for (const { type } of chunks(png)) {
+    if (type === 'acTL' || type === 'fcTL' || type === 'fdAT') {
+      return false
+    }
+  }
+  return true
+}
+
 // A single RGBA8 frame cannot verify animation, color profiles, or custom metadata.
 export function isSimplePng(
   png: Buffer,

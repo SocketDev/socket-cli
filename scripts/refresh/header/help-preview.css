@@ -1,4 +1,5 @@
 :root {
+  background: light-dark(#ede9e5, #111);
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --console-font: clamp(13px, 1.3vw, 16px) / 1.55 var(--mono);
   HELP_DARK_PALETTE
@@ -17,6 +18,88 @@
 :root[data-theme="light"] {
   color-scheme: light;
   HELP_LIGHT_PALETTE
+}
+.preview-menu.preview-tools {
+  left: 16px;
+  right: auto;
+}
+.preview-menu:has(+ #preview-links:popover-open) button {
+  color: var(--selected-ink);
+  background: var(--selected-fill);
+}
+#preview-links {
+  position: fixed;
+  inset: 50px auto auto 16px;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(248px, 100vw - 32px);
+  max-height: calc(100svh - 66px);
+  overflow: auto;
+  padding: 7px;
+  border-radius: 12px;
+  background: light-dark(#fcfcfb, #1b1b20);
+  border: 1px solid light-dark(#d9d9dd, #38383e);
+  box-shadow: 0 12px 38px light-dark(#24193326, #0008);
+  color: light-dark(#242428, #f4f4f5);
+  font: 500 14px/34px system-ui, sans-serif;
+  user-select: none;
+  & strong {
+    display: block;
+    padding: 5px 10px;
+    color: light-dark(#606069, #b4b3bd);
+    font: 600 12px/20px system-ui, sans-serif;
+  }
+  & div + div strong {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid light-dark(#d9d9dd, #38383e);
+  }
+  & :is(a, summary) {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 10px;
+    color: inherit;
+    border-radius: 6px;
+    text-decoration: none;
+  }
+  & [aria-labelledby="command-mockups"] {
+    font-family: var(--mono);
+  }
+  & summary::-webkit-details-marker {
+    display: none;
+  }
+  & summary::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-right: 3px;
+    border: solid currentColor;
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+  }
+  & details[open] summary::after {
+    transform: rotate(135deg);
+  }
+  & details a {
+    margin-left: 20px;
+  }
+  & :is(a, summary):hover {
+    color: var(--control-accent);
+    background: var(--control-hover);
+  }
+  & a[aria-current] {
+    color: var(--selected-ink);
+    background: var(--selected-fill);
+  }
+  & a[aria-current]::after {
+    content: "✓" / "";
+  }
+  & :is(a, summary):focus-visible {
+    outline: 1px solid var(--control-accent);
+    outline-offset: -1px;
+  }
 }
 .preview-tools {
   position: absolute;
@@ -153,6 +236,7 @@
     padding: 10px clamp(9px, 2vw, 23px) 14px;
   }
   legend {
+    max-width: 100%;
     color: light-dark(#5b555e, #bbb3be);
     padding: 0 7px;
   }
@@ -192,7 +276,7 @@
     font: inherit;
     cursor: default;
   }
-  .header-command.copy-hover:has([role="status"]:empty) {
+  .header-command.modifier-link-hover:has([role="status"]:empty) {
     cursor: pointer;
     b {
       text-decoration: underline dotted;
@@ -347,6 +431,81 @@
     .detail-leader {
       display: none;
     }
+  }
+  .report-row {
+    position: relative;
+    cursor: pointer;
+  }
+  .report-row[aria-selected="true"] {
+    color: var(--console-accent);
+    background: var(--console-selection);
+  }
+  #view:not([data-keyboard]) .report-row[aria-selected="false"]:hover {
+    color: var(--console-shortcut);
+    background: var(--console-hover);
+    & > span {
+      color: inherit !important;
+      background: transparent !important;
+    }
+  }
+  #view:not([data-keyboard]) .report-row:not(.report-grid)[aria-selected="false"]:hover::before,
+  .image-report .report-row[aria-selected="true"]::before {
+    content: "•" / "";
+    position: absolute;
+    left: 1ch;
+    z-index: 1;
+  }
+  #again {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+  .report-footer {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25lh 2ch;
+    font-size: 0.84em;
+  }
+  .report-footer .keys {
+    flex: 0 1 auto;
+    margin: 0;
+    font-size: inherit;
+  }
+  .report-footer #export {
+    margin-inline-start: auto;
+  }
+  #export, #destination {
+    align-self: start;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    font: inherit;
+  }
+  #export {
+    color: var(--console-shortcut);
+    cursor: default;
+  }
+  #export.modifier-link-hover {
+    color: var(--console-accent);
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.18em;
+  }
+  #destination {
+    box-sizing: border-box;
+    width: 100%;
+    color: inherit;
+    outline: none;
+    background: var(--console-selection);
+    caret-color: var(--console-shortcut);
+  }
+  #hint {
+    color: #a6bcd0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .keys {
     margin: 18px 0 0;
