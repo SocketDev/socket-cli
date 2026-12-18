@@ -3,6 +3,7 @@ import { availableDiffAlerts } from './python-diff-json.mts'
 import { createSarifReport } from './sarif.mts'
 
 import type { DiffScanData } from './fetch-diff-scan.mts'
+import type { PythonCompatibleAlert } from './python-diff-json.mts'
 import type { SarifResultInput } from './sarif.mts'
 
 /** Select and convert the findings used by the Python CLI's diff SARIF mode. */
@@ -10,12 +11,13 @@ export function createDiffScanSarif(
   diffScan: DiffScanData['diff_scan'] | undefined,
   strictBlocking: boolean,
   incomplete = getMissingDiffFields(diffScan),
+  includeAlert?: ((alert: PythonCompatibleAlert) => boolean) | undefined,
 ) {
   const alerts = diffScan
     ? availableDiffAlerts(diffScan, strictBlocking, 'alert')
     : []
   return createSarifReport(
-    alerts.flatMap(alert => {
+    (includeAlert ? alerts.filter(includeAlert) : alerts).flatMap(alert => {
       const finding: SarifResultInput = {
         ruleId: [
           alert.pkg_type,

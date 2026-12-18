@@ -75,6 +75,17 @@ mark the SARIF run unsuccessful.
 socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --sarif --file results.sarif
 ```
 
+Use `--sarif-reachability reachable` to show only findings your code can reach.
+Use a new path when you save a filtered report.
+The check still uses all findings to set its exit code.
+
+```sh
+socket scan diff BASE HEAD --sarif --sarif-reachability reachable --reach-facts reports/web.facts.json
+```
+
+Without `--reach-facts`, Socket looks for `.socket.facts.json`. If it is
+missing, Socket warns you and shows blocking findings in the report.
+
 ## Save the Socket legal bundle
 
 Use `--legal` to save the standard Socket compliance bundle alongside the

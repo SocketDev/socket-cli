@@ -29,6 +29,7 @@ export async function handleDiffScan({
   fossa = false,
   id1,
   id2,
+  includeSarifAlert,
   licensesFile,
   orgSlug,
   outputKind,
@@ -50,6 +51,7 @@ export async function handleDiffScan({
   pythonJsonFormat?: boolean | undefined
   pythonJsonContext?: PythonDiffJsonContext | undefined
   sarif?: boolean | undefined
+  includeSarifAlert?: Parameters<typeof outputDiffScan>[1]['includeSarifAlert']
 }): Promise<void> {
   const fetched = await fetchDiffScan({ id1, id2, orgSlug })
   const data = strictBlocking
@@ -62,6 +64,7 @@ export async function handleDiffScan({
     outputKind,
     strictBlocking,
     sarif,
+    includeSarifAlert,
     pythonJsonFormat,
     pythonJsonContext,
   })

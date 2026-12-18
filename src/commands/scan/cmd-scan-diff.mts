@@ -4,7 +4,11 @@ import {
   hasDuplicatePaths,
   parseDiffReportFlags,
 } from './report-flags.mts'
-import constants, { FLAG_JSON, FLAG_MARKDOWN } from '../../constants.mts'
+import constants, {
+  DOT_SOCKET_DOT_FACTS_JSON,
+  FLAG_JSON,
+  FLAG_MARKDOWN,
+} from '../../constants.mts'
 import {
   commonFlags,
   interactiveDescription,
@@ -85,6 +89,16 @@ async function run(
         default: false,
         description: 'Write scan diff findings as a SARIF 2.1.0 report',
       },
+      sarifReachability: {
+        type: 'string',
+        default: 'all',
+        description: 'Show all or only reachable findings in SARIF',
+      },
+      reachFacts: {
+        type: 'string',
+        description:
+          'Read reachability from this file (default: .socket.facts.json)',
+      },
       jsonFormat: {
         type: 'string',
         description:
@@ -147,6 +161,9 @@ async function run(
   if (file && file !== '-') {
     destinations.push(file)
   }
+  const reachability = cli.flags['sarifReachability']
+  const facts = cli.flags['reachFacts']
+  const factsFile = typeof facts === 'string' ? facts : undefined
   const pythonJsonFormat = jsonFormat === 'python-v1'
 
   const interactive = !!cli.flags['interactive']
@@ -233,6 +250,36 @@ async function run(
     },
     {
       nook: true,
+      test: reachability === 'all' || reachability === 'reachable',
+      message: '--sarif-reachability must be all or reachable for scan diff',
+      fail: 'bad',
+    },
+    {
+      nook: true,
+      test: reachability === 'all' || sarif,
+      message: '--sarif-reachability reachable requires --sarif',
+      fail: 'bad',
+    },
+    {
+      nook: true,
+      test: factsFile === undefined || reachability === 'reachable',
+      message: '--reach-facts requires --sarif-reachability reachable',
+      fail: 'bad',
+    },
+    {
+      nook: true,
+      test:
+        reachability !== 'reachable' ||
+        !hasDuplicatePaths([
+          ...destinations,
+          factsFile ?? DOT_SOCKET_DOT_FACTS_JSON,
+        ]),
+      message:
+        'Choose a report path that is different from the reachability facts file.',
+      fail: 'duplicate input and output path',
+    },
+    {
+      nook: true,
       test: dryRun || hasApiToken,
       message: 'This command requires a Socket API token for access',
       fail: 'try `socket login`',
@@ -247,6 +294,12 @@ async function run(
     return
   }
 
+  const includeSarifAlert =
+    reachability === 'reachable'
+      ? await (
+          await import('./diff-sarif-reachability.mts')
+        ).loadDiffSarifReachability(factsFile)
+      : undefined
   await handleDiffScan({
     fossa,
     companionPaths,
@@ -259,6 +312,7 @@ async function run(
     file,
     strictBlocking,
     sarif,
+    includeSarifAlert,
     pythonJsonFormat,
     pythonJsonContext: {
       legalMode: Boolean(cli.flags['legal'] || legalFormat),

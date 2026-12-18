@@ -101,6 +101,7 @@ type Instance = {
   version: string
   ecosystem: string
   advisory: string
+  advisoryAliases: string[]
   cveId: string | null
   ghsaId: string | null
   purl: string
@@ -145,7 +146,10 @@ function severityFor(
   return original?.toLowerCase() || 'low'
 }
 
-function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
+export function selectReachabilityInstances(
+  data: unknown,
+  filter: ReachFilter,
+): Instance[] {
   const parsed = factsSchema.safeParse(data)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
@@ -201,10 +205,11 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
     }
     const manifests = [...indexLocations(locations).values()]
     const reach = new Map<string, Set<string>>()
+    const aliases = new Map<string, Set<string>>()
     for (const entry of comp.reachability ?? []) {
-      const ids = [entry.ghsa_id, entry.cve_id].filter((id): id is string =>
-        Boolean(id),
-      )
+      const ids = [entry.ghsa_id, entry.cve_id]
+        .map(id => id?.trim().toUpperCase() ?? '')
+        .filter(Boolean)
       if (!ids.length) {
         throw new InputError(
           `Missing advisory ID in reachability data for ${purl}.`,
@@ -220,6 +225,11 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
           states.add(state)
         }
         reach.set(id, states)
+        const linked = aliases.get(id) ?? new Set<string>()
+        for (const alias of ids) {
+          linked.add(alias)
+        }
+        aliases.set(id, linked)
       }
     }
     for (const vuln of comp.vulnerabilities) {
@@ -229,9 +239,11 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
       }
       const undeterminable =
         vuln.reachabilityData?.undeterminableReachability === true
+      const ghsaId = vuln.ghsaId?.trim().toUpperCase() ?? ''
+      const cveId = vuln.cveId?.trim().toUpperCase() ?? ''
       const states = new Set([
-        ...(reach.get(vuln.ghsaId ?? '') ?? []),
-        ...(reach.get(vuln.cveId ?? '') ?? []),
+        ...(reach.get(ghsaId) ?? []),
+        ...(reach.get(cveId) ?? []),
       ])
       if (!states.size) {
         states.add(
@@ -263,6 +275,10 @@ function selectInstances(data: unknown, filter: ReachFilter): Instance[] {
         version,
         ecosystem,
         advisory,
+        advisoryAliases: [
+          ...(aliases.get(ghsaId) ?? []),
+          ...(aliases.get(cveId) ?? []),
+        ],
         ghsaId: vuln.ghsaId ?? null,
         cveId: vuln.cveId ?? null,
         purl,
@@ -282,7 +298,7 @@ export function createReachabilitySarif(
 ) {
   const groups = new Map<string, Instance[]>()
   const findings = []
-  for (const item of selectInstances(data, filter)) {
+  for (const item of selectReachabilityInstances(data, filter)) {
     if (grouping === 'instance') {
       for (const location of item.locations) {
         findings.push({

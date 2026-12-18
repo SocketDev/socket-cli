@@ -3,6 +3,7 @@ import util from 'node:util'
 
 import colors from 'yoctocolors-cjs'
 
+import { writeArtifactFiles } from './companion-artifacts.mts'
 import { createDiffScanSarif } from './diff-sarif.mts'
 import {
   getDiffScanBlocking,
@@ -30,6 +31,7 @@ export async function outputDiffScan(
   {
     depth,
     file,
+    includeSarifAlert,
     notificationContext,
     outputKind,
     pythonJsonContext = {},
@@ -46,6 +48,7 @@ export async function outputDiffScan(
       | undefined
     pythonJsonFormat?: boolean | undefined
     sarif?: boolean | undefined
+    includeSarifAlert?: Parameters<typeof createDiffScanSarif>[3]
     pythonJsonContext?: PythonDiffJsonContext | undefined
   },
 ): Promise<void> {
@@ -73,11 +76,20 @@ export async function outputDiffScan(
   }
 
   if (sarif) {
-    const report = createDiffScanSarif(diffScan, strictBlocking, incomplete)
+    const report = createDiffScanSarif(
+      diffScan,
+      strictBlocking,
+      incomplete,
+      includeSarifAlert,
+    )
     const json = `${JSON.stringify(report, null, 2)}\n`
     if (file && file !== '-') {
       try {
-        await fs.promises.writeFile(file, json)
+        if (includeSarifAlert) {
+          await writeArtifactFiles([{ path: file, content: json }])
+        } else {
+          await fs.promises.writeFile(file, json)
+        }
         logger.success(`SARIF report written to \`${fileLink(file)}\``)
       } catch (error) {
         setCiExitCode('infrastructure', 3)
