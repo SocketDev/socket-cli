@@ -15,6 +15,7 @@ it('keeps the same glyphs while the gleam and shield particles change color', ()
   for (const elapsed of [850, 1660, 2750, 3200]) {
     const frame = animatedBlockLogo(elapsed)
     expect(frame).not.toBe(still)
+    expect(animatedBlockLogo(elapsed + 5000)).toBe(frame)
     expect(stripVTControlCharacters(frame)).toBe(headerRows.join('\n'))
   }
   // Both times are after the gleam. Only the shield colors can change.

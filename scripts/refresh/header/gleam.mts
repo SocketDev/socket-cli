@@ -9,9 +9,9 @@ import { decodePngRgba, encodePng } from '@termless/core'
 import { designPath, prepareHeaderArtwork, readLogo } from './artwork.mts'
 import { sampleBlockArtwork } from './block-artwork.mts'
 import { parseDesign } from './design.mts'
-import { buildHighlights } from './highlights.mts'
+import { buildHighlights, playbackRates } from './highlights.mts'
 import { headerMotionProfile, unicodeBlockMotion } from './motion-asset.mts'
-import { animationTiming, mapGleamPhase } from './timing.mts'
+import { animationTiming, mapGleamPhase, replayIssue } from './timing.mts'
 import {
   type GleamColors,
   canCropSheet,
@@ -222,11 +222,11 @@ function packHeaderSprites(
   const loopStartMs = motion?.loopStartMs ?? null
   const loopFrame =
     loopStartMs === null ? frames.length : frameEnds.indexOf(loopStartMs) + 1
-  // Fit 100 shield tiles per row. At 28,000 bytes per RGBA row, DEFLATE
-  // can still match pixels on the previous row in its 32 KiB window.
+  // Fit 50 shield tiles per row. This keeps the sheet under iTerm2's
+  // 4,096 px Metal limit so it can draw each tile at full resolution.
   const sheetWidth = Math.max(
     width,
-    Math.min(7000, (frames.length + 1) * width),
+    Math.min(3500, (frames.length + 1) * width),
   )
   // A sweep lights only a few cells. Keep whole cells so Kitty and canvas
   // can place the compact tiles without scaling or shifting any pixels.
@@ -429,6 +429,11 @@ export async function refreshHeaderGleam(check = false, config?: string) {
   const root = new URL('../../../', import.meta.url)
   const design = parseDesign(await readFile(config ?? designPath, 'utf8'))
   const artwork = await prepareHeaderArtwork(await readLogo(), design)
+  const timing = animationTiming(design, artwork.fields)
+  const issue = replayIssue(timing, design.gleam)
+  if (issue) {
+    throw new Error('The CLI logo must replay every five seconds. ' + issue)
+  }
   const images = artwork.images
   const dotted = decodePngRgba(images[2])
   const template = await readFile(designerTemplate, 'utf8')
@@ -452,7 +457,6 @@ export async function refreshHeaderGleam(check = false, config?: string) {
       })),
     ),
   ])
-  const timing = animationTiming(design, artwork.fields)
   const { left, right } = painter
   const positions = layout.frameEnds
     .slice(0, layout.loopFrame)
@@ -461,8 +465,12 @@ export async function refreshHeaderGleam(check = false, config?: string) {
         mapGleamPhase(layout.frameEnds[i - 1] ?? 0, timing.sweep, timing.base),
       ),
     )
-  // Nearby frames share most of their ink. Compress them together, keeping
-  // each block small enough to seek directly to a mid-loop gleam.
+  // The light always starts with the dots. After the sweep, even a
+  // late tick only paints particles. Keep every mask up to that cutoff
+  // so an uncached frame rate can still draw its exact highlights.
+  const maskFrames = Math.ceil(
+    (timing.sweepMs * timing.loopFrames) / timing.loopMs,
+  )
   const framesPerBlock = 75
   const masksFor = (part: 'shield' | 'word') => {
     if (!timing.periods[part] || (design.gleam && !design.gleam[part])) {
@@ -475,14 +483,10 @@ export async function refreshHeaderGleam(check = false, config?: string) {
       () => new Uint8Array(size),
     )
     const blocks: string[] = []
-    for (
-      let first = layout.loopFrame;
-      first < frames.length;
-      first += framesPerBlock
-    ) {
-      const count = Math.min(framesPerBlock, frames.length - first)
+    for (let first = 0; first < maskFrames; first += framesPerBlock) {
+      const count = Math.min(framesPerBlock, maskFrames - first)
       for (let i = 0; i < count; i++) {
-        const frame = frames[first + i]!
+        const frame = frames[layout.loopFrame + first + i]!
         inkMask(frame.data, frame.width, left, width, frame.height, masks[i]!)
       }
       const compressed = brotliCompressSync(
@@ -496,6 +500,7 @@ export async function refreshHeaderGleam(check = false, config?: string) {
     return blocks
   }
   const masks = {
+    frameCount: maskFrames,
     framesPerBlock,
     shield: masksFor('shield'),
     word: masksFor('word'),
@@ -513,6 +518,13 @@ export async function refreshHeaderGleam(check = false, config?: string) {
     light,
     blockMotion.gleamColors,
   )
+  for (const fps of playbackRates) {
+    if (!opening[fps]) {
+      throw new Error(
+        `Missing cached highlights at ${fps} FPS. Check the strip sizes and cache budget in highlights.mts.`,
+      )
+    }
+  }
   const outputs: Array<[URL, Buffer | string]> = headerSources.map(
     (source, i) => [new URL(source, root), packed[i]!],
   )

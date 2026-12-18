@@ -1,9 +1,9 @@
 /* eslint-disable n/no-unsupported-features/node-builtins -- This module runs inside the browser preview. */
-/* global mac, window, document, matchMedia, Image, ResizeObserver, requestAnimationFrame, cancelAnimationFrame */
+/* global OffscreenCanvas, mac, window, document, matchMedia, Image, ResizeObserver, requestAnimationFrame, cancelAnimationFrame */
 import {
   compactPng,
   frameSchedule,
-  gleamCyclePhase,
+  gleamCycle,
   headerFps,
   headerLayers,
   particleCrops,
@@ -63,7 +63,7 @@ async function loadMasks() {
   const data = document.getElementById('header-masks')
   const blocks = JSON.parse(data.textContent)
   data.remove()
-  const { framesPerBlock } = blocks
+  const { frameCount, framesPerBlock } = blocks
   await Promise.all(
     ['shield', 'word'].map(async part => {
       if (!layout.light[part]) {
@@ -71,7 +71,9 @@ async function loadMasks() {
       }
       const deltas = await Promise.all(
         blocks[part].map(async text => {
-          const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0))
+          const bytes = Uint8Array.fromBase64
+            ? Uint8Array.fromBase64(text)
+            : Uint8Array.from(atob(text), c => c.charCodeAt(0))
           const stream = new Blob([bytes])
             .stream()
             .pipeThrough(new DecompressionStream('gzip'))
@@ -80,21 +82,37 @@ async function loadMasks() {
       )
       masks[part] = createMaskReader(
         framesPerBlock,
-        layout.frameEnds.length - layout.loopFrame,
+        frameCount,
         block => deltas[block],
       )
     }),
   )
 }
-const scratch = document.createElement('canvas')
-scratch.width = layout.width
-scratch.height = layout.height
-const pixels = scratch.getContext('2d')
+// Keep the light separate from the moving dots. Once a strip has been
+// painted, the browser can composite it directly on every later sweep.
+const offscreen =
+  typeof OffscreenCanvas !== 'undefined' &&
+  OffscreenCanvas.prototype.transferToImageBitmap &&
+  new OffscreenCanvas(1, layout.height).getContext('2d')
+const pixels = offscreen || document.createElement('canvas').getContext('2d')
+if (pixels) {
+  pixels.canvas.height = layout.height
+}
+const strips = { shield: [], word: [] }
+let keepImages = !!offscreen
 let source
 
 function lightParticles(position, part, frame) {
   const { height, light, width } = layout
-  if (!masks[part] || frame < layout.loopFrame) {
+  if (!pixels || !masks[part] || frame < layout.loopFrame) {
+    return
+  }
+  // A display change can pair this particle frame with a new light.
+  // Keep at most one bitmap per source frame and part.
+  const cache = strips[part]
+  const prior = cache[frame]
+  if (prior && prior.position === position) {
+    context.drawImage(prior.image, prior.left, 0)
     return
   }
   const strip = lightStrip(position, part, width, light)
@@ -103,23 +121,29 @@ function lightParticles(position, part, frame) {
   }
   const mask = masks[part](frame - layout.loopFrame, strip.stride * height)
   if (source?.width !== strip.width) {
+    pixels.canvas.width = strip.width
     source = pixels.createImageData(strip.width, height)
   }
   if (!paintStrip(mask, strip, height, logoGleamColors, source.data)) {
     return
   }
   pixels.putImageData(source, 0, 0)
-  context.drawImage(
-    scratch,
-    0,
-    0,
-    strip.width,
-    height,
-    strip.left,
-    0,
-    strip.width,
-    height,
-  )
+  if (keepImages) {
+    let image
+    try {
+      image = pixels.canvas.transferToImageBitmap()
+    } catch {
+      // A browser can refuse a bitmap even when the API exists.
+      keepImages = false
+    }
+    if (image) {
+      prior?.image.close()
+      cache[frame] = { image, position, left: strip.left }
+      context.drawImage(image, strip.left, 0)
+      return
+    }
+  }
+  context.drawImage(pixels.canvas, strip.left, 0)
 }
 let sheet = new Image()
 let compact = !!layout.compact
@@ -157,6 +181,12 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)')
 let animation
 function stopLogo() {
   cancelAnimationFrame(animation)
+  for (const cache of Object.values(strips)) {
+    for (const strip of cache) {
+      strip?.image.close()
+    }
+    cache.length = 0
+  }
   context.clearRect(0, 0, layout.width, layout.height)
   logo.style.removeProperty('background-image')
 }
@@ -182,6 +212,8 @@ function animateLogo() {
   }
   const { height, loopStartMs, width } = layout
 
+  const duration = layout.frameEnds[layout.loopFrame - 1] ?? 0
+  const { cycleMs } = gleamCycle(duration, layout.periods)
   const begin = performance.now()
   let previous
   let lastOverlay
@@ -215,8 +247,7 @@ function animateLogo() {
       sampleCount = 0
     }
     const elapsed = Math.max(0, now - begin)
-    const duration = schedule.frameEnds[schedule.loopFrame - 1] ?? 0
-    const phase = gleamCyclePhase(elapsed, duration)
+    const phase = elapsed % cycleMs
     const tick = headerLayers(
       schedule.frameEnds,
       schedule.loopFrame,

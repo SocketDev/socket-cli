@@ -72,12 +72,15 @@ import {
   showSliderValue,
 } from './editor-values.mjs'
 import { mapShieldParticles, mapWordParticles } from './text-motion.mts'
-import { animationTiming, gleamSweep, mapGleamPhase } from './timing.mts'
+import {
+  animationTiming,
+  gleamSweep,
+  mapGleamPhase,
+  retimeGleamPhase,
+} from './timing.mts'
 import {
   canCropSheet,
   gleamActivity,
-  gleamCyclePhase,
-  gleamPause,
   gleamRadius,
   headerFps,
   headerImageColumns,
@@ -172,8 +175,6 @@ export function paintDotGleam(dots, position, shear = 0, centerY = 0) {
     }
   }
 }
-
-export { gleamCyclePhase }
 
 export function seconds(ms) {
   return ms ? Number((ms / 1000).toFixed(3)) + ' s' : 'Off'
@@ -610,7 +611,6 @@ export function mountHeaderEditor({
     for (const update of updateLengths) {
       update()
     }
-    sweep = readGleamSweep()
     updateTiming()
     layoutSelect.value = id
     const o = { ...layouts[id], id },
@@ -744,7 +744,6 @@ export function mountHeaderEditor({
   const speedPanels = partControls('gleam-speed')
   const speedInputs = partControls('gleam-rate')
   const speedOutputs = partControls('gleam-rate-value')
-  let baseSweep, sourceSplit
   const textTracks = { shield: [], word: [] }
   function gleamRates() {
     const rates = {}
@@ -755,16 +754,7 @@ export function mountHeaderEditor({
     }
     return rates
   }
-  function readGleamSweep() {
-    const timing = gleamSweep(
-      { layout: settings.layout, gleam: gleamRates() },
-      fields,
-    )
-    baseSweep = timing.base
-    sourceSplit = timing.splitColumn / (headerColumns - 1)
-    return timing.sweep
-  }
-  let timer, gleamFrame, started, sweepStarted, sweep
+  let timer, gleamFrame, started, sweepStarted
   for (const part of previewParts) {
     const input = speedInputs[part]
     const output = speedOutputs[part]
@@ -785,32 +775,14 @@ export function mountHeaderEditor({
     input.addEventListener('input', () => {
       setEditorPreference(key, input.valueAsNumber)
       updateReset()
-      const previousSweep = sweep
-      sweep = readGleamSweep()
       updateTiming()
       showSliderValue(input, output)
-      if (sweepStarted !== undefined) {
-        const now = clock.read()
-        const phase = gleamCyclePhase(
-          now - sweepStarted,
-          previousSweep.duration,
-        )
-        const mapped = mapGleamPhase(phase, previousSweep, sweep)
-        sweepStarted = now - mapped
-        if (clock.paused) {
-          setEditorPreference('pausedFrame', {
-            ...preferences.pausedFrame,
-            gleam: mapped,
-          })
-        }
-        stopGleam()
-        if (!editingGaps) {
-          tick()
-        }
-      }
     })
   }
-  sweep = readGleamSweep()
+  let previewTiming = gleamSweep(
+    { layout: settings.layout, gleam: gleamRates() },
+    fields,
+  )
   function indexDots(group, scale, part = 'shield') {
     // Cache positions and resting colors when geometry changes, outside the frame loop.
     const dots = Array.from(group.querySelectorAll('circle'), dot => {
@@ -930,19 +902,19 @@ export function mountHeaderEditor({
   }
   function tick(timestamp) {
     const now = clock.frame(timestamp)
-    const { duration } = sweep
-    const phase = gleamCyclePhase(now - sweepStarted, duration)
-    paintGleam(mapGleamPhase(phase, sweep, baseSweep))
+    const { base, cycleMs, sweep } = previewTiming
+    const phase = (now - sweepStarted) % cycleMs
+    paintGleam(mapGleamPhase(phase, sweep, base))
     if (!hasTextParticles() || clock.paused) {
       paintTextFallback(now)
     }
     if (clock.paused) {
       return
     }
-    if (phase < duration) {
+    if (phase < sweep.duration) {
       gleamFrame = requestAnimationFrame(tick)
     } else {
-      timer = setTimeout(tick, duration + gleamPause - phase)
+      timer = setTimeout(tick, cycleMs - phase)
     }
   }
   const particlePanels = {
@@ -1021,10 +993,9 @@ export function mountHeaderEditor({
     if (!unicodeBlockFallback.visible || document.hidden) {
       return
     }
+    const { base, cycleMs, splitColumn, sweep } = previewTiming
     const playingGleam = gleamEnabled() && sweepStarted !== undefined
-    const phase = playingGleam
-      ? gleamCyclePhase(now - sweepStarted, sweep.duration)
-      : sweep.duration
+    const phase = playingGleam ? (now - sweepStarted) % cycleMs : sweep.duration
     const activity = gleamActivity(phase, sweep.duration)
     const particle = part => {
       const { offset, rate } = particleTiming[part]
@@ -1039,11 +1010,11 @@ export function mountHeaderEditor({
     }
     const shieldParticles = particle('shield')
     const wordParticles = particle('word')
-    const position = gleamPosition(mapGleamPhase(phase, sweep, baseSweep))
+    const position = gleamPosition(mapGleamPhase(phase, sweep, base))
     unicodeBlockFallback.paint(
       position / (headerColumns - 1),
       activity,
-      sourceSplit,
+      splitColumn / (headerColumns - 1),
       shieldParticles,
       wordParticles,
       {
@@ -1408,8 +1379,7 @@ export function mountHeaderEditor({
     })
   }
   function updateGleam() {
-    sweep = readGleamSweep()
-    updateTiming()
+    updateTiming(false)
     for (const part of previewParts) {
       speedPanels[part].inert = !gleams[part].checked
     }
@@ -2171,7 +2141,7 @@ export function mountHeaderEditor({
       gleam:
         sweepStarted === undefined
           ? 0
-          : gleamCyclePhase(now - sweepStarted, sweep.duration),
+          : (now - sweepStarted) % previewTiming.cycleMs,
     }
     for (const [part, { offset, rate }] of Object.entries(particleTiming)) {
       held[part] =
@@ -2295,10 +2265,38 @@ export function mountHeaderEditor({
     }
     return { ...settings, particles, gleam: gleamRates() }
   }
-  function updateTiming() {
+  function updateTiming(redraw = true) {
     const design = exportDesign()
     const timing = animationTiming(design, fields)
-    const { loopFrames, periods, sweep, sweepFrames } = timing
+    const previous = previewTiming
+    previewTiming = timing
+    const { cycleMs, loopFrames, periods, sweep, sweepFrames } = timing
+    // Both speed controls can change the pause. Keep the light where it
+    // was, then wake it on the new schedule instead of the old timeout.
+    if (
+      started !== undefined &&
+      gleamEnabled() &&
+      (previous.cycleMs !== cycleMs ||
+        previous.sweep.duration !== sweep.duration ||
+        previous.sweep.handoff !== sweep.handoff)
+    ) {
+      const now = clock.read()
+      const phase = (now - sweepStarted) % previous.cycleMs
+      const mapped = retimeGleamPhase(phase, previous, timing)
+      sweepStarted = now - mapped
+      if (clock.paused) {
+        setEditorPreference('pausedFrame', {
+          ...preferences.pausedFrame,
+          gleam: mapped,
+        })
+      }
+      if (redraw) {
+        stopGleam()
+        if (!document.hidden) {
+          tick()
+        }
+      }
+    }
     document.getElementById('shield-time').textContent = seconds(
       design.gleam.shield && sweep.handoff,
     )

@@ -1,5 +1,6 @@
 import { density, layouts, particleSpeedRange, wordOffset } from './design.mts'
 import {
+  gleamCycle,
   gleamDuration,
   gleamInterval,
   gleamPosition,
@@ -26,6 +27,17 @@ export function mapGleamPhase(phase: number, from: Sweep, to: Sweep) {
     )
   }
   return to.duration + (phase - from.duration)
+}
+
+type Playback = { sweep: Sweep; cycleMs: number }
+
+export function retimeGleamPhase(phase: number, from: Playback, to: Playback) {
+  if (phase < from.sweep.duration) {
+    return mapGleamPhase(phase, from.sweep, to.sweep)
+  }
+  const rest =
+    (phase - from.sweep.duration) / (from.cycleMs - from.sweep.duration)
+  return to.sweep.duration + rest * (to.cycleMs - to.sweep.duration)
 }
 
 export function gleamSweep(
@@ -73,15 +85,39 @@ export function animationTiming(
   const word = period('word')
   // Store the two tracks side by side. The longer one determines storage,
   // but each track wraps independently at its own exact period.
+  const periods = { shield, word }
   const loopMs = Math.max(shield, word)
   const frames = (ms: number) =>
     ms ? Math.max(1, Math.round((ms * fps) / 1000)) : 0
   return {
     ...timing,
     sweepMs,
-    periods: { shield, word },
+    periods,
+    ...gleamCycle(sweepMs, periods),
     loopMs,
     sweepFrames: frames(sweepMs),
     loopFrames: frames(loopMs),
   }
+}
+
+// Drafts may use independent clocks. The shipped logo must light the
+// same dots on every pass so the terminal can reuse the first sweep.
+const replayMs = 5000
+export function replayIssue(
+  { cycleMs, periods, replayLights }: ReturnType<typeof animationTiming>,
+  gleam: Design['gleam'] = { shield: 1, word: 1 },
+) {
+  if (!(periods.shield && gleam.shield) && !(periods.word && gleam.word)) {
+    return 'Turn on particles and gleam on the same part of the logo.'
+  }
+  if (
+    (periods.shield && periods.shield !== replayMs) ||
+    (periods.word && periods.word !== replayMs)
+  ) {
+    return `Set each active particle speed to ${(gleamInterval * 100) / replayMs}% for a five-second loop.`
+  }
+  if (!replayLights || cycleMs !== replayMs) {
+    return 'Adjust the gleam speed so the sweep lasts 1.5 to 2.5 seconds.'
+  }
+  return undefined
 }

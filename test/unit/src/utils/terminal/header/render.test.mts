@@ -24,6 +24,7 @@ import {
   getHelpLogo,
   headerVersionLines,
   helpBarPixels,
+  releaseInlineImages,
   renderTerminalHeader,
   sheetForRate,
   trackWorkingHeader,
@@ -263,6 +264,24 @@ it.each([500, 700])(
   },
 )
 
+it('lets a late spinner preload once at the next sweep and reuse it silently', () => {
+  const { writes } = stubTerminal('iTerm.app')
+  vi.stubEnv('SSH_TTY', '/dev/pts/1')
+  const header = trackWorkingHeader(renderTerminalHeader(details))!
+  header.render('Loading', 1100)
+  expect(writes.at(-1)).toContain('a=T,f=32,')
+  header.render('Loading', 5601)
+  expect(writes.at(-1)).toContain('a=t,f=32,')
+  for (const time of [6100, 8600, 10601, 11100]) {
+    header.render('Loading', time)
+    const frame = writes.at(-1)!
+    expect(frame).not.toContain('f=32,')
+    expect(frame).not.toContain('q=1;')
+  }
+  expect(writes.at(-1)).toContain('z=2,C=1,q=2;')
+  header.stop()
+})
+
 it.each(['claimed', 'missed', 'stopped', 'unavailable'])(
   'cleans up a %s inline shared image without consuming input',
   async outcome => {
@@ -307,15 +326,23 @@ it('falls back when the requested rate, file or digest is missing', () => {
     readHighlights(entry, new URL('./missing.bin', import.meta.url)),
   ).toBeUndefined()
   expect(readHighlights({ ...entry, digest: 'old' })).toBeUndefined()
-  expect(getHelpLogo(90).prepareLights()).toBe('')
+  expect(getHelpLogo(75).prepareLights()).toBe('')
 })
 
-it.each([15, 30, 60, 120] as const)(
-  'places pixel-identical opening strips at %i Hz even when ticks arrive late',
-  fps => {
+it.each([
+  [15, 15],
+  [30, 30],
+  [60, 60],
+  [90, 120],
+  [93, 120],
+  [105, 120],
+  [120, 120],
+] as const)(
+  'places pixel-identical opening strips at %i Hz from the %i Hz image even on late ticks',
+  (fps, storedRate) => {
     stubTerminal('iTerm.app')
     const logo = getHelpLogo(fps)
-    const { height, width } = sprites.opening[fps]
+    const { height, width } = sprites.opening[storedRate]
     expect(width).toBeLessThanOrEqual(10_000)
     expect(height).toBeLessThanOrEqual(10_000)
     const upload = logo.prepareLights()
@@ -347,7 +374,23 @@ it.each([15, 30, 60, 120] as const)(
       }
     }
     expect(frames.length).toBeGreaterThan(0)
-    logo.hide()
+    expect(logo.cycleMs).toBe(5000)
+    for (const { base, overlay } of frames) {
+      const t = logo.frameEnds[base - 1]! - logo.sweepMs + 4
+      const elapsed = logo.cycleMs * 11 + t
+      const replay = headerLayers(
+        logo.frameEnds,
+        logo.loopFrame,
+        elapsed,
+        elapsed % logo.cycleMs,
+      )
+      expect(replay.base).toBe(base)
+      expect(replay.overlay).toBe(overlay)
+      const placed = logo.place(base, overlay, 0, 0, false, elapsed)
+      expect(placed).toContain('z=2,')
+      expect(placed).not.toContain('a=T,')
+    }
+    releaseInlineImages()
     for (const { base, columns, left, overlay, top } of frames) {
       const live = logo.place(base, overlay, 0, 0, false, logo.sweepMs + 1)
       const data = inflateSync(Buffer.from(imagePayload(live), 'base64'))
@@ -381,9 +424,11 @@ it('switches between cached and live strips without leaving an old light behind'
   expect(hit).toContain(`a=d,d=I,i=${logo.sheetId + 1},`)
   expect(hit).toContain(`a=p,i=${id},p=1,`)
   const end = () => logo.place(logo.loopFrame, -1, 0, 0, true, logo.sweepMs)
-  expect(end()).toContain(`a=d,d=I,i=${id},`)
+  expect(end()).toContain(`a=d,d=i,i=${id},p=1,`)
   expect(end()).not.toContain(`i=${id},`)
-  logo.hide()
+  expect(logo.hide()).toContain(`a=d,d=i,i=${id},`)
+  expect(paint(30)).toContain(`a=p,i=${id},p=1,`)
+  expect(releaseInlineImages()).toContain(`a=d,d=I,i=${id},`)
 })
 
 it('releases an unread opening image and retries with live strips', () => {
@@ -494,6 +539,21 @@ it('places a compact gleam at its original column and restores the cursor', () =
     ',c=' + sprites.gleamWidths[overlay]! / cell + ',z=1,',
   )
   expect(placement).toContain('\x1b[' + move + 'D')
+})
+
+it('leaves the last cursor move to the frame restore on a word-only sweep', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo()
+  const overlay = sprites.gleamOffsets.findIndex(
+    offset => offset >= sprites.width / 2,
+  )
+  expect(overlay).toBeGreaterThan(0)
+  const move =
+    (sprites.gleamOffsets[overlay]! * headerImageColumns) / sprites.width
+  const frame = logo.place(logo.loopFrame + overlay, overlay, 2, 1, false, 0)
+  expect(frame).toContain('\x1b[' + move + 'C')
+  expect(frame).not.toContain('\x1b[' + move + 'D')
+  expect(frame.endsWith('\x1b8')).toBe(true)
 })
 
 it('can restart the gleam at any particle phase without resetting the loop', () => {
@@ -908,22 +968,23 @@ it('limits interactive and inline playback by iTerm settings, displays and power
 })
 
 it.each([
-  [10, 5],
-  [12, 4],
-  [15, 5],
-  [20, 4],
-  [24, 8],
-  [30, 5],
-  [60, 4],
-  [75, 8],
-  [90, 8],
-  [120, 8],
+  [10, 10],
+  [12, 8],
+  [15, 10],
+  [20, 8],
+  [24, 16],
+  [30, 10],
+  [60, 8],
+  [75, 16],
+  [90, 16],
+  [120, 16],
 ] as const)(
   'selects frames at %i Hz from the first %i rows of the same sheet',
   (fps, rows) => {
     stubTerminal('iTerm.app')
     const logo = getHelpLogo(fps)
     const expected = sheetForRate(fps)
+    expect(expected.readUInt32BE(16)).toBe(3500)
     expect(expected.readUInt32BE(20)).toBe(rows * sprites.height)
     expect(imagePayload(logo.upload()) === expected.toString('base64')).toBe(
       true,
@@ -978,6 +1039,16 @@ it('retries the selected sheet and lights the original particle frame', () => {
   expect(upload() === sheetForRate(120).toString('base64')).toBe(true)
 })
 
+it('clears a stale live highlight after a jump into the pause', () => {
+  stubTerminal('iTerm.app')
+  const logo = getHelpLogo()
+  const paint = (base: number) => logo.place(base, 60, 0, 0, true, 0)
+  expect(paint(logo.loopFrame + 60)).toContain('a=T,f=32,')
+  expect(paint(logo.loopFrame + sprites.masks.frameCount)).toContain('a=d,d=I,')
+  expect(paint(logo.frameEnds.length - 1)).not.toContain('a=T,f=32,')
+  expect(paint(logo.loopFrame + 60)).toContain('a=T,f=32,')
+})
+
 it('keeps the gleam on the selected particle frame across mask blocks and loop wrap', () => {
   stubTerminal('iTerm.app')
   const full = getHelpLogo()
@@ -985,7 +1056,7 @@ it('keeps the gleam on the selected particle frame across mask blocks and loop w
   // The 60 Hz schedule only includes even source frames. A mask block
   // can start on an odd one, so compare the shared frames on either side.
   const boundary = Math.ceil(sprites.masks.framesPerBlock / 2) * 2
-  const last = Math.floor((full.frameEnds.length - full.loopFrame - 1) / 2) * 2
+  const last = Math.floor((sprites.masks.frameCount - 1) / 2) * 2
   for (const i of [0, boundary - 2, boundary, last, 0]) {
     const elapsed = (i * 1000) / 120
     const reference = full.place(full.loopFrame + i, 60, 0, 0, true, elapsed)

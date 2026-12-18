@@ -370,7 +370,7 @@
       "wordParticleMs": 0,
       "shieldSweepMs": 1165.1501731218295,
       "sweepMs": 2255.477029613434,
-      "cycleMs": 5255.477029613434,
+      "cycleMs": 5000,
       "shieldGleam": true,
       "wordGleam": true
     },

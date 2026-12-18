@@ -1,7 +1,6 @@
 import { density, layouts } from './design.mts'
 import { animationTiming } from './timing.mts'
 import {
-  gleamPause,
   gleamRadius,
   headerColumns,
 } from '../../../src/utils/terminal/header/art.mts'
@@ -24,7 +23,7 @@ export function textMotionData(
     wordParticleMs: motion.periods.word,
     shieldSweepMs: motion.sweep.handoff,
     sweepMs: motion.sweepMs,
-    cycleMs: motion.sweepMs + gleamPause,
+    cycleMs: motion.cycleMs,
     shieldGleam: Boolean(rates.shield),
     wordGleam: Boolean(rates.word),
   }

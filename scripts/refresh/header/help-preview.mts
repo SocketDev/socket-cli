@@ -160,6 +160,7 @@ export async function renderHelpPreview(template: string, editable: boolean) {
   const lightMasks = editable
     ? ''
     : JSON.stringify({
+        frameCount: masks.frameCount,
         framesPerBlock: masks.framesPerBlock,
         shield: browserBlocks(masks.shield),
         word: browserBlocks(masks.word),

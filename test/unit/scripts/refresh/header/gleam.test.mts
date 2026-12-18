@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
 
 import { decodePngRgba, encodePng } from '@termless/core'
@@ -52,6 +54,7 @@ import {
   encodeMaskBlock,
   gleamFrames,
   headerSources,
+  refreshHeaderGleam,
 } from '../../../../../scripts/refresh/header/gleam.mts'
 import {
   fitRestingParticle,
@@ -67,11 +70,13 @@ import {
 import {
   animationTiming,
   mapGleamPhase,
+  replayIssue,
 } from '../../../../../scripts/refresh/header/timing.mts'
 import {
   canCropSheet,
   compactPng as compactPreview,
   frameSchedule,
+  headerLayers,
   particleCrops,
   sheetPatch,
   spriteCrop,
@@ -118,12 +123,29 @@ it('stores changes across bitmap bytes and clears stale pixels on reuse', () => 
   expect(output).toEqual(Uint8Array.of(...first, ...next, ...first))
 })
 
+it('rejects a draft with a different loop before rebuilding the shipped art', async () => {
+  const design = parseDesign(await readFile(designPath, 'utf8'))
+  // At 75% the clocks can still align, but the cycle grows to 5.33 seconds.
+  design.particles.shield.speed = 0.75
+  const dir = await mkdtemp(join(tmpdir(), 'socket-logo-'))
+  try {
+    const path = join(dir, 'draft.json')
+    await writeFile(path, JSON.stringify(design))
+    await expect(refreshHeaderGleam(true, path)).rejects.toThrow('80%')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 it(
   'ships the same timed motion that the frame renderer produces',
   { timeout: 90_000 },
   async () => {
     const design = parseDesign(await readFile(designPath, 'utf8'))
     const artworkSource = await prepareHeaderArtwork(await readLogo(), design)
+    expect(
+      replayIssue(animationTiming(design, artworkSource.fields), design.gleam),
+    ).toBeUndefined()
     const dotted = artworkSource.images[2]
     for (const [index, file] of headerSources.entries()) {
       assertSamePngPixels(
@@ -159,10 +181,9 @@ it(
           expect(blocks).toHaveLength(0)
           continue
         }
-        const { framesPerBlock } = artwork.masks
+        const { frameCount: count, framesPerBlock } = artwork.masks
         const { left, width } = lightBounds(part, layout.width)
         const size = width * layout.height
-        const count = motion.frames.length - layout.loopFrame
         expect(blocks).toHaveLength(Math.ceil(count / framesPerBlock))
         for (const [block, encoded] of blocks.entries()) {
           const first = block * framesPerBlock
@@ -235,9 +256,35 @@ it(
   },
 )
 
+it('keeps masks for the whole sweep and none for the pause at any rate', () => {
+  const { frameEnds, loopFrame, loopStartMs: sweep, masks, periods } = artwork
+  const cutoff = loopFrame + masks.frameCount
+  expect(frameEnds[cutoff - 2]!).toBeLessThan(2 * sweep)
+  expect(frameEnds[cutoff - 1]!).toBeGreaterThanOrEqual(2 * sweep)
+  const cycle = Math.max(periods.shield, periods.word)
+  for (let fps = 1; fps <= 120; fps++) {
+    const schedule = frameSchedule(artwork, fps)
+    const { frameEnds: ends, loopFrame: split } = schedule
+    for (let i = split; i < ends.length; i++) {
+      const elapsed = cycle + ends[i - 1]! - sweep + 0.001
+      const { base, overlay } = headerLayers(
+        ends,
+        split,
+        elapsed,
+        elapsed % cycle,
+      )
+      if (overlay >= 0 && schedule.source(base) >= cutoff) {
+        throw new Error(`Missing mask at ${fps} FPS after ${elapsed} ms`)
+      }
+    }
+  }
+})
+
 it('keeps every scheduled tile inside a pixel-identical sheet at each rate', () => {
   const png = readFileSync(sheetUrl)
   const full = decodePngRgba(png)
+  // iTerm2 scales the whole sheet before Metal samples individual tiles.
+  expect(Math.max(full.width, full.height)).toBeLessThanOrEqual(4096)
   const heights = new Map<number, number>()
   for (const patch of artwork.crops) {
     const { prefix, rates, suffix } = patch
@@ -267,7 +314,10 @@ it('keeps every scheduled tile inside a pixel-identical sheet at each rate', () 
     expect(
       schedule.frameEnds.every((_, i) => {
         const crop = spriteCrop(artwork, schedule.source(i))
-        return crop.top + crop.height <= height
+        return (
+          crop.left + crop.width <= full.width &&
+          crop.top + crop.height <= height
+        )
       }),
       fps + ' Hz',
     ).toBe(true)
@@ -1614,6 +1664,9 @@ it('hands the gleam across the gap and wraps each particle track on its own cloc
   )
   expect(mapGleamPhase(sweep.handoff, sweep, base)).toBeCloseTo(base.handoff)
   expect(periods).toEqual({ shield: 5000, word: 4000 })
+  expect(replayIssue(animationTiming(design, fields), design.gleam)).toContain(
+    '80%',
+  )
   expect(canCropSheet(periods)).toBe(false)
   expect(loopFrames).toBe(600)
   const layout = {

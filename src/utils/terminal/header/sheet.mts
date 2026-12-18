@@ -16,6 +16,7 @@ export function highlightKey(
 }
 
 export type HighlightEntry = {
+  rates?: number[]
   start: number
   end: number
   indexBytes: number
