@@ -41,9 +41,15 @@ export type CiReportFiles = NonNullable<ReturnType<typeof parseCiReportFlags>>
 export function parseCiReportFlags(flags: Record<string, unknown>) {
   const { companionPaths, destinations, fossa, legalFormat, licensesFile } =
     parseDiffReportFlags(flags)
-  if (legalFormat && legalFormat !== 'socket' && !fossa) {
-    throw new InputError('--legal-format must be socket or fossa.')
+  const supportFile = flags['supportFile']
+  if (
+    supportFile !== undefined &&
+    (typeof supportFile !== 'string' || !supportFile.trim())
+  ) {
+    throw new InputError('Pass a new file path to --support-file.')
   }
+  const support: { path: string; scanId?: string } | undefined =
+    typeof supportFile === 'string' ? { path: supportFile } : undefined
   const sarifFile = flags['sarifFile'] as string | undefined
   const gitlabSecurityFile =
     flags['enableGitlabSecurity'] || flags['gitlabSecurityFile']
@@ -55,6 +61,7 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   const saveManifestTar = flags['saveManifestTar'] as string | undefined
   const needsDiff = destinations.length > 0 || !!sarifFile
   for (const file of [
+    support?.path,
     sarifFile,
     gitlabSecurityFile,
     saveSubmittedFilesList,
@@ -71,6 +78,7 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
     return undefined
   }
   return {
+    support,
     companionPaths,
     licensesFile,
     fossa,

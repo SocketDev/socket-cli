@@ -169,12 +169,12 @@ if you only want blocking alerts. [Slack setup](../../commands/scan/report.md)
 
 ## Get help with a failed scan
 
-Socket CLI has no `--upload-logs` or `--no-upload-logs` flag. Remove these
-flags when you switch. To capture a log in CI, run the command with
-`SOCKET_CLI_DEBUG=1`. Save stdout and stderr in a CI artifact with limited
-access. Remove tokens, webhook URLs, and private data before sharing any
-part of the log. In a support case, include the CLI version, the scan link
-if available, and the part of the log that shows the error.
+Remove `--upload-logs` and `--no-upload-logs` when you switch.
+Run `socket ci --support-file support.json` to save a short note for support.
+It stays on your machine. Read it before you share it.
+
+If you need more help, set `SOCKET_CLI_DEBUG=1`. Keep the logs private.
+Check for keys, links, and private data before you share any lines.
 
 ## Check token access
 

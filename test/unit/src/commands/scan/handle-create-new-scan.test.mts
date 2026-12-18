@@ -16,6 +16,10 @@ import { detectManifestActions } from '../../../../../src/commands/manifest/dete
 import { finalizeTier1Scan } from '../../../../../src/commands/scan/finalize-tier1-scan.mts'
 import { handleCreateNewScan } from '../../../../../src/commands/scan/handle-create-new-scan.mts'
 import { outputCreateNewScan } from '../../../../../src/commands/scan/output-create-new-scan.mts'
+import {
+  ciExitCodeState,
+  setCiExitCodePolicy,
+} from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 import {
   BUILD_TIMEOUT,
@@ -197,22 +201,31 @@ describe('handleCreateNewScan excludePaths', () => {
     mockReadOrDefaultSocketJson.mockReturnValue({})
   })
 
-  it('reports the missing input in Python JSON before creating a scan', async () => {
-    mockGetPackageFilesForScan.mockResolvedValueOnce([])
-    const previousCode = process.exitCode
-    try {
-      await handleCreateNewScan(
-        createConfig({ pythonJsonFormat: true, outputKind: 'json' }),
-      )
-      expect(outputCreateNewScan).toHaveBeenCalledWith(
-        expect.objectContaining({ ok: false, message: 'Input error' }),
-        expect.objectContaining({ pythonJsonFormat: true }),
-      )
-      expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
-    } finally {
-      process.exitCode = previousCode
-    }
-  })
+  it.each([false, true])(
+    'records missing input as usage before scanning (Python JSON: %s)',
+    async pythonJsonFormat => {
+      setCiExitCodePolicy({ disableBlocking: true })
+      mockGetPackageFilesForScan.mockResolvedValueOnce([])
+      const previousCode = process.exitCode
+      try {
+        await handleCreateNewScan(
+          createConfig({ pythonJsonFormat, outputKind: 'json' }),
+        )
+        expect(process.exitCode).toBe(2)
+        expect(ciExitCodeState.kind).toBe('usage')
+        if (pythonJsonFormat) {
+          expect(outputCreateNewScan).toHaveBeenCalledWith(
+            expect.objectContaining({ ok: false, message: 'Input error' }),
+            expect.objectContaining({ pythonJsonFormat: true }),
+          )
+        }
+        expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+      } finally {
+        setCiExitCodePolicy()
+        process.exitCode = previousCode
+      }
+    },
+  )
 
   it('reports output file failures after a successful upload and preserves existing files', async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'socket-scan-output-'))

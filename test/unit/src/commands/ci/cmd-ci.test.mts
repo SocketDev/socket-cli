@@ -135,6 +135,7 @@ describe('socket ci', async () => {
             --strict-blocking   Fail for existing blocking alerts as well as alerts introduced by this PR.
             --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
             --summary-file      Save the comparison summary to this file
+            --support-file      Save a local JSON file for support. No logs are sent.
             --workspace         Set the Socket workspace for this repo.
             --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
 

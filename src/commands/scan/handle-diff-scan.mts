@@ -162,7 +162,7 @@ export async function handlePrDiffScan({
     pythonJsonContext,
     notificationContext: result.ok ? notificationContext : undefined,
   })
-  if (reportFiles) {
+  if (reportFiles?.needsDiff || reportFiles?.gitlabSecurityFile) {
     await writeCiReports(
       reportFiles,
       mapDiffScanToPythonJson(result, {
