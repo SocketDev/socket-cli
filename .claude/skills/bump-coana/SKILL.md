@@ -1,15 +1,12 @@
 ---
 name: bump-coana
-description: Prepare a Socket CLI PR for a Coana release using its JSON manifest. Use when updating the default Coana version for reachability analysis.
+description: Sets the default Coana version. Use it to bring a new Coana release to Socket CLI.
 allowed-tools: Read, Bash, Glob
-user-invocable: true
 ---
 
-# Bump Coana
+# Update Coana
 
-Check for an open `coana-<version>` PR first. Use it if one exists.
-
-For a manual bump, read the [release steps](references/pin-and-snapshots.md).
-Run `pnpm run bump:coana <manifest.json>` from the Socket CLI checkout. The
-command updates the Coana pin in `package.json`, the changelog, and help
-snapshots.
+1. Read the release version from `$ARGUMENTS`. Ask if it's missing.
+2. Look for an open PR from `coana-<version>`. If one exists, use it.
+3. If there is no PR, [use the release file](references/pin-and-snapshots.md).
+   Check the version, changelog, and help screens.

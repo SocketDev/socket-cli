@@ -108,6 +108,7 @@ function getVarNameForRequireId(filename, id, lookbehindContent) {
 
 export default function baseConfig({
   buildEnv = constants.ENV,
+  copiedImports = new Set(),
   ...extendConfig
 } = {}) {
   let versionHash
@@ -153,6 +154,7 @@ export default function baseConfig({
         id.endsWith('.d.mts') ||
         id.endsWith('.d.ts') ||
         EXTERNAL_PACKAGES.includes(pkgName) ||
+        copiedImports.has(id) ||
         rawId.endsWith(ROLLUP_EXTERNAL_SUFFIX) ||
         isBuiltin(rawId)
       )

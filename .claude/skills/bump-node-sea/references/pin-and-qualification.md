@@ -1,11 +1,12 @@
-# Node SEA pin and qualification
+# Check the Node release
 
-- `src/sea/.node-version` is the source pin. `src/sea/node-version.mts` reads
-  it, and the README version markers are updated from that value during the SEA
-  build.
-- `src/sea/build-sea.mts` downloads the official Node archive and verifies it
-  against that release's `SHASUMS256.txt` before building.
-- The builder relies on the Node SEA VFS API. Check the release notes and build
-  on the intended OS/architecture before describing it as qualified.
-- Read [the SEA build notes](../../../../src/sea/README.md) for target support
-  and experimental status.
+The build puts Node and the CLI in one file. Node calls this a
+single executable application (SEA).
+
+1. Read the [build notes](../../../../src/sea/README.md).
+   Check that the release has the SEA and virtual file system APIs we use.
+2. Find `TARGETS` in `src/sea/build-sea.mts`. Find the Node archive for each
+   target. Look for its name in `SHASUMS256.txt`. The build checks the
+   hash before it uses the file.
+3. Build and test on the target itself. Mark it as passed only if both
+   steps work there.

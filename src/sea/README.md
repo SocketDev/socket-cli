@@ -54,6 +54,15 @@ Rollup creates a notice inventory from each bundled dependency graph. Some pinne
 
 Python and JVM runtimes and the .NET SDK remain external.
 
+### npm overrides
+
+The build packs the tracked files in each [override](../commands/optimize/packages/npm/).
+It stores each package, its license, and a list of hashes in the binary.
+The build skips untracked files. Add new files to Git before you build.
+
+[`socket optimize`](../../docs/commands/optimize.md) checks each hash before
+it writes a package to the app. It leaves the rest in the binary.
+
 ### Coana
 
 Every SEA release ships the same Coana core. Coana checks the OS before it runs. Its scan tools work on Linux and macOS.

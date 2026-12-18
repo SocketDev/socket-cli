@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import { handleOptimize } from './handle-optimize.mts'
+import { isSeaBuild } from '../../build-target.mts'
 import { commonFlags } from '../../flags.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -45,7 +46,9 @@ async function run(
       pin: {
         type: 'boolean',
         default: false,
-        description: 'Pin overrides to latest version',
+        description: isSeaBuild()
+          ? 'Use built-in versions (always pinned)'
+          : 'Pin overrides to latest version',
       },
       prune: {
         type: 'boolean',

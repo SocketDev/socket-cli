@@ -1,31 +1,24 @@
 ---
 name: bump-socket
-description: Prepare the next Socket CLI npm release as a paired release or a standalone stable or native release.
-user-invocable: true
+description: Prepares a Socket CLI release PR. Use it for stable, native, or both. It does not publish packages.
 ---
 
 # Prepare a Socket CLI release
 
-Take `paired`, `v1`, or `native` as `$ARGUMENTS`; ask if the lane is missing or unclear.
-Use the release workflow; do not edit package versions or changelog headings
-by hand. Read [the release lanes](references/release-lanes.md), then dispatch a
-dry run for the requested lane:
+1. Read `$ARGUMENTS`. Ask which release to prep if the choice is unclear.
+2. [Pick the release](references/release-lanes.md). Set `LANE` to
+   `paired`, `v1.x`, or `v2-rc`. Let the workflow set the versions
+   and changelog headings.
+3. Run a preview first. This prints the plan without opening a PR.
 
 ```sh
-# Stable v1.x and native 2.1 prerelease
 gh workflow run publish-npm.yml --ref v1.x \
-  -f mode=release-pr -f dry-run=true -f release-lane=paired
-
-# Stable v1.x only
-gh workflow run publish-npm.yml --ref v1.x \
-  -f mode=release-pr -f dry-run=true -f release-lane=v1.x
-
-# Native 2.1 prerelease: socket launcher and five platform packages
-gh workflow run publish-npm.yml --ref v1.x \
-  -f mode=release-pr -f dry-run=true -f release-lane=v2-rc
+  -f mode=release-pr -f dry-run=true -f release-lane="$LANE"
 ```
 
-Review the proposed versions and the changelog output for the stable lane,
-when selected. If the requested task is to prepare the release PR, rerun with
-`dry-run=false`; do not ask again for that authorization. Do not dispatch `mode=publish` as part of bump preparation.
-Report the workflow run and resulting PR.
+4. Check the versions in the run log. For a stable release, check
+   the changelog too.
+5. If asked to open the PR, run the same command with `dry-run=false`.
+   Keep `mode=release-pr`. Never run `mode=publish` in this skill.
+
+Share the run link and the PR link if one exists.

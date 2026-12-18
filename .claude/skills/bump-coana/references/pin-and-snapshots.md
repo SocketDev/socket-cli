@@ -1,21 +1,26 @@
-# Manual Coana release bump
+# Use the Coana release file
 
-1. Get `manifest.json` from the matching Coana release. Save it outside the
-   Socket CLI checkout.
+1. Get `manifest.json` from the Coana release you want.
+   Save it outside the repo. Set `ARTIFACTS` to the folder that holds it.
 2. Start a clean `coana-<version>` branch from the latest `origin/v1.x`.
-   Run `pnpm install --frozen-lockfile`, then pass the manifest to the command:
+   Run these steps from the repo root.
 
-   ```sh
-   pnpm run bump:coana "$ARTIFACTS/manifest.json"
-   ```
+```sh
+pnpm install --frozen-lockfile
+pnpm run bump:coana "$ARTIFACTS/manifest.json"
+```
 
-3. Review the diff. Create one signed commit and open a PR against `v1.x`.
-   If the command reports `updated: false`, the pin already matches the release.
+If the result says `"updated": false`, the release already matches. Stop here.
 
-The command checks the version, archive checksum, and size. It writes them to
-`package.json` under `socket.build.dependencies.coana`. It also refreshes the
-unreleased changelog and the fix, scan-create, and scan-reach help snapshots.
+## Check the changes
 
-If a help snapshot cannot fit the new version, fix the layout or refresh the
-snapshots on `v1.x` with the current pin in a separate PR. Rebase the bump and
-rerun the command after the fix lands.
+- In `package.json`, check `socket.build.dependencies.coana`.
+  The version, SHA-256 hash, and file size must match the CLI release.
+  The script reads the manifest. It does not fetch the archive.
+- Check the note under `Unreleased` and the help screens for `fix`,
+  `scan create`, and `scan reach`.
+- If the version won't fit, fix the help screen in a separate PR.
+  Use the current version on `v1.x` for that fix. Once it lands, rebase
+  the update branch and run the bump again.
+
+Make one signed commit. Open a PR against `v1.x`.

@@ -1,21 +1,14 @@
 ---
 name: bump-uv
-description: Update the pinned uv binary embedded in the native CLI VFS. Use when changing src/sea/stage/uv-pins.json.
-user-invocable: true
+description: Updates uv. Use it to set the version or file hashes in src/sea/stage/uv-pins.json.
 ---
 
-# Bump embedded uv
+# Update uv
 
-Take the exact upstream release version as `$ARGUMENTS`; ask if missing. Read
-[the uv pin reference](references/pin-and-verification.md), then update
-`src/sea/stage/uv-pins.json` from the official uv release and source tag.
-
-Refresh the release URL, archive name, and SHA-256 for every declared target.
-Refresh the license-file hashes only from the matching upstream tag. Do not
-guess a digest or reuse one from another target.
-
-Run the SEA builder and runtime tests, then build on each available native CI
-target:
+1. Check that `$ARGUMENTS` names one exact release. Ask if it's missing.
+2. [Check the files for each target](references/pin-and-verification.md).
+   Update `src/sea/stage/uv-pins.json`.
+3. Run the tests. Build for each target you can test.
 
 ```sh
 pnpm run test:unit \
@@ -23,7 +16,9 @@ pnpm run test:unit \
 pnpm build:sea
 ```
 
-Confirm the adjacent `build/sea/*.manifest.json` reports the new uv version
-and the installed binary's digest matches the manifest. Add a changelog entry
-only when the change affects user-visible behavior. Create one signed
-conventional commit and a PR against `v1.x`.
+Check the new `uv` entry in `build/sea/*.manifest.json`.
+List the builds you tested. If the change affects users, note it in
+the changelog.
+
+Make one signed commit. Use the Conventional Commits format.
+Open a PR against `v1.x`.

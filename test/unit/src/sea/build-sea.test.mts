@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { promises as fs } from 'node:fs'
+import { promises as fs, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -165,6 +165,21 @@ async function writeRollupPayload(
   }
 }
 
+function fakeOverrides(stage: string) {
+  const file = 'resources/optimize/index.json'
+  const archive = 'resources/optimize/hasown-1.0.0-0123456789abcdef0123.tgz'
+  mkdirSync(path.join(stage, 'resources/optimize'), { recursive: true })
+  writeFileSync(path.join(stage, file), '[]')
+  writeFileSync(path.join(stage, archive), 'archive')
+  return {
+    id: 'npm-overrides',
+    file,
+    count: 1,
+    sha256: 'fixture',
+    stagedFiles: new Set([file, archive]),
+  }
+}
+
 async function createBuildFixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-success-'))
   onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
@@ -274,6 +289,7 @@ async function createBuildFixture() {
       license: 'MIT',
     }),
     stageCdxgenApi: async () => cdxgenApi,
+    stageOverrides: fakeOverrides,
     stageSynp: async () => synpPayload,
     stageNodeRuntime: async () => nodePayload,
     stageSfw: fakeSfw,
@@ -490,7 +506,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       }),
     )
     expect(manifest.payloads.map(payload => payload.id)).toEqual(
-      expect.arrayContaining(['uv', 'sfw', 'sfw-free']),
+      expect.arrayContaining(['uv', 'sfw', 'sfw-free', 'npm-overrides']),
     )
     await expect(fs.stat(runtimeDirectory)).rejects.toMatchObject({
       code: 'ENOENT',
@@ -498,6 +514,23 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     await expect(
       fs.stat(path.join(output, '.socket-sea.lock')),
     ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('rejects an archive outside the staged override list', async () => {
+    const { options } = await createBuildFixture()
+    await expect(
+      main({
+        ...options,
+        stageOverrides(stage) {
+          const payload = fakeOverrides(stage)
+          writeFileSync(
+            path.join(stage, 'resources/optimize/extra.tgz'),
+            'extra',
+          )
+          return payload
+        },
+      }),
+    ).rejects.toThrow('resources/optimize/extra.tgz')
   })
 
   it('starts other payload staging while the Node runtime is pending', async () => {
@@ -808,6 +841,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       }),
       stageSocketPatch: async () => undefined,
       stageCdxgenApi: async () => cdxgenApi,
+      stageOverrides: fakeOverrides,
       stageSynp: async () => synpPayload,
       stageNodeRuntime: async () => nodePayload,
       stageSfw: fakeSfw,

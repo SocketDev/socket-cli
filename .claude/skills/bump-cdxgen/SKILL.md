@@ -1,23 +1,16 @@
 ---
 name: bump-cdxgen
-description: Update the pinned cdxgen package staged into the native CLI VFS. Use when changing @cyclonedx/cdxgen.
-user-invocable: true
+description: Updates @cyclonedx/cdxgen. Use it when the native CLI needs a new version.
 ---
 
-# Bump cdxgen
+# Update cdxgen
 
-Take the exact released version as `$ARGUMENTS`; ask if missing. Read
-[the VFS and provenance reference](references/vfs-provenance.md), update the
-exact dev dependency and lockfile with
-`pnpm add -D --save-exact "@cyclonedx/cdxgen@$ARGUMENTS"`, then run
-`pnpm build:sea` to rebuild the SEA for the local OS and architecture.
-Run this check on macOS arm64 to include the cdxgen payload.
-
-Check the new dependency graph and update package-version-specific provenance,
-license text, and notices where required. Keep the cdxgen capability unavailable
-while any source or notice obligation remains unresolved. Run the SEA builder
-and runtime tests, then inspect the manifest and confirm the capability remains
-unavailable:
+1. Check that `$ARGUMENTS` names one exact release. Ask if it's missing.
+2. [Check the source and license files](references/vfs-provenance.md).
+3. Run `pnpm add -D --save-exact "@cyclonedx/cdxgen@$ARGUMENTS"`.
+   Check the diff in `package.json` and `pnpm-lock.yaml`.
+4. Check each new or changed package. Fix any gaps in its license text
+   or notices. Run the tests. Build on a supported host.
 
 ```sh
 pnpm run test:unit \
@@ -25,4 +18,6 @@ pnpm run test:unit \
 pnpm build:sea
 ```
 
-Create one signed conventional commit and a PR against `v1.x`.
+Find `cdxgen-api` in `build/sea/*.manifest.json`. Flag any gaps.
+Make one signed commit. Use the Conventional Commits format.
+Open a PR against `v1.x`.

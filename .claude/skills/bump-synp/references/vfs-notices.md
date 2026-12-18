@@ -1,11 +1,13 @@
-# synp VFS and notices
+# Check Yarn Classic support
 
-- The pin is the `synp` dev dependency in `package.json`; pnpm records its graph
-  in `pnpm-lock.yaml`.
-- `src/sea/stage/synp.mts` stages it under `tools/synp`; the VFS manifest is
-  written in `src/sea/build-sea.mts`.
-- `src/sea/README.md` says the Yarn Classic capability remains unavailable
-  while source provenance and third-party notice obligations are unresolved.
-  A version bump must not enable the capability by itself.
-- Validate with `test/unit/sea/build-sea.test.mts`,
-  `test/unit/sea/runtime.test.mts`, and a darwin-arm64 prototype build.
+The native CLI needs both `synp` and `cdxgen` for Yarn Classic.
+The project must have a `node_modules` folder.
+
+- Check the `synp` version under `devDependencies` in `package.json`.
+  The build uses `src/sea/stage/synp.mts` to put it in `tools/synp`.
+- Check the Yarn Classic test in the native build. Open the new
+  `build/sea/*.manifest.json`. Check the version, license, and
+  `thirdPartyNotices.flaggedObligationCount`. Review each flag in
+  `tools/synp/THIRD-PARTY-NOTICES.json` in the build.
+- Keep `sourceVerification` set to `unverified`. The build records a
+  hash for the bundle. It does not check each file against the npm archive.

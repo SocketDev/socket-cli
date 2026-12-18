@@ -1,6 +1,7 @@
 import assert from 'node:assert'
 import { createHash } from 'node:crypto'
-import { existsSync, promises as fs } from 'node:fs'
+import { existsSync, promises as fs, lstatSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import util from 'node:util'
@@ -83,6 +84,7 @@ const BLESSED = 'blessed'
 const BLESSED_CONTRIB = 'blessed-contrib'
 const FLAGS = 'flags'
 const LICENSE_MD = `LICENSE.md`
+const PACKAGE_URL = '@socketregistry/packageurl-js'
 const SENTRY_NODE = '@sentry/node'
 const SOCKET_DESCRIPTION = 'CLI for Socket.dev'
 const SOCKET_DESCRIPTION_WITH_SENTRY = `${SOCKET_DESCRIPTION}, includes Sentry error handling, otherwise identical to the regular \`${SOCKET_CLI_BIN_NAME}\` package`
@@ -111,6 +113,25 @@ async function copyInitGradle() {
   await fs.copyFile(filepath, destPath)
 }
 
+export async function copyPackageUrl(root, source, destination, noticesRoot) {
+  const parent = path.dirname(destination)
+  if (lstatSync(parent, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`Cannot copy PackageURL through a linked folder: ${parent}`)
+  }
+  await fs.rm(destination, { recursive: true, force: true })
+  await fs.cp(source, destination, { recursive: true })
+  if (noticesRoot) {
+    await writeCopiedPackageInventory({
+      root,
+      packageRoot: source,
+      outputPackageRoot: destination,
+      outputRoot: noticesRoot,
+      bundleId: 'packageurl',
+      inventoryFile: 'THIRD-PARTY-NOTICES-packageurl.json',
+    })
+  }
+}
+
 async function copyExternalPackages() {
   const { blessedContribPath, blessedPath } = constants
   const nmPath = path.join(constants.rootPath, NODE_MODULES)
@@ -126,7 +147,7 @@ async function copyExternalPackages() {
       .map(n => copyPackage(n)),
     // Copy 'blessed-contrib' license over to
     // ./external/blessed-contrib/LICENSE.md.
-    await fs.cp(
+    fs.cp(
       `${blessedContribNmPath}/${LICENSE_MD}`,
       `${blessedContribPath}/${LICENSE_MD}`,
       { dereference: true },
@@ -421,6 +442,14 @@ export default async () => {
   const sourcemap = !buildEnv[INLINED_SOCKET_CLI_PUBLISHED_BUILD]
   const seaBuild = buildEnv[SOCKET_SEA_BUILD]
   const nmPath = normalizePath(path.join(rootPath, NODE_MODULES))
+  const packageUrlSource = await fs.realpath(path.join(nmPath, PACKAGE_URL))
+  const packageUrlDestination = path.join(distPath, 'packageurl-js')
+  const packageUrlEntry = createRequire(import.meta.url).resolve(PACKAGE_URL)
+  const packageUrlPath = `./packageurl-js/${normalizePath(
+    path.relative(packageUrlSource, packageUrlEntry),
+  )}`
+  // The unscoped name resolves to the same package through the pnpm override.
+  const copiedImports = new Set([PACKAGE_URL, 'packageurl-js'])
   const constantsSrcPath = normalizePath(path.join(srcPath, 'constants.mts'))
   const externalSrcPath = normalizePath(path.join(srcPath, 'external'))
   const blessedContribSrcPath = normalizePath(
@@ -449,6 +478,7 @@ export default async () => {
     // Bundle <root>/src/ entry point files and output to <root>/dist/.
     baseConfig({
       buildEnv,
+      copiedImports,
       input: {
         cli: `${srcPath}/cli.mts`,
         [CONSTANTS]: `${srcPath}/constants.mts`,
@@ -479,6 +509,9 @@ export default async () => {
           exports: 'auto',
           externalLiveBindings: false,
           format: 'cjs',
+          paths(id) {
+            return copiedImports.has(id) ? packageUrlPath : id
+          },
           manualChunks(id_) {
             const id = normalizeId(id_)
             switch (id) {
@@ -547,6 +580,12 @@ export default async () => {
           async writeBundle() {
             await Promise.all([
               copyInitGradle(),
+              copyPackageUrl(
+                rootPath,
+                packageUrlSource,
+                packageUrlDestination,
+                seaBuild ? distPath : undefined,
+              ),
               fs.copyFile(sheetUrl, path.join(distPath, sheetFilename)),
               fs.copyFile(
                 highlightsUrl,

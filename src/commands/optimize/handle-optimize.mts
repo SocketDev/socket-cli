@@ -6,7 +6,9 @@ import {
 import { outputOptimizeResult } from './output-optimize-result.mts'
 import { listOverrideInventory } from './override-ledger.mts'
 import { pruneOverrides } from './prune-overrides.mts'
+import { optimizeNative } from './sea/optimize.mts'
 import { CMD_NAME } from './shared.mts'
+import { isSeaBuild } from '../../build-target.mts'
 import constants from '../../constants.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
@@ -160,9 +162,13 @@ export async function handleOptimize({
   }
 
   const config = { pin, prod, quiet: outputKind === 'json' }
+  // Select outside the try block so Rollup can drop the native code from npm.
+  const native = isSeaBuild() ? optimizeNative : undefined
   let result
   try {
-    if (dryRun) {
+    if (native) {
+      result = await native(pkgEnvDetails, prod, dryRun)
+    } else if (dryRun) {
       const plan = await planOptimization(pkgEnvDetails, config)
       result = {
         ok: true as const,

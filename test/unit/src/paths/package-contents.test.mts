@@ -10,7 +10,14 @@ import {
 
 describe('release package contents', () => {
   it.each([
+    'package/src/commands/optimize/packages/npm/array-includes/index.js',
+    'package/bin/packages/npm/assert/package.json',
+    'packages/npm/assert',
+    'dist/types/commands/optimize/packages/npm/assert/index.d.ts',
     'package/dist/cli.js.map',
+    'package/resources/optimize/hasown.tgz',
+    'package/dist/types/commands/optimize/sea/catalog.d.mts',
+    'dist/types/sea/paths/overrides.d.mts',
     'dist/types/cli.d.mts.map',
     'src/commands/login.mts',
     'package/external/blessed/README.md',
@@ -23,6 +30,8 @@ describe('release package contents', () => {
     expect(() =>
       assertPackageContents([
         'package/README.md',
+        'package/dist/packageurl-js/dist/index.js',
+        'dist/packageurl-js',
         'package/dist/cli.js',
         'package/dist/types/cli.d.mts',
         'dist/init.gradle',

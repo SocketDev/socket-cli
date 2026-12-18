@@ -22,8 +22,13 @@ import constants, {
   PNPM_LOCK_YAML,
   PNPM_WORKSPACE_YAML,
 } from '../../../../../src/constants.mts'
-import { readPackageJson } from '../../../../../src/utils/packages.mts'
+import {
+  getManifestData,
+  readPackageJson,
+} from '../../../../../src/utils/packages.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
+
+import type { OptimizationChange } from '../../../../../src/commands/optimize/optimization-transaction.mts'
 
 const fixtureBaseDir = path.join(testPath, 'fixtures/commands/optimize')
 const npmFixtureDir = path.join(fixtureBaseDir, NPM)
@@ -215,6 +220,39 @@ describe('socket optimize', async () => {
         JSON.parse(await promises.readFile(ledgerFile, 'utf8')).entries,
       ).toEqual([])
       expect(existsSync(path.join(cwd, 'node_modules'))).toBe(false)
+    },
+  )
+
+  cmdit(
+    ['optimize', FLAG_DRY_RUN, FLAG_PIN, FLAG_JSON, FLAG_CONFIG, '{}'],
+    'pins new npm aliases to the exact versions in the registry manifest',
+    async cmd => {
+      const cwd = await createTempFixture(npmFixtureDir)
+      const entries = getManifestData(NPM)!
+      expect(entries.length).toBeGreaterThan(0)
+      const dependencies = Object.fromEntries(
+        entries.map(([, entry]) => [entry.package, '*']),
+      )
+      await promises.writeFile(
+        path.join(cwd, PACKAGE_JSON),
+        JSON.stringify({ name: 'pin-test', private: true, dependencies }),
+      )
+      const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+        cwd,
+      })
+      expect(code, stderr).toBe(0)
+      const changes = JSON.parse(stdout).data.changes as OptimizationChange[]
+      const pins = new Map(
+        changes
+          .filter(change => change.field === 'dependencies')
+          .map(change => [change.selector, change.after] as const),
+      )
+      expect(pins.size).toBe(entries.length)
+      for (const [, entry] of entries) {
+        expect(pins.get(entry.package)).toBe(
+          `npm:${entry.name}@${entry.version}`,
+        )
+      }
     },
   )
 
