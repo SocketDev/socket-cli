@@ -15,8 +15,6 @@ import { writeHelpFrame } from './frame.mts'
 import { watchModifier } from './modifiers.mts'
 import {
   copyFeedbackMs,
-  gleamCyclePhase,
-  gleamPause,
   headerLayers,
   headerLogoGap,
 } from '../../utils/terminal/header/art.mts'
@@ -481,7 +479,7 @@ function animateLogo(
       return
     }
     const elapsed = performance.now() - started
-    const phase = gleamCyclePhase(elapsed, graphics.sweepMs)
+    const phase = elapsed % graphics.cycleMs
     const { base, delay, overlay } = headerLayers(
       graphics.frameEnds,
       graphics.loopFrame,
@@ -500,7 +498,7 @@ function animateLogo(
     }
     if (delay || graphics.sweepMs) {
       // Stay idle between sweeps when there is no particle loop.
-      const next = delay || graphics.sweepMs + gleamPause - phase
+      const next = delay || graphics.cycleMs - phase
       const remaining = started + elapsed + next - performance.now()
       timer = setTimeout(advance, Math.max(1, Math.ceil(remaining)))
     }

@@ -1,21 +1,90 @@
-/* global HTMLElement HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
+/* global OffscreenCanvasRenderingContext2D CanvasRenderingContext2D ImageBitmap HTMLElement HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
 /* eslint-disable no-await-in-loop -- The test advances one browser playhead in order. */
 
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
 
 import { buildLogoEditor } from '../../../../../scripts/refresh/header/editor.mts'
+import { buildStandaloneHelp } from '../../../../../scripts/refresh/header/help-preview.mts'
 import { unicodeBlockArtwork } from '../../../../../src/utils/terminal/header/block-logo.mts'
 
 let html: string
+let help: string
 let browser: Awaited<ReturnType<typeof chromium.launch>>
 
 beforeAll(async () => {
   html = await buildLogoEditor()
+  help = await buildStandaloneHelp()
   browser = await chromium.launch({ channel: 'chrome' })
 }, 30_000)
 
 afterAll(() => browser?.close())
+
+it.each(['bitmap', 'canvas', 'refused'])(
+  'replays the help gleam with %s rendering',
+  async mode => {
+    const page = await browser.newPage()
+    onTestFinished(() => page.close())
+    await page.route('https://designer.test/help', route =>
+      route.fulfill({ contentType: 'text/html', body: help }),
+    )
+    await page.addInitScript(mode => {
+      const counters = { writes: 0, released: 0 }
+      Object.assign(window, { counters })
+      for (const prototype of [
+        CanvasRenderingContext2D.prototype,
+        OffscreenCanvasRenderingContext2D.prototype,
+      ]) {
+        const put = prototype.putImageData
+        prototype.putImageData = function (...args) {
+          counters.writes++
+          return Reflect.apply(put, this, args)
+        }
+      }
+      const close = ImageBitmap.prototype.close
+      ImageBitmap.prototype.close = function () {
+        counters.released++
+        return close.call(this)
+      }
+      if (mode === 'canvas') {
+        Object.defineProperty(window, 'OffscreenCanvas', { value: undefined })
+      } else if (mode === 'refused') {
+        window.OffscreenCanvas.prototype.transferToImageBitmap = () => {
+          throw new Error('No bitmap available')
+        }
+      }
+    }, mode)
+    await page.clock.install({ time: new Date(0) })
+    await page.clock.pauseAt(new Date(1000))
+    await page.goto('https://designer.test/help')
+    const logo = page.locator('canvas.logo')
+    await expect
+      .poll(() =>
+        logo.evaluate(
+          (canvas: HTMLCanvasElement) => canvas.style.backgroundImage,
+        ),
+      )
+      .toBe('none')
+    const capture = () =>
+      logo.evaluate((canvas: HTMLCanvasElement) => ({
+        ...Reflect.get(window, 'counters'),
+        pixels: canvas.toDataURL(),
+      }))
+    await page.clock.fastForward(720)
+    const first = await capture()
+    expect(first.writes).toBeGreaterThan(0)
+    // Paint a resting frame so the next sweep must draw the strip again.
+    await page.clock.fastForward(2500)
+    expect((await capture()).pixels === first.pixels).toBe(false)
+    await page.clock.fastForward(2500)
+    const second = await capture()
+    expect(second.pixels === first.pixels).toBe(true)
+    expect(second.writes - first.writes).toBe(mode === 'bitmap' ? 0 : 1)
+    await page.keyboard.press('q')
+    expect((await capture()).released).toBe(mode === 'bitmap' ? 1 : 0)
+  },
+  30_000,
+)
 
 it('uses the designer playback and effect toggles in the Unicode block fallback', async () => {
   const page = await browser.newPage()
@@ -135,6 +204,37 @@ it('uses the designer playback and effect toggles in the Unicode block fallback'
   await page.reload()
   expect(await logo.isVisible()).toBe(false)
 }, 30_000)
+
+it('keeps the gleam in place when the particle loop changes after two passes', async () => {
+  const page = await browser.newPage()
+  onTestFinished(() => page.close())
+  await page.route('https://designer.test/header', route =>
+    route.fulfill({ contentType: 'text/html', body: html }),
+  )
+  await page.clock.install({ time: new Date(0) })
+  await page.clock.pauseAt(new Date(1000))
+  await page.goto('https://designer.test/header')
+  const position = () => page.locator('#word-gleam').getAttribute('x1')
+  const speed = (value: string) =>
+    page
+      .locator('#particles-shield-speed')
+      .evaluate((input: HTMLInputElement, value) => {
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }, value)
+
+  await page.clock.fastForward(11_200)
+  const active = await position()
+  await speed('1.2')
+  expect(await position()).toBe(active)
+  await page.clock.fastForward(3900)
+  const resting = await position()
+  expect(resting).not.toBe(active)
+  await speed('0.8')
+  expect(await position()).toBe(resting)
+  await page.clock.fastForward(200)
+  expect(await position()).not.toBe(resting)
+})
 
 it('lights individual sextants within one shield character', async () => {
   const page = await browser.newPage()
@@ -418,11 +518,15 @@ it('compares terminal costs at each rate without changing the design', async () 
   const draft = panel.locator('#draft-rate')
   expect(await select.inputValue()).toBe('60')
   const initial = await built.textContent()
+  const note = panel.locator('#traffic-draft')
+  expect(await note.textContent()).toContain('every five seconds')
   expect(await panel.locator('#cache-note').textContent()).toContain(
     'from disk',
   )
   const transfer = panel.locator('#traffic-transfer')
   expect(await transfer.inputValue()).toBe('local')
+  const start = panel.locator('#traffic-start')
+  const shared = await start.textContent()
   await transfer.selectOption('direct')
   expect(await panel.locator('#traffic-start').textContent()).toContain(
     'Sheet and first sweep',
@@ -430,7 +534,14 @@ it('compares terminal costs at each rate without changing the design', async () 
   expect(await panel.locator('#traffic-motion').textContent()).toContain(
     'Largest frame in first 5 s',
   )
-  expect(await built.textContent()).not.toBe(initial)
+  expect(await built.textContent()).toBe(initial)
+  expect(await start.textContent()).not.toBe(shared)
+  expect(await panel.locator('#transfer-note').textContent()).toContain(
+    'reuses',
+  )
+  expect(await panel.locator('#traffic-motion').textContent()).toContain(
+    '0 uploads',
+  )
   await transfer.selectOption('local')
   expect(await draft.textContent()).toBe(initial)
   const preview = await page.locator('#sprite-counts').textContent()
@@ -445,12 +556,22 @@ it('compares terminal costs at each rate without changing the design', async () 
   expect(await select.isVisible()).toBe(true)
   expect(await select.inputValue()).toBe('30')
   const sample = await built.textContent()
+  await page
+    .locator('#gleam-rate-word')
+    .evaluate((slider: HTMLInputElement) => {
+      slider.value = slider.min
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  expect(await draft.textContent()).toBe('Draft only')
+  expect(await note.textContent()).toContain('gleam speed')
+  expect(await page.locator('#save').isEnabled()).toBe(true)
   for (const id of ['animate-shield', 'gleam-shield', 'gleam-word']) {
     await page
       .locator('#' + id)
       .evaluate((input: HTMLInputElement) => input.click())
   }
   expect(await draft.textContent()).toBe('0 B/s')
+  expect(await note.textContent()).toContain('Turn on particles and gleam')
   expect(await built.textContent()).toBe(sample)
   await page.locator('#theme-toggle').click()
   expect(await panel.locator('#bar-note').textContent()).toContain('light mode')

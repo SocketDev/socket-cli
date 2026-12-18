@@ -1,5 +1,5 @@
 /* global document MutationObserver Option */
-import { gleamPause } from '../../../src/utils/terminal/header/art.mts'
+import { replayIssue } from './timing.mts'
 
 export function displayBytes(n) {
   if (n < 1000) {
@@ -9,9 +9,12 @@ export function displayBytes(n) {
 }
 
 // Count the time spent on each part, including a partial final sweep.
-function budget({ loopMs, periods, sweep, sweepMs }, gleam, seconds) {
+function budget(
+  { cycleMs: cycle, loopMs, periods, sweep, sweepMs },
+  gleam,
+  seconds,
+) {
   const ms = seconds * 1000
-  const cycle = sweepMs + gleamPause
   const active = end => Math.floor(ms / cycle) * end + Math.min(ms % cycle, end)
   const sweepTime = active(sweepMs)
   const shieldTime = sweepMs ? active(sweep.handoff) : 0
@@ -88,33 +91,46 @@ export function mountTraffic(
     rates.find(rate => rate.fps === preferences.trafficRate)?.fps ?? 60,
   )
   const baseline = budget(savedTiming, savedGleam, seconds)
-  let current
+  let current, issue
   function renderDraft() {
     if (!current) {
       return
     }
+    const rate = document.getElementById('draft-rate')
+    const note = document.getElementById('traffic-draft')
+    if (issue) {
+      rate.textContent = current.drawing ? 'Draft only' : '0 B/s'
+      note.textContent =
+        'To build the CLI logo, use a five-second loop. ' + issue
+      return
+    }
     const { fps } = rates[select.selectedIndex]
-    const graphics = selectedGraphics()
     const count = Math.round((current.drawing * fps) / 1000)
-    const estimate = estimateMotion(baseline, current, graphics)
-    document.getElementById('draft-rate').textContent =
+    const estimate = estimateMotion(baseline, current, selectedGraphics())
+    rate.textContent =
       estimate === undefined
         ? 'Rebuild'
         : displayBytes(estimate / seconds) + '/s'
-    document.getElementById('traffic-draft').textContent =
+    note.textContent =
       `About ${count} frames in ${seconds} seconds with your settings. ` +
       (estimate === undefined
         ? 'Rebuild to measure the new motion.'
-        : 'The draft uses your timing and the last build’s pixel costs. Rebuild to measure art changes.')
+        : 'The gleam repeats every five seconds. Rebuild to measure art changes.')
   }
   function renderRate() {
     const { blocks, chunks, direct, shared, sheet } =
       rates[select.selectedIndex]
     const graphics = selectedGraphics()
     const local = transfer.value === 'local'
-    document.getElementById('transfer-note').textContent = local
-      ? `iTerm reads the first sweep up front. Later highlights use shared memory. We count those ${displayBytes(graphics.sharedBytes)} over ${seconds} seconds separately.`
-      : 'Direct uploads include the first sweep up front. Later highlights travel in chunks.'
+    const transferNote = document.getElementById('transfer-note')
+    if (graphics.opening && !graphics.uploads) {
+      transferNote.textContent =
+        'The terminal keeps the light strips and reuses them on each sweep.'
+    } else {
+      transferNote.textContent = local
+        ? `Extra highlights use ${displayBytes(graphics.sharedBytes)} of shared memory over ${seconds} seconds.`
+        : 'Extra highlights travel in direct chunks.'
+    }
     document.getElementById('graphic-rate').textContent =
       displayBytes(graphics.total / seconds) + '/s'
     document.getElementById('block-rate').textContent =
@@ -197,6 +213,7 @@ export function mountTraffic(
   renderBars()
   return (timing, gleam) => {
     current = budget(timing, gleam, seconds)
+    issue = replayIssue(timing, gleam)
     renderDraft()
   }
 }

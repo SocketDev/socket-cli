@@ -11,13 +11,10 @@ import sprites from '../../../../../src/utils/terminal/header/sprites.generated.
 // Round up from the ten-second samples in docs/perf. Keep the first
 // upload separate so a cheaper loop cannot hide a larger startup cost.
 const limits = new Map([
-  [15, { sheet: 1_750_000, direct: 140_000, local: 110_000, blocks: 39_000 }],
-  [30, { sheet: 1_750_000, direct: 280_000, local: 220_000, blocks: 69_000 }],
-  [60, { sheet: 1_550_000, direct: 550_000, local: 435_000, blocks: 122_000 }],
-  [
-    120,
-    { sheet: 3_000_000, direct: 1_110_000, local: 870_000, blocks: 220_000 },
-  ],
+  [15, { sheet: 1_750_000, direct: 80_000, local: 65_000, blocks: 39_000 }],
+  [30, { sheet: 1_750_000, direct: 155_000, local: 130_000, blocks: 69_000 }],
+  [60, { sheet: 1_550_000, direct: 300_000, local: 245_000, blocks: 122_000 }],
+  [120, { sheet: 3_000_000, direct: 600_000, local: 485_000, blocks: 220_000 }],
 ])
 
 function budget(item: string, bytes: number, limit: number) {
@@ -44,7 +41,7 @@ it('keeps the logo, bars and ten seconds of motion within budget', () => {
   budget(
     'Frame data',
     statSync(new URL('sprites.generated.json', header)).size,
-    330_000,
+    185_000,
   )
   budget(
     'Unicode block data',
@@ -67,13 +64,13 @@ it('keeps the logo, bars and ten seconds of motion within budget', () => {
     // Base64 adds a third. Leave room for chunk headers too.
     budget(`${label} sheet upload`, direct, limit.sheet * 1.35)
     budget(`${label} first five seconds peak`, graphics.openingPeak, 240)
-    budget(`${label} largest frame`, graphics.peak, 6300)
+    budget(`${label} largest frame`, graphics.peak, 240)
     budget(
       `${label} direct preload and motion`,
       graphics.opening + graphics.total,
       limit.direct,
     )
-    budget(`${label} direct motion`, graphics.total, graphics.writes * 530)
+    budget(`${label} direct motion`, graphics.total, graphics.writes * 112)
     budget(
       `${label} first five seconds`,
       graphics.firstFive,
@@ -84,7 +81,7 @@ it('keeps the logo, bars and ten seconds of motion within budget', () => {
       local.opening + local.openingShared + local.total + local.sharedBytes,
       limit.local,
     )
-    budget(`${label} shared stream`, local.total, local.writes * 125)
+    budget(`${label} shared stream`, local.total, local.writes * 112)
     budget(`${label} Unicode block motion`, blocks.total, limit.blocks)
   }
 })
@@ -117,17 +114,16 @@ it('accounts for uploads, placements and controls without sending terminal outpu
     expect(local.openingShared).toBeGreaterThan(0)
     expect(local.opening).toBeLessThan(100)
     expect(local.openingPeak).toBe(graphics.openingPeak)
-    expect(local.uploads).toBe(graphics.uploads)
-    expect(local.messages).toBe(local.uploads)
-    expect(graphics.messages).toBeGreaterThanOrEqual(graphics.uploads)
+    for (const motion of [graphics, local]) {
+      expect(motion.uploads).toBe(0)
+      expect(motion.messages).toBe(0)
+      expect(motion.pixels).toBe(0)
+      expect(motion.sharedBytes).toBe(0)
+    }
     expect(local.placementCount).toBe(graphics.placementCount)
     expect(graphics.placementCount).toBeGreaterThanOrEqual(graphics.writes)
     expect(local.placements).toBe(graphics.placements)
-    expect(local.total).toBeLessThan(graphics.total)
-    expect(local.sharedBytes).toBeGreaterThan(0)
-    expect(local.sharedBytes + local.total).toBeLessThan(graphics.total)
-    expect(graphics.uploads).toBeGreaterThan(0)
-    expect(graphics.uploads).toBeLessThan(graphics.writes)
+    expect(local.total).toBe(graphics.total)
     expect(blocks.checks).toBeGreaterThan(blocks.writes)
     expect(blocks.total).toBeGreaterThan(0)
   }

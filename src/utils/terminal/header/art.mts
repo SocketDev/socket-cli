@@ -16,11 +16,21 @@ export const copyFeedbackMs = 3000
 
 export const gleamDuration = 1000
 export const gleamInterval = 4000
-export const gleamPause = gleamInterval - gleamDuration
+const gleamPause = gleamInterval - gleamDuration
 
-export function gleamCyclePhase(elapsed: number, duration: number) {
-  return elapsed % (duration + gleamPause)
+// Match a common particle loop when it costs at most half a second of
+// rest. Keep the sweep speed and independent particle clocks intact.
+export function gleamCycle(
+  duration: number,
+  periods: { shield: number; word: number },
+) {
+  const cycle = duration + gleamPause
+  const loop = Math.max(periods.shield, periods.word)
+  const replayLights =
+    duration > 0 && Math.abs(loop - cycle) <= 500 && canCropSheet(periods)
+  return { cycleMs: replayLights ? loop : cycle, replayLights }
 }
+
 // Ease the Unicode block lighting in and out at the ends of the sweep.
 export function gleamActivity(phase: number, duration: number) {
   return Math.max(0, Math.min(1, Math.min(phase, duration - phase) / 120))
@@ -174,17 +184,12 @@ export function headerLayers(
 ) {
   const offset = ends[split - 1] ?? 0
   const duration = (ends.at(-1) ?? 0) - offset
-  const phase = duration ? offset + (elapsed % duration) : 0
+  const particleTime = duration ? elapsed % duration : 0
+  const phase = offset + particleTime
   const base = duration ? timedSpriteFrame(ends, phase) : -1
-  // Both tracks start together. Sample the first sweep at the scheduled
-  // particle tick so a late timer cannot pick the next light for this dot.
-  // A restart or an independent loop keeps its own clock.
-  if (
-    base >= split &&
-    gleamElapsed === elapsed &&
-    elapsed < offset &&
-    elapsed < duration
-  ) {
+  // Pick the light at the start of the particle tick on every aligned
+  // sweep. A late timer then uses the same pair as the cached frame.
+  if (base >= split && gleamElapsed === particleTime && particleTime < offset) {
     gleamElapsed = ends[base - 1]! - offset + 0.001
   }
   const overlay =

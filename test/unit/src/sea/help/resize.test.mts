@@ -9,7 +9,7 @@ async function resizeFixture(width: number, animated = false) {
   const { watchHelpResize } = await import(
     '../../../../../src/sea/help/resize.mts'
   )
-  const { getHelpLogo } = await import(
+  const { getHelpLogo, releaseInlineImages } = await import(
     '../../../../../src/utils/terminal/header/render.mts'
   )
   const test = await createTestRenderer({ width, height: 32 })
@@ -29,7 +29,7 @@ async function resizeFixture(width: number, animated = false) {
     animated,
     output as unknown as typeof process.stdout,
   )
-  return { test, panel, output, graphics }
+  return { test, panel, output, graphics, releaseInlineImages }
 }
 
 it.skipIf(!isBuiltin('node:ffi'))(
@@ -110,6 +110,31 @@ it.skipIf(!isBuiltin('node:ffi'))(
       }
     } finally {
       vi.useRealTimers()
+      await test.dispose()
+    }
+  },
+)
+
+it.skipIf(!isBuiltin('node:ffi'))(
+  'reuses highlights after resize and renders live if the terminal evicts them',
+  async () => {
+    const { graphics, output, releaseInlineImages, test } = await resizeFixture(
+      100,
+      true,
+    )
+    try {
+      graphics.setRate(60)
+      const id = /,i=(\d+),/u.exec(graphics.prepareLights())![1]
+      const paint = () =>
+        graphics.place(graphics.loopFrame + 30, 29, 0, 0, false, 5500)
+      output.emit('resize')
+      vi.advanceTimersByTime(256)
+      expect(paint()).toContain('z=2,C=1,q=1;')
+      test.mockInput.pressKey(`\x1b_Gi=${id},p=1;ENOENT:Image not found\x1b\\`)
+      expect(paint()).toContain('a=T,f=32,')
+    } finally {
+      vi.useRealTimers()
+      releaseInlineImages()
       await test.dispose()
     }
   },

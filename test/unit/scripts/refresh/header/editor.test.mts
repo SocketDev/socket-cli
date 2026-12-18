@@ -12,7 +12,6 @@ import { parseDesign } from '../../../../../scripts/refresh/header/design.mts'
 import { renderGapGuide } from '../../../../../scripts/refresh/header/editor-brush.mjs'
 import {
   decodeEditorFields,
-  gleamCyclePhase,
   panelOpenPreference,
   particleMotionPhase,
   previewClock,
@@ -47,7 +46,11 @@ import {
   previewHeader,
   renderSections,
 } from '../../../../../scripts/refresh/header/help-preview.mts'
-import { mapGleamPhase } from '../../../../../scripts/refresh/header/timing.mts'
+import {
+  mapGleamPhase,
+  retimeGleamPhase,
+} from '../../../../../scripts/refresh/header/timing.mts'
+import { gleamCycle } from '../../../../../src/utils/terminal/header/art.mts'
 import { helpPalette } from '../../../../../src/utils/terminal/help/palette.mts'
 
 it('decodes little-endian distance fields without losing the high byte', () => {
@@ -374,8 +377,34 @@ it('changes each part’s gleam speed without moving the handoff or changing the
   expect(mapGleamPhase(625, base, adjusted)).toBe(800)
   expect(mapGleamPhase(800, adjusted, base)).toBe(625)
   expect(mapGleamPhase(1400, base, adjusted)).toBe(1500)
-  expect(gleamCyclePhase(4099, adjusted.duration)).toBe(4099)
-  expect(gleamCyclePhase(4100, adjusted.duration)).toBe(0)
+  expect(gleamCycle(adjusted.duration, { shield: 0, word: 0 }).cycleMs).toBe(
+    4100,
+  )
+})
+
+it('keeps a resting gleam in the pause when a speed change shortens it', () => {
+  const before = { sweep: { handoff: 500, duration: 2600 }, cycleMs: 5600 }
+  const after = { sweep: { handoff: 500, duration: 2400 }, cycleMs: 5000 }
+  expect(retimeGleamPhase(2600, before, after)).toBe(2400)
+  expect(retimeGleamPhase(5450, before, after)).toBe(4870)
+  expect(retimeGleamPhase(4870, after, before)).toBe(5450)
+  expect(retimeGleamPhase(1550, before, after)).toBe(1450)
+})
+
+it('reuses a nearby common loop and preserves independent clocks', () => {
+  expect(gleamCycle(2255, { shield: 5000, word: 0 })).toEqual({
+    cycleMs: 5000,
+    replayLights: true,
+  })
+  expect(gleamCycle(2255, { shield: 5000, word: 5000 }).cycleMs).toBe(5000)
+  expect(gleamCycle(2255, { shield: 5000, word: 4000 }).cycleMs).toBe(5255)
+  expect(gleamCycle(2255, { shield: 8000, word: 0 }).cycleMs).toBe(5255)
+  const periods = { shield: 0, word: 5000 }
+  expect(gleamCycle(1500, periods).replayLights).toBe(true)
+  expect(gleamCycle(1499, periods).replayLights).toBe(false)
+  expect(gleamCycle(2500, periods).replayLights).toBe(true)
+  expect(gleamCycle(2501, periods).replayLights).toBe(false)
+  expect(gleamCycle(0, { shield: 3000, word: 0 }).replayLights).toBe(false)
 })
 
 it('retimes particle speed without jumping to a different position', () => {

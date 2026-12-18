@@ -78,6 +78,12 @@ Open [the designer](https://socket-cli.localhost/designer/header.html) or
 
 ### Save the art
 
+The CLI logo repeats every five seconds. In **Details → Terminal traffic**,
+look for **Draft only**. You can still save the draft. Before you build,
+set each moving part’s particle speed to **80%**. Keep the gleam on a
+moving part and set its full sweep to **1.5 to 2.5 seconds**. The rest
+fills the gap. This lets the terminal reuse the light on each pass.
+
 1. Edit the live SVG. Save a draft in `build/header-designs`. Run
    `pnpm run snapshots:header-gleam --config path/to/design.json`
    with the path shown. This updates the
@@ -150,19 +156,23 @@ The CLI and browser use the same [frame schedule](../src/utils/terminal/header/a
    If the name is still present or preload was skipped, send direct chunks.
    A pending display probe needs all frames in case it reports 120 Hz.
 
-   All frame rates use the same light masks. The generator
-   packs up to 75 frames per block. Each block starts with a full mask.
-   A bitmap marks the pixels that move. For those pixels, store the change
+   All frame rates share the same masks. We keep a mask for each frame
+   the light can reach. The dots still move while the light rests, but
+   those frames need no masks. We pack up to 75 frames per block.
+   Each block starts with a full mask. A bitmap marks the pixels that
+   move. For those pixels, store the change
    in brightness step. A steady fade then becomes a run of zeros.
    The CLI copies the first mask into each frame and updates only the
    marked pixels. It releases the block and scratch pixels after the sweep.
 3. Start the animation clock when the write finishes. Each tick chooses
    a crop by elapsed time. Kitty `a=p` displays it by image ID. Slow writes
    can skip frames. The clock keeps moving.
-4. [The renderer](../src/utils/terminal/header/render.mts) sends small RGBA
-   strips for moving highlights. On the first sweep it looks for an exact
-   match for the dots and the gleam in the cache. If a match is missing,
-   it draws the strip. It drops the cache after that sweep.
+4. [The renderer](../src/utils/terminal/header/render.mts) sends one image
+   of light strips for the chosen rate. The saved logo repeats every five
+   seconds. The same dots light up each time, so we reuse the strips by ID.
+   We keep them through a resize and free them on exit. If a strip is
+   missing, we draw it live. [The timing rule](../docs/perf/README.md#replay-the-light-every-five-seconds)
+   keeps separate clocks for designs with different particle speeds.
    Each bar keeps its last two sizes so you can move past a long command
    and back without sending the short bar again.
 5. The CLI uses Brotli for masks. The mockup uses gzip so the browser

@@ -3,10 +3,7 @@
 import { statSync } from 'node:fs'
 
 import { playbackRates, sampleTime } from './highlights.mts'
-import {
-  gleamCyclePhase,
-  headerLayers,
-} from '../../../src/utils/terminal/header/art.mts'
+import { headerLayers } from '../../../src/utils/terminal/header/art.mts'
 import {
   createBlockFrame,
   headerRow,
@@ -108,7 +105,7 @@ function measureGraphics(fps: number, local: boolean) {
       logo.frameEnds,
       logo.loopFrame,
       t,
-      gleamCyclePhase(t, logo.sweepMs),
+      t % logo.cycleMs,
     )
     if (base === last && overlay === previous) {
       continue

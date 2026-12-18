@@ -5,7 +5,10 @@ import { PassThrough } from 'node:stream'
 
 import { expect, it, vi } from 'vitest'
 
-import { getHelpLogo } from '../../../../../../src/utils/terminal/header/render.mts'
+import {
+  getHelpLogo,
+  releaseInlineImages,
+} from '../../../../../../src/utils/terminal/header/render.mts'
 import {
   supportsLocalImages,
   transferSheet,
@@ -88,7 +91,7 @@ it.each(['OK', 'error', 'timeout', 'exit'])(
         ).toBe(true)
       }
       await done
-      graphics.hide()
+      releaseInlineImages()
       expect(enable).not.toHaveBeenCalled()
       expect(renderer.removeInputHandler).toHaveBeenCalledWith(reply)
       expect(renderer.listenerCount('destroy')).toBe(0)
@@ -170,7 +173,7 @@ it.each(['OK', 'error', 'exit'])(
       ).toBe(true)
     }
     await done
-    graphics.hide()
+    releaseInlineImages()
     expect(enable).toHaveBeenCalledTimes(result === 'OK' ? 1 : 0)
     expect(release).toHaveBeenCalledOnce()
     expect(renderer.listenerCount('destroy')).toBe(0)

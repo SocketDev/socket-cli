@@ -21,6 +21,10 @@ export function watchHelpResize(
   let canRetry = false
   if (graphics && animate) {
     renderer.prependInputHandler(sequence => {
+      if (graphics.discardMissingLights(sequence)) {
+        renderer.requestRender()
+        return true
+      }
       if (!graphics.missing(sequence)) {
         return false
       }

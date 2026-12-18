@@ -4,7 +4,7 @@ import { brotliDecompressSync, constants, deflateSync } from 'node:zlib'
 
 import {
   frameSchedule,
-  gleamCyclePhase,
+  gleamCycle,
   headerFps,
   headerImageColumns,
   headerInkColumns,
@@ -54,6 +54,10 @@ const textPadding = ' '.repeat(headerTextColumns + 1)
 const inlinePadding = ' '.repeat(inlineDetailColumn)
 const { frameEnds } = sprites
 const graphicDuration = sprites.loopStartMs ?? frameEnds.at(-1) ?? 0
+const { cycleMs: graphicCycle, replayLights } = gleamCycle(
+  graphicDuration,
+  sprites.periods,
+)
 const graphicsStart = '\x1b_Ga=T,'
 // iTerm2 uses s/v for the aspect ratio of width-only PNG placements.
 const frameSize = `s=${sprites.width},v=${sprites.height}`
@@ -292,6 +296,7 @@ export function getHelpLogo(fps = headerFps) {
     },
     loopStartMs: sprites.loopStartMs,
     sweepMs: graphicDuration,
+    cycleMs: graphicCycle,
     get loopFrame() {
       return schedule.loopFrame
     },
@@ -315,7 +320,21 @@ export function getHelpLogo(fps = headerFps) {
     },
     hide() {
       // Lowercase d=i removes placements but keeps the sprite sheet.
-      return releaseInlineImages(sheetId) + deleteInlineImage(sheetId, false)
+      return (
+        releaseInlineImages(sheetId, replayLights) +
+        deleteInlineImage(sheetId, false)
+      )
+    },
+    discardMissingLights(sequence: string) {
+      if (
+        !sequence.startsWith(`\x1b_Gi=${openingId},p=1;ENOENT:`) &&
+        !sequence.startsWith(`\x1b_Gi=${openingId},p=2;ENOENT:`)
+      ) {
+        return false
+      }
+      // The terminal evicted this image. Paint live on the next frame.
+      releaseOpening()
+      return true
     },
     missing(sequence: string) {
       return sequence.startsWith('\x1b_Gi=' + sheetId + ',p=1;ENOENT:')
@@ -363,13 +382,12 @@ const lightCompression = {
   strategy: constants.Z_FILTERED,
 }
 
-// Keep just the current block per part. A gleam can start at any point
-// in the loop, including the final, partially filled block.
+// Keep one block per part. The final sweep block can be short.
 function maskReader(blocks: readonly string[]) {
-  const { framesPerBlock } = sprites.masks
+  const { frameCount, framesPerBlock } = sprites.masks
   return createMaskReader(
     framesPerBlock,
-    sprites.frameEnds.length - sprites.loopFrame,
+    frameCount,
     (block, maxOutputLength) =>
       brotliDecompressSync(Buffer.from(blocks[block]!, 'base64'), {
         maxOutputLength,
@@ -404,8 +422,11 @@ function releaseLight(part: 'shield' | 'word') {
   }
 }
 
-function atColumn(column: number, image: string) {
-  return column ? `\x1b[${column}C${image}\x1b[${column}D` : image
+function atColumn(column: number, image: string, restore = true) {
+  if (!column) {
+    return image
+  }
+  return `\x1b[${column}C${image}` + (restore ? `\x1b[${column}D` : '')
 }
 
 // IDs 3–12 after the sheet belong to the five two-size menu bars.
@@ -437,7 +458,10 @@ function prepareLights(transport: LightTransport, fps: number) {
   if (opening) {
     return ''
   }
-  const cache = readHighlights(entries[fps])
+  const entry =
+    entries[fps] ??
+    Object.values(entries).find(item => item.rates?.includes(fps))
+  const cache = readHighlights(entry)
   if (!cache) {
     return ''
   }
@@ -485,6 +509,7 @@ function placeLight(
   overlay: number,
   part: 'shield' | 'word',
   transport: LightTransport,
+  mode: 'help' | 'inline',
 ) {
   if (!opening) {
     return liveLight(base, overlay, part, transport)
@@ -503,13 +528,15 @@ function placeLight(
       releaseLight(part)
     }
     const clear = uploadedImageIds.delete(id) ? deleteInlineImage(id, true) : ''
+    // Check the first placement after a gap. Inline commands own stdin.
+    const quiet = mode === 'help' && !opening[part] ? 1 : 2
     opening[part] = true
     const cell = sprites.width / headerImageColumns
     return (
       clear +
       atColumn(
         strip.left / cell,
-        `\x1b_Ga=p,i=${openingId},p=${placement},x=${tile % opening.width},y=${Math.floor(tile / opening.width)},w=${strip.width},h=${height},c=${strip.width / cell},z=2,C=1,q=2;\x1b\\`,
+        `\x1b_Ga=p,i=${openingId},p=${placement},x=${tile % opening.width},y=${Math.floor(tile / opening.width)},w=${strip.width},h=${height},c=${strip.width / cell},z=2,C=1,q=${quiet};\x1b\\`,
       )
     )
   }
@@ -548,7 +575,10 @@ function liveLight(
     position === undefined
       ? undefined
       : lightStrip(position, part, sprites.width, sprites.light)
-  if (!strip || base < 0) {
+  // A stale light paired with a frame in the pause must clear the
+  // placement without reading past the last saved mask.
+  const frame = base - sprites.loopFrame
+  if (!strip || frame < 0 || frame >= sprites.masks.frameCount) {
     if (layer) {
       releaseLight(part)
     }
@@ -565,7 +595,6 @@ function liveLight(
     }
     layers[part] = layer
   }
-  const frame = base - sprites.loopFrame
   const mask = layer.mask(frame, strip.stride * sprites.height)
   const bytes = strip.width * sprites.height * 4
   if (lightPixels.length < bytes) {
@@ -609,10 +638,10 @@ function placeLayers(
   mode: 'help' | 'inline',
   transport: LightTransport,
 ) {
-  // Later sweeps start at a different point in the particle loop.
+  // Independent clocks need fresh light strips after the opening sweep.
   let clear = ''
   if (opening) {
-    if (elapsed >= graphicDuration) {
+    if (!replayLights && elapsed >= graphicDuration) {
       clear = releaseOpening()
     } else if (opening.release && --opening.grace === 0) {
       const claimed = opening.release()
@@ -632,6 +661,28 @@ function placeLayers(
   let output =
     clear +
     `\x1b_Ga=p,i=${sheetId},p=1,x=${left},y=${top},w=${width},h=${height},c=${cols},C=1,q=${quiet};\x1b\\`
+  let tail = ''
+  if (sprites.light.shield && (overlay >= 0 || redraw)) {
+    tail += placeLight(
+      tracks?.shield.index ?? base,
+      overlay,
+      'shield',
+      transport,
+      mode,
+    )
+  }
+  if (sprites.light.word && (overlay >= 0 || redraw)) {
+    tail += placeLight(
+      tracks?.word.index ?? base,
+      overlay,
+      'word',
+      transport,
+      mode,
+    )
+  }
+  if ((tracks || redraw) && width < sprites.width) {
+    tail += `\x1b[${cols}C\x1b_Ga=p,i=${sheetId},p=2,x=${tracks?.word.left ?? width},y=${tracks?.word.top ?? 0},w=${sprites.width - width},h=${height},c=${headerImageColumns - cols},C=1,q=2;\x1b\\`
+  }
   // While only the live dots are lit the baked sweep can be transparent.
   // Place a blank tile once to erase a previous sweep, even after a stall.
   const visible = overlay >= sprites.firstGleam
@@ -640,24 +691,14 @@ function placeLayers(
     const light = spriteCrop(sprites, Math.max(0, overlay))
     const cell = sprites.width / headerImageColumns
     const move = light.offset / cell
-    const placement = `\x1b_Ga=p,i=${sheetId},p=3,x=${light.left},y=${light.top},w=${light.width},h=${height},c=${light.width / cell},z=1,C=1,q=2;\x1b\\`
-    output += atColumn(move, placement)
+    // Kitty starts at row zero when y is omitted.
+    const row = light.top ? `y=${light.top},` : ''
+    const placement = `\x1b_Ga=p,i=${sheetId},p=3,x=${light.left},${row}w=${light.width},h=${height},c=${light.width / cell},z=1,C=1,q=2;\x1b\\`
+    // Both callers restore the cursor at the end of a frame. Only step
+    // back here if another layer still needs the logo origin.
+    output += atColumn(move, placement, tail.length > 0)
   }
-  if (sprites.light.shield && (overlay >= 0 || redraw)) {
-    output += placeLight(
-      tracks?.shield.index ?? base,
-      overlay,
-      'shield',
-      transport,
-    )
-  }
-  if (sprites.light.word && (overlay >= 0 || redraw)) {
-    output += placeLight(tracks?.word.index ?? base, overlay, 'word', transport)
-  }
-  if ((tracks || redraw) && width < sprites.width) {
-    output += `\x1b[${cols}C\x1b_Ga=p,i=${sheetId},p=2,x=${tracks?.word.left ?? width},y=${tracks?.word.top ?? 0},w=${sprites.width - width},h=${height},c=${headerImageColumns - cols},C=1,q=2;\x1b\\`
-  }
-  return output
+  return output + tail
 }
 
 // Only accept single-cell header text so image placement and mouse offsets agree.
@@ -708,12 +749,23 @@ export function renderTerminalHeader(
   return text + repaintInlineImage(imageRows - 1, true)
 }
 
-export function releaseInlineImages(keepId?: number): string {
+export function releaseInlineImages(
+  keepId?: number,
+  keepLights = false,
+): string {
   releaseLight('shield')
   releaseLight('word')
-  let output = releaseOpening()
+  let output = ''
+  if (keepLights && opening) {
+    // Unplace the highlights for resize, keeping their pixels in iTerm.
+    opening.shield = false
+    opening.word = false
+    output = deleteInlineImage(openingId, false)
+  } else {
+    output = releaseOpening()
+  }
   for (const id of uploadedImageIds) {
-    if (id !== keepId) {
+    if (id !== keepId && id !== openingId) {
       output += deleteInlineImage(id, true)
       uploadedImageIds.delete(id)
     }
@@ -859,6 +911,7 @@ export function trackWorkingHeader(
   }
   const delay = once ? 0 : 600
   let waiting = !once
+  let triedLights = false
   const rowsUp = bannerRows + (help?.rows ?? 1)
   if (help) {
     stdout.write(help.text)
@@ -916,7 +969,7 @@ export function trackWorkingHeader(
       }
       if (playback) {
         const { frameEnds, source } = playback
-        const phase = gleamCyclePhase(time, graphicDuration)
+        const phase = time % graphicCycle
         // Decode the sheet shortly before it replaces the resting image.
         if (
           !uploadedImageIds.has(sheetId) &&
@@ -949,8 +1002,14 @@ export function trackWorkingHeader(
               transport.share = shareImage
             }
           }
-          // A spinner can wake late. Skip a preload it would mostly miss.
-          if (placedImage !== sheetId && time < frameEnds[0]! && rateKnown) {
+          // A late spinner can miss the first sweep. Wait for the next
+          // aligned one and try once, even if the terminal rejects it.
+          if (
+            !triedLights &&
+            rateKnown &&
+            (replayLights ? phase : time) < frameEnds[0]!
+          ) {
+            triedLights = true
             output += prepareLights(transport, fps)
           }
           const tick = headerLayers(frameEnds, playback.loopFrame, time, phase)
