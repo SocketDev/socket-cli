@@ -8,20 +8,34 @@ import {
   resolveRenderLib,
   setRenderLibPath,
 } from '@opentui/core'
-import { createElement, insertNode, render, setProp } from '@opentui/solid'
+import {
+  createElement,
+  insertNode,
+  render,
+  setProp,
+  useRenderer,
+} from '@opentui/solid'
 
 import { formatAnalyticsTrend } from './analytics-chart.mts'
+import { mountCsvExport } from './csv-export.mts'
 import { addHelpBlockLogo, addHelpLogo, helpDetails } from './help/header.mts'
 import { mountHelp } from './help/panel.mts'
 import { watchPointer } from './help/pointer.mts'
 import { watchHelpResize } from './help/resize.mts'
+import { styleReportList, watchTheme } from './screen.mts'
+import { reportLabels } from '../commands/optimize/images/view.mts'
 import { createSystemAppearanceReader } from '../utils/terminal/appearance.mts'
 import { copyFeedbackMs } from '../utils/terminal/header/art.mts'
+import { helpPalette } from '../utils/terminal/help/palette.mts'
 import { helpResizeDelay } from '../utils/terminal/help/resize.mts'
+import { screenTitles } from '../utils/terminal/screen-titles.mts'
 import { isMac, isSshSession } from '../utils/terminal/session.mts'
 
+import type { Appearance } from './screen.mts'
+import type { ImageTable } from '../commands/optimize/images/report.mts'
 import type { getHelpLogo } from '../utils/terminal/header/render.mts'
 import type { HelpSection } from '../utils/terminal/help/commands.mts'
+import type { ScreenTitle } from '../utils/terminal/screen-titles.mts'
 import type {
   CliRenderer,
   InputRenderable,
@@ -66,15 +80,20 @@ async function showScreen<Result>(
   draw: (
     renderer: CliRenderer,
     finish: (value?: Result) => void,
+    theme: Appearance,
   ) => JSX.Element,
   {
     debounceDelay,
+    env,
     escapeToQuit = true,
     quitKey,
     reportModifiers,
     signal,
     syncGraphics,
+    title,
   }: {
+    title?: ScreenTitle
+    env?: NodeJS.ProcessEnv
     escapeToQuit?: boolean
     quitKey?: string
     signal?: AbortSignal
@@ -86,6 +105,8 @@ async function showScreen<Result>(
   if (signal?.aborted) {
     return undefined
   }
+  const readAppearance = title ? createSystemAppearanceReader(env) : undefined
+  const appearance = await readAppearance?.()
   const renderer = await createCliRenderer({
     screenMode: 'alternate-screen',
     externalOutputMode: 'passthrough',
@@ -98,6 +119,13 @@ async function showScreen<Result>(
       useKittyKeyboard: { events: true, allKeysAsEscapes: true },
     }),
   })
+  // OpenTUI clears OSC 0 on teardown. Restore the previous title after
+  // that last write on terminals with a title stack.
+  const setTitle = title && process.stdout.isTTY
+  if (setTitle) {
+    process.stdout.write('\x1b[22;0t')
+    renderer.setTerminalTitle(title)
+  }
   return await new Promise((resolve, reject) => {
     let result: Result | undefined
     let failure: { error: unknown } | undefined
@@ -111,12 +139,18 @@ async function showScreen<Result>(
     }
     const abort = () => finish()
     // Let OpenTUI drain its teardown before the CLI prints or opens another view.
-    void renderer.closed.then(() => {
-      if (failure) {
-        return reject(failure.error)
-      }
-      return resolve(result)
-    }, reject)
+    void renderer.closed
+      .finally(() => {
+        if (setTitle) {
+          process.stdout.write('\x1b[23;0t')
+        }
+      })
+      .then(() => {
+        if (failure) {
+          return reject(failure.error)
+        }
+        return resolve(result)
+      }, reject)
     renderer.once('destroy', () => {
       signal?.removeEventListener('abort', abort)
     })
@@ -136,7 +170,10 @@ async function showScreen<Result>(
       }
     })
 
-    void render(() => draw(renderer, finish), renderer).catch(error => {
+    void render(
+      () => draw(renderer, finish, { appearance, readAppearance }),
+      renderer,
+    ).catch(error => {
       failure = { error }
       finish()
     })
@@ -159,8 +196,8 @@ function addText(
 function addCommand(
   panel: Parameters<typeof insertNode>[0],
   renderer: CliRenderer,
+  command = currentCommand(),
 ): void {
-  const command = currentCommand()
   if (!command) {
     return
   }
@@ -592,5 +629,116 @@ export async function showNativeTable(
       return panel as unknown as JSX.Element
     },
     { quitKey: 'q' },
+  )
+}
+
+function screenPanel(title: string) {
+  const panel = createPanel(' ' + title + ' ') as BoxRenderable
+  panel.borderStyle = 'rounded'
+  panel.borderColor = '#73717c'
+  panel.backgroundColor = '#18181b'
+  panel.titleColor = '#bbb3be'
+  panel.height = '100%'
+  return panel
+}
+
+function imagePanel(title: string, renderer: CliRenderer, command: string) {
+  const panel = screenPanel(title)
+  panel.paddingX = 1
+  addCommand(panel, renderer, command)
+  return panel
+}
+
+type CsvWriter = (file: string) => Promise<string>
+
+function addReportRows(
+  renderer: CliRenderer,
+  panel: BoxRenderable,
+  theme: Appearance,
+  headers: string,
+  rows: string[],
+  detailAt: (index: number) => string,
+  csv: { save: CsvWriter; finish: () => void },
+) {
+  let colors = helpPalette[theme.appearance ?? renderer.themeMode ?? 'dark']
+  const palette = () => colors
+  // One inset cell and two cells for the selection marker.
+  const headings = addText(panel, '   ' + headers, colors.accent)
+  const list = createSelect()
+  list.options = rows.map(name => ({ name, description: '' }))
+  const paint = styleReportList(list, palette)
+  list.flexGrow = 1
+  list.minHeight = 2
+  insertNode(panel, list)
+  const label = addText(panel, reportLabels.details, colors.accent)
+  const detail = addText(panel, detailAt(0), '#e3e2e5')
+  setProp(detail, 'maxHeight', '35%')
+  setProp(detail, 'overflow', 'hidden')
+  list.on(SelectRenderableEvents.SELECTION_CHANGED, (index: number) => {
+    setProp(detail, 'content', stripVTControlCharacters(detailAt(index)))
+  })
+  const legend = mountCsvExport(
+    renderer,
+    panel,
+    list,
+    csv.save,
+    csv.finish,
+    palette,
+  )
+  renderer.keyInput.on('keypress', key => {
+    if (list.focused && (key.name === 'up' || key.name === 'down')) {
+      legend.press(key.name)
+    }
+  })
+  paint()
+  watchTheme(
+    renderer,
+    mode => {
+      colors = helpPalette[mode]
+      setProp(headings, 'fg', colors.accent)
+      setProp(label, 'fg', colors.accent)
+      paint()
+      legend.refresh()
+    },
+    theme,
+  )
+  list.focus()
+  return list
+}
+
+export function mountImageReport(
+  table: ImageTable,
+  save: CsvWriter,
+  finish: () => void,
+  command: string,
+  theme: Appearance = {},
+) {
+  const renderer = useRenderer()
+  const panel = imagePanel(
+    screenTitles.images + ' · ' + table.summary,
+    renderer,
+    command,
+  )
+  addReportRows(
+    renderer,
+    panel,
+    theme,
+    table.headers.join('  '),
+    table.rows.map(row => row.join('  ')),
+    table.detail,
+    { save, finish },
+  )
+  return panel as unknown as JSX.Element
+}
+
+export async function showImageReport(
+  table: ImageTable,
+  save: CsvWriter,
+  command = currentCommand(),
+) {
+  return await showScreen<void>(
+    (_renderer, finish, theme) =>
+      mountImageReport(table, save, finish, command, theme),
+    { escapeToQuit: false, title: screenTitles.images },
   )
 }
