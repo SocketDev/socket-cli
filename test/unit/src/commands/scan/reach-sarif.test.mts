@@ -1,7 +1,12 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import AjvCtor from 'ajv'
 import addFormats from 'ajv-formats'
 import { describe, expect, it } from 'vitest'
 
+import { loadDiffSarifReachability } from '../../../../../src/commands/scan/diff-sarif-reachability.mts'
 import { createReachabilitySarif } from '../../../../../src/commands/scan/reach-sarif.mts'
 import sarifSchema from '../../../../fixtures/schemas/sarif/sarif-schema-2.1.0.json' with {
   type: 'json',
@@ -272,5 +277,44 @@ describe('full-scan SARIF', () => {
     expect(
       createReachabilitySarif(other, 'instance', 'all').runs[0]!.results[0],
     ).toMatchObject({ properties: { reachability: 'new_verdict' } })
+  })
+})
+
+describe('reachability facts for diff SARIF', () => {
+  it.each([
+    [undefined, 'Could not read reachability facts'],
+    ['{', 'The file is not valid JSON'],
+    ['{}', 'Invalid reachability facts at components'],
+  ])('reports an unusable facts file (%s)', async (contents, message) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'socket-diff-facts-'))
+    try {
+      const filename = path.join(dir, 'facts.json')
+      if (contents !== undefined) {
+        await writeFile(filename, contents)
+      }
+      await expect(loadDiffSarifReachability(filename)).rejects.toThrow(message)
+    } finally {
+      await rm(dir, { force: true, recursive: true })
+    }
+  })
+
+  it('matches advisory aliases only for reachable package versions', async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'socket-diff-facts-'))
+    onTestFinished(() => rm(dir, { force: true, recursive: true }))
+    const filename = path.join(dir, 'facts.json')
+    await writeFile(filename, JSON.stringify(facts))
+    const reachable = await loadDiffSarifReachability(filename)
+    const alert = {
+      error: false,
+      purl: 'pkg:npm/%40example/lib@1.0.0',
+      props: { cve_id: ' cve-b ' },
+    }
+    expect(reachable(alert)).toBe(true)
+    expect(reachable({ ...alert, purl: 'pkg:npm/%40example/lib@3.0.0' })).toBe(
+      false,
+    )
+    expect(reachable({ ...alert, props: { cve_id: 'CVE-other' } })).toBe(false)
   })
 })

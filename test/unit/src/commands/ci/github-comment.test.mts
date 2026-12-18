@@ -5,13 +5,42 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { json } from 'node:stream/consumers'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { cmdCI } from '../../../../../src/commands/ci/cmd-ci.mts'
 import { getScanCommentMarkers } from '../../../../../src/commands/ci/comment-markers.mts'
 import { filterGithubFindings } from '../../../../../src/commands/ci/filter-github-findings.mts'
-import { githubIgnoreEvent } from '../../../../../src/commands/ci/handle-github-comment.mts'
+import {
+  githubIgnoreEvent,
+  handleGithubComment,
+} from '../../../../../src/commands/ci/handle-github-comment.mts'
 import constants from '../../../../../src/constants.mts'
+import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 import { spawnSocketCli } from '../../../../utils.mts'
+
+const testEnv = vi.hoisted(() => ({
+  githubApiUrl: '',
+}))
+
+vi.mock(import('../../../../../src/constants.mts'), async original => {
+  const actual = await original()
+  return {
+    ...actual,
+    default: new Proxy(actual.default, {
+      get(target, key, receiver) {
+        if (key === 'ENV' && testEnv.githubApiUrl) {
+          return {
+            ...target.ENV,
+            GITHUB_API_URL: testEnv.githubApiUrl,
+            SOCKET_CLI_GITHUB_TOKEN: 'synthetic',
+          }
+        }
+        return Reflect.get(target, key, receiver)
+      },
+    }),
+  }
+})
 
 const repository = 'example/project'
 const reply = {
@@ -116,105 +145,243 @@ describe('GitHub PR replies', () => {
     )
   })
 
-  it('only edits the bot comment for a live, authorized reply and then reacts', async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'socket-reply-'))
-    const eventPath = path.join(directory, 'event.json')
-    const findings = {
-      id: 9,
-      body: marker + '\n' + table(row + '\n' + required),
-      user: { login: 'github-actions[bot]' },
-    }
-    const spoof = { ...findings, id: 7, user: reply.user }
-    let permission = 'read'
-    let current = reply
-    let latest = findings
-    const writes: unknown[] = []
-    let revision = '"first"'
-    const server = createServer(async (request, response) => {
-      response.setHeader('Content-Type', 'application/json')
-      const route = request.url?.split('?')[0]
-      if (request.method !== 'GET') {
-        if (
-          request.method === 'PATCH' &&
-          request.headers['if-match'] !== revision
+  it.each(['process', 'source'])(
+    'only edits the bot comment for a live, authorized reply and then reacts (%s)',
+    async mode => {
+      const previousExitCode = process.exitCode
+      const directory = await mkdtemp(path.join(tmpdir(), 'socket-reply-'))
+      const eventPath = path.join(directory, 'event.json')
+      const findings = {
+        id: 9,
+        body: marker + '\n' + table(row + '\n' + required),
+        user: { login: 'github-actions[bot]' },
+      }
+      const spoof = { ...findings, id: 7, user: reply.user }
+      let permission = 'read'
+      let current = reply
+      let latest = findings
+      const writes: unknown[] = []
+      let revision = '"first"'
+      let visibleFindings = findings
+      let exposeFindings = true
+      let patchStatus = 200
+      const server = createServer(async (request, response) => {
+        response.setHeader('Content-Type', 'application/json')
+        const route = request.url?.split('?')[0]
+        if (request.method !== 'GET') {
+          if (
+            request.method === 'PATCH' &&
+            request.headers['if-match'] !== revision
+          ) {
+            response.writeHead(412).end('{}')
+            return
+          }
+          if (request.method === 'PATCH' && patchStatus !== 200) {
+            response.writeHead(patchStatus).end('{}')
+            return
+          }
+          writes.push([request.method, route, await json(request)])
+          response.end('{}')
+        } else if (route === '/repos/example/project/issues/42/comments') {
+          response.end(
+            JSON.stringify(
+              exposeFindings ? [spoof, visibleFindings, current] : [current],
+            ),
+          )
+        } else if (
+          route === '/repos/example/project/collaborators/reviewer/permission'
         ) {
-          response.writeHead(412).end('{}')
-          return
+          response.end(JSON.stringify({ permission }))
+        } else if (route === '/repos/example/project/issues/comments/9') {
+          response.setHeader('ETag', '"first"')
+          response.end(JSON.stringify(latest))
+        } else if (
+          route === '/repos/example/project/issues/comments/11/reactions'
+        ) {
+          response.end('[]')
+        } else {
+          response.writeHead(404).end('{}')
         }
-        writes.push([request.method, route, await json(request)])
-        response.end('{}')
-      } else if (route === '/repos/example/project/issues/42/comments') {
-        response.end(JSON.stringify([spoof, findings, current]))
-      } else if (
-        route === '/repos/example/project/collaborators/reviewer/permission'
-      ) {
-        response.end(JSON.stringify({ permission }))
-      } else if (route === '/repos/example/project/issues/comments/9') {
-        response.setHeader('ETag', '"first"')
-        response.end(JSON.stringify(latest))
-      } else if (
-        route === '/repos/example/project/issues/comments/11/reactions'
-      ) {
-        response.end('[]')
-      } else {
-        response.writeHead(404).end('{}')
+      })
+      try {
+        await writeFile(eventPath, JSON.stringify(event))
+        server.listen(0, '127.0.0.1')
+        await once(server, 'listening')
+        const address = server.address()
+        if (!address || typeof address === 'string') {
+          throw new Error('Expected TCP address')
+        }
+        const env = {
+          GITHUB_API_URL: `http://127.0.0.1:${address.port}`,
+          GITHUB_REPOSITORY: repository,
+          GITHUB_EVENT_NAME: 'issue_comment',
+          GITHUB_EVENT_PATH: eventPath,
+          SOCKET_CLI_GITHUB_TOKEN: 'synthetic',
+        }
+        if (mode === 'source') {
+          testEnv.githubApiUrl = env.GITHUB_API_URL
+          for (const [key, value] of Object.entries(env)) {
+            vi.stubEnv(key, value)
+          }
+        }
+        const run = async (...flags: string[]) => {
+          const expectedCode =
+            revision === '"first"' && patchStatus === 200 ? 0 : 3
+          if (mode === 'source') {
+            process.exitCode = 0
+            await cmdCI.run(flags, import.meta, { parentName: 'socket' })
+            expect(process.exitCode).toBe(expectedCode)
+          } else {
+            const result = await spawnSocketCli(
+              constants.binCliPath,
+              ['ci', ...flags],
+              { cwd: directory, env },
+            )
+            expect(result.code, result.stderr).toBe(expectedCode)
+          }
+        }
+        await run()
+        permission = 'write'
+        await run('--disable-ignore')
+        current = { ...reply, body: '@SocketSecurity ignore-all' }
+        await run()
+        current = reply
+        latest = { ...findings, body: 'New scan' }
+        await run()
+        expect(writes).toEqual([])
+        latest = findings
+        revision = '"other-reply"'
+        await run()
+        expect(writes).toEqual([])
+        revision = '"first"'
+        if (mode === 'source') {
+          exposeFindings = false
+          await run()
+          exposeFindings = true
+          visibleFindings = { ...findings, body: marker }
+          await run()
+          visibleFindings = {
+            ...findings,
+            body: marker + '\n' + table(required),
+          }
+          await run()
+          visibleFindings = findings
+          expect(writes).toEqual([])
+          patchStatus = 422
+          await run()
+          expect(writes).toEqual([])
+          patchStatus = 200
+        }
+        await run('--ignore-authorization', 'strict')
+        expect(writes).toEqual([
+          [
+            'PATCH',
+            '/repos/example/project/issues/comments/9',
+            { body: marker + '\n' + table(required) },
+          ],
+          [
+            'POST',
+            '/repos/example/project/issues/comments/11/reactions',
+            { content: '+1' },
+          ],
+        ])
+      } finally {
+        testEnv.githubApiUrl = ''
+        vi.unstubAllEnvs()
+        setCiExitCodePolicy()
+        process.exitCode = previousExitCode
+        server.close()
+        await rm(directory, { recursive: true, force: true })
       }
-    })
-    try {
-      await writeFile(eventPath, JSON.stringify(event))
-      server.listen(0, '127.0.0.1')
-      await once(server, 'listening')
-      const address = server.address()
-      if (!address || typeof address === 'string') {
-        throw new Error('Expected TCP address')
-      }
-      const run = async (...flags: string[]) => {
-        const result = await spawnSocketCli(
-          constants.binCliPath,
-          ['ci', ...flags],
-          {
-            cwd: directory,
-            env: {
-              GITHUB_API_URL: `http://127.0.0.1:${address.port}`,
-              GITHUB_REPOSITORY: repository,
-              GITHUB_EVENT_NAME: 'issue_comment',
-              GITHUB_EVENT_PATH: eventPath,
-              SOCKET_CLI_GITHUB_TOKEN: 'synthetic',
-            },
-          },
-        )
-        expect(result.code, result.stderr).toBe(revision === '"first"' ? 0 : 3)
-      }
-      await run()
-      permission = 'write'
-      await run('--disable-ignore')
-      current = { ...reply, body: '@SocketSecurity ignore-all' }
-      await run()
-      current = reply
-      latest = { ...findings, body: 'New scan' }
-      await run()
-      expect(writes).toEqual([])
-      latest = findings
-      revision = '"other-reply"'
-      await run()
-      expect(writes).toEqual([])
-      revision = '"first"'
-      await run('--ignore-authorization', 'strict')
-      expect(writes).toEqual([
-        [
-          'PATCH',
-          '/repos/example/project/issues/comments/9',
-          { body: marker + '\n' + table(required) },
-        ],
-        [
-          'POST',
-          '/repos/example/project/issues/comments/11/reactions',
-          { content: '+1' },
-        ],
-      ])
-    } finally {
-      server.close()
-      await rm(directory, { recursive: true, force: true })
+    },
+    60_000,
+  )
+})
+
+it('returns early for disabled PR comments and reports a missing event payload', async () => {
+  const previous = process.exitCode
+  process.exitCode = 0
+  const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+  try {
+    await handleGithubComment(
+      { SOCKET_CLI_DISABLE_SECURITY_COMMENT: 'true' },
+      'strict',
+    )
+    expect(process.exitCode).toBe(0)
+    expect(fail).not.toHaveBeenCalled()
+    await handleGithubComment({}, 'strict')
+    expect(process.exitCode).toBe(1)
+    expect(fail).toHaveBeenCalledWith(
+      expect.stringContaining('Check GITHUB_EVENT_PATH'),
+    )
+  } finally {
+    fail.mockRestore()
+    process.exitCode = previous
+  }
+})
+
+it('finds a comment from the authenticated updater and retains legacy findings', async () => {
+  const previous = process.exitCode
+  process.exitCode = 0
+  const directory = await mkdtemp(path.join(tmpdir(), 'socket-reply-updater-'))
+  const eventPath = path.join(directory, 'event.json')
+  const findings = {
+    id: 9,
+    body:
+      marker +
+      '\n<!-- start-socket-alert-package:npm/@scope/pkg@1 -->\n' +
+      table(row),
+    user: { id: 23, login: 'scan-writer' },
+  }
+  const requests: string[] = []
+  const server = createServer((request, response) => {
+    const route = request.url?.split('?')[0] ?? ''
+    requests.push(`${request.method} ${route}`)
+    response.setHeader('Content-Type', 'application/json')
+    if (route === '/repos/example/project/issues/42/comments') {
+      response.end(JSON.stringify([findings, reply]))
+    } else if (
+      route === '/repos/example/project/collaborators/reviewer/permission'
+    ) {
+      response.end('{"permission":"write"}')
+    } else if (route === '/user') {
+      response.end('{"id":23}')
+    } else {
+      response.writeHead(404).end('{}')
     }
-  }, 60000)
+  })
+  vi.resetModules()
+  const { logger: freshLogger } = await import(
+    '../../../../../src/utils/logger.mts'
+  )
+  const warn = vi.spyOn(freshLogger, 'warn').mockReturnValue(freshLogger)
+  const { handleGithubComment: handleComment } = await import(
+    '../../../../../src/commands/ci/handle-github-comment.mts'
+  )
+  try {
+    await writeFile(eventPath, JSON.stringify(event))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected TCP address')
+    }
+    testEnv.githubApiUrl = `http://127.0.0.1:${address.port}`
+    await handleComment(
+      { GITHUB_EVENT_PATH: eventPath, GITHUB_REPOSITORY: repository },
+      'strict',
+    )
+    expect(requests).toContain('GET /user')
+    expect(requests).toHaveLength(3)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('This old comment'),
+    )
+    expect(process.exitCode).toBe(0)
+  } finally {
+    warn.mockRestore()
+    testEnv.githubApiUrl = ''
+    process.exitCode = previous
+    server.close()
+    await rm(directory, { recursive: true, force: true })
+  }
 })

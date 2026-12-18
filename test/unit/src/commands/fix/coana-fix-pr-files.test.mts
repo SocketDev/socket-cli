@@ -340,6 +340,65 @@ describe('socket fix PR mode commits', () => {
     expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
   })
 
+  it('stops before inspecting branches when CI does not allow preview mode', async () => {
+    expect(await coanaFix({ ...baseConfig, applyFixes: false })).toMatchObject({
+      ok: false,
+      message: '--no-apply-fixes is only available in local mode.',
+    })
+    expect(mockReadFixRemoteBranch).not.toHaveBeenCalled()
+    expect(mockSpawnCoana).not.toHaveBeenCalled()
+  })
+
+  it('reports an invalid CI configuration before any GitHub request', async () => {
+    mockGetFixEnv.mockRejectedValueOnce(
+      new Error('Could not determine the default branch'),
+    )
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      message: 'Could not determine the default branch',
+    })
+    expect(mockGetSocketFixPrs).not.toHaveBeenCalled()
+  })
+
+  it('stops before applying fixes when Git cannot list the checkout changes', async () => {
+    mockGitUnstagedModifiedFiles.mockResolvedValueOnce({ ok: false })
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('Could not read the changes'),
+    })
+    expect(mockSpawnCoana).not.toHaveBeenCalled()
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+  })
+
+  it('does not push an uncommitted fix when the local commit fails', async () => {
+    applyFix({ modified: ['package-lock.json'], untracked: [] }, [
+      'package-lock.json',
+    ])
+    mockGitCommit.mockResolvedValueOnce(false)
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('Could not commit the changes'),
+    })
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
+  })
+
+  it('accepts a concurrent PR without attempting to create another', async () => {
+    applyFix({ modified: ['package-lock.json'], untracked: [] }, [
+      'package-lock.json',
+    ])
+    mockOpenSocketFixPr.mockResolvedValueOnce({
+      ok: false,
+      reason: 'already_exists',
+    })
+    expect(await coanaFix({ ...baseConfig, silence: false })).toMatchObject({
+      ok: true,
+      data: { fixedAll: false, ghsaDetails: [] },
+    })
+    expect(mockOpenSocketFixPr).toHaveBeenCalledOnce()
+    expect(mockEnablePrAutoMerge).not.toHaveBeenCalled()
+  })
+
   it('returns a failure when pushing the fix fails', async () => {
     applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
       'app/build.gradle',

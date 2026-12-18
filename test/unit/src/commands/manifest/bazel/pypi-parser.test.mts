@@ -296,6 +296,17 @@ describe('resolveRequirementsLockPath', () => {
     ).toBeUndefined()
   })
 
+  it.each([
+    '//../outside:requirements.txt',
+    '//subdir',
+    '//subdir:',
+    ':../requirements.txt',
+    '../requirements.txt',
+    ':',
+  ])('rejects unsafe or incomplete requirements lock label %s', label => {
+    expect(resolveRequirementsLockPath(label, cwd)).toBeUndefined()
+  })
+
   it('rejects absolute paths', () => {
     expect(resolveRequirementsLockPath('/etc/passwd', cwd)).toBeUndefined()
   })

@@ -29,6 +29,7 @@ import {
 import {
   BazelTimeoutError,
   getBazelEnvironment,
+  prependBazelPath,
   resolveBazelExecutable,
   spawnBazel,
 } from '../../../../../../src/commands/manifest/bazel/process.mts'
@@ -85,6 +86,37 @@ describe('Bazel process invocation', () => {
       force: true,
       maxRetries: 10,
       retryDelay: 100,
+    })
+  })
+
+  it('prepends the launcher directory without changing the source environment', () => {
+    const env = { PATH: 'existing' }
+    const search = prependBazelPath(env, cwd)
+    expect(search.PATH).toBe(`${cwd}${path.delimiter}existing`)
+    expect(env.PATH).toBe('existing')
+    expect(prependBazelPath({}, cwd).PATH).toBe(`${cwd}${path.delimiter}`)
+  })
+
+  it('reports a missing executable even when the child has no PID', async () => {
+    const binary = path.join(
+      cwd,
+      process.platform === 'win32' ? 'missing.exe' : 'missing',
+    )
+    await expect(spawnBazel(binary, [], { cwd })).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(
+      spawnBazel(binary, [], { cwd, signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('preserves timeout diagnostics when Bazel provides no captured output', () => {
+    const cause = new Error('process did not start')
+    expect(new BazelTimeoutError(25, cause)).toMatchObject({
+      cause,
+      message: 'Bazel did not finish within 25ms',
+      stderr: '',
+      stdout: '',
     })
   })
 
@@ -427,6 +459,42 @@ if (args.includes('info')) { process.stdout.write(${JSON.stringify(`install_base
       warn.mockRestore()
     }
   })
+
+  it('treats an already removed output root as a successful cleanup', async () => {
+    const missing = path.join(cwd, 'already removed')
+    await expect(cleanUpBazelOutputRoot(missing, new Map())).resolves.toBe(true)
+    expect(existsSync(missing)).toBe(false)
+  })
+
+  it('keeps an owned output root when the process cannot be stopped', async () => {
+    const { root } = makeServerRoot()
+    const server = startFakeServer(path.join(root, 'workspace hash'))
+    const denied = Object.assign(new Error('permission denied'), {
+      code: 'EPERM',
+    })
+    const kill = process.kill.bind(process)
+    const signal = vi.spyOn(process, 'kill').mockImplementation((pid, sig) => {
+      if (pid === server && sig === 'SIGKILL') {
+        throw denied
+      }
+      return kill(pid, sig)
+    })
+    const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+    try {
+      await expect(cleanUpBazelOutputRoot(root, new Map())).resolves.toBe(false)
+      expect(existsSync(root)).toBe(true)
+      expect(isAlive(server)).toBe(true)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('permission denied'),
+      )
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('server is still running'),
+      )
+    } finally {
+      signal.mockRestore()
+      warn.mockRestore()
+    }
+  }, 30_000)
 
   it('does not start a shutdown for a workspace without an owned output root', async () => {
     await expect(

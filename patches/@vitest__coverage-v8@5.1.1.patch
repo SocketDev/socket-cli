@@ -1,0 +1,39 @@
+diff --git a/dist/provider.js b/dist/provider.js
+index 90f54e437301377798b446f71d498c23eca0e6e8..44654203f9461a3ea002cc2ad03bdb3d654fd0ee 100644
+--- a/dist/provider.js
++++ b/dist/provider.js
+@@ -53,7 +53,7 @@ class V8CoverageProvider extends BaseCoverageProvider {
+ 				for (const script of coverage.result) {
+ 					const isExtendedContext = autoAttachSubprocess && script.isExtendedContext;
+ 					// Same file can run in both module runner and child process, but with different source code
+-					const key = isExtendedContext ? `extended-context:${script.url}` : script.url;
++					const key = isExtendedContext ? `extended-context:${script.url}` : `${script.startOffset || 0}:${script.url}`;
+ 					const previous = mergedScripts.get(key);
+ 					const merged = mergeScriptCovs(previous ? [previous, script] : [script]);
+ 					merged.startOffset ||= previous?.startOffset || script.startOffset || 0;
+@@ -227,7 +227,15 @@ class V8CoverageProvider extends BaseCoverageProvider {
+ 			}
+ 		});
+ 	}
+-	async getSources(url, onTransform, functions = [], isExtendedContext = false) {
++	async getSources(url, onTransform, functions = [], isExtendedContext = false, startOffset) {
++		// Node can load JavaScript directly via require() or vm.compileFunction().
++		// Match the raw script length before applying ranges to the on-disk source.
++		if (!isExtendedContext && startOffset === 0 && /\.[cm]?js$/u.test(url)) {
++			const original = await promises.readFile(fileURLToPath(url), "utf-8").catch(() => undefined);
++			if (original !== undefined && original.length === findLongestFunctionLength(functions)) {
++				return { code: original };
++			}
++		}
+ 		// TODO: need to standardize file urls before this call somehow, this is messy
+ 		const filepath = /^file:\/\/\/\w:\//.test(url) ? url.slice(8) : removeStartsWith(url, FILE_PROTOCOL);
+ 		// TODO: do we still need to "catch" here? why would it fail?
+@@ -307,7 +315,7 @@ class V8CoverageProvider extends BaseCoverageProvider {
+ 					start = performance.now();
+ 					timeout = setTimeout(() => debug(c.bgRed(`File "${fileURLToPath(url)}" is taking longer than 3s`)), 3e3);
+ 				}
+-				const sources = await this.getSources(url, onTransform, functions, isExtendedContext);
++				const sources = await this.getSources(url, onTransform, functions, isExtendedContext, startOffset);
+ 				coverageMap.merge(await this.remapCoverage(url, startOffset, sources, functions));
+ 				if (debug.enabled) {
+ 					clearTimeout(timeout);

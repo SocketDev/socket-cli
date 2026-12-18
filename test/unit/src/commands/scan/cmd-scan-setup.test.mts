@@ -1,5 +1,10 @@
-import { describe, expect } from 'vitest'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
+import { describe, expect, it } from 'vitest'
+
+import { cmdScanSetup } from '../../../../../src/commands/scan/cmd-scan-setup.mts'
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
@@ -74,4 +79,45 @@ describe('socket scan setup', async () => {
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
     },
   )
+})
+
+describe('importing Python scan defaults', () => {
+  it('validates without writing on dry-run, then creates socket.json on import', async ({
+    onTestFinished,
+  }) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'socket-scan-setup-'))
+    onTestFinished(() => rm(directory, { force: true, recursive: true }))
+    const source = path.join(directory, 'legacy.toml')
+    const target = path.join(directory, 'socket.json')
+    const context = { parentName: 'socket scan' }
+    await writeFile(source, 'repo = "demo"\nbranch = "main"')
+    await cmdScanSetup.run(
+      ['--from-python', source, directory, '--dry-run'],
+      import.meta,
+      context,
+    )
+    await expect(readFile(target, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await cmdScanSetup.run(
+      ['--from-python', source, directory],
+      import.meta,
+      context,
+    )
+    expect(JSON.parse(await readFile(target, 'utf8'))).toMatchObject({
+      defaults: { scan: { create: { repo: 'demo', branch: 'main' } } },
+    })
+  })
+
+  it('rejects multiple destinations before starting an import', async () => {
+    await expect(
+      cmdScanSetup.run(
+        ['--from-python', 'legacy.toml', 'one', 'two'],
+        import.meta,
+        {
+          parentName: 'socket scan',
+        },
+      ),
+    ).rejects.toThrow('with at most one output directory')
+  })
 })

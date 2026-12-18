@@ -149,3 +149,17 @@ describe.each([
     expect(calls).toBe('dgimsuy')
   })
 })
+
+it.skipIf(skip)(
+  'provides a getter when no native RegExp flags getter exists at load time',
+  () => {
+    const load = createNpmFallbackLoader({
+      disabledPaths: ['RegExp.prototype.flags'],
+    })
+    const flags: (receiver: unknown) => string = load(
+      path.join(pkgPath, 'index.js'),
+    )
+    expect(flags({ hasIndices: true, global: true, sticky: true })).toBe('dgy')
+    expect(() => flags(undefined)).toThrow(load.errors.TypeError)
+  },
+)

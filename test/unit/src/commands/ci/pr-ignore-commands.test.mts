@@ -20,6 +20,8 @@ vi.mock('../../../../../src/utils/gitlab.mts', () => ({
 
 import {
   applyPrIgnoreCommands,
+  authorizeGithubIgnore,
+  createPrExportAlertSelector,
   filterPrAlertComment,
   markPrIgnoreCommandsProcessed,
   parsePrIgnoreCommand,
@@ -540,4 +542,55 @@ describe('partial or missing PR comment data', () => {
       }
     },
   )
+})
+
+it('skips reading and marking commands on unsupported CI providers', async () => {
+  const context: CiPullRequestContext = { ...githubContext, provider: 'azure' }
+  await expect(
+    readPrIgnoreCommands({ context, authorization: 'strict', disabled: false }),
+  ).resolves.toEqual([])
+  await markPrIgnoreCommandsProcessed({
+    context,
+    commands: [{ commentId: 42 }],
+  })
+  expect(mocks.getOctokit).not.toHaveBeenCalled()
+  expect(mocks.gitLabRequest).not.toHaveBeenCalled()
+})
+
+it('applies the configured authorization mode only to recognized GitHub repositories', async () => {
+  vi.stubEnv('GITHUB_REPOSITORY', 'invalid')
+  await expect(
+    authorizeGithubIgnore(githubContext, 'strict', 'reviewer', 'OWNER'),
+  ).resolves.toBe(false)
+  await expect(
+    authorizeGithubIgnore(githubContext, 'off', 'reviewer', undefined),
+  ).resolves.toBe(true)
+  expect(mocks.getOctokit).not.toHaveBeenCalled()
+})
+
+it('preserves scoped package names and ignores blank lines in PR comments', () => {
+  expect(
+    parsePrIgnoreCommand('  \r\n@SocketSecurity ignore-all'),
+  ).toBeUndefined()
+  const result = diffData()
+  if (!result.ok) {
+    throw new Error('Expected a successful fixture')
+  }
+  const { artifacts } = result.data.diff_scan
+  const commands = [
+    {
+      commentId: 42,
+      author: 'reviewer',
+      ignoreAll: false,
+      packageName: '@fixture/package',
+      version: '*',
+    },
+  ]
+  const selectAlerts = createPrExportAlertSelector(artifacts, commands)
+  const unchanged = {
+    ...artifacts.added[1]!,
+    name: '@fixture/other',
+  }
+  expect(selectAlerts(unchanged)).toBe(unchanged.alerts)
+  expect(selectAlerts({ ...unchanged, name: '@fixture/package' })).toEqual([])
 })

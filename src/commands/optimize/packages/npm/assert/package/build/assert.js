@@ -180,7 +180,7 @@ function fail(actual, expected, message, operator, stackStartFn) {
   } else {
     if (warned === false) {
       warned = true
-      const warn = process.emitWarning
+      const warn = typeof process !== 'undefined' && process.emitWarning
         ? process.emitWarning
         : console.warn.bind(console)
       warn(

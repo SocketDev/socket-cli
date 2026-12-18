@@ -109,7 +109,7 @@ describe('output-audit-log', () => {
 
     expect(process.exitCode).toBe(7)
     expect(log.mock.calls[0]?.[0]).toContain('"ok": false')
-    expect(fail).toHaveBeenCalledOnce()
+    expect(fail).not.toHaveBeenCalled()
   })
 
   it('writes a Markdown success report and returns before opening the terminal view', async () => {
@@ -327,28 +327,33 @@ describe('output-audit-log', () => {
     })
   })
 
-  it('prints JSON to stdout in the native CLI without opening the audit table', async () => {
-    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
-    const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
-    await outputAuditLog(
-      { ok: true, data: structuredClone(FIXTURE) },
-      {
-        logType: '',
-        orgSlug: 'socket',
-        outputKind: 'json',
-        page: 1,
-        perPage: 10,
-      },
-    )
-    expect(log).toHaveBeenCalledOnce()
-    expect(JSON.parse(String(log.mock.calls[0]?.[0])).data).toMatchObject({
-      org: 'socket',
-      logs: expect.arrayContaining([
-        expect.objectContaining({ event_id: '123112' }),
-      ]),
-    })
-    expect(nativeTable).not.toHaveBeenCalled()
-  })
+  it.each(['', 'true'])(
+    'prints JSON without opening the audit table (native=%s)',
+    async native => {
+      vi.stubEnv('SOCKET_SEA_BUILD', native)
+      requireMock.mockClear()
+      const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+      await outputAuditLog(
+        { ok: true, data: structuredClone(FIXTURE) },
+        {
+          logType: '',
+          orgSlug: 'socket',
+          outputKind: 'json',
+          page: 1,
+          perPage: 10,
+        },
+      )
+      expect(log).toHaveBeenCalledOnce()
+      expect(JSON.parse(String(log.mock.calls[0]?.[0])).data).toMatchObject({
+        org: 'socket',
+        logs: expect.arrayContaining([
+          expect.objectContaining({ event_id: '123112' }),
+        ]),
+      })
+      expect(nativeTable).not.toHaveBeenCalled()
+      expect(requireMock).not.toHaveBeenCalled()
+    },
+  )
 
   it('shows the selected audit event in the native table and logs its payload', async () => {
     vi.stubEnv('SOCKET_SEA_BUILD', 'true')

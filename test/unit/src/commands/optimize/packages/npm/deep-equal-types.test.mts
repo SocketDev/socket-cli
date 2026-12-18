@@ -331,3 +331,33 @@ describe(`${eco} > ${sockRegPkgName} > types`, { skip }, () => {
     })
   })
 })
+
+describe(
+  `${eco} > ${sockRegPkgName} binary and collection boundaries`,
+  { skip },
+  () => {
+    it('compares shared buffer bytes and lengths', () => {
+      const left = new SharedArrayBuffer(2)
+      const right = new SharedArrayBuffer(2)
+      expect(deepEqual(left, right)).toBe(true)
+      new Uint8Array(right)[1] = 1
+      expect(deepEqual(left, right)).toBe(false)
+      expect(deepEqual(left, new SharedArrayBuffer(1))).toBe(false)
+      expect(deepEqual(new Uint8Array(1), new Uint8Array(2))).toBe(false)
+      expect(deepEqual(new Uint8Array([0]), { 0: 0 })).toBe(false)
+    })
+
+    it('compares collection values as well as lookalike primitive keys', () => {
+      expect(deepEqual(new Map([[null, 1]]), new Map([[undefined, 1]]))).toBe(
+        true,
+      )
+      expect(deepEqual(new Map([[null, 1]]), new Map([[undefined, 2]]))).toBe(
+        false,
+      )
+      expect(deepEqual(new Map([[false, 1]]), new Map([[0, '1']]))).toBe(true)
+      expect(deepEqual(new Set([null]), new Set([undefined]))).toBe(true)
+      expect(deepEqual(new Set(['missing']), new Set([NaN]))).toBe(false)
+      expect(deepEqual(new Set([{ id: 1 }]), new Set([{ id: 2 }]))).toBe(false)
+    })
+  },
+)

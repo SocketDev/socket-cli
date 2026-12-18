@@ -48,7 +48,7 @@ export async function outputScanMetadata(
     )
   } else {
     logger.log(
-      `\nYou can view this report at: ${result.data.html_report_url}]\n`,
+      `\nYou can view this report at: ${result.data.html_report_url}\n`,
     )
   }
 }
