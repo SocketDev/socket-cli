@@ -12,11 +12,15 @@ export type CiExitCodeKind =
   | 'interrupted'
   | 'usage'
 
-export const ciExitCodeState: { policy?: CiExitCodePolicy | undefined } = {}
+export const ciExitCodeState: {
+  policy?: CiExitCodePolicy | undefined
+  kind?: CiExitCodeKind | undefined
+} = {}
 
 export function setCiExitCodePolicy(
   policy?: CiExitCodePolicy | undefined,
 ): void {
+  ciExitCodeState.kind = undefined
   ciExitCodeState.policy = policy
 }
 
@@ -38,6 +42,7 @@ export function setCiExitCode(
     kind = 'interrupted'
   }
 
+  ciExitCodeState.kind = kind
   if (kind === 'usage') {
     process.exitCode = 2
     return

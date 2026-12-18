@@ -36,7 +36,7 @@ vi.mock(
   () => ({
     fetchCreateOrgFullScan: vi.fn(async () => ({
       ok: true,
-      data: { id: 'head' },
+      data: { id: headId },
     })),
   }),
 )
@@ -71,6 +71,7 @@ vi.mock('../../../../../src/utils/git.mts', async importOriginal => ({
   getRepoName: async () => 'project',
 }))
 
+const headId = '11111111-1111-4111-8111-111111111111'
 const originalExitCode = process.exitCode
 let cwd: string
 beforeEach(async () => {
@@ -132,7 +133,7 @@ function mockDiff(blocked: boolean, incomplete = false) {
         incomplete,
         html_url: 'https://socket.dev/diff',
         before_full_scan: { id: 'base' },
-        after_full_scan: { id: 'head', html_url: 'https://socket.dev/head' },
+        after_full_scan: { id: headId, html_url: 'https://socket.dev/head' },
         artifacts: {
           added: [
             { id: 'pkg', type: 'npm', name: 'foo', version: '1.0.0', alerts },
@@ -146,6 +147,25 @@ function mockDiff(blocked: boolean, incomplete = false) {
     },
   } as never)
 }
+
+it.each([false, true])(
+  'saves just the support file for a PR with blocking=%s',
+  async blocked => {
+    mockDiff(blocked)
+    await cmdCI.run(
+      ['--disable-ignore', '--support-file', file('support.json')],
+      import.meta,
+      { parentName: 'socket' },
+    )
+    expect(process.exitCode).toBe(blocked ? 1 : 0)
+    expect(await fs.readdir(cwd)).toEqual(['support.json'])
+    expect(JSON.parse(await read('support.json'))).toMatchObject({
+      scanId: headId,
+      result: blocked ? 'blocking' : 'complete',
+    })
+    expect(fetchScanData).not.toHaveBeenCalled()
+  },
+)
 
 it.each([false, true])(
   'saves the same diff it prints with blocking=%s',
@@ -164,11 +184,11 @@ it.each([false, true])(
     )
     expect(fetchCreateOrgFullScan).toHaveBeenCalledOnce()
     expect(fetchScanData).toHaveBeenCalledOnce()
-    expect(fetchScanData).toHaveBeenCalledWith('team', 'head', {
+    expect(fetchScanData).toHaveBeenCalledWith('team', headId, {
       includeLicensePolicy: true,
     })
     expect(queryApiSafeJson).toHaveBeenCalledWith(
-      'orgs/team/export/cdx/head',
+      `orgs/team/export/cdx/${headId}`,
       expect.any(String),
     )
     expect(JSON.parse(await read('license.json'))).toEqual({})

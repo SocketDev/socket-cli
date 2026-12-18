@@ -1,6 +1,7 @@
 import { handleCi } from './handle-ci.mts'
 import { handleGithubComment } from './handle-github-comment.mts'
-import { parseCiReportFlags } from './report-files.mts'
+import { type CiReportFiles, parseCiReportFlags } from './report-files.mts'
+import { withSupportFile } from './support-file.mts'
 import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import {
@@ -54,6 +55,10 @@ const config: CliCommandConfig = {
     ...diffReportFlags,
     ...gitlabReportFlags,
     ...submittedFilesFlags,
+    supportFile: {
+      type: 'string',
+      description: 'Save a local JSON file for support. No logs are sent.',
+    },
     sarifFile: {
       type: 'string',
       description: 'Save PR findings as SARIF.',
@@ -187,15 +192,28 @@ async function run(
     importMeta,
   })
 
-  const dryRun = !!cli.flags['dryRun']
-  const disableBlocking = Boolean(cli.flags['disableBlocking'])
+  const policy = {
+    disableBlocking: Boolean(cli.flags['disableBlocking']),
+    exitCodeOnApiError: Number(cli.flags['exitCodeOnApiError']),
+  }
+  setCiExitCodePolicy(policy)
+  const reportFiles = parseCiReportFlags(cli.flags)
+  const skipSupport =
+    cli.flags['dryRun'] || process.env['GITHUB_EVENT_NAME'] === 'issue_comment'
+  await withSupportFile(skipSupport ? undefined : reportFiles?.support, () =>
+    runChecks(argv, cli, reportFiles, policy),
+  )
+}
 
-  const exitCodeOnApiError = Number(cli.flags['exitCodeOnApiError'])
-  setCiExitCodePolicy({
+async function runChecks(
+  argv: readonly string[],
+  cli: ReturnType<typeof meowOrExit>,
+  reportFiles: CiReportFiles | undefined,
+  {
     disableBlocking,
     exitCodeOnApiError,
-  })
-
+  }: { disableBlocking: boolean; exitCodeOnApiError: number },
+): Promise<void> {
   const baseScanId = cli.flags['baseScanId']
   const baseCommitSha = cli.flags['baseCommitSha']
   if (baseScanId !== undefined && baseCommitSha !== undefined) {
@@ -278,7 +296,10 @@ async function run(
     return
   }
 
-  const reportFiles = parseCiReportFlags(cli.flags)
+  const legalFormat = cli.flags['legalFormat']
+  if (legalFormat && legalFormat !== 'socket' && legalFormat !== 'fossa') {
+    throw new InputError('--legal-format must be socket or fossa.')
+  }
   const manifestDiscovery = parseManifestDiscoveryFlags(cli.flags)
   const reach = parseReachFlags(cli.flags, parseExcludePaths(cli.flags))
   if (!reach.runReachabilityAnalysis && hasReachModifiers(cli.flags)) {
@@ -291,7 +312,7 @@ async function run(
   ) {
     throw new InputError('Use only one --sub-path with --reach.')
   }
-  if (dryRun) {
+  if (cli.flags['dryRun']) {
     logger.log(constants.DRY_RUN_BAILING_NOW)
     return
   }

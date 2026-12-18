@@ -490,7 +490,6 @@ async function createNewScan(
             fullScanArtifacts,
           },
         )
-        setCiExitCode('usage')
       } else if (reportFiles) {
         await writeCiScanFailure(
           reportFiles,
@@ -499,6 +498,7 @@ async function createNewScan(
           pythonJsonContext,
         )
       }
+      setCiExitCode('usage', 2)
       return
     }
 
@@ -701,6 +701,9 @@ async function createNewScan(
 
     const scanId = fullScanCResult.ok ? fullScanCResult.data?.id : undefined
 
+    if (scanId && reportFiles?.support) {
+      reportFiles.support.scanId = scanId
+    }
     if (scanId && submittedFilesListPath) {
       try {
         await writeSubmittedFilesList(

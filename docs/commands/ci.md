@@ -99,6 +99,12 @@ enabled.
 Use `--json-format python-v1` to get Python's diff JSON. Run in a PR or pick
 a base. See [scan diff](scan-diff.md) for fields and status codes.
 
+For help with a scan, run `socket ci --support-file support.json`.
+Use a new file. It lists the CLI version, the result, and the scan ID if known.
+A skipped scan shows `no-scan`. A block shows `blocking` even if the job can pass.
+The file has no logs, keys, or paths. Socket does not send it.
+Read it before you share it. Dry runs and PR replies skip this file.
+
 Save files from the same PR scan, even when a rule blocks it.
 
 ```sh
