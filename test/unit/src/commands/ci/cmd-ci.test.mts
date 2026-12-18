@@ -91,7 +91,7 @@ describe('socket ci', async () => {
             --disable-ignore    Ignore no PR comments and do not show @SocketSecurity ignore instructions.
             --enable-gitlab-security  Write a GitLab Dependency Scanning report
             --excluded-ecosystems  Skip manifest types, even named files. Use a JSON array, commas or repeated flags. Conflicts with --uv-members and --bazel.
-            --exclude-paths     Skip files in scans and reach checks. Globs start at each --sub-path or the repo root.
+            --exclude-paths     Skip files in scans and reach checks. Globs start at each --sub-path or the working directory.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
             --gitlab-security-file  Output path for the GitLab Dependency Scanning report
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.

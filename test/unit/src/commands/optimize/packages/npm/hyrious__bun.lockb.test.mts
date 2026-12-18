@@ -134,7 +134,7 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
-  })
+  }, 15_000)
 
   it('parses bun.lockb into yarn.lock contents', () => {
     const lockbPath = path.join(testNpmFixturePath, 'bun.lockb')

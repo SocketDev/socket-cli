@@ -49,7 +49,7 @@ const config: CliCommandConfig = {
     excludePaths: {
       ...excludePathsFlag['excludePaths']!,
       description:
-        'Skip files in scans and reach checks. Globs start at each --sub-path or the repo root.',
+        'Skip files in scans and reach checks. Globs start at each --sub-path or the working directory.',
     },
     ...diffReportFlags,
     ...gitlabReportFlags,

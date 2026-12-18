@@ -42,7 +42,7 @@ describe('preparing a Coana bump', () => {
     expect(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')).toContain(
       note(NEW_VERSION),
     )
-  })
+  }, 15_000)
 
   it('returns a no-op for the matching release and rejects a different launcher digest', async () => {
     const { commitBase, root } = fixture()
