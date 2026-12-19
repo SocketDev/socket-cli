@@ -770,16 +770,14 @@ async function createNewScan(
       fullScanCResult.ok &&
       reachabilityEnabled &&
       reachabilityReport &&
-      isSlackNotificationConfigured()
+      (reportFiles?.reachableOnly || isSlackNotificationConfigured())
     ) {
       try {
         notificationReachabilityFacts = JSON.parse(
           await fs.readFile(path.resolve(cwd, reachabilityReport), 'utf8'),
         ) as unknown
       } catch {
-        logger.warn(
-          'Reachability facts could not be read for Slack notifications; findings will be marked unclassified.',
-        )
+        logger.warn('Reachability facts could not be read for this scan.')
       }
     }
 

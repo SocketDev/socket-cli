@@ -63,6 +63,10 @@ const config: CliCommandConfig = {
       type: 'string',
       description: 'Save PR findings as SARIF.',
     },
+    sarifReachability: {
+      type: 'string',
+      description: 'Show all or only reachable findings in SARIF.',
+    },
     ...manifestDiscoveryFlags,
     ...reachFlag,
     ...reachabilityFlags,

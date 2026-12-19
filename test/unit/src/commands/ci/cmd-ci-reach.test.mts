@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -116,6 +116,7 @@ function mockReport(action: string) {
   upload.mockResolvedValue({ ok: true, data: { id: 'head' } })
   const alert = {
     key: 'finding',
+    props: { cveId: 'CVE-2030-0001' },
     action,
     type: 'criticalCVE',
     severity: 'low',
@@ -357,5 +358,43 @@ it.each(['.', 'apps/web', 'apps/[web]'])(
     expect(
       files.map(file => path.relative(cwd, path.resolve(cwd, file))),
     ).toEqual([path.join(root, 'package.json'), '.socket.facts.json.br'])
+  },
+)
+
+it.each(['reachable', 'unreachable'])(
+  'keeps the verdict for a %s SARIF finding',
+  async type => {
+    const facts = path.join(cwd, '.socket.facts.json')
+    const file = path.join(cwd, 'alerts.sarif')
+    analyze.mockImplementation(async () => {
+      await writeFile(
+        facts,
+        JSON.stringify({
+          components: [
+            {
+              name: 'example',
+              type: 'npm',
+              version: '1.0.0',
+              vulnerabilities: [{ cveId: 'CVE-2030-0001' }],
+              reachability: [
+                { cve_id: 'CVE-2030-0001', reachability: [{ type }] },
+              ],
+            },
+          ],
+        }),
+      )
+      return { ok: true, data: { reachabilityReport: facts } }
+    })
+    mockReport('error')
+    await checkPullRequest(
+      '--sarif-file',
+      file,
+      '--sarif-reachability',
+      'reachable',
+    )
+    expect(process.exitCode).toBe(1)
+    expect(
+      JSON.parse(await readFile(file, 'utf8')).runs[0].results,
+    ).toHaveLength(type === 'reachable' ? 1 : 0)
   },
 )

@@ -128,6 +128,7 @@ describe('socket ci', async () => {
             --report-link-file  Save the report URL to this file when available
             --report-only-full-scan  Report full-scan findings without failing the build for them.
             --sarif-file        Save PR findings as SARIF.
+            --sarif-reachability  Show all or only reachable findings in SARIF.
             --save-manifest-tar  Save submitted manifest and generated input files to a compressed tar.gz archive.
             --save-report       Save the JSON report, summary, report link, and CycloneDX SBOM
             --save-submitted-files-list  Write a JSON file listing submitted manifest paths relative to the scan root.

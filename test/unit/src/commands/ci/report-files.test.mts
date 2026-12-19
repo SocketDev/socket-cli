@@ -454,3 +454,16 @@ it('fails if it cannot save an incomplete diff with default output', async () =>
   expect(process.exitCode).toBe(3)
   expect(await read('report.json')).toBe('prior run')
 })
+
+it('requires a reach scan and a report for reachable SARIF', () => {
+  const flags = { sarifReachability: 'reachable' }
+  expect(() => parseCiReportFlags({ ...flags, reach: true })).toThrow(
+    '--sarif-file',
+  )
+  expect(() => parseCiReportFlags({ ...flags, sarifFile: 'a' })).toThrow(
+    '--reach',
+  )
+  expect(() => parseCiReportFlags({ sarifReachability: 'unknown' })).toThrow(
+    'all or reachable',
+  )
+})

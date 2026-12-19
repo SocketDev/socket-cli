@@ -38,23 +38,8 @@ export async function loadDiffSarifReachability(filename: string | undefined) {
     )
   }
 
-  const reachable = new Map<string, Set<string>>()
   try {
-    for (const item of selectReachabilityInstances(
-      JSON.parse(contents),
-      'reachable',
-    )) {
-      const key = item.purl.split(/[?#]/, 1)[0]!
-      const ids = reachable.get(key) ?? new Set<string>()
-      for (const id of advisoryIds(
-        item.ghsaId,
-        item.cveId,
-        item.advisoryAliases,
-      )) {
-        ids.add(id)
-      }
-      reachable.set(key, ids)
-    }
+    return createReachabilityFilter(JSON.parse(contents))
   } catch (error) {
     if (!(error instanceof SyntaxError || error instanceof InputError)) {
       throw error
@@ -67,7 +52,22 @@ export async function loadDiffSarifReachability(filename: string | undefined) {
       `Could not use reachability facts from ${file}. ${reason}`,
     )
   }
+}
 
+export function createReachabilityFilter(data: unknown) {
+  const reachable = new Map<string, Set<string>>()
+  for (const item of selectReachabilityInstances(data, 'reachable')) {
+    const key = item.purl.split(/[?#]/, 1)[0]!
+    const ids = reachable.get(key) ?? new Set<string>()
+    for (const id of advisoryIds(
+      item.ghsaId,
+      item.cveId,
+      item.advisoryAliases,
+    )) {
+      ids.add(id)
+    }
+    reachable.set(key, ids)
+  }
   return (alert: ReachAlert) => {
     if (!alert.purl) {
       return false

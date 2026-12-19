@@ -173,6 +173,7 @@ export async function handlePrDiffScan({
       result.ok ? result.data?.diff_scan : undefined,
       strictBlocking,
       originalVerdict.incomplete ? [] : ignoreCommands,
+      notificationContext?.reachabilityFacts,
     )
   }
   if (result.ok) {
