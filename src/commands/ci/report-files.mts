@@ -18,6 +18,11 @@ import { createGitLabDependencyReport } from '../scan/gitlab-dependency-report.m
 import { writeSocketLegalArtifacts } from '../scan/legal-artifacts.mts'
 import { createPythonDiffJsonFailure } from '../scan/python-diff-json.mts'
 import {
+  type Grouping,
+  type ReachFilter,
+  createReachabilitySarif,
+} from '../scan/reach-sarif.mts'
+import {
   DEFAULT_GITLAB_SECURITY_FILE,
   hasDuplicatePaths,
   parseDiffReportFlags,
@@ -51,12 +56,40 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   }
   const support: { path: string; scanId?: string } | undefined =
     typeof supportFile === 'string' ? { path: supportFile } : undefined
-  const sarifFile = flags['sarifFile'] as string | undefined
-  const filter = flags['sarifReachability']
-  if (filter !== undefined && filter !== 'all' && filter !== 'reachable') {
+  const file = flags['sarifFile'] as string | undefined
+  const scope = flags['sarifScope'] ?? 'diff'
+  const filter = flags['sarifReachability'] ?? 'all'
+  const grouping = flags['sarifGrouping'] ?? 'instance'
+  let fullSarif:
+    | { path: string; grouping: Grouping; filter: ReachFilter }
+    | undefined
+  if (scope === 'full') {
+    if (!file || !flags['reach']) {
+      throw new InputError('--sarif-scope full needs --reach and --sarif-file.')
+    }
+    if (grouping !== 'alert' && grouping !== 'instance') {
+      throw new InputError('--sarif-grouping must be instance or alert.')
+    }
+    if (
+      filter !== 'all' &&
+      filter !== 'reachable' &&
+      filter !== 'potentially' &&
+      filter !== 'reachable-or-potentially'
+    ) {
+      throw new InputError(
+        '--sarif-reachability must be all, reachable, potentially, or reachable-or-potentially.',
+      )
+    }
+    fullSarif = { path: file, grouping, filter }
+  } else if (scope !== 'diff') {
+    throw new InputError('--sarif-scope must be diff or full.')
+  } else if (flags['sarifGrouping'] !== undefined) {
+    throw new InputError('--sarif-grouping needs --sarif-scope full.')
+  } else if (filter !== 'all' && filter !== 'reachable') {
     throw new InputError('--sarif-reachability must be all or reachable.')
   }
-  const reachableOnly = filter === 'reachable'
+  const sarifFile = fullSarif ? undefined : file
+  const reachableOnly = !fullSarif && filter === 'reachable'
   if (reachableOnly && (!sarifFile || !flags['reach'])) {
     throw new InputError(
       '--sarif-reachability reachable needs --reach and --sarif-file.',
@@ -71,15 +104,15 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
     | undefined
   const saveManifestTar = flags['saveManifestTar'] as string | undefined
   const needsDiff = destinations.length > 0 || !!sarifFile
-  for (const file of [
+  for (const destination of [
     support?.path,
-    sarifFile,
+    file,
     gitlabSecurityFile,
     saveSubmittedFilesList,
     saveManifestTar,
   ]) {
-    if (file) {
-      destinations.push(file)
+    if (destination) {
+      destinations.push(destination)
     }
   }
   if (hasDuplicatePaths(destinations)) {
@@ -90,6 +123,7 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   }
   return {
     support,
+    fullSarif,
     reachableOnly,
     companionPaths,
     licensesFile,
@@ -115,6 +149,23 @@ export async function saveCiReport(write: () => Promise<void>): Promise<void> {
       setCiExitCode('infrastructure')
     }
   }
+}
+
+export function writeFullReachSarif(
+  { filter, grouping, path }: NonNullable<CiReportFiles['fullSarif']>,
+  facts: unknown,
+): Promise<void> {
+  return saveCiReport(() => {
+    if (!facts) {
+      throw new InputError(
+        'No reach facts for this scan. Check the reach step and try again.',
+      )
+    }
+    const sarif = createReachabilitySarif(facts, grouping, filter)
+    return writeArtifactFiles([
+      { path, content: JSON.stringify(sarif, null, 2) + '\n' },
+    ])
+  })
 }
 
 export async function writeFullScanFailure(
