@@ -235,3 +235,60 @@ it('does not change a range-limited Bun archive without its original version', (
   expect(rewriteBunLock(original, updated)).toBe(original)
   expect(updated.selected.size).toBe(0)
 })
+
+it('keeps an aliased source explicit even if its tarball URL looks like a registry package', () => {
+  const plan = makePlan()
+  const source =
+    JSON.stringify(
+      {
+        lockfileVersion: 2,
+        packages: {
+          '': { optionalDependencies: { hasown: 'npm:alias-name@2.0.2' } },
+          'node_modules/hasown': upstream,
+          'node_modules/another/node_modules/hasown': upstream,
+          'node_modules/placeholder': null,
+        },
+        dependencies: {
+          another: { dependencies: { hasown: upstream, placeholder: null } },
+          hasown: upstream,
+        },
+      },
+      null,
+      2,
+    ).replaceAll('\n', '\r\n') + '\r\n'
+  const output = rewriteNpmLock(source, 'package-lock.json', plan, false)
+  const data = JSON.parse(output)
+  expect(data.packages['node_modules/hasown']).toEqual(upstream)
+  expect(data.dependencies.hasown).toEqual(upstream)
+  expect(data.dependencies.another.dependencies.hasown).toMatchObject({
+    resolved: 'file:' + local,
+  })
+  expect(output.endsWith('\r\n')).toBe(true)
+  expect(output.replaceAll('\r\n', '')).not.toContain('\n')
+})
+
+it('preserves unrecognized Bun tuples while rewriting a valid adjacent entry', () => {
+  const original = [
+    '{',
+    '  "packages": {',
+    '    "bad/hasown": [invalid],',
+    '    "missing/hasown": [null, "", {}, "sha512-untouched"],',
+    '    "alias": ["hasown@2.0.2", "", {}, "sha512-untouched"],',
+    '    "hasown": ["hasown@2.0.2", "", {}, "sha512-upstream"],',
+    '  },',
+    '  "other": {',
+    '    "hasown": ["hasown@2.0.2", "", {}, "sha512-untouched"],',
+    '  },',
+    '}',
+  ].join('\n')
+  const plan = makePlan()
+  const output = rewriteBunLock(original, plan)
+  expect(output).toBe(
+    original.replace(
+      '["hasown@2.0.2", "", {}, "sha512-upstream"]',
+      '["hasown@' + local + '", {}, "' + pkg.integrity + '"]',
+    ),
+  )
+  expect(plan.changes).toMatchObject([{ selector: 'hasown' }])
+  expect(() => rewriteBunLock('{}', plan)).toThrow('with a packages section')
+})

@@ -266,3 +266,105 @@ describe(`${eco} > ${sockRegPkgName} (portable branch)`, { skip }, () => {
     })
   })
 })
+
+function sharedBuffer(bytes: number[]) {
+  const buffer = new SharedArrayBuffer(bytes.length)
+  new Uint8Array(buffer).set(bytes)
+  return buffer
+}
+
+describe(
+  'portable equality with encoded and mismatched values',
+  { skip },
+  () => {
+    it('checks SharedArrayBuffer byte values and lengths', () => {
+      const fixture = sharedBuffer([1, 4, 9])
+      expect(strict(fixture, sharedBuffer([1, 4, 9]))).toBe(true)
+      expect(strict(fixture, sharedBuffer([1, 5, 9]))).toBe(false)
+      expect(strict(fixture, sharedBuffer([1, 4]))).toBe(false)
+      expect(strict(fixture, new Uint8Array([1, 4, 9]).buffer)).toBe(false)
+      expect(loose(new ArrayBuffer(3), new ArrayBuffer(4))).toBe(false)
+    })
+
+    it('checks both the key and the value of each pending map entry', () => {
+      expect(
+        loose(
+          new Map([[{ id: 1 }, 'entry']]),
+          new Map([[{ id: 1 }, 'different']]),
+        ),
+      ).toBe(false)
+      expect(
+        loose(new Map([[{ id: 1 }, 'entry']]), new Map([[{ id: 2 }, 'entry']])),
+      ).toBe(false)
+      expect(
+        loose(
+          new Map<unknown, unknown>([
+            [1, 'a'],
+            [2, 'b'],
+          ]),
+          new Map<unknown, unknown>([
+            ['1', 'a'],
+            ['3', 'b'],
+          ]),
+        ),
+      ).toBe(false)
+      expect(loose(new Map([[null, 1]]), new Map([[undefined, 2]]))).toBe(false)
+    })
+
+    it('keeps distinct object keys and loose primitive set members apart', () => {
+      expect(loose(new Set([{ id: 1 }]), new Set([{ id: 2 }]))).toBe(false)
+      expect(loose(new Set([1, 2]), new Set(['1', '3']))).toBe(false)
+      expect(loose({ left: 'entry' }, { right: 'entry' })).toBe(false)
+    })
+  },
+)
+
+describe(
+  'portable equality with boxed values and iterable keys',
+  { skip },
+  () => {
+    it('distinguishes boxed BigInts from boxed symbols', () => {
+      const value = Symbol('same')
+      expect(strict(Object(42n), Object(42n))).toBe(true)
+      expect(strict(Object(42n), Object(value))).toBe(false)
+      expect(strict(Object(value), Object(value))).toBe(true)
+    })
+
+    it('matches distinct but structurally equal map keys to the corresponding values', () => {
+      const sequence = new Map([
+        [{ id: 'fixture' }, { marker: 'first' }],
+        [{ id: 'fixture' }, { marker: 'second' }],
+      ])
+      const reordered = new Map(
+        [...sequence]
+          .toReversed()
+          .map(([key, value]) => [{ ...key }, { ...value }]),
+      )
+      expect(strict(sequence, reordered)).toBe(true)
+      expect(
+        strict(sequence, new Map([[{ id: 'fixture' }, { marker: 'second' }]])),
+      ).toBe(false)
+    })
+  },
+)
+
+describe('portable equality with custom object brands', { skip }, () => {
+  it.each([
+    ['Date', new Date(1234)],
+    ['RegExp', /pattern/u],
+    ['Error', new Error('example')],
+    ['Array', []],
+    ['ArrayBuffer', new ArrayBuffer(0)],
+    ['SharedArrayBuffer', new SharedArrayBuffer(0)],
+  ] as const)(
+    'requires actual %s instances even when another object has the same label',
+    (brand, value) => {
+      const label = { [Symbol.toStringTag]: brand }
+      expect(Object.prototype.toString.call(label)).toBe(
+        Object.prototype.toString.call(value),
+      )
+      expect(loose(value, label)).toBe(false)
+      expect(loose(label, value)).toBe(false)
+    },
+  )
+})

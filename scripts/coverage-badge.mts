@@ -105,7 +105,13 @@ export async function updateCoverageBadge({
   }
 
   const svg = (
-    await optimizeSvgAsset(Buffer.from(renderCoverageBadge(estimate.lines.pct)))
+    await optimizeSvgAsset(
+      Buffer.from(
+        renderCoverageBadge(
+          estimate.lines.total ? estimate.lines.pct : undefined,
+        ),
+      ),
+    )
   ).toString('utf8')
   const updated = `${readme.slice(0, badgeStart)}${coverageBadgeReference(svg)}${readme.slice(end)}`
   const badgePath = path.join(path.dirname(readmePath), BADGE_PATH)

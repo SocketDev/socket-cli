@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
 
 import { isMainModule } from './lib/is-main-module.mts'
 
@@ -32,28 +33,13 @@ export type CoverageEstimate = {
   branches: CoverageMetric
 }
 
-function sameKeys(
-  left: Record<string, unknown>,
-  right: Record<string, unknown>,
-): boolean {
-  const leftKeys = Object.keys(left).sort()
-  const rightKeys = Object.keys(right).sort()
-  return (
-    leftKeys.length === rightKeys.length &&
-    leftKeys.every((key, index) => key === rightKeys[index])
-  )
-}
-
 function assertCompatibleMaps(
   path: string,
   left: FileCoverage,
   right: FileCoverage,
 ): void {
   for (const key of ['statementMap', 'fnMap', 'branchMap'] as const) {
-    if (
-      !sameKeys(left[key], right[key]) ||
-      JSON.stringify(left[key]) !== JSON.stringify(right[key])
-    ) {
+    if (!isDeepStrictEqual(left[key], right[key])) {
       throw new Error(`Coverage reports use different ${key} maps for ${path}`)
     }
   }
@@ -91,43 +77,19 @@ function mergeBranchCounts(
 export function mergeCoverageReports(
   reports: readonly CoverageFinal[],
 ): CoverageFinal {
-  const merged: CoverageFinal = {}
+  const merged: CoverageFinal = Object.create(null)
   for (const report of reports) {
-    overlayCoverageReport(merged, report, true)
-  }
-  return merged
-}
-
-function overlayCoverageReport(
-  target: CoverageFinal,
-  report: CoverageFinal,
-  includeNewFiles: boolean,
-): void {
-  for (const [key, file] of Object.entries(report)) {
-    const existing = target[key]
-    if (!existing) {
-      if (includeNewFiles) {
-        target[key] = structuredClone(file)
+    for (const [key, file] of Object.entries(report)) {
+      const existing = merged[key]
+      if (existing) {
+        assertCompatibleMaps(key, existing, file)
+        mergeCounts(existing.s, file.s)
+        mergeCounts(existing.f, file.f)
+        mergeBranchCounts(existing.b, file.b)
+      } else {
+        merged[key] = structuredClone(file)
       }
-      continue
     }
-    assertCompatibleMaps(key, existing, file)
-    mergeCounts(existing.s, file.s)
-    mergeCounts(existing.f, file.f)
-    mergeBranchCounts(existing.b, file.b)
-  }
-}
-
-/** Overlay additional execution hits onto the baseline source inventory. */
-export function mergeCoverageIntoBaseline(
-  baseline: CoverageFinal,
-  additional: readonly CoverageFinal[],
-): CoverageFinal {
-  const merged = structuredClone(baseline)
-  for (const report of additional) {
-    // The baseline defines the source inventory. Bundled runners and test
-    // harnesses may instrument extra modules that are not part of it.
-    overlayCoverageReport(merged, report, false)
   }
   return merged
 }
@@ -137,7 +99,8 @@ function metric(covered: number, total: number): CoverageMetric {
 }
 
 function formatMetric(value: CoverageMetric): string {
-  return `${value.pct.toFixed(2)}% (${value.covered}/${value.total})`
+  const percentage = value.total ? `${value.pct.toFixed(2)}%` : 'n/a'
+  return `${percentage} (${value.covered}/${value.total})`
 }
 
 /** Compute Istanbul-compatible aggregate counters from a merged coverage map. */
@@ -203,15 +166,10 @@ export async function estimateCumulativeCoverageFromFiles(
   baselinePath: string,
   additionalPaths: readonly string[],
 ): Promise<CoverageEstimate> {
-  const [baseline, ...additional] = await Promise.all(
-    [baselinePath, ...additionalPaths].map(
-      async path => JSON.parse(await readFile(path, 'utf8')) as CoverageFinal,
-    ),
-  )
-  if (!baseline) {
+  if (!baselinePath) {
     throw new Error('Pass a full-suite baseline coverage-final.json first')
   }
-  return summarizeCoverage(mergeCoverageIntoBaseline(baseline, additional))
+  return await estimateCoverageFromFiles([baselinePath, ...additionalPaths])
 }
 
 export async function main(

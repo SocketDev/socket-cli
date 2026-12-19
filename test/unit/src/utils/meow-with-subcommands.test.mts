@@ -3,6 +3,8 @@ import { stripVTControlCharacters } from 'node:util'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const mockMeow = vi.hoisted(() => vi.fn())
+const mockBrowseHelp = vi.hoisted(() => vi.fn())
+const mockWithNativeUi = vi.hoisted(() => vi.fn())
 const mockLogger = vi.hoisted(() => ({
   error: vi.fn(),
   fail: vi.fn(),
@@ -16,6 +18,9 @@ const mockOverrideConfigApiToken = vi.hoisted(() => vi.fn())
 const mockGetVisibleTokenPrefix = vi.hoisted(() => vi.fn(() => 'sk-test'))
 
 vi.mock('meow', () => ({ default: mockMeow }))
+vi.mock('../../../../src/sea/native-ui.mts', () => ({
+  withNativeUi: mockWithNativeUi,
+}))
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../../../../src/constants.mts')>()
@@ -841,3 +846,103 @@ describe('native header style', () => {
     expect(() => getHeaderStyle({ header: 'large' })).toThrow('--header=full')
   })
 })
+
+it('labels forced configuration and disabled API tokens in the terminal banner', async ({
+  onTestFinished,
+}) => {
+  constants.ENV.VITEST = false
+  constants.ENV.SOCKET_CLI_CONFIG = '{"defaultOrg":"fixture"}'
+  constants.ENV.SOCKET_CLI_NO_API_TOKEN = '1'
+  mockGetVisibleTokenPrefix.mockReturnValueOnce('')
+  const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+    Object.create(process.stderr, {
+      hasColors: { value: () => true },
+      isTTY: { value: true },
+    }),
+  )
+  onTestFinished(() => {
+    stderr.mockRestore()
+    vi.unstubAllEnvs()
+  })
+  vi.stubEnv('TERM', 'xterm-256color')
+  vi.stubEnv('NO_COLOR', undefined)
+  vi.stubEnv('SOCKET_SEA_BUILD', 'false')
+  await meowWithSubcommands({
+    argv: [],
+    importMeta,
+    name: 'socket',
+    subcommands: {},
+  })
+  const header = stripVTControlCharacters(
+    String(mockLogger.error.mock.calls[0]?.[0]),
+  )
+  expect(header).toContain('SOCKET_CLI_CONFIG')
+  expect(header).toContain('SOCKET_CLI_NO_API_TOKEN')
+  expect(header).toContain('token: disabled')
+  expect(getHeaderStyle({ banner: false })).toBe('none')
+  vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+  expect(getHeaderStyle({ header: 'none' })).toBe('none')
+})
+
+it.each([true, false])(
+  'uses native terminal help when available and falls back when loading fails (%s)',
+  async shown => {
+    const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+      Object.create(process.stderr, {
+        columns: { value: 96 },
+        isTTY: { value: true },
+      }),
+    )
+    const stdout = vi.spyOn(process, 'stdout', 'get').mockReturnValue(
+      Object.create(process.stdout, {
+        columns: { value: 96 },
+        isTTY: { value: true },
+      }),
+    )
+    const stdin = vi
+      .spyOn(process, 'stdin', 'get')
+      .mockReturnValue(Object.create(process.stdin, { isTTY: { value: true } }))
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('NO_COLOR', undefined)
+    vi.stubEnv('NO_MOTION', '1')
+    setParsedFlags({ help: true, spinner: false })
+    mockWithNativeUi.mockImplementationOnce(async use => {
+      if (!shown) {
+        throw new Error('native library unavailable')
+      }
+      return await use({ browseHelp: mockBrowseHelp })
+    })
+    mockBrowseHelp.mockResolvedValueOnce(true)
+    try {
+      await meowWithSubcommands({
+        argv: ['--help'],
+        importMeta,
+        name: 'socket',
+        subcommands: publicCommands(true),
+      })
+      expect(mockWithNativeUi).toHaveBeenCalledOnce()
+      expect(
+        mockMeow.mock.results.at(-1)?.value.showHelp,
+      ).toHaveBeenCalledTimes(shown ? 0 : 1)
+      if (shown) {
+        expect(mockBrowseHelp).toHaveBeenCalledWith(
+          expect.any(Array),
+          expect.any(String),
+          undefined,
+          false,
+          'socket --help',
+          expect.any(Object),
+          expect.objectContaining({ color: expect.any(Boolean) }),
+        )
+        expect(process.exitCode).toBe(0)
+      }
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+      stdin.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  },
+)

@@ -261,3 +261,24 @@ it('reads the GitHub base commit from the event and tolerates a malformed payloa
     await fs.rm(dir, { recursive: true, force: true })
   }
 })
+
+it.each([
+  {
+    remote: 'https://gitlab.com/group/project.git',
+    url: 'https://gitlab.com/group/project/-/merge_requests/8',
+  },
+  {
+    remote: 'https://bitbucket.org/group/project.git',
+    url: 'https://bitbucket.org/group/project/pull-requests/8',
+  },
+  { remote: 'ssh://git:secret@example.invalid/group/project', url: undefined },
+  { remote: 'ssh://[invalid', url: undefined },
+  { remote: 'https://example.invalid/group/project.git', url: undefined },
+])('derives the Buildkite PR link for $remote', async ({ remote, url }) => {
+  await expect(
+    detectCiPullRequestContext({
+      BUILDKITE_PULL_REQUEST: '8',
+      BUILDKITE_REPO: remote,
+    }),
+  ).resolves.toMatchObject({ number: 8, provider: 'buildkite', url })
+})

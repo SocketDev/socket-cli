@@ -813,7 +813,11 @@ Fetched repositories:
     )
   })
 
-  it('keeps only root-imported hubs, dropping transitive ruleset hubs (B)', async () => {
+  it('keeps only root-imported hubs, dropping transitive ruleset hubs (B)', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     vi.mocked(runBazelModShowMavenExtension).mockResolvedValue({
       code: 0,
       stdout: `## @@rules_jvm_external+//:extensions.bzl%maven:
@@ -839,8 +843,11 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('dropped rules_jvm_external_deps'),
+    )
     expect(result.status).toBe('complete')
     // Only @maven is queried; the ruleset hubs are filtered out.
     expect(runMetadataCqueryForRepo).toHaveBeenCalledTimes(1)
@@ -1040,7 +1047,11 @@ Fetched repositories:
     expect(result.complete).toBe(false)
   })
 
-  it('skips emitting a hub manifest when a committed lockfile already covers it', async () => {
+  it('skips emitting a hub manifest when a committed lockfile already covers it', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     // A committed maven_install.json under the workspace means the server-side
     // walker already ingests it; the CLI must NOT re-emit a synthetic copy.
     writeFileSync(
@@ -1062,9 +1073,12 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
     // The hub was skipped, so no synthetic manifest and the cquery never runs.
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('skipped (committed lockfile'),
+    )
     expect(result.manifestPaths).toHaveLength(0)
     expect(runMetadataCqueryForRepo).not.toHaveBeenCalled()
     const skipped = result.workspaceOutcomes.flatMap(w =>
@@ -1153,6 +1167,59 @@ Fetched repositories:
     ) as { complete: boolean; status: string }
     expect(summary.complete).toBe(true)
     expect(summary.status).toBe('complete')
+  })
+
+  it('keeps the successful manifest when another hub cannot write its output', async () => {
+    const output = path.join(tmp, '.socket-auto-manifest')
+    mkdirSync(path.join(output, 'maven_install.json'), { recursive: true })
+    vi.mocked(runBazelModShowMavenExtension).mockResolvedValueOnce({
+      code: 0,
+      stderr: '',
+      stdout: SHOW_EXT_HUB_ONLY + '  - maven_dev (imported by <root>)\n',
+    })
+    vi.mocked(runMetadataCqueryForRepo)
+      .mockResolvedValueOnce(
+        mkResult({ artifacts: [mkArt('com.example:a:1.0', 'a')] }),
+      )
+      .mockResolvedValueOnce(
+        mkResult({
+          artifacts: [
+            mkArt('com.example:b:1.0', 'b', { sourceRepo: 'maven_dev' }),
+          ],
+          repoName: 'maven_dev',
+        }),
+      )
+
+    const result = await extractBazelToMaven({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      outLayout: 'flat',
+      verbose: true,
+    })
+
+    expect(result).toMatchObject({
+      artifactCount: 1,
+      complete: false,
+      manifestPaths: [path.join(output, 'maven_dev_maven_install.json')],
+      status: 'partial',
+      workspaceOutcomes: [
+        {
+          hubs: expect.arrayContaining([
+            { hub: 'maven', reason: 'manifest-write-failed', state: 'failed' },
+            expect.objectContaining({ hub: 'maven_dev' }),
+          ]),
+        },
+      ],
+    })
+    expect(
+      readNamedManifest(tmp, 'maven_dev_maven_install.json'),
+    ).toMatchObject({
+      artifacts: { 'com.example:b': { version: '1.0' } },
+    })
   })
 
   it('does not treat a prior-run synthetic manifest in the output dir as a committed lockfile', async () => {
@@ -1251,7 +1318,11 @@ Fetched repositories:
     expect(skipped).toContain('maven_dev')
   })
 
-  it('flags partial (never complete) when show_extension fails to evaluate the module graph but a probed hub extracts', async () => {
+  it('flags partial (never complete) when show_extension fails to evaluate the module graph but a probed hub extracts', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     // show_extension hit a genuine module-graph EVALUATION failure (not merely
     // "rules_jvm_external isn't a dependency"): authoritative hub enumeration
     // is indeterminate, so custom-named hubs may have been missed. The
@@ -1289,8 +1360,11 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('hub enumeration is indeterminate'),
+    )
     expect(result.status).toBe('partial')
     expect(result.complete).toBe(false)
     expect(result.manifestPaths).toHaveLength(1)
@@ -1346,7 +1420,11 @@ Fetched repositories:
     expect(hubStates).not.toContain('indeterminate')
   })
 
-  it('reports noEcosystem (never hard-fails) when show_extension exits non-zero on a no-Maven bzlmod repo and nothing extracts', async () => {
+  it('reports noEcosystem (never hard-fails) when show_extension exits non-zero on a no-Maven bzlmod repo and nothing extracts', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'info').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     // `bazel mod show_extension @rules_jvm_external//:extensions.bzl%maven`
     // exits non-zero on EVERY bzlmod repo that doesn't depend on
     // rules_jvm_external — its argument resolution throws before any Starlark
@@ -1375,8 +1453,11 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('failureCategory=no-supported-ecosystem'),
+    )
     expect(result.status).toBe('noEcosystem')
     expect(result.complete).toBe(false)
     // No hub was flagged indeterminate: the non-zero exit was correctly read as

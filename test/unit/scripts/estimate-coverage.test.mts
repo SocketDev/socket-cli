@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest'
 import {
   estimateCoverageFromFiles,
   estimateCumulativeCoverageFromFiles,
-  mergeCoverageIntoBaseline,
   mergeCoverageReports,
   summarizeCoverage,
 } from '../../../scripts/estimate-coverage.mts'
@@ -105,25 +104,16 @@ describe('granular coverage estimation', () => {
     })
   })
 
-  it('overlays E2E hits only onto the unit source inventory', () => {
+  it('accepts equivalent map objects with different property order', () => {
     const baseline = coverageFile({ statements: [0, 0, 0] })
-    const exercised = coverageFile({
-      statements: [1, 0, 0],
-      path: baseline.path,
-    })
-    const e2eOnly = coverageFile({
-      path: '/repo/src/e2e-only.mts',
-      statements: [1, 1, 1],
-      functions: [1, 1],
-      branches: [[1, 1]],
-    })
+    const e2e = coverageFile({ statements: [1, 0, 0] })
+    const { end, start } = e2e.statementMap['0']!
+    e2e.statementMap['0'] = { end, start }
 
-    const merged = mergeCoverageIntoBaseline({ [baseline.path]: baseline }, [
-      { [exercised.path]: exercised, [e2eOnly.path]: e2eOnly },
+    const merged = mergeCoverageReports([
+      { [baseline.path]: baseline },
+      { [e2e.path]: e2e },
     ])
-
-    expect(Object.keys(merged)).toEqual([baseline.path])
-    expect(merged[baseline.path]?.s).toEqual({ '0': 1, '1': 0, '2': 0 })
     expect(summarizeCoverage(merged).lines).toEqual({
       covered: 1,
       total: 2,
@@ -173,7 +163,7 @@ describe('granular coverage estimation', () => {
     }
   })
 
-  it('loads a canonical baseline and overlays a built execution report', async () => {
+  it('counts E2E-only files in the cumulative source inventory', async () => {
     const directory = await fs.mkdtemp(
       path.join(tmpdir(), 'coverage-cumulative-'),
     )
@@ -181,6 +171,11 @@ describe('granular coverage estimation', () => {
       const baselinePath = path.join(directory, 'unit.json')
       const e2ePath = path.join(directory, 'e2e.json')
       const baseline = coverageFile({ statements: [0, 0, 0] })
+      const e2eOnly = coverageFile({
+        path: '/repo/src/e2e-only.mts',
+        statements: [1, 0, 0],
+      })
+      const untouched = coverageFile({ path: '/repo/src/untouched.mts' })
       await fs.writeFile(
         baselinePath,
         JSON.stringify({ [baseline.path]: baseline }),
@@ -192,12 +187,14 @@ describe('granular coverage estimation', () => {
             path: baseline.path,
             statements: [1, 1, 0],
           }),
+          [e2eOnly.path]: e2eOnly,
+          [untouched.path]: untouched,
         }),
       )
 
       await expect(
         estimateCumulativeCoverageFromFiles(baselinePath, [e2ePath]),
-      ).resolves.toMatchObject({ lines: { covered: 2, total: 2, pct: 100 } })
+      ).resolves.toMatchObject({ lines: { covered: 3, total: 6, pct: 50 } })
     } finally {
       await fs.rm(directory, { force: true, recursive: true })
     }

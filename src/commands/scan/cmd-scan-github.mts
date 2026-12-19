@@ -65,7 +65,6 @@ async function run(
       },
       githubApiUrl: {
         type: 'string',
-        default: DEFAULT_GITHUB_URL,
         description: `Base URL of the GitHub API (default: ${DEFAULT_GITHUB_URL})`,
       },
       interactive: {

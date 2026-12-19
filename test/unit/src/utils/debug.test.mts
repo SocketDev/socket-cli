@@ -129,6 +129,22 @@ describe('namespace-based CLI debug output', () => {
     expect(details).toEqual({ branch: 'main' })
   })
 
+  it('uses an object method name without the V8 Object prefix', () => {
+    const message = 'inspecting branch'
+    function logBranch() {
+      debugFn('notice', message)
+    }
+    const branch = {
+      inspectBranch() {
+        logBranch()
+      },
+    }
+    branch.inspectBranch()
+    expect(loggerMock.info).toHaveBeenCalledWith(
+      expect.stringMatching(/\[DEBUG\] inspectBranch [▸>] inspecting branch/u),
+    )
+  })
+
   it('formats non-string debug values with Node inspect options', () => {
     debugLog('notice', 'branch=%s changed=%d', 'main', 2)
     expect(loggerMock.info).toHaveBeenCalledWith('branch=main changed=2')

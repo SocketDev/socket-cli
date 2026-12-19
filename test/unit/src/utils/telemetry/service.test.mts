@@ -424,6 +424,61 @@ describe('TelemetryService', () => {
       expect(mockPostOrgTelemetry).toHaveBeenCalledTimes(1)
     })
 
+    it('discards a batch when the SDK is unavailable and sends a later batch', async () => {
+      const client = await TelemetryService.getTelemetryClient('test-org')
+      const event: Omit<TelemetryEvent, 'session_id'> = {
+        context: {
+          arch: 'x64',
+          argv: ['scan'],
+          node_version: 'v20.0.0',
+          platform: 'darwin',
+          version: '2.2.15',
+        },
+        event_sender_created_at: new Date().toISOString(),
+        event_type: 'cli_start',
+      }
+      mockSetupSdk.mockResolvedValueOnce({ ok: false })
+
+      client.track(event)
+      await client.flush()
+      await client.flush()
+      expect(mockPostOrgTelemetry).not.toHaveBeenCalled()
+
+      client.track(event)
+      await client.flush()
+      expect(mockPostOrgTelemetry).toHaveBeenCalledOnce()
+    })
+
+    it('logs an API rejection and still records successful events from the batch', async () => {
+      const client = await TelemetryService.getTelemetryClient('test-org')
+      const failure = { success: false, error: 'Example delivery error' }
+      mockPostOrgTelemetry.mockResolvedValueOnce(failure)
+      const event: Omit<TelemetryEvent, 'session_id'> = {
+        context: {
+          arch: 'x64',
+          argv: ['scan'],
+          node_version: 'v20.0.0',
+          platform: 'darwin',
+          version: '2.2.15',
+        },
+        event_sender_created_at: new Date().toISOString(),
+        event_type: 'cli_start',
+      }
+
+      client.track(event)
+      client.track(event)
+      await expect(client.flush()).resolves.toBeUndefined()
+      expect(mockPostOrgTelemetry).toHaveBeenCalledTimes(2)
+      expect(mockDebugFn).toHaveBeenCalledWith(
+        'socket:telemetry:service',
+        'Failed to send telemetry event: Example delivery error',
+      )
+      expect(mockDebugFn).toHaveBeenCalledWith(
+        'socket:telemetry:service',
+        'Flush stats: 1 succeeded, 1 failed out of 2 total',
+      )
+    })
+
     it('does nothing when queue is empty', async () => {
       const client = await TelemetryService.getTelemetryClient('test-org')
 

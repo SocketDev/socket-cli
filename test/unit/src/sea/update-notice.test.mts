@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { ChildProcess, spawn } from 'node:child_process'
+import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -7,9 +8,16 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   latestBinaryUpdate,
   nativeUpdateAsset,
+  nativeUpdateCheckArg,
   nativeUpdateNotice,
   refreshNativeUpdate,
+  startNativeUpdateRefresh,
 } from '../../../../src/sea/update-notice.mts'
+
+vi.mock(import('node:child_process'), async original => ({
+  ...(await original()),
+  spawn: vi.fn(),
+}))
 
 const asset = 'socket-linux-x64'
 
@@ -152,4 +160,109 @@ describe('native release notices', () => {
     expect(get).toHaveBeenCalledTimes(3)
     expect(await check(true)).toBeUndefined()
   })
+})
+
+it('reports invalid responses when there is no verified release to retain', async () => {
+  const get = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ message: 'unexpected response' }))
+  vi.stubGlobal('fetch', get)
+  await expect(latestBinaryUpdate('2.1.1-rc.8', asset)).rejects.toThrow(
+    'HTTP 503',
+  )
+  await expect(latestBinaryUpdate('2.1.1-rc.8', asset)).rejects.toThrow(
+    'Expected a list',
+  )
+})
+
+it('clears a stale refresh lock and releases it if the child cannot start', async ({
+  onTestFinished,
+}) => {
+  const binary = nativeUpdateAsset(process.platform, process.arch)
+  if (!binary) {
+    return
+  }
+  const settings = await mkdtemp(path.join(os.tmpdir(), 'socket-update-'))
+  onTestFinished(() => rm(settings, { recursive: true, force: true }))
+  const current = '2.1.1-rc.2'
+  const lock = path.join(settings, `update-check-${binary}-${current}.lock`)
+  const old = new Date(Date.now() - 20 * 60_000)
+  await writeFile(lock, '')
+  await utimes(lock, old, old)
+  const failed = vi.fn().mockRejectedValue(new Error('spawn failed'))
+  const retry = vi.fn().mockResolvedValue(undefined)
+  expect(
+    await nativeUpdateNotice(current, settings, false, failed),
+  ).toBeUndefined()
+  expect(failed).toHaveBeenCalledOnce()
+  expect(
+    await nativeUpdateNotice(current, settings, false, retry),
+  ).toBeUndefined()
+  expect(retry).toHaveBeenCalledOnce()
+  expect(
+    await nativeUpdateNotice('2.1.1', settings, false, retry),
+  ).toBeUndefined()
+  expect(retry).toHaveBeenCalledOnce()
+})
+
+it('ignores invalid version input without reading the cache or fetching releases', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  await expect(
+    refreshNativeUpdate('broken-version', ''),
+  ).resolves.toBeUndefined()
+  await expect(
+    nativeUpdateNotice('broken-version', '', true),
+  ).resolves.toBeUndefined()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it.skipIf(!nativeUpdateAsset(process.platform, process.arch))(
+  'tolerates a settings directory removed while fetching releases',
+  async ({ onTestFinished }) => {
+    const settings = await mkdtemp(path.join(os.tmpdir(), 'socket-update-'))
+    onTestFinished(() => rm(settings, { recursive: true, force: true }))
+    const get = vi.fn(async () => {
+      await rm(settings, { recursive: true, force: true })
+      return new Response(null, { status: 503 })
+    })
+    vi.stubGlobal('fetch', get)
+    await expect(
+      nativeUpdateNotice('2.1.1-rc.2', settings, true),
+    ).resolves.toBeUndefined()
+    expect(get).toHaveBeenCalledOnce()
+  },
+)
+
+it('detaches the background update checker after a successful launch', async () => {
+  const child = new ChildProcess()
+  const unref = vi.spyOn(child, 'unref')
+  vi.mocked(spawn).mockReturnValueOnce(child)
+
+  const pending = startNativeUpdateRefresh()
+  expect(unref).not.toHaveBeenCalled()
+  child.emit('spawn')
+  await expect(pending).resolves.toBeUndefined()
+
+  expect(spawn).toHaveBeenLastCalledWith(
+    process.execPath,
+    [nativeUpdateCheckArg],
+    {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  )
+  expect(unref).toHaveBeenCalledOnce()
+})
+
+it('propagates an asynchronous spawn error from the update checker', async () => {
+  const child = new ChildProcess()
+  const failure = new Error('process could not start')
+  vi.mocked(spawn).mockReturnValueOnce(child)
+
+  const pending = startNativeUpdateRefresh()
+  child.emit('error', failure)
+  await expect(pending).rejects.toBe(failure)
 })

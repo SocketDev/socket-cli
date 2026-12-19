@@ -1,4 +1,4 @@
-import constants from '../../constants.mts'
+import { DRY_RUN_BAILING_NOW } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
@@ -55,7 +55,7 @@ async function run(
   const dryRun = !!cli.flags['dryRun']
 
   if (dryRun) {
-    logger.log(constants.DRY_RUN_BAILING_NOW)
+    logger.log(DRY_RUN_BAILING_NOW)
     return
   }
 
@@ -68,6 +68,7 @@ async function run(
         cause: 'This error was intentionally left blank',
       }),
     )
+    return
   }
 
   if (markdown && !justThrow) {

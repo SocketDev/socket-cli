@@ -136,3 +136,24 @@ describe('date', () => {
     })
   })
 })
+
+describe('Date.parse month boundaries', () => {
+  const parse = requireOverride('./date/Date.parse')
+
+  it.each([
+    ['2024-02-29T00:00:00.000Z', Date.UTC(2024, 1, 29)],
+    ['2024-11-30', Date.UTC(2024, 10, 30)],
+    ['+002000-02-29', Date.UTC(2000, 1, 29)],
+    ['2024-02', Date.UTC(2024, 1, 1)],
+    ['Thu, 29 Feb 2024 00:00:00 GMT', Date.UTC(2024, 1, 29)],
+  ])('accepts %s', (date, milliseconds) => {
+    expect(parse(date)).toBe(milliseconds)
+  })
+
+  it.each(['2024-11-31', '2024-02-30', '2023-02-29', '+001900-02-29'])(
+    'rejects %s without rolling into the following month',
+    date => {
+      expect(parse(date)).toBeNaN()
+    },
+  )
+})

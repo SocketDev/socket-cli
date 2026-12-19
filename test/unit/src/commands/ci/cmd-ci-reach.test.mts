@@ -18,7 +18,8 @@ const { analyze, compare, listFullScans, manifestChanges, upload } = vi.hoisted(
     upload: vi.fn(),
   }),
 )
-vi.mock('../../../../../src/utils/git.mts', () => ({
+vi.mock(import('../../../../../src/utils/git.mts'), async original => ({
+  ...(await original()),
   getRepoName: async () => 'project',
   gitBranch: async () => 'topic',
   detectDefaultBranch: async () => 'main',
@@ -359,3 +360,69 @@ it.each(['.', 'apps/web', 'apps/[web]'])(
     ).toEqual([path.join(root, 'package.json'), '.socket.facts.json.br'])
   },
 )
+
+it.each([
+  {
+    flags: ['--base-scan-id=existing', '--base-commit-sha=abc'],
+    message: 'Use either --base-scan-id or --base-commit-sha.',
+  },
+  { flags: ['--base-scan-id= '], message: 'Pass a full scan ID' },
+  { flags: ['--base-commit-sha=abc'], message: 'Pass a full Git commit SHA' },
+  {
+    flags: ['--baseline-strategy=unknown'],
+    message: 'must be pr-base or repo-head',
+  },
+  { flags: ['--exit-code-on-api-error=256'], message: 'integer from 0 to 255' },
+  { flags: ['--repo=owner/name'], message: 'repository slug without an owner' },
+  { flags: ['--workspace= '], message: 'Pass a Socket workspace' },
+  { flags: ['--branch= '], message: 'Pass a branch name' },
+  { flags: ['--commit-sha= '], message: 'Pass a commit SHA' },
+  {
+    flags: ['--default-branch', '--no-default-branch'],
+    message: 'Use either --default-branch or --no-default-branch.',
+  },
+  { flags: ['--json-format=unknown'], message: 'must be python-v1' },
+  {
+    flags: ['--workspace-name=web', '--sub-path=.', '.'],
+    message: 'Use --sub-path for each scan directory.',
+  },
+  {
+    flags: ['--ignore-authorization=unknown'],
+    message: 'must be enforce, strict, or off',
+  },
+])('fails before scanning when $message', async ({ flags, message }) => {
+  const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+  await cmdCI.run(flags, import.meta, { parentName: 'socket' })
+  expect(fail).toHaveBeenCalledWith(expect.stringContaining(message))
+  expect(process.exitCode).toBe(2)
+  expect(listFullScans).not.toHaveBeenCalled()
+  expect(upload).not.toHaveBeenCalled()
+})
+
+it.each([
+  {
+    flags: ['--legal-format=unknown'],
+    message: '--legal-format must be socket or fossa',
+  },
+  {
+    flags: ['--reach-analysis-timeout=120'],
+    message: 'Add --reach to use --reach-* options',
+  },
+])(
+  'rejects invalid CI options without making requests ($message)',
+  async ({ flags, message }) => {
+    await expect(
+      cmdCI.run(flags, import.meta, { parentName: 'socket' }),
+    ).rejects.toThrow(message)
+    expect(listFullScans).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+  },
+)
+
+it('returns before opening a scan in CI dry-run mode', async () => {
+  const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+  await cmdCI.run(['--dry-run'], import.meta, { parentName: 'socket' })
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('DryRun'))
+  expect(listFullScans).not.toHaveBeenCalled()
+  expect(upload).not.toHaveBeenCalled()
+})

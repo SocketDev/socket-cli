@@ -2,10 +2,12 @@ import { Buffer } from 'node:buffer'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import {
   createFixRemote,
+  pushFixBranch,
+  readFixRemoteBranch,
   resetFixCheckout,
   withFixCheckout,
 } from '../../../../../src/commands/fix/checkout.mts'
@@ -171,4 +173,70 @@ it('passes GitHub authentication in the Git environment instead of the URL', () 
     `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
   )
   expect(env['GIT_CONFIG_VALUE_2']).toBe('false')
+})
+
+it('creates a branch and rejects a stale push lease against a local Git remote', async () => {
+  await withTmpDir('socket-fix-lease-', async dir => {
+    const source = path.join(dir, 'source')
+    const bare = path.join(dir, 'remote.git')
+    await mkdir(source)
+    await spawn('git', ['init'], { cwd: source })
+    await spawn('git', ['init', '--bare', bare], { cwd: dir })
+    const remote = { url: bare, env: process.env }
+    const branch = 'socket-fix'
+    const commit = async (text: string) => {
+      await writeFile(path.join(source, 'package.json'), text)
+      expect(
+        await gitCommit(text, ['package.json'], {
+          cwd: source,
+          email: 'socket@example.test',
+          user: 'Socket Test',
+        }),
+      ).toBe(true)
+      return (await spawn('git', ['rev-parse', 'HEAD'], { cwd: source })).stdout
+    }
+    const first = await commit('{}')
+    expect(await readFixRemoteBranch(remote, branch, source)).toBeUndefined()
+    await pushFixBranch(remote, branch, source)
+    expect(await readFixRemoteBranch(remote, branch, source)).toBe(first)
+
+    const second = await commit('{"private":true}')
+    await expect(pushFixBranch(remote, branch, source)).rejects.toThrow(
+      'Could not push the Socket Fix branch',
+    )
+    expect(await readFixRemoteBranch(remote, branch, source)).toBe(first)
+    await pushFixBranch(remote, branch, source, first)
+    expect(await readFixRemoteBranch(remote, branch, source)).toBe(second)
+    await expect(
+      readFixRemoteBranch(
+        {
+          ...remote,
+          url: path.join(dir, 'missing.git'),
+        },
+        branch,
+        source,
+      ),
+    ).rejects.toThrow('Could not check the Socket Fix branch')
+  })
+})
+
+it('rejects unsafe repository names before preparing authentication', () => {
+  for (const repo of ['..', '.', 'repo/path']) {
+    expect(() =>
+      createFixRemote({ owner: 'fixture', repo }, 'fixture-token'),
+    ).toThrow('Could not identify the target GitHub repository')
+  }
+})
+
+it('rejects Git path overrides before cloning the checkout', async () => {
+  vi.stubEnv('GIT_INDEX_FILE', 'unrelated-index')
+  try {
+    await expect(
+      withFixCheckout('.', async () => {
+        throw new Error('Checkout callback should not run')
+      }),
+    ).rejects.toThrow('Remove the Git path overrides')
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

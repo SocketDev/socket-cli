@@ -8,6 +8,7 @@ import {
 } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
+import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -148,7 +149,11 @@ async function run(
   }
 
   if (json && stream) {
-    await streamScan(orgSlug, scanId, { file })
+    const result = await streamScan(orgSlug, scanId, { file })
+    if (!result.ok) {
+      process.exitCode = result.code ?? 1
+      logger.fail(failMsgWithBadge(result.message, result.cause))
+    }
   } else {
     await handleScanView(orgSlug, scanId, file, outputKind)
   }

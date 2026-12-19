@@ -50,9 +50,7 @@ export async function outputAuditLog(
         perPage,
       }),
     )
-    if (isSeaBuild()) {
-      return
-    }
+    return
   }
 
   if (!result.ok) {

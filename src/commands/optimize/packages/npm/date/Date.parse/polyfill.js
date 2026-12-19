@@ -14,5 +14,5 @@ module.exports = function getPolyfill() {
   // > element values shall cause this function to return NaN.
   //
   // However, we've opted to normalize it for cross-platform consistency.
-  return isDateParseDaysOfMonthBuggy(DateParse) ? DateParse : impl
+  return isDateParseDaysOfMonthBuggy(DateParse) ? impl : DateParse
 }

@@ -371,7 +371,9 @@ function createErrDiff(actual, expected, operator) {
       // columns per line, add a mismatch indicator below the output. If it is
       // not a tty, use a default value of 80 characters.
       const maxLength =
-        process.stderr && process.stderr.isTTY ? process.stderr.columns : 80
+        typeof process !== 'undefined' && process.stderr?.isTTY
+          ? process.stderr.columns
+          : 80
       if (inputLength < maxLength) {
         while (actualLines[0][i] === expectedLines[0][i]) {
           i++
@@ -597,7 +599,7 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
     if (message != null) {
       _this = _super.call(this, String(message))
     } else {
-      if (process.stderr && process.stderr.isTTY) {
+      if (typeof process !== 'undefined' && process.stderr?.isTTY) {
         // Reset on each call to make sure we handle dynamically set environment
         // variables correct.
         if (

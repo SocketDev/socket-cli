@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   MANIFEST_BUILD_TIMEOUT_KEY,
   buildTimeoutFlags,
+  hasReachModifiers,
   parseBuildTimeout,
   parseDynamicSbomInferenceFlags,
+  parseReachFlags,
   parseReachMinSeverity,
 } from '../../../../../src/commands/scan/reachability-flags.mts'
 
@@ -233,5 +235,37 @@ describe('parseBuildTimeout', () => {
     expect(buildTimeout?.description).toContain('600s')
     expect(buildTimeout?.description).toContain('1200s')
     expect(buildTimeout?.description).toContain('0 for no limit')
+  })
+})
+
+describe('reachability option intent', () => {
+  it.each([
+    { reachAnalysisMemoryLimit: '4096' },
+    { reachAnalysisTimeout: '120' },
+    { reachAdvisories: ['GHSA-0000-0000-0000'] },
+  ])('treats an explicit non-default option as a modifier (%j)', flags => {
+    expect(hasReachModifiers(flags)).toBe(true)
+  })
+
+  it('treats equivalent defaults, empty lists and zero timeouts as default', () => {
+    expect(
+      hasReachModifiers({
+        reachAnalysisMemoryLimit: '8192MB',
+        reachAnalysisTimeout: '0',
+        reachAdvisories: [],
+      }),
+    ).toBe(false)
+  })
+
+  it('requires reachability to set a minimum severity', () => {
+    expect(() => parseReachFlags({ reachMinSeverity: 'high' })).toThrow(
+      '--reach-min-severity requires --reach',
+    )
+    expect(
+      parseReachFlags({ reach: true, reachMinSeverity: 'high' }),
+    ).toMatchObject({
+      reachMinSeverity: 'high',
+      runReachabilityAnalysis: true,
+    })
   })
 })
