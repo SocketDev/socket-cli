@@ -93,6 +93,7 @@ describe('socket ci', async () => {
             --excluded-ecosystems  Skip manifest types, even named files. Use a JSON array, commas or repeated flags. Conflicts with --uv-members and --bazel.
             --exclude-paths     Skip files in scans and reach checks. Globs start at each --sub-path or the working directory.
             --exit-code-on-api-error  Exit code for Socket API errors (default: 3). Ignored with --disable-blocking.
+            --force-scan        Scan a PR even if no package files changed.
             --gitlab-security-file  Output path for the GitLab Dependency Scanning report
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
             --include-dirs      Scan skipped folder names at any depth. Repeat or use commas. Ignore rules and --exclude-paths still apply.

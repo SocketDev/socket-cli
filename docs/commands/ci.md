@@ -66,6 +66,9 @@ and reach checks. Globs start at each `--sub-path` or the working directory.
 Repeat the flag to skip more paths. A change to an excluded file alone
 does not count as a manifest change.
 
+Run `socket ci --force-scan` to check a PR even if only code changed.
+This keeps the same base and rules.
+
 On pull requests, use `--strict-blocking` to fail when a blocking alert is
 present on an unchanged dependency as well as when the PR introduces one:
 

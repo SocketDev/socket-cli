@@ -201,6 +201,7 @@ export async function handleCi(
     baseScanId?: string | undefined
     baselineStrategy?: BaselineStrategy | undefined
     reportFiles?: CiReportFiles | undefined
+    forceScan?: boolean | undefined
     reportOnlyFullScan?: boolean | undefined
     cwd?: string | undefined
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
@@ -346,6 +347,7 @@ export async function handleCi(
   if (
     // An explicit commit can resolve to a scan from an earlier commit.
     pullRequest &&
+    !options.forceScan &&
     !baseScanId &&
     !baseCommitSha &&
     baselineStrategy !== 'repo-head' &&

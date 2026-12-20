@@ -142,6 +142,10 @@ const config: CliCommandConfig = {
       description:
         'Exit 0 for findings and system errors. Usage errors still fail.',
     },
+    forceScan: {
+      type: 'boolean',
+      description: 'Scan a PR even if no package files changed.',
+    },
     strictBlocking: {
       type: 'boolean',
       description:
@@ -424,6 +428,7 @@ async function runChecks(
     jsonFormat === 'python-v1',
     Boolean(cli.flags['strictBlocking']),
     {
+      forceScan: Boolean(cli.flags['forceScan']),
       reportOnlyFullScan: Boolean(cli.flags['reportOnlyFullScan']),
       ref: {
         branch,
