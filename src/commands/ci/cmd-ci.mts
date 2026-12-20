@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import { handleCi } from './handle-ci.mts'
 import { handleGithubComment } from './handle-github-comment.mts'
 import { type CiReportFiles, parseCiReportFlags } from './report-files.mts'
@@ -13,6 +15,10 @@ import { isFullCommitHash } from '../../utils/git.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import { getFlagListOutput } from '../../utils/output-formatting.mts'
+import {
+  findSocketJsonUp,
+  readOrDefaultSocketJson,
+} from '../../utils/socket-json.mts'
 import {
   manifestDiscoveryFlags,
   parseManifestDiscoveryFlags,
@@ -77,11 +83,16 @@ const config: CliCommandConfig = {
       description: 'Save a diff (default) or full reach report with --reach.',
     },
     ...manifestDiscoveryFlags,
-    ...reachFlag,
+    reach: { type: 'boolean', description: reachFlag['reach']!.description },
     ...reachabilityFlags,
     reachOutputFile: {
       type: 'string',
       description: 'Save reach facts to a new JSON file.',
+    },
+    useCiDefaults: {
+      type: 'boolean',
+      description:
+        'Use folder, reach and strict settings from a trusted socket.json.',
     },
     ...workspaceScanFlags,
     autoManifest: {
@@ -133,7 +144,6 @@ const config: CliCommandConfig = {
     },
     strictBlocking: {
       type: 'boolean',
-      default: false,
       description:
         'Fail for existing blocking alerts as well as alerts introduced by this PR.',
     },
@@ -209,6 +219,38 @@ async function run(
     importMeta,
   })
 
+  let cwd = process.cwd()
+  if (cli.flags['useCiDefaults']) {
+    const file = await findSocketJsonUp(cwd)
+    const configDir = file ? path.dirname(file) : cwd
+    const settings = file && readOrDefaultSocketJson(configDir).defaults?.ci
+    if (!settings) {
+      throw new InputError(
+        'Set defaults.ci in socket.json or drop --use-ci-defaults.',
+      )
+    }
+    const flags: Record<string, unknown> = cli.flags
+    for (const key of ['reach', 'strictBlocking'] as const) {
+      const value = settings[key]
+      if (value !== undefined && typeof value !== 'boolean') {
+        throw new InputError('Expected true or false for defaults.ci.' + key)
+      }
+      if (flags[key] === undefined) {
+        flags[key] = value
+      }
+    }
+    const paths = flags['subPath']
+    if (
+      !(Array.isArray(paths) && paths.length) &&
+      cli.flags['workspaceName'] === undefined
+    ) {
+      if (settings.subPath?.length) {
+        cwd = configDir
+      }
+      flags['subPath'] = settings.subPath
+      flags['workspaceName'] = settings.workspaceName
+    }
+  }
   const policy = {
     disableBlocking: Boolean(cli.flags['disableBlocking']),
     exitCodeOnApiError: Number(cli.flags['exitCodeOnApiError']),
@@ -218,7 +260,7 @@ async function run(
   const skipSupport =
     cli.flags['dryRun'] || process.env['GITHUB_EVENT_NAME'] === 'issue_comment'
   await withSupportFile(skipSupport ? undefined : reportFiles?.support, () =>
-    runChecks(argv, cli, reportFiles, policy),
+    runChecks(argv, cli, reportFiles, policy, cwd),
   )
 }
 
@@ -230,6 +272,7 @@ async function runChecks(
     disableBlocking,
     exitCodeOnApiError,
   }: { disableBlocking: boolean; exitCodeOnApiError: number },
+  cwd: string,
 ): Promise<void> {
   const baseScanId = cli.flags['baseScanId']
   const baseCommitSha = cli.flags['baseCommitSha']
@@ -262,7 +305,7 @@ async function runChecks(
     return
   }
 
-  const workspaceScan = resolveWorkspaceScan(cli.flags, process.cwd())
+  const workspaceScan = resolveWorkspaceScan(cli.flags, cwd)
   if (workspaceScan && cli.input.length) {
     logger.fail('Use --sub-path for each scan directory.')
     setCiExitCode('usage')
@@ -395,6 +438,7 @@ async function runChecks(
       baselineStrategy,
       disabled: Boolean(cli.flags['disableIgnore']),
       disableBlocking,
+      cwd,
       manifestDiscovery,
       reach,
       repo: repo?.trim(),

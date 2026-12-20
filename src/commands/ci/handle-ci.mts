@@ -202,6 +202,7 @@ export async function handleCi(
     baselineStrategy?: BaselineStrategy | undefined
     reportFiles?: CiReportFiles | undefined
     reportOnlyFullScan?: boolean | undefined
+    cwd?: string | undefined
     manifestDiscovery?: ManifestDiscoveryOptions | undefined
     ref?: CiRef | undefined
     authorization?: IgnoreAuthorization | undefined
@@ -222,7 +223,7 @@ export async function handleCi(
     environment,
   }
   const { number: pullRequest } = pullRequestContext
-  const cwd = process.cwd()
+  const cwd = options.cwd ?? process.cwd()
   const {
     baseCommitSha,
     baseScanId,

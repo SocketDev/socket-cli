@@ -471,3 +471,41 @@ it('keeps separate facts for each job and protects an existing file', async () =
   expect(await readFile(path.join(cwd, 'two.json'), 'utf8')).toBe('{"job":2}')
   expect(process.exitCode).toBe(3)
 })
+
+const runReachPreview = (...args: string[]) =>
+  cmdCI.run(
+    ['--dry-run', '--reach-min-severity', 'high', ...args],
+    import.meta,
+    { parentName: 'socket' },
+  )
+
+it('only reads trusted reach settings on request and honors --no-reach', async () => {
+  await writeFile(
+    path.join(cwd, 'socket.json'),
+    JSON.stringify({ defaults: { ci: { reach: true } } }),
+  )
+  await expect(runReachPreview()).rejects.toThrow('requires --reach')
+  await expect(runReachPreview('--use-ci-defaults')).resolves.toBeUndefined()
+  await expect(
+    runReachPreview('--use-ci-defaults', '--reach=false'),
+  ).rejects.toThrow('requires --reach')
+  await expect(
+    runReachPreview('--use-ci-defaults', '--branch=--no-reach'),
+  ).resolves.toBeUndefined()
+  await expect(
+    runReachPreview('--use-ci-defaults', '--no-reach'),
+  ).rejects.toThrow('requires --reach')
+})
+
+it('resolves saved folders from the config directory', async () => {
+  await mkdir(path.join(cwd, 'nested'))
+  await mkdir(path.join(cwd, 'web'))
+  await writeFile(
+    path.join(cwd, 'socket.json'),
+    JSON.stringify({
+      defaults: { ci: { reach: true, subPath: ['web'], workspaceName: 'app' } },
+    }),
+  )
+  vi.spyOn(process, 'cwd').mockReturnValue(path.join(cwd, 'nested'))
+  await expect(runReachPreview('--use-ci-defaults')).resolves.toBeUndefined()
+})

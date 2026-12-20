@@ -35,10 +35,52 @@ export function convertPythonScanConfig(source: string, filename: string) {
     )
   }
   const create: { branch?: string; repo?: string; workspace?: string } = {}
+  const ci: {
+    reach?: boolean
+    strictBlocking?: boolean
+    subPath?: string[]
+    workspaceName?: string
+  } = {}
   const keys = Object.keys(config).sort()
   for (let i = 0, { length } = keys; i < length; i += 1) {
     const key = keys[i]!
     const field = `${filename}:${scoped ? 'socketcli.' : ''}${key}`
+    const value = config[key]
+    if (key === 'reach' || key === 'strict_blocking') {
+      if (typeof value !== 'boolean') {
+        throw new InputError('Expected true or false at ' + field + '.')
+      }
+      ci[key === 'reach' ? 'reach' : 'strictBlocking'] = value
+      continue
+    }
+    if (key === 'sub_paths') {
+      if (
+        !Array.isArray(value) ||
+        !value.length ||
+        value.some(
+          dir =>
+            typeof dir !== 'string' ||
+            !dir.trim() ||
+            path.win32.isAbsolute(dir) ||
+            dir.split(/[\\/]/u).includes('..'),
+        )
+      ) {
+        throw new InputError(
+          'Expected a list of relative folders at ' + field + '.',
+        )
+      }
+      ci.subPath = value
+      continue
+    }
+    if (key === 'workspace_name') {
+      if (typeof value !== 'string' || !value.trim() || /[\\/]/u.test(value)) {
+        throw new InputError(
+          'Expected a name without slashes at ' + field + '.',
+        )
+      }
+      ci.workspaceName = value.trim()
+      continue
+    }
     if (key !== 'branch' && key !== 'repo' && key !== 'workspace') {
       const hint =
         key.replaceAll('-', '_') === 'api_token'
@@ -46,7 +88,6 @@ export function convertPythonScanConfig(source: string, filename: string) {
           : 'Remove this key from the file you import. See socket scan create --help for scan flags.'
       throw new InputError(`${field} has no socket.json scan default. ${hint}`)
     }
-    const value = config[key]
     if (typeof value !== 'string' || !value.trim()) {
       throw new InputError(`Expected a nonempty string at ${field}.`)
     }
@@ -57,13 +98,20 @@ export function convertPythonScanConfig(source: string, filename: string) {
     }
     create[key] = value
   }
-  return { ...getDefaultSocketJson(), defaults: { scan: { create } } }
+  if (Boolean(ci.subPath) !== Boolean(ci.workspaceName)) {
+    throw new InputError('Set sub_paths and workspace_name together.')
+  }
+  return {
+    ...getDefaultSocketJson(),
+    defaults: { scan: { create }, ...(Object.keys(ci).length && { ci }) },
+  }
 }
 
 export async function migratePythonScanConfig(
   filename: string,
   cwd: string,
   dryRun = false,
+  preview?: (settings: string) => void,
 ) {
   let bytes: Buffer
   try {
@@ -85,6 +133,7 @@ export async function migratePythonScanConfig(
   const config = convertPythonScanConfig(source, filename)
   const destination = path.join(cwd, SOCKET_JSON)
   if (dryRun) {
+    preview?.(JSON.stringify(config.defaults, null, 2))
     return destination
   }
   try {

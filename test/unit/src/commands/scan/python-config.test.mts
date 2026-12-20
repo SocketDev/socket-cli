@@ -41,7 +41,7 @@ it.each([
   ['bad.toml', 'repo = 3', 'nonempty string at bad.toml:repo'],
   ['bad.json', '{"workspace":"   "}', 'nonempty string at bad.json:workspace'],
   ['bad.json', '{"repo":"team/shop"}', 'without its owner'],
-  ['bad.toml', '[socketcli]\nreach=true', 'bad.toml:socketcli.reach'],
+  ['bad.toml', '[socketcli]\nreach=1', 'bad.toml:socketcli.reach'],
   ['bad.json', '{"api-token":"do-not-print"}', 'SOCKET_CLI_API_TOKEN'],
   ['bad.json', '{"__proto__":{"repo":"shop"}}', 'bad.json:__proto__'],
 ])('reports invalid input in %s', (filename, source, expected) => {
@@ -77,4 +77,30 @@ it('creates scan defaults once and preserves existing files', async () => {
   expect(
     (await readOrDefaultSocketJsonUp(cwd)).defaults?.scan?.create?.repo,
   ).toBe('shop')
+})
+
+it.each([
+  [
+    'settings.toml',
+    'reach=true\nstrict_blocking=false\nsub_paths=["web"]\nworkspace_name="site"',
+  ],
+  [
+    'settings.json',
+    '{"reach":true,"strict_blocking":false,"sub_paths":["web"],"workspace_name":"site"}',
+  ],
+])('imports CI settings from %s', (filename, source) => {
+  expect(convertPythonScanConfig(source, filename).defaults.ci).toEqual({
+    reach: true,
+    strictBlocking: false,
+    subPath: ['web'],
+    workspaceName: 'site',
+  })
+})
+it('requires a named set of safe folders', () => {
+  expect(() => convertPythonScanConfig('sub_paths=["web"]', 'a.toml')).toThrow(
+    'together',
+  )
+  expect(() =>
+    convertPythonScanConfig('sub_paths=["../web"]', 'a.toml'),
+  ).toThrow('relative')
 })

@@ -184,6 +184,12 @@ export interface SocketJson {
         verbose?: boolean | undefined
       }
     }
+    ci?: {
+      reach?: boolean
+      strictBlocking?: boolean
+      subPath?: string[]
+      workspaceName?: string
+    }
     scan?: {
       create?: {
         autoManifest?: boolean | undefined

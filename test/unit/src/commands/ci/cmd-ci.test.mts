@@ -140,6 +140,7 @@ describe('socket ci', async () => {
             --sub-path          Scan a folder under the root. Repeat to combine folders. Needs --workspace-name.
             --summary-file      Save the comparison summary to this file
             --support-file      Save a local JSON file for support. No logs are sent.
+            --use-ci-defaults   Use folder, reach and strict settings from a trusted socket.json.
             --workspace         Set the Socket workspace for this repo.
             --workspace-name    Add a suffix to the repo slug for a separate history. Needs --sub-path.
 
