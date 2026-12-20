@@ -17,6 +17,7 @@
     "../scripts/lib/**/*.mts",
     "../scripts/paths/**/*.mts",
     "../scripts/assets/**/*.mts",
+    "../src/sea/build/input-fingerprint.mts",
     "../src/sea/download-cache.mts",
     "../src/sea/firewall-tools.mts",
     "../scripts/setup/**/*.mts",

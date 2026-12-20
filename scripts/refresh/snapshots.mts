@@ -70,11 +70,7 @@ export function parseSnapshotArgs(args: readonly string[]): SnapshotOptions {
 }
 
 export function nativeSnapshotArgs(update: boolean): string[] {
-  return [
-    '--build',
-    ...NATIVE_SNAPSHOT_TEST_FILES,
-    ...(update ? ['--update'] : []),
-  ]
+  return [...NATIVE_SNAPSHOT_TEST_FILES, ...(update ? ['--update'] : [])]
 }
 
 export function dependencySnapshotArgs(
@@ -83,7 +79,6 @@ export function dependencySnapshotArgs(
   const config =
     snapshotDependencies[normalizeSnapshotDependencyName(dependencyName)!]
   return [
-    '--build',
     'test/integration/src/commands/cli.native.test.mts',
     '--testNamePattern',
     config.testNamePattern,

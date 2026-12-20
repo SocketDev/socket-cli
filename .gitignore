@@ -855,6 +855,7 @@
 !/src/sea/licenses/core-third-party/sigstore-verify-3.1.1-Apache-2.0.txt
 !/src/sea/licenses/core-third-party/x256-0.0.2-MIT.txt
 !/src/sea/licenses/socket-patch-MIT.txt
+!/src/sea/build/input-fingerprint.mts
 !/src/sea/build/lock.mts
 !/src/sea/build/publish.mts
 !/src/sea/build/smoke-test.mts

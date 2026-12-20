@@ -237,7 +237,7 @@ jobs:
         shell: bash
         env:
           NODE_VERSION: ${{ matrix.suite == 'e2e' && matrix.node-version == 26 && '26.15.1' || matrix.node-version }}
-        run: node scripts/setup/node.mts --version "$NODE_VERSION"
+        run: node scripts/setup/node.mts
 
       - &test-windows-node
         name: Install Node.js • Windows
@@ -314,8 +314,8 @@ jobs:
 
       # Fast runs unit tests, mid runs isolated CLI processes, and slow exercises
       # live E2E services or builds a platform artifact (Bazel and native jobs).
-      - name: Build the CLI for unit and integration tests
-        if: matrix.suite != 'e2e'
+      - name: Build the CLI for unit tests
+        if: matrix.suite == 'fast'
         run: pnpm run test:prepare
 
       - name: Fast • Unit tests

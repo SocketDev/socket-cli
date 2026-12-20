@@ -53,7 +53,6 @@ describe('native snapshot runner', () => {
 
   it('selects only the Coana help snapshots for a dependency refresh', () => {
     expect(dependencySnapshotArgs('coana')).toEqual([
-      '--build',
       'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
       'captures native help for (fix|scan create|scan reach)',
@@ -63,7 +62,6 @@ describe('native snapshot runner', () => {
 
   it('selects patch help and version snapshots for a socket-patch refresh', () => {
     const patchArgs = [
-      '--build',
       'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
       'captures bundled patch help for (apply|rollback|get|scan|list|remove|setup|repair)|captures bundled socket-patch version',
@@ -73,15 +71,13 @@ describe('native snapshot runner', () => {
     expect(dependencySnapshotArgs('patch')).toEqual(patchArgs)
   })
 
-  it('builds and runs only the native screenshot suites', () => {
+  it('selects only the native screenshot suites', () => {
     expect(nativeSnapshotArgs(false)).toEqual([
-      '--build',
       'test/integration/src/commands/cli.native.test.mts',
       'test/integration/src/commands/cli-behavior.native.test.mts',
       'test/integration/src/commands/tui.native.test.mts',
     ])
     expect(nativeSnapshotArgs(true)).toEqual([
-      '--build',
       'test/integration/src/commands/cli.native.test.mts',
       'test/integration/src/commands/cli-behavior.native.test.mts',
       'test/integration/src/commands/tui.native.test.mts',

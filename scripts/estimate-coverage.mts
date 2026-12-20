@@ -217,11 +217,7 @@ export async function estimateCumulativeCoverageFromFiles(
 export async function main(
   args = process.argv.slice(2).filter(arg => arg !== '--'),
 ): Promise<void> {
-  const mode = args[0] === '--cumulative' ? args.shift() : undefined
-  const estimate =
-    mode === '--cumulative'
-      ? await estimateCumulativeCoverageFromFiles(args[0] ?? '', args.slice(1))
-      : await estimateCoverageFromFiles(args)
+  const estimate = await estimateCoverageFromFiles(args)
   process.stdout.write(
     `${[
       `Lines: ${formatMetric(estimate.lines)}`,

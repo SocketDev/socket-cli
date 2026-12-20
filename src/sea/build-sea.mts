@@ -11,6 +11,7 @@ import { gunzipSync } from 'node:zlib'
 import { assertPackageContents, isReadme } from '../paths/package-contents.mts'
 import { errorMessage } from '../utils/errors.mts'
 import { quotePowerShell } from '../utils/quote-powershell.mts'
+import { fingerprintSeaBuildInputs } from './build/input-fingerprint.mts'
 import { acquireBuildLock } from './build/lock.mts'
 import { publishArtifactPair } from './build/publish.mts'
 import { smokeTestSea } from './build/smoke-test.mts'
@@ -843,16 +844,8 @@ async function run(
 export function parseArgs(
   argv = process.argv.slice(2),
   env = process.env,
-): {
-  platform?: string
-  arch?: string
-  outputDir: string
-} {
-  const result: {
-    platform?: string
-    arch?: string
-    outputDir: string
-  } = {
+): { outputDir: string } {
+  const result = {
     outputDir: env['SOCKET_CLI_SEA_OUTPUT_DIR']
       ? path.resolve(env['SOCKET_CLI_SEA_OUTPUT_DIR'])
       : DEFAULT_OUT,
@@ -863,16 +856,10 @@ export function parseArgs(
     }
     const [key, ...rest] = arg.replace(/^--/, '').split('=')
     const value = rest.join('=')
-    if (key === 'platform') {
-      result.platform = value
-    } else if (key === 'arch') {
-      result.arch = value
-    } else if (key === 'output-dir') {
+    if (key === 'output-dir' && value) {
       result.outputDir = path.resolve(value)
-    } else if (key === 'node-version') {
-      if (value !== NODE_VERSION) {
-        throw new Error(`Node version is pinned to ${NODE_VERSION}`)
-      }
+    } else if (key === 'output-dir') {
+      throw new Error('--output-dir requires a directory')
     } else {
       throw new Error(`Unknown build option: ${arg}`)
     }
@@ -916,13 +903,11 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
   const repositoryRoot = mainOptions.repositoryRoot ?? REPOSITORY_ROOT
   const seaDirectory = mainOptions.seaDirectory ?? SEA_DIRECTORY
   const target = TARGETS.find(
-    ([platform, arch]) =>
-      (options.platform ?? process.platform) === platform &&
-      (options.arch ?? process.arch) === arch,
+    ([platform, arch]) => hostPlatform === platform && hostArch === arch,
   )
   if (!target) {
     throw new Error(
-      'No matching supported target; pass --platform and --arch explicitly for cross builds',
+      `SEA builds are unavailable on ${hostPlatform}-${hostArch}. Supported hosts: ${TARGETS.map(([, , triple]) => triple).join(', ')}`,
     )
   }
   if (!mainOptions.readmeUpdateAlreadyDone) {
@@ -932,11 +917,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     )
   }
   const [, , triple] = target
-  if (target[0] !== hostPlatform || target[1] !== hostArch) {
-    throw new Error(
-      `SEA prototype builds require a native host (${hostPlatform}-${hostArch}); requested ${triple}`,
-    )
-  }
   const packageJson = JSON.parse(
     await fs.readFile(path.join(repositoryRoot, 'package.json'), 'utf8'),
   ) as {
@@ -997,6 +977,10 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
   let temporaryNodeDirectory: string | undefined
   let stageDirectory: string | undefined
   try {
+    const buildInputsSha256 = await fingerprintSeaBuildInputs(
+      repositoryRoot,
+      env,
+    )
     const stage = (stageDirectory = await fs.mkdtemp(
       path.join(os.tmpdir(), `socket-sea-${process.pid}-`),
     ))
@@ -1501,8 +1485,17 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       },
       noticeObligations: uvPayload.noticeObligations,
     })
+    if (
+      (await fingerprintSeaBuildInputs(repositoryRoot, env)) !==
+      buildInputsSha256
+    ) {
+      throw new Error(
+        'SEA build inputs changed during the build. Run it again.',
+      )
+    }
     const manifest = {
       schemaVersion: 1,
+      buildInputsSha256,
       target: { os: target[0], arch: target[1], triple },
       application: { name: 'socket', version: appVersion },
       payloads,
