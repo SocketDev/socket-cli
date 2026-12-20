@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync, gzipSync } from 'node:zlib'
@@ -7,15 +8,23 @@ import jsonPlugin from '@rollup/plugin-json'
 import { rollup } from 'rollup'
 
 import { readHelpCatalog } from './help-commands.mts'
+import { previewFooter } from './preview-csv.mts'
 import { SEA_VERSION } from '../../../src/sea/version.mts'
 import {
   copyFeedbackMs,
   headerImageColumns,
-  headerInkColumns,
   headerLogoGap,
   sheetPatch,
 } from '../../../src/utils/terminal/header/art.mts'
-import { headerLabels } from '../../../src/utils/terminal/header/metadata.mts'
+import { blockTiles } from '../../../src/utils/terminal/header/block-grid.mts'
+import {
+  blockLogoGap,
+  unicodeBlockArtwork,
+} from '../../../src/utils/terminal/header/block-logo.mts'
+import {
+  formatHeaderStatus,
+  headerLabels,
+} from '../../../src/utils/terminal/header/metadata.mts'
 import { sheetUrl } from '../../../src/utils/terminal/header/sheet.mts'
 import sprites from '../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
@@ -26,7 +35,21 @@ import {
   commandDetailLayout,
   commandStackWidth,
 } from '../../../src/utils/terminal/help/commands.mts'
-import { helpPalette } from '../../../src/utils/terminal/help/palette.mts'
+import {
+  helpPalette,
+  terminalColors,
+  terminalScrollbar,
+} from '../../../src/utils/terminal/help/palette.mts'
+import {
+  legendGap,
+  panelGutter,
+} from '../../../src/utils/terminal/help/resize.mts'
+import {
+  reportPaneGap,
+  reportPaneHeight,
+  reportPanePercent,
+} from '../../../src/utils/terminal/report-layout.mts'
+import { screenTitles } from '../../../src/utils/terminal/screen-titles.mts'
 
 export function helpPaletteCss(theme: keyof typeof helpPalette) {
   const { accent, border, fill, hover, shortcut } = helpPalette[theme]
@@ -38,7 +61,7 @@ export function helpPaletteCss(theme: keyof typeof helpPalette) {
 }
 
 const read = (name: string) => readFile(new URL(name, import.meta.url), 'utf8')
-const escapeText = (s: string) =>
+export const escapeText = (s: string) =>
   s
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -62,7 +85,7 @@ export async function renderFavicons() {
 }
 
 export async function bundleHeaderClient(
-  entry: 'editor-client.mjs' | 'help-preview.mjs',
+  entry: 'editor-client.mjs' | 'help-preview.mjs' | 'report-frame.mjs',
 ) {
   const bundle = await rollup({
     input: fileURLToPath(new URL(entry, import.meta.url)),
@@ -119,121 +142,212 @@ function browserBlocks(blocks: string[]) {
 const previewCommand = 'socket --help'
 
 // Both pages show the same sample session. Never read local credentials or cwd.
-export async function previewHeader() {
-  const template = await read('help-meta.html')
-  return template
-    .replace('CLI_VERSION', escapeText(SEA_VERSION))
-    .replaceAll('HEADER_COMMAND', previewCommand)
-    .replaceAll('HEADER_DOT', headerLabels.dot)
-    .replace('HEADER_DISABLED', headerLabels.disabled)
-    .replace('HEADER_NO_ORG', headerLabels.noOrg)
+function previewStatus(command?: string) {
+  return formatHeaderStatus({
+    command: command && `<b>${escapeText(command)}</b>`,
+    version: `<b>v${escapeText(SEA_VERSION)}</b>`,
+    token: `<span class="bad">${headerLabels.disabled}</span>`,
+    unsetColor: text => `<span class="unset">${escapeText(text)}</span>`,
+  })
 }
 
-export async function renderHelpPreview(template: string, editable: boolean) {
-  const [
-    styles,
-    markup,
-    meta,
-    body,
-    behavior,
-    sections,
-    copy,
-    favicons,
-    themeInit,
-    themeButton,
-    sheet,
-  ] = await Promise.all([
+export async function previewHeader(command = previewCommand) {
+  const template = await read('help-meta.html')
+  return template
+    .replace('HEADER_STATUS', previewStatus())
+    .replaceAll('HEADER_COMMAND', () => escapeText(command))
+    .replaceAll('HEADER_DOT', headerLabels.dot)
+}
+
+export function previewHeaderRow(logo: string, meta: string) {
+  return `<div class="head terminal-scroll">${logo}${meta}</div>`
+}
+
+export function previewMatchesDesign(design: object, motionHash: string) {
+  const hash = createHash('sha256').update(JSON.stringify(design)).digest('hex')
+  return (
+    sprites.designHash === hash &&
+    Reflect.get(sprites, 'motionHash') === motionHash
+  )
+}
+
+function previewCanvas(editable = false) {
+  const { crops, dots, masks, opening, ...layout } = sprites
+  const compact = sheetPatch(crops, 60)
+  return `<canvas class="logo"${editable ? ' id="generated-header-logo" hidden' : ''} width="${layout.width}" height="${layout.height}" role="img" aria-label="Socket logo" data-layout='${JSON.stringify({ ...layout, compact })}' style="--still:url(data:image/png;base64,${dots})"></canvas>`
+}
+
+let previewSheet: Promise<string> | undefined
+
+export async function previewAnimationAssets() {
+  return await (previewSheet ??= (async () => {
+    const { masks } = sprites
+    const lightMasks = JSON.stringify({
+      frameCount: masks.frameCount,
+      framesPerBlock: masks.framesPerBlock,
+      shield: browserBlocks(masks.shield),
+      word: browserBlocks(masks.word),
+    })
+    const sheet = await readFile(sheetUrl, 'base64')
+    return `<script type="application/json" id="header-masks">${lightMasks}</script><script type="application/octet-stream" id="header-sheet">${sheet}</script>`
+  })())
+}
+
+const terminalStyles = `
+  ${Object.entries(terminalColors)
+    .map(([role, value]) => `--console-${role}: ${value};`)
+    .join('\n  ')}
+  --panel-gutter: ${panelGutter.pixels}px;
+  --legend-gap: ${legendGap}ch;
+  --pane-gap: ${reportPaneGap}ch;
+  --pane-width: ${reportPanePercent}%;
+  --table-height: ${reportPaneHeight.table}%;
+  --image-height: ${reportPaneHeight.images}%;
+  --image-detail-height: ${reportPaneHeight.imageDetails}%;
+  --scrollbar-gutter: ${terminalScrollbar.gutter}ch;
+  --scrollbar-thumb: ${terminalScrollbar.thumb};
+  --scrollbar-track: ${terminalScrollbar.track};`
+
+export async function terminalShell(template: string) {
+  const [styles, copy, favicons, themeInit, themeButton] = await Promise.all([
     read('help-preview.css'),
-    read('help-preview.html'),
-    previewHeader(),
-    editable ? '' : read('help-sections.html'),
-    editable ? '' : bundleHeaderClient('help-preview.mjs'),
-    editable ? '' : renderSections(),
     read('copy-command.js'),
     renderFavicons(),
     read('theme.js'),
     read('theme-icons.html'),
-    editable ? '' : readFile(sheetUrl, 'base64'),
   ])
-  const { crops, dots, masks, opening, ...layout } = sprites
-  const compact = sheetPatch(crops, 60)
-  const lightMasks = editable
-    ? ''
-    : JSON.stringify({
-        frameCount: masks.frameCount,
-        framesPerBlock: masks.framesPerBlock,
-        shield: browserBlocks(masks.shield),
-        word: browserBlocks(masks.word),
-      })
-  const logo = editable
-    ? '<div class="logo-slot"><svg id="header-logo" class="logo" role="img" aria-label="Socket logo"></svg></div>'
-    : `<canvas class="logo" width="${layout.width}" height="${layout.height}" role="img" aria-label="Socket logo" data-layout='${JSON.stringify({ ...layout, compact })}' style="--still:url(data:image/png;base64,${dots})"></canvas>`
-  const preview = markup
-    .replace('PREVIEW_LOGO', () => logo)
-    .replace('HELP_META', () => meta)
-    .replace(
-      'PREVIEW_OPEN',
-      editable
-        ? '<details id="view" class="settings-group shape-section" data-panel="console-demo" open><summary>Preview</summary><div class="console-content">'
-        : '<fieldset id="view"><legend>Help</legend>',
+  return template
+    .replace('THEME_INIT', () => themeInit)
+    .replace('THEME_BUTTON', () => themeButton)
+    .replace('HEADER_FAVICONS', () => favicons)
+    .replace('HELP_STYLES', () =>
+      styles
+        .replace('TERMINAL_STYLES', terminalStyles)
+        .replace('HELP_DARK_PALETTE', helpPaletteCss('dark'))
+        .replace('HELP_LIGHT_PALETTE', helpPaletteCss('light'))
+        .replaceAll('COMMAND_DETAIL_GUIDE', commandDetailGuide)
+        .replace('COMMAND_COLUMNS', String(commandColumns))
+        .replace('COMMAND_STACK_WIDTH', String(commandStackWidth))
+        .replace('HEADER_IMAGE_COLUMNS', String(headerImageColumns))
+        .replace('HEADER_LOGO_GAP', String(headerLogoGap))
+        .replace('HEADER_IMAGE_ASPECT', `${sprites.width} / ${sprites.height}`),
     )
-    .replace('PREVIEW_CLOSE', editable ? '</div></details>' : '</fieldset>')
-    .replace('HELP_BODY', () => body.replace('HELP_SECTIONS', () => sections))
     .replace(
-      'REOPEN_BUTTON',
-      editable
-        ? ''
-        : `<button id="again" hidden>$ ${previewCommand} ↵</button>`,
+      'HEADER_COPY',
+      () => `const copyFeedbackMs = ${copyFeedbackMs}\n${copy}`,
     )
-  return (
-    template
-      .replace('THEME_INIT', () => themeInit)
-      .replace('THEME_BUTTON', () => themeButton)
-      .replace('HEADER_FAVICONS', () => favicons)
-      .replace('HELP_STYLES', () =>
-        styles
-          .replace('HELP_DARK_PALETTE', helpPaletteCss('dark'))
-          .replace('HELP_LIGHT_PALETTE', helpPaletteCss('light'))
-          .replaceAll('COMMAND_DETAIL_GUIDE', commandDetailGuide)
-          .replace('COMMAND_COLUMNS', String(commandColumns))
-          .replace('COMMAND_STACK_WIDTH', String(commandStackWidth))
-          .replace('HEADER_IMAGE_COLUMNS', String(headerImageColumns))
-          .replace('HEADER_LOGO_GAP', String(headerLogoGap))
-          .replace(
-            'HEADER_IMAGE_MARGIN',
-            String(
-              headerInkColumns(sprites.width, sprites.light.right) -
-                headerImageColumns,
-            ),
-          )
-          .replace(
-            'HEADER_IMAGE_ASPECT',
-            `${sprites.width} / ${sprites.height}`,
-          ),
-      )
-      .replace('HELP_PREVIEW', () => preview)
-      .replace(
-        'HEADER_COPY',
-        () => `const copyFeedbackMs = ${copyFeedbackMs}\n${copy}`,
-      )
-      .replace('HELP_BEHAVIOR', () => behavior)
-      // Let the browser parse and paint the entire menu before the large atlas.
-      .replace(
-        'HEADER_SHEET',
-        () =>
-          `<script type="application/json" id="header-masks">${lightMasks}</script><script type="application/octet-stream" id="header-sheet">${sheet}</script>`,
-      )
-  )
 }
 
-export async function buildStandaloneHelp() {
+// Leave the bolt open in the same 11 × 9 grid the terminal draws.
+export function blockIconPath() {
+  // Draw adjacent blocks as one path segment per run.
+  const runs: Array<{ x: number; y: number; width: number }> = []
+  const tiles = blockTiles(unicodeBlockArtwork, 2, 3)
+    .filter(tile => tile.kind === 'shield')
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+  for (const { x, y } of tiles) {
+    const last = runs.at(-1)
+    if (last && last.y === y && last.x + last.width === x) {
+      last.width++
+    } else {
+      runs.push({ x, y, width: 1 })
+    }
+  }
+  return runs.map(({ width, x, y }) => `M${x} ${y}h${width}v1H${x}Z`).join('')
+}
+
+export async function renderDesignerPreview(template: string) {
+  const [shell, markup, meta, sheet] = await Promise.all([
+    terminalShell(template),
+    read('help-preview.html'),
+    previewHeader(),
+    previewAnimationAssets(),
+  ])
+  const logo =
+    `<div class="preview-mark">${previewCanvas(true)}` +
+    '<div class="logo-slot"><svg id="header-logo" class="logo" role="img" aria-label="Socket logo"></svg></div></div>'
+  const compact = previewStatus(previewCommand)
+  const preview = markup
+    .replace('BLOCK_ICON_PATH', blockIconPath())
+    .replace('PREVIEW_HEADER', () =>
+      previewHeaderRow(
+        logo,
+        meta + `<div class="compact-header">${compact}</div>`,
+      ),
+    )
+  return shell
+    .replace('HEADER_BLOCK_INSET', String(blockLogoGap - headerLogoGap))
+    .replace('HELP_PREVIEW', () => preview)
+    .replace('HEADER_SHEET', () => sheet)
+}
+
+// Every command uses one header, border, title and reopen button.
+export async function commandView({
+  body,
+  client,
+  command,
+  css = '',
+  csv,
+  footerAction,
+  label,
+  report = '',
+  title,
+}: {
+  body: string
+  client: string
+  command: string
+  css?: string
+  csv?: string
+  footerAction?: string
+  label?: string
+  report?: string
+  title: string
+}) {
+  const [shell, meta, sheet] = await Promise.all([
+    commandTemplate(title).then(terminalShell),
+    previewHeader(command),
+    previewAnimationAssets(),
+  ])
+  const markup = `<div class="shell">
+    <div id="view"${report ? ` data-report="${escapeText(report)}"` : ''}>
+      ${previewHeaderRow(previewCanvas(), meta)}
+      <fieldset>
+        <legend>${escapeText(label ?? title)}</legend>
+        ${body}
+        ${previewFooter(csv, footerAction)}
+      </fieldset>
+    </div>
+    <button id="again" hidden>$ ${escapeText(command)} ↵</button>
+  </div>`
+  return shell
+    .replace('</style>', () => css + '</style>')
+    .replace('HELP_PREVIEW', () => markup)
+    .replace('HELP_BEHAVIOR', () => client)
+    .replace('HEADER_SHEET', () => sheet)
+}
+
+export async function commandTemplate(title: string) {
   const template = await read('../../../dev/preview/command/help.html')
   const grips = ['left', 'right', 'top', 'bottom'].map(
     side =>
       `<div class="resize-grip" data-side="${side}" role="separator" aria-label="Resize ${side} edge" title="Drag or use arrow keys to resize" aria-orientation="${side === 'left' || side === 'right' ? 'vertical' : 'horizontal'}" aria-controls="console" tabindex="0"></div>`,
   )
-  return await renderHelpPreview(
-    template.replace('RESIZE_GRIPS', () => grips.join('')),
-    false,
-  )
+  return template
+    .replace('PREVIEW_TITLE', escapeText(title))
+    .replace('RESIZE_GRIPS', () => grips.join(''))
+}
+
+export async function buildStandaloneHelp() {
+  const [body, client, sections] = await Promise.all([
+    read('help-sections.html'),
+    bundleHeaderClient('help-preview.mjs'),
+    renderSections(),
+  ])
+  return await commandView({
+    body: body.replace('HELP_SECTIONS', () => sections),
+    client,
+    command: previewCommand,
+    label: 'Help',
+    title: screenTitles.help,
+  })
 }

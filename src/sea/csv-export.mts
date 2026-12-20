@@ -1,143 +1,195 @@
-import {
-  InputRenderable,
-  InputRenderableEvents,
-  TextRenderable,
-} from '@opentui/core'
+import { BoxRenderable, TextAttributes, TextRenderable } from '@opentui/core'
 
+import { writeLinkFrame } from './help/frame.mts'
+import { reportShortcut } from './help/modifiers.mts'
+import { pickDestination } from './save-picker.mts'
 import { mountLegend } from './screen.mts'
-import { reportText } from '../commands/optimize/images/report.mts'
+import { helpPalette, terminalColors } from '../utils/terminal/help/palette.mts'
 import {
+  csvHint,
+  csvName,
   reportLabels,
-  saveDestination,
-} from '../commands/optimize/images/view.mts'
-import { helpPalette } from '../utils/terminal/help/palette.mts'
-import { reportLegend } from '../utils/terminal/help/shortcuts.mts'
+} from '../utils/terminal/report-actions.mts'
+import { reportText } from '../utils/terminal/report-csv.mts'
 import { isMac } from '../utils/terminal/session.mts'
 
 import type { Palette } from './screen.mts'
-import type {
-  BoxRenderable,
-  CliRenderer,
-  SelectRenderable,
-} from '@opentui/core'
+import type { LegendGroup } from '../utils/terminal/help/shortcuts.mts'
+import type { CliRenderer } from '@opentui/core'
 
-export function mountCsvExport(
+export type CsvWriter = (file: string) => Promise<string>
+export type CsvExport = { report?: string; save: CsvWriter; finish: () => void }
+
+export function mountReportFooter(
   renderer: CliRenderer,
   panel: BoxRenderable,
-  list: SelectRenderable,
-  save: (file: string) => Promise<string>,
-  finish: () => void,
-  palette: () => Palette = () => helpPalette[renderer.themeMode ?? 'dark'],
+  csv: CsvExport | undefined,
+  {
+    action,
+    back,
+    focus,
+    groups,
+    onPress,
+    palette = () => helpPalette[renderer.themeMode ?? 'dark'],
+  }: {
+    action?: { link: TextRenderable; enabled: boolean } | undefined
+    focus?: () => void
+    back?: () => boolean
+    palette?: () => Palette
+    onPress?: ((key: string) => void) | undefined
+    groups: () => LegendGroup[]
+  },
 ) {
+  if (!csv) {
+    return mountLegend(renderer, panel, groups(), palette, undefined, onPress)
+  }
+  const { finish, save } = csv
   const ctx = renderer.root.ctx
   const link = new TextRenderable(ctx, {
     content: reportLabels.export,
-    fg: palette().shortcut,
-    alignSelf: 'flex-start',
+    fg: terminalColors.text,
+    attributes: TextAttributes.UNDERLINE,
     selectable: false,
+    flexShrink: 0,
   })
-  const input = new InputRenderable(ctx, {
+  // Float the hint above the link so hovering never moves the report.
+  const tip = new TextRenderable(ctx, {
+    position: 'absolute',
+    right: 0,
+    bottom: '100%',
+    zIndex: 1,
     visible: false,
-    width: '100%',
-    maxLength: 4096,
-    focusedBackgroundColor: palette().fill,
-    focusedTextColor: '#e3e2e5',
-    cursorColor: palette().shortcut,
+    selectable: false,
+    content: csvHint(isMac),
+    fg: terminalColors.text,
+    bg: palette().hover,
+    maxWidth: '100%',
   })
-  const status = new TextRenderable(ctx, { visible: false, fg: '#a6bcd0' })
-  panel.add(link)
-  panel.add(input)
+  const status = new TextRenderable(ctx, {
+    visible: false,
+    fg: terminalColors.hint,
+    flexShrink: 0,
+  })
   panel.add(status)
-  const legend = mountLegend(
-    renderer,
-    panel,
-    reportLegend('images', isMac),
-    palette,
-  )
-  let saving = false
-  const edit = (value: string) => {
-    link.visible = false
-    input.visible = true
-    input.focus()
-    input.value = value
-    input.cursorOffset = value.length
-    status.visible = false
-    legend.refresh(reportLegend('save', isMac))
-  }
-  const close = (message = '') => {
-    input.blur()
-    input.visible = false
-    link.visible = true
-    list.focus()
-    status.content = message
-    status.visible = Boolean(message)
-    legend.refresh(reportLegend('images', isMac))
-  }
-  let hovering = false
-  link.onMouseOver = () => {
-    hovering = true
-    link.fg = palette().accent
-  }
-  link.onMouseOut = () => {
-    hovering = false
-    link.fg = palette().shortcut
-  }
-  link.onMouseDown = event => {
-    if (event.button === 0) {
-      edit(':save ')
-    }
-  }
-  renderer.keyInput.on('keypress', key => {
-    if (key.ctrl || key.meta) {
-      return
-    }
-    if (saving) {
-      key.preventDefault()
-      return
-    }
-    if (input.visible) {
-      if (key.name === 'escape') {
-        key.preventDefault()
-        close()
-        legend.press('escape')
-      } else if (key.name === 'return' || key.name === 'enter') {
-        legend.press('enter')
-      }
-    } else if (key.sequence === ':' || key.name === ':') {
-      key.preventDefault()
-      edit(':')
-    } else if (key.name === 'escape' || key.name === 'q') {
-      key.preventDefault()
-      finish()
-    }
+  const links = new BoxRenderable(ctx, {
+    flexDirection: 'row',
+    marginLeft: 'auto',
+    columnGap: 2,
+    flexShrink: 0,
   })
-  input.on(InputRenderableEvents.ENTER, async (value: string) => {
+  if (action) {
+    links.add(action.link)
+  }
+  links.add(link)
+  const legend = mountLegend(renderer, panel, groups(), palette, links, onPress)
+  legend.row.add(tip)
+  let saving = false
+  async function edit() {
     if (saving) {
       return
     }
     saving = true
+    leave()
+    status.visible = false
     try {
-      const saved = await save(saveDestination(value))
+      const file = await pickDestination(
+        renderer,
+        csvName(csv?.report ?? 'report'),
+      )
+      if (!file || renderer.isDestroyed) {
+        return
+      }
+      const saved = await save(file)
       if (!renderer.isDestroyed) {
-        close('Saved ' + reportText(saved))
+        status.content = 'Saved ' + reportText(saved)
+        status.visible = true
       }
     } catch (error) {
       if (!renderer.isDestroyed) {
-        status.visible = true
         status.content = reportText(
           error instanceof Error ? error.message : String(error),
         )
+        status.visible = true
       }
     } finally {
       saving = false
+      if (!renderer.isDestroyed) {
+        focus?.()
+      }
+    }
+  }
+  let hovered: TextRenderable | undefined
+  function enabled(node: TextRenderable) {
+    return node === link || action?.enabled
+  }
+  function hover(next?: TextRenderable) {
+    if (hovered === next) {
+      return
+    }
+    if (hovered && enabled(hovered)) {
+      hovered.fg = terminalColors.text
+    }
+    hovered = next
+    tip.visible = hovered === link
+    if (hovered) {
+      hovered.fg = palette().shortcut
+    }
+    renderer.setMousePointer(hovered ? 'pointer' : 'default')
+  }
+  const leave = () => hover()
+  renderer.on('blur', leave)
+  renderer.on('resize', leave)
+  renderer.once('destroy', () => {
+    renderer.off('resize', leave)
+    renderer.off('blur', leave)
+  })
+  renderer.on('frame', () => {
+    if (hovered && (!hovered.visible || !enabled(hovered))) {
+      leave()
+    }
+    if (hovered && links.visible && panel.visible && hovered.height === 1) {
+      writeLinkFrame(renderer, hovered.x, hovered.y, hovered.plainText)
+    }
+  })
+  link.onMouseOver = link.onMouseMove = () => hover(link)
+  link.onMouseOut = leave
+  if (action) {
+    action.link.onMouseOver = action.link.onMouseMove = () =>
+      hover(action.enabled ? action.link : undefined)
+    action.link.onMouseOut = leave
+  }
+  link.onMouseDown = event => {
+    if (event.button === 0) {
+      void edit()
+    }
+  }
+  renderer.keyInput.on('keypress', key => {
+    if (reportShortcut(key, 's')) {
+      key.preventDefault()
+      if (!key.repeated) {
+        void edit()
+      }
+      return
+    }
+    if (key.ctrl || key.meta || key.super || key.hyper) {
+      return
+    }
+    if (saving) {
+      key.preventDefault()
+      return
+    }
+    if (key.name === 'escape' || key.name === 'q') {
+      key.preventDefault()
+      if (key.name !== 'escape' || !back?.()) {
+        finish()
+      }
     }
   })
   return {
     press: legend.press,
     refresh() {
-      input.focusedBackgroundColor = palette().fill
-      link.fg = hovering ? palette().accent : palette().shortcut
-      legend.refresh()
+      tip.bg = palette().hover
+      legend.refresh(groups())
     },
   }
 }

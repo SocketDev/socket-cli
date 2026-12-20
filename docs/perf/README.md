@@ -211,10 +211,10 @@ table above. The two shared columns show both parts of one transfer.
 
 | FPS | Direct stream | Shared stream | Shared pixels | Shared total | Unicode block fallback |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 15 | 72,181 B | 16,516 B | 41,641 B | 58,157 B | 36,758 B |
-| 30 | 141,968 B | 32,750 B | 81,679 B | 114,429 B | 65,219 B |
-| 60 | 280,165 B | 64,426 B | 161,318 B | 225,744 B | 116,000 B |
-| 120 | 554,984 B | 129,738 B | 317,950 B | 447,688 B | 208,958 B |
+| 15 | 72,181 B | 16,516 B | 41,641 B | 58,157 B | 32,885 B |
+| 30 | 141,968 B | 32,750 B | 81,679 B | 114,429 B | 59,425 B |
+| 60 | 280,165 B | 64,426 B | 161,318 B | 225,744 B | 108,615 B |
+| 120 | 554,984 B | 129,738 B | 317,950 B | 447,688 B | 205,005 B |
 
 At 60 FPS we draw 600 frames. One frame can place more than one image.
 
@@ -232,18 +232,23 @@ key presses and SSH's own data.
 ### Use the Unicode block fallback
 
 When images aren't available, we draw three rows of text. The first
-colored logo takes 570 B. We keep the shield, bolt and letter shapes.
-The same design sets the colors, dots and light for both paths.
+colored logo takes 669 B. Each cell can show two colors.
 
-- Group the small dots in each cell once. Blend the light over the dots
-  it hits so one spark won't light the whole cell.
+- Split a shield cell into six blocks. Use one color for the shield and
+  one for a moving dot. Keep the dots off the edge and the white bolt.
+- Pick up to four paths from the image. Start each dot at a different
+  time. Keep dots on separate rows and columns.
+- A dot lights two blocks as it moves diagonally. Split its light
+  between them so it stays dimmer than the bolt.
+- The Designer reads the same Unicode characters and colors as the CLI.
+  It averages the light across the blocks in each character.
 - Track the last colors. Skip the letters when only the shield moves.
-- In the menu, let the text renderer paint changes with the next frame.
-  In a spinner, move past cells that stayed the same.
+  In the menu, paint the changed cells with the next frame. In a spinner,
+  move the cursor past cells that stayed the same.
 
 At 60 FPS the spinner sample checks 625 times in ten seconds. Its timer
-uses whole milliseconds. Only 529 checks write text. The other 96 send
-nothing. The fallback column above uses this spinner sample.
+uses whole milliseconds. It writes text 365 times and skips the other
+260 checks. The fallback column above uses this spinner sample.
 
 ## Memory
 
@@ -254,7 +259,7 @@ nothing. The fallback column above uses this spinner sample.
 | `sprites.generated.png` | 2,967,524 | The full sheet for all rates |
 | `sprites.generated.json` | 175,742 | Frame times, cuts, masks and the still logo |
 | `highlights.generated.bin` | 609,182 | First sweep strips grouped by frame rate |
-| `unicode-block.generated.json` | 10,593 | Text shapes, colors and motion |
+| `unicode-block.generated.json` | 10,732 | Text shapes, colors and motion |
 
 These are [source files](../../src/utils/terminal/header/). Packaging can
 change their size. A small PNG can take more space when the terminal

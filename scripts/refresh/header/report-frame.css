@@ -1,0 +1,149 @@
+.report-table {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.report-details {
+  flex: 0 1 auto;
+  max-height: var(--table-height);
+}
+.report-heading {
+  color: var(--console-accent);
+  flex: none;
+  margin-block-end: 0.2lh;
+}
+.report-content {
+  flex: 1;
+  min-height: 0;
+  outline: none;
+}
+.report-grid {
+  display: grid;
+  /* Use whole terminal cells for the marker, two gaps and optional date. */
+  --date-width: 10ch;
+  --name-width: round(
+    down,
+    (100% - 2ch - var(--date-width)) *
+    var(--name-share),
+    1ch
+  );
+  grid-template-columns: 2ch calc(var(--name-width) + 2ch) minmax(0, 1fr) var(
+      --date-width
+    );
+  padding: 0.09lh 0 0.09lh 1ch;
+}
+.report-grid::before {
+  grid-column: 1;
+  content: "";
+}
+.report-grid span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-grid span:first-child,
+#console:not([data-hide-date]) .report-grid span:nth-child(2) {
+  padding-inline-end: 2ch;
+}
+.report-columns {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--console-bg);
+  color: var(--console-hint);
+  border-bottom: 1px solid var(--console-rule);
+  flex: none;
+}
+.report-table .report-row {
+  scroll-margin-block-start: 1.2lh;
+  border-radius: 4px;
+}
+.report-table .report-row[aria-selected="true"]::before,
+#view:not([data-keyboard]) .report-grid[aria-selected="false"]:hover::before {
+  content: "•" / "";
+}
+#console[data-hide-date] .report-grid {
+  --date-width: 0ch;
+}
+#console[data-hide-date] .report-grid span:last-child {
+  display: none;
+}
+#report-detail {
+  min-height: 0;
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#console [data-full-details] .report-details {
+  flex: 1;
+  max-height: none;
+  border: 0;
+  padding: 0;
+}
+[data-full-details] #report-detail:focus {
+  outline: none;
+}
+.analytics-content {
+  container: analytics / inline-size;
+}
+.analytics-content pre {
+  font: var(--report-text);
+  /* Leave room for every captured cell, even on a narrow viewport. */
+  font-size: min(
+    var(--analytics-font-size, 12px),
+    calc(100cqi / (var(--frame-columns) * 0.625))
+  );
+  margin: 0;
+  width: max-content;
+  white-space: pre;
+}
+#console .analytics-content [data-alerts] {
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+#console .analytics-content [data-alerts]:is(:hover, :focus-visible) {
+  color: var(--console-accent);
+  background: var(--console-hover);
+}
+.analytics-content [data-bar] {
+  height: 1lh;
+}
+.analytics-content span {
+  display: inline-block;
+  vertical-align: top;
+}
+.analytics-content :is([data-layout="medium"], [data-layout="wide"]) {
+  display: none;
+}
+@container analytics (min-width: 590px) {
+  .analytics-content [data-layout="narrow"] {
+    display: none;
+  }
+  .analytics-content [data-layout="medium"]:not([hidden]) {
+    --analytics-font-size: clamp(12px, 2.25cqi, 16px);
+    display: block;
+  }
+}
+@container analytics (min-width: 990px) {
+  .analytics-content [data-layout="medium"]:not([hidden]) {
+    display: none;
+  }
+  .analytics-content [data-layout="wide"]:not([hidden]) {
+    --analytics-font-size: clamp(13px, 1.5cqi, 18px);
+    display: block;
+  }
+}
+/* A fallback Braille font may give a dot more than one terminal cell. */
+.analytics-content i {
+  display: inline-block;
+  width: 1ch;
+  font-style: normal;
+}

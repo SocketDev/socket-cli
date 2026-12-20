@@ -1,7 +1,7 @@
 // The primary sprite sweep uses this coordinate range.
 export const headerColumns = 28
 export const headerImageColumns = 40
-export const headerLogoGap = 4
+export const headerLogoGap = 2
 // The particle sheet stores the shield and lettering side by side.
 export function shieldTileWidth(width: number) {
   return (width * 7) / headerImageColumns

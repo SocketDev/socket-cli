@@ -9,10 +9,12 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTableStringNumber } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { reportCsv, saveCsv } from '../../utils/terminal/report-csv.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
 import { fileLink } from '../../utils/terminal-link.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
+import type { AnalyticsSeverity } from '../../utils/terminal/analytics-palette.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
 import type { Widgets } from 'blessed' // Note: Widgets does not seem to actually work as code :'(
 import type { grid as ContribGrid } from 'blessed-contrib'
@@ -127,12 +129,17 @@ export async function outputAnalytics(
     if (canUseNativeUi()) {
       await withNativeUi(ui =>
         ui.showAnalyticsDashboard(
-          analyticsSeries(fdata).map(([, values, title, heading]) => ({
-            heading,
-            title,
-            values,
-          })),
+          analyticsSections(fdata),
           fdata.top_five_alert_types,
+          file =>
+            saveCsv(
+              file,
+              analyticsCsv(
+                scope === 'org'
+                  ? formatDataOrg(result.data, csvDate)
+                  : formatDataRepo(result.data, csvDate),
+              ),
+            ),
         ),
       )
     } else {
@@ -159,42 +166,81 @@ export interface FormattedData {
   total_low_prevented: Record<string, number>
 }
 
+function csvDate(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'Invalid date'
+    : date.toISOString().slice(0, 10)
+}
+
+export function analyticsCsv(data: FormattedData) {
+  const rows = METRICS.flatMap(metric =>
+    Object.entries(data[metric]).map(
+      ([date, count]) => [date, metric, count] as const,
+    ),
+  )
+  return reportCsv(
+    ['Date', 'Metric', 'Count'],
+    [
+      ...rows,
+      ...Object.entries(data.top_five_alert_types).map(
+        ([name, count]) => ['', 'Top alert type: ' + name, count] as const,
+      ),
+    ],
+  )
+}
+
+export function analyticsSections(data: FormattedData) {
+  return analyticsSeries(data).map(([, values, severity, heading]) => ({
+    heading,
+    severity,
+    title: severity[0]!.toUpperCase() + severity.slice(1),
+    values,
+  }))
+}
+
 function analyticsSeries(
   data: FormattedData,
-): Array<[string, Record<string, number>, string, string?]> {
+): Array<[string, Record<string, number>, AnalyticsSeverity, string?]> {
   return [
-    ['Total critical alerts', data.total_critical_alerts, 'Critical alerts'],
-    ['Total high alerts', data.total_high_alerts, 'High alerts'],
+    [
+      'Total critical alerts',
+      data.total_critical_alerts,
+      'critical',
+      'Current alerts',
+    ],
+    ['Total high alerts', data.total_high_alerts, 'high'],
     [
       'Total critical alerts added to the main branch',
       data.total_critical_added,
-      'Critical added',
-      'Main branch alerts',
+      'critical',
+      'Added to main branch',
     ],
     [
       'Total high alerts added to the main branch',
       data.total_high_added,
-      'High added',
+      'high',
     ],
     [
       'Total critical alerts prevented from the main branch',
       data.total_critical_prevented,
-      'Critical blocked',
+      'critical',
+      'Blocked on main branch',
     ],
     [
       'Total high alerts prevented from the main branch',
       data.total_high_prevented,
-      'High blocked',
+      'high',
     ],
     [
       'Total medium alerts prevented from the main branch',
       data.total_medium_prevented,
-      'Medium blocked',
+      'medium',
     ],
     [
       'Total low alerts prevented from the main branch',
       data.total_low_prevented,
-      'Low blocked',
+      'low',
     ],
   ]
 }
@@ -318,8 +364,9 @@ function displayAnalyticsScreen(data: FormattedData): void {
 
 export function formatDataRepo(
   data: SocketSdkSuccessResult<'getRepoAnalytics'>['data'],
+  dateLabel = formatDate,
 ): FormattedData {
-  const totalTopAlerts: Record<string, number> = {}
+  const totalTopAlerts: Record<string, number> = Object.create(null)
 
   const formattedData = {} as Omit<FormattedData, 'top_five_alert_types'>
   for (let i = 0, { length } = METRICS; i < length; i += 1) {
@@ -345,7 +392,7 @@ export function formatDataRepo(
   }
   for (let i = 0, { length } = data; i < length; i += 1) {
     const entry = data[i]!
-    const date = formatDate(entry['created_at'])
+    const date = dateLabel(entry['created_at'])
     for (
       let j = 0, { length: metricCount } = METRICS;
       j < metricCount;
@@ -364,8 +411,9 @@ export function formatDataRepo(
 
 export function formatDataOrg(
   data: SocketSdkSuccessResult<'getOrgAnalytics'>['data'],
+  dateLabel = formatDate,
 ): FormattedData {
-  const totalTopAlerts: Record<string, number> = {}
+  const totalTopAlerts: Record<string, number> = Object.create(null)
 
   const formattedData = {} as Omit<FormattedData, 'top_five_alert_types'>
   for (let i = 0, { length } = METRICS; i < length; i += 1) {
@@ -395,7 +443,7 @@ export function formatDataOrg(
     const formatted = formattedData[metric]
     for (let j = 0, { length: entryCount } = data; j < entryCount; j += 1) {
       const entry = data[j]!
-      const date = formatDate(entry['created_at'])
+      const date = dateLabel(entry['created_at'])
       if (formatted[date]) {
         formatted[date] += entry[metric]!
       } else {
@@ -414,7 +462,7 @@ function getTopFiveAlerts(
   totals: Record<string, number>,
 ): Record<string, number> {
   const types = Object.keys(totals).sort((a, b) => totals[b]! - totals[a]!)
-  const topFive: Record<string, number> = {}
+  const topFive: Record<string, number> = Object.create(null)
   for (let i = 0, length = Math.min(types.length, 5); i < length; i += 1) {
     const type = types[i]!
     topFive[type] = totals[type]!
@@ -424,6 +472,11 @@ function getTopFiveAlerts(
 
 function formatDate(value: string): string {
   const date = new Date(value)
+  if (isSeaBuild()) {
+    return Number.isNaN(date.getTime())
+      ? 'Invalid date'
+      : `${Months[date.getUTCMonth()]} ${date.getUTCDate()}`
+  }
   return `${Months[date.getMonth()]} ${date.getDate()}`
 }
 

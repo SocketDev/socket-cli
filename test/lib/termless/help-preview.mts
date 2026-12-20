@@ -1,17 +1,23 @@
 /// <reference lib="dom" />
-/* global Element, HTMLCanvasElement, HTMLSpanElement, document, getComputedStyle, requestAnimationFrame */
+/* global Element, HTMLCanvasElement, document, getComputedStyle, requestAnimationFrame */
 // Paint the native PTY's cells and Kitty RGBA placements at fixed cell metrics.
 // Chromium draws both sets of glyphs so font rasterizers cannot mask layout bugs.
-import { promises as fs } from 'node:fs'
-import path from 'node:path'
 import { inflateSync } from 'node:zlib'
 
 import { chromium } from 'playwright'
 import sharp from 'sharp'
 import { expect, onTestFinished } from 'vitest'
 
+import {
+  cellFontSize,
+  cellWidth,
+  compareLegend,
+  expectPreviewPixels,
+  paintTerminal,
+} from './preview-pixels.mts'
 import { buildLogoEditor } from '../../../scripts/refresh/header/editor.mts'
 import { buildStandaloneHelp } from '../../../scripts/refresh/header/help-preview.mts'
+import { blockLogoGap } from '../../../src/utils/terminal/header/block-logo.mts'
 
 import type { TestTerminal } from '@termless/core'
 
@@ -90,6 +96,10 @@ function headerDetails(root: Element) {
   })
 }
 
+// Both themes use the same markup. Build it once for this test file.
+let helpHtml: ReturnType<typeof buildStandaloneHelp> | undefined
+let designerHtml: ReturnType<typeof buildLogoEditor> | undefined
+
 export async function createHelpComparison(
   terminal: TestTerminal,
   colorScheme: 'light' | 'dark',
@@ -99,7 +109,7 @@ export async function createHelpComparison(
     ignoreDefaultArgs: ['--hide-scrollbars'],
   })
   onTestFinished(() => browser.close())
-  const html = await buildStandaloneHelp()
+  const html = await (helpHtml ??= buildStandaloneHelp())
   const newPage = () =>
     browser.newPage({
       viewport: { width: 1800, height: 950 },
@@ -114,7 +124,7 @@ export async function createHelpComparison(
     await page.setContent(html)
     if (state === 'category') {
       const designer = await newPage()
-      await designer.setContent(await buildLogoEditor())
+      await designer.setContent(await (designerHtml ??= buildLogoEditor()))
       const header = await page.locator('.meta').evaluate(headerDetails)
       expect(await designer.locator('.meta').evaluate(headerDetails)).toEqual(
         header,
@@ -130,16 +140,33 @@ export async function createHelpComparison(
       const logoGap = () =>
         designer.locator('.help-preview .head').evaluate(head => {
           const mark = head.querySelector(
-            '.logo-slot:not([hidden]), .unicode-block-logo:not([hidden])',
+            '#generated-header-logo:not([hidden]), .logo-slot:not([hidden]), .unicode-block-logo:not([hidden])',
           )!
           return (
             head.querySelector('.meta')!.getBoundingClientRect().left -
             mark.getBoundingClientRect().right
           )
         })
-      expect(await logoGap()).toBeGreaterThan(0)
-      const fallback = designer.getByRole('button', {
-        name: 'Unicode block fallback',
+      // The mockup's detail column must match the native terminal.
+      const detailColumn = (root: Element) => {
+        const mark = root.querySelector('canvas.logo')!.getBoundingClientRect()
+        const meta = root.querySelector('.meta')!.getBoundingClientRect()
+        const cell = document.createElement('span')
+        cell.style.cssText = 'position:absolute;width:1ch'
+        root.append(cell)
+        const width = cell.getBoundingClientRect().width
+        cell.remove()
+        return Math.round((meta.left - mark.left) / width)
+      }
+      const columnInHelp = await page
+        .locator('#view .head')
+        .evaluate(detailColumn)
+      expect(await designer.locator('#view .head').evaluate(detailColumn)).toBe(
+        columnInHelp,
+      )
+      expect(terminal.findText('socket --help')!.col).toBe(columnInHelp)
+      const fallback = designer.locator('#view').getByRole('button', {
+        name: 'Show block fallback',
         exact: true,
       })
       expect(await fallback.isVisible()).toBe(true)
@@ -148,13 +175,13 @@ export async function createHelpComparison(
         name: 'Socket logo, Unicode block fallback',
       })
       expect(await logo.isVisible()).toBe(true)
-      // The native block header leaves one text column before the details.
+      // Match the gap used by the native block header.
       const column = await logo.evaluate(el => {
         const context = document.createElement('canvas').getContext('2d')!
         context.font = getComputedStyle(el).font
         return context.measureText('0').width
       })
-      expect(await logoGap()).toBeCloseTo(column, 0)
+      expect(await logoGap()).toBeCloseTo(blockLogoGap * column, 0)
       await designer.close()
       const scrollModes = await page
         .locator('html, body, #console .shell, #console .head, #list')
@@ -162,36 +189,14 @@ export async function createHelpComparison(
           elements.map(el => getComputedStyle(el).overscrollBehavior),
         )
       expect(scrollModes).toEqual(Array(5).fill('none'))
-      const legend = await page.locator('.keys > span').evaluateAll(groups =>
-        groups.map(group => ({
-          text: group.textContent,
-          colors: Array.from(group.childNodes).flatMap(node => {
-            const element = node instanceof Element ? node : group
-            const [r, g, b] = getComputedStyle(element)
-              .color.match(/\d+/gu)!
-              .map(Number)
-            return Array.from(node.textContent ?? '', () => ({ r, g, b }))
-          }),
-        })),
-      )
+      const legend = await compareLegend(page, terminal)
       expect(legend.map(group => group.text)).toEqual([
         '↑↓ Move',
+        'fn+↑↓ Page',
         '⇄ Expand',
         '↵ Details',
-        'fn+↑↓ Scroll',
-        'q Quit',
+        'q/esc Quit',
       ])
-      for (const { colors, text } of legend) {
-        const match = terminal.findText(text)
-        expect(match, text).toBeTruthy()
-        expect(
-          colors.map(
-            (_color, offset) =>
-              terminal.cell(match!.row, match!.col + offset).fg,
-          ),
-          text,
-        ).toMatchObject(colors)
-      }
     }
     const expanded = state === 'expanded'
     const label = terminal.findText(
@@ -199,15 +204,15 @@ export async function createHelpComparison(
     )!
     const left = label.col - (expanded ? 4 : 2)
     const columns = terminal.cols - 2 * left
-    const width = columns * 10
+    const width = columns * cellWidth
     const height = expanded ? 16 : 160
     // At 16.61px, Menlo on macOS has a ten-pixel advance. Keep the
     // mockup's real gutter and scrollbar, and align the outer list edges.
     await page.addStyleTag({
       content: `
       #list { position:fixed;left:0;top:0;background:var(--console-bg);
-        width:${width}px; --list-inset:0px; font-family:Menlo;
-        font-size:16.61px; height:320px; max-height:none; }
+        width:${width}px; --terminal-scroll-inset:0px; font-family:Menlo;
+        font-size:${cellFontSize}px; height:320px; max-height:none; }
       #console { overflow:visible }
     `,
     })
@@ -288,15 +293,10 @@ export async function createHelpComparison(
       expect(await firstDescription.isVisible()).toBe(true)
     }
     const firstRow = expanded ? label.row : label.row - 1
-    const cells = terminal
+    const scrollbar = terminal
       .getRows()
       .slice(firstRow, firstRow + height / 16 + 1)
-      .map(row =>
-        row
-          .slice(left, left + columns)
-          .map(({ bg, char, fg }) => ({ char, fg, bg })),
-      )
-    const scrollbar = cells.map(row => row.at(-1))
+      .map(row => row[left + columns - 1])
     expect(scrollbar, 'Native scrollbar track and thumb').toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -307,74 +307,29 @@ export async function createHelpComparison(
       ]),
     )
     const bars = await visibleBars(terminal.output.getText())
-    await page.setContent(
-      '<style>*{box-sizing:border-box}body{margin:0;background:#18181b;color:white;font:16.61px/16px Menlo;white-space:pre}span,img{position:absolute}</style>',
-    )
-    await page.evaluate(
-      ({ bars, cells, firstRow, left }) => {
-        // eslint-disable-next-line unicorn/consistent-function-scoping -- This callback runs in Chromium.
-        const rgb = (color: { r: number; g: number; b: number }) =>
-          `rgb(${color.r},${color.g},${color.b})`
-        for (const [r, row] of cells.entries()) {
-          for (const [c, cell] of row.entries()) {
-            const span = document.createElement('span')
-            span.textContent = cell.char
-            span.style.cssText = `left:${c * 10}px;top:${r * 16 - 8}px;width:10px;height:16px`
-            if (cell.bg) {
-              span.style.backgroundColor = rgb(cell.bg)
-            }
-            if (cell.fg) {
-              span.style.color = rgb(cell.fg)
-            }
-            const background = span.cloneNode(false) as HTMLSpanElement
-            background.style.zIndex = '0'
-            span.style.background = 'transparent'
-            span.style.zIndex = '2'
-            // Menlo's fallback block glyph can extend past its own cell.
-            if (c === row.length - 1) {
-              span.style.overflow = 'hidden'
-            }
-            document.body.append(background, span)
-          }
-        }
-        return Promise.all(
-          bars.map(async bar => {
-            const img = document.createElement('img')
-            img.src = 'data:image/png;base64,' + bar.png
-            img.style.cssText = `z-index:${bar.z < 0 ? 1 : 3};left:${(bar.x - left) * 10}px;top:${(bar.y - firstRow) * 16 - 8}px;width:${bar.cols * 10}px;height:${bar.rows * 16}px`
-            document.body.append(img)
-            await img.decode()
-          }),
-        )
-      },
-      { cells, bars, left, firstRow },
-    )
+    await paintTerminal(page, terminal, {
+      left,
+      firstRow,
+      columns,
+      rows: height / 16 + 1,
+      lineHeight: 16,
+      offset: 8,
+      bars,
+    })
     const actual = await page.screenshot({ clip: { ...clip, x: 0, y: 0 } })
-    const directory = process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS']
-    if (directory) {
-      await Promise.all([
-        fs.writeFile(
-          path.join(directory, `help-${state}-mockup.png`),
-          expected,
-        ),
-        fs.writeFile(path.join(directory, `help-${state}-native.png`), actual),
-      ])
-    }
     // The thumb can round to different vertical positions in a browser
     // and terminal. Compare its column separately, and diff every pixel
     // in the content and the blank column next to it.
-    const contentWidth = width - 10
-    const [a, b] = await Promise.all(
-      [actual, expected].map(png =>
-        sharp(png)
-          .extract({ left: 0, top: 0, width: contentWidth, height })
-          .removeAlpha()
-          .raw()
-          .toBuffer(),
-      ),
+    const contentWidth = width - cellWidth
+    await expectPreviewPixels(
+      ['help', colorScheme, state].join('-'),
+      expected,
+      actual,
+      contentWidth,
+      height,
     )
     const browserScrollbar = await sharp(expected)
-      .extract({ left: contentWidth, top: 0, width: 10, height })
+      .extract({ left: contentWidth, top: 0, width: cellWidth, height })
       .removeAlpha()
       .raw()
       .toBuffer()
@@ -382,11 +337,6 @@ export async function createHelpComparison(
       browserScrollbar.includes(Buffer.from([154, 158, 163])),
       'Mockup thumb in the scrollbar column',
     ).toBe(true)
-    const mismatch = a.findIndex((value, i) => value !== b[i])
-    expect(
-      mismatch,
-      `First differing pixel at (${Math.floor(mismatch / 3) % contentWidth}, ${Math.floor(mismatch / 3 / contentWidth)}). See the ${state} mockup and native captures.`,
-    ).toBe(-1)
     await page.close()
   }
 }

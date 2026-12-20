@@ -1,10 +1,9 @@
-import { copyFile, mkdir } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { openTuiTerminalEnv } from './opentui-env.mts'
-import { drawZoomIcon } from './zoom-icon.mts'
 import { terminalSnapshotPaths } from '../../../scripts/paths/terminal-tests.mts'
 import {
   captureCheckpoint,
@@ -39,6 +38,9 @@ const cases = [
     visible: ['Threat feed', 'tui-fixture-package'],
   },
 ]
+
+// Keep real desktop dialogs out of headless terminal tests.
+export const headlessSession = { SSH_CONNECTION: 'fixture' }
 
 export function describeTuiSnapshots(
   variant: 'npm' | 'sea',
@@ -82,9 +84,17 @@ export function describeTuiSnapshots(
           flow === 'analytics' ? analyticsRows : terminalRows,
         )
         const requestStart = api.requests.length
+        const fixtureHome = variant === 'sea' ? await realpath(cwd) : undefined
         const env: NodeJS.ProcessEnv = {
           CI: variant === 'sea' ? '' : '1',
-          ...(variant === 'sea' ? openTuiTerminalEnv : {}),
+          ...(fixtureHome
+            ? {
+                ...openTuiTerminalEnv,
+                HOME: fixtureHome,
+                USERPROFILE: fixtureHome,
+                ...headlessSession,
+              }
+            : {}),
           // Connect directly to the loopback fixture even under a CI proxy.
           HTTP_PROXY: '',
           http_proxy: '',
@@ -93,6 +103,7 @@ export function describeTuiSnapshots(
           LC_ALL: 'C',
           NODE_EXTRA_CA_CERTS: api.caFile,
           NO_COLOR: '',
+          NO_MOTION: '1',
           NO_UPDATE_NOTIFIER: '1',
           SOCKET_CLI_API_BASE_URL: api.baseUrl,
           SOCKET_CLI_API_PROXY: '',
@@ -117,17 +128,40 @@ export function describeTuiSnapshots(
           [
             ...command,
             ...args,
-            ...(variant === 'sea' ? ['--header=compact'] : []),
+            ...(variant === 'sea' ? ['--header=full'] : []),
           ],
           { cwd, env },
         )
-        for (const text of flow === 'analytics' && variant === 'sea'
-          ? ['Top alert types', 'Critical alerts']
+        const titles = {
+          analytics: 'Socket Analytics',
+          'audit-log': 'Socket Audit Log',
+          'threat-feed': 'Socket Threat Feed',
+        } as const
+        const title = titles[flow as keyof typeof titles]
+        for (const text of variant === 'sea'
+          ? [title, flow === 'analytics' ? 'Current alerts' : visible[1]!]
           : visible) {
           // eslint-disable-next-line no-await-in-loop -- Report the first missing screen element.
           await waitFor(terminal, text)
         }
+        if (variant === 'sea') {
+          // Pin the terminal's theme even if the host OS uses light mode.
+          terminal.type('\x1b[?997;1n')
+        }
         await terminal.waitForStable(250, 10_000)
+        if (variant === 'sea') {
+          const command = terminal.findText('socket ' + flow + ' · cwd: ~')
+          expect(command).toBeTruthy()
+          expect(terminal.findText('╭─ ' + title)!.row).toBeGreaterThan(
+            command!.row,
+          )
+        }
+        const preview =
+          variant === 'sea' && process.platform === 'darwin'
+            ? await import('./report-preview.mts').then(module =>
+                module.compareDashboard(terminal, flow, analyticsRows),
+              )
+            : undefined
         const nativeAnalytics = flow === 'analytics' && variant === 'sea'
         const screens = [
           await captureCheckpoint(
@@ -141,12 +175,10 @@ export function describeTuiSnapshots(
           const lines = terminal.screen.getText().split('\n')
           const row = lines.findIndex(line => line.includes(commandLabel))
           expect(row).toBeGreaterThanOrEqual(0)
-          const col = lines[row]!.indexOf(commandLabel)
+          // A Unicode logo block can use two UTF-16 units in one terminal cell.
+          const col = Array.from(lines[row]!.split(commandLabel)[0]!).length
           terminal.click(col, row)
-          await terminal.waitForStable(100)
-          expect(terminal.clipboardWrites).toEqual([])
-          terminal.click(col, row, { ctrl: true })
-          await waitFor(terminal, 'copied')
+          await waitFor(terminal, 'Copied!')
           expect(terminal.clipboardWrites).toEqual([commandLabel])
           await waitFor(terminal, commandLabel)
         }
@@ -160,18 +192,14 @@ export function describeTuiSnapshots(
           const fullView = terminal.screen.getText()
           const lastSeries =
             variant === 'sea'
-              ? 'Low blocked'
+              ? 'Low'
               : 'Total low alerts prevented from the main branch'
           for (const title of variant === 'sea'
             ? [
-                'Critical alerts',
-                'High alerts',
-                'Main branch alerts',
-                'Critical added',
-                'High added',
-                'Critical blocked',
-                'High blocked',
-                'Medium blocked',
+                'Current alerts',
+                'Added to main branch',
+                'Blocked on main branch',
+                'Medium',
                 lastSeries,
               ]
             : [
@@ -188,36 +216,51 @@ export function describeTuiSnapshots(
           }
 
           if (variant === 'sea') {
-            expect(fullView).toMatch(/Malware +━+ +70 +Vulnerabilities +━+ +49/)
+            expect(fullView).toMatch(
+              /▶ Top alert types +Malware +━+ +70 +Vulnerabilities +━+ +49/u,
+            )
             expect(fullView).toMatch(/Jan 1\s+Jan 4\s+Jan 7/)
-            expect(fullView).toMatch(/Critical alerts[^\n]+High alerts/)
             expect(fullView).toMatch(/[\u2801-\u28ff]/u)
             expect(fullView).toContain('●')
             expect(fullView).toMatch(/34 ┤[^\n]+34 ┤/)
-            expect(fullView).toContain('+ ⊕⸜   ● Sample')
+            expect(fullView.match(/Critical +\d+ +High +\d+/gu)).toHaveLength(3)
+            expect(fullView).not.toContain('● Sample')
+            expect(fullView).toContain('↑↓ Move   +/- Zoom   q/esc Quit')
+            expect(fullView).toContain('q/esc Quit')
             terminal.type('++')
-            await waitFor(terminal, '- ⊖⸜   ● Sample')
-            expect(terminal.screen.getText()).toMatch(/14 ┤[^\n]+34 ┤/)
+            await expect
+              .poll(() => terminal.screen.getText())
+              .toMatch(/14 ┤[^\n]+34 ┤/u)
+            await terminal.waitForStable(550, 10_000)
             screens.push(await captureCheckpoint(terminal, 'zoomed-in'))
+            await preview?.compareCharts('+')
             terminal.type('--')
-            await waitFor(terminal, '+ ⊕⸜   ● Sample')
-            expect(terminal.screen.getText()).toMatch(/34 ┤[^\n]+34 ┤/)
+            await expect
+              .poll(() => terminal.screen.getText())
+              .toMatch(/34 ┤[^\n]+34 ┤/u)
             terminal.type('=')
-            await waitFor(terminal, '- ⊖⸜   ● Sample')
+            await expect
+              .poll(() => terminal.screen.getText())
+              .toMatch(/14 ┤[^\n]+34 ┤/u)
             terminal.type('-')
-            await waitFor(terminal, '+ ⊕⸜   ● Sample')
-            await waitFor(terminal, '(press A to expand)')
-            terminal.press('A')
+            await expect
+              .poll(() => terminal.screen.getText())
+              .toMatch(/34 ┤[^\n]+34 ┤/u)
+            const toggle = terminal.findText('▶ Top alert types')!
+            terminal.click(toggle.col, toggle.row)
             await waitFor(terminal, 'unmaintained')
-            await waitFor(terminal, '(press A to collapse)')
-            terminal.press('a')
-            await waitFor(terminal, '(press A to expand)')
+            expect(terminal.screen.getText()).toMatch(
+              /▼ Top alert types +Malware/u,
+            )
+            await preview?.compareCharts('expand')
+            terminal.click(toggle.col + 3, toggle.row)
+            await waitFor(terminal, '▶ Top alert types')
             expect(terminal.screen.getText()).not.toContain('unmaintained')
             terminal.resize(72, terminalRows)
             await terminal.waitForStable(250, 10_000)
             const narrowView = terminal.screen.getText()
-            expect(narrowView).toContain('Critical alerts')
-            expect(narrowView).not.toMatch(/Critical alerts[^\n]+High alerts/)
+            expect(narrowView).toContain('Critical')
+            expect(narrowView).not.toMatch(/Critical +\d+ +High +\d+/)
             expect(narrowView).not.toContain(lastSeries)
             for (let step = 0; step < 65; step += 1) {
               terminal.press('ArrowDown')
@@ -225,18 +268,57 @@ export function describeTuiSnapshots(
             await waitFor(terminal, lastSeries)
           }
         }
+        if (variant === 'sea') {
+          await waitFor(terminal, 'csv 💾')
+          const link = terminal.findText('csv 💾')!
+          terminal.type(`\x1b[<35;${link.col + 1};${link.row + 1}M`)
+          await waitFor(terminal, 'Click to save CSV')
+          await expect
+            .poll(() => terminal.cell(link.row, link.col).underline)
+            .toBe('dotted')
+          terminal.click(link.col, link.row)
+          await waitFor(terminal, 'desktop session')
+          await expect(
+            readFile(path.join(cwd, flow + '.csv')),
+          ).rejects.toMatchObject({ code: 'ENOENT' })
+          if (preview) {
+            const { saveFixtureCsv } = await import('./report-preview.mts')
+            const csv = await saveFixtureCsv(
+              flow,
+              path.join(cwd, flow + '.csv'),
+            )
+            expect(csv).toBe(preview.csv)
+            expect(csv).toContain(
+              flow === 'analytics'
+                ? '"total_critical_alerts"'
+                : flow === 'audit-log'
+                  ? 'fixture@example.invalid'
+                  : 'tui-fixture-package',
+            )
+          }
+        }
         if (variant === 'sea' && flow !== 'analytics') {
           terminal.press('Enter')
-          await waitFor(terminal, 'Last selection:')
-        } else {
-          terminal.press('q')
+          await waitFor(terminal, 'esc Back')
+          expect(terminal.screen.getText()).toContain(visible[1])
+          expect(terminal.screen.getText()).toContain('csv 💾')
+          terminal.press('Escape')
+          await waitFor(terminal, '↑↓ Move   ↵ Details')
         }
+        terminal.press('q')
         await expect
           .poll(() => terminal.exitInfo, { timeout: 10_000 })
           .toBe('exit=0')
+        if (variant === 'sea') {
+          const output = terminal.output.getText()
+          const saved = output.indexOf('\x1b[22;0t')
+          const set = output.indexOf('\x1b]0;' + title + '\x07')
+          expect(saved).toBeGreaterThanOrEqual(0)
+          expect(set).toBeGreaterThan(saved)
+          expect(output.indexOf('\x1b[23;0t')).toBeGreaterThan(set)
+        }
         await expectTerminalAnimation(createRecording(screens), {
           flow,
-          svgPlugins: nativeAnalytics ? [drawZoomIcon] : [],
           expectedSequence: nativeAnalytics
             ? ['zoomed-out', 'zoomed-in']
             : [checkpoint],

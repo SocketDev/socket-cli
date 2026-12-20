@@ -76,6 +76,8 @@ import {
   canCropSheet,
   compactPng as compactPreview,
   frameSchedule,
+  gleamDuration,
+  headerColumns,
   headerLayers,
   particleCrops,
   sheetPatch,
@@ -85,6 +87,8 @@ import {
   decodeMaskBlock,
   inkMask,
   lightBounds,
+  lightStrip,
+  paintStrip,
 } from '../../../../../src/utils/terminal/header/light.mts'
 import { sheetForRate } from '../../../../../src/utils/terminal/header/render.mts'
 import { sheetUrl } from '../../../../../src/utils/terminal/header/sheet.mts'
@@ -1703,5 +1707,51 @@ it('keeps the terminal background visible in the resting PNG and every sprite', 
       }
     }
     expect(opaqueCorners).toBe(0)
+  }
+})
+
+it('keeps the word gleam slanted in baked frames and live strips', () => {
+  const width = 400
+  const height = 61
+  const skew = { centerY: 30, shear: 0.75 }
+  const image = { width, height, data: Buffer.alloc(width * height * 4, 255) }
+  const frames = gleamFrames(image, { left: 70, skew })
+  const baked = frames[Math.round((gleamDuration * 120) / 2000)]!.data
+  const strip = lightStrip((headerColumns - 1) / 2, 'word', width, height, {
+    left: 0,
+    right: width - 1,
+    wordSkew: skew,
+  })!
+  const pixels = new Uint8Array(strip.width * height * 4)
+  const mask = new Uint8Array(strip.stride * height).fill(255)
+  expect(
+    paintStrip(
+      mask,
+      strip,
+      height,
+      {
+        peak: [255, 255, 255],
+        edge: [200, 170, 255],
+        shield: [255, 255, 255],
+      },
+      pixels,
+    ),
+  ).toBe(true)
+  const peak = (data: Uint8Array, stride: number, row: number) => {
+    let best = 0
+    for (let x = 1; x < stride; x++) {
+      if (
+        data[(row * stride + x) * 4 + 3]! > data[(row * stride + best) * 4 + 3]!
+      ) {
+        best = x
+      }
+    }
+    return best
+  }
+  for (const { data, stride } of [
+    { data: baked, stride: width },
+    { data: pixels, stride: strip.width },
+  ]) {
+    expect(peak(data, stride, 0) - peak(data, stride, height - 1)).toBe(45)
   }
 })

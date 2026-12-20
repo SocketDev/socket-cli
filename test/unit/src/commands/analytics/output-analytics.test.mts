@@ -225,6 +225,31 @@ describe('output-analytics', () => {
       expect(formatDataOrg(data)).toEqual(formatDataOrg(FIXTURE))
     })
 
+    it('counts alert names that match inherited object keys', () => {
+      const data = [5, 2].map(count => ({
+        ...FIXTURE[0]!,
+        top_five_alert_types: { ['__proto__']: count, constructor: count },
+      }))
+      expect(formatDataRepo(data).top_five_alert_types).toEqual({
+        ['__proto__']: 5,
+        constructor: 5,
+      })
+      expect(formatDataOrg(data).top_five_alert_types).toEqual({
+        ['__proto__']: 7,
+        constructor: 7,
+      })
+    })
+
+    it('keeps local dates on npm charts', () => {
+      vi.stubEnv('SOCKET_SEA_BUILD', 'false')
+      // Use local time without changing the time zone of later tests on Windows.
+      const created_at = new Date(2025, 11, 31, 23, 59, 59).toISOString()
+      const data = [{ ...FIXTURE[0]!, created_at }]
+      expect(Object.keys(formatDataRepo(data).total_high_alerts)).toEqual([
+        'Dec 31',
+      ])
+    })
+
     it('adds alert counts from multiple repositories on the same day', () => {
       const entry = { ...FIXTURE[0]!, created_at: '2026-04-19T12:00:00' }
       const result = formatDataOrg([
@@ -606,17 +631,66 @@ describe('output-analytics', () => {
     expect(nativeDashboard).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({
-          title: 'High alerts',
+          title: 'High',
           values: expect.objectContaining({ 'Apr 22': 10 }),
         }),
         expect.objectContaining({
-          title: 'Critical added',
-          heading: 'Main branch alerts',
+          title: 'Critical',
+          heading: 'Added to main branch',
+        }),
+        expect.objectContaining({
+          title: 'Critical',
+          heading: 'Blocked on main branch',
         }),
       ]),
       expect.objectContaining({ envVars: 636 }),
+      expect.any(Function),
     )
   })
+
+  it.each(['org', 'repo'])(
+    'uses the same UTC days for %s charts and CSV at the year boundary',
+    async scope => {
+      vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+      for (const stream of ['stdin', 'stdout'] as const) {
+        vi.spyOn(process, stream, 'get').mockReturnValue(
+          Object.create(process[stream], { isTTY: { value: true } }),
+        )
+      }
+      const data = [
+        {
+          ...FIXTURE[0]!,
+          created_at: '2025-12-31T23:59:59Z',
+          total_critical_alerts: 3,
+        },
+        {
+          ...FIXTURE[0]!,
+          created_at: '2026-01-01T00:00:00Z',
+          total_critical_alerts: 5,
+        },
+        {
+          ...FIXTURE[0]!,
+          created_at: '2025-12-31T20:00:00-05:00',
+          total_critical_alerts: 7,
+        },
+      ]
+      await outputAnalytics(
+        { ok: true, data },
+        { filepath: '', outputKind: 'text', repo: '', scope, time: 7 },
+      )
+
+      const [sections, , save] = nativeDashboard.mock.calls.at(-1)!
+      const janCount = scope === 'org' ? 12 : 7
+      expect(sections[0]?.values).toEqual({ 'Dec 31': 3, 'Jan 1': janCount })
+
+      const directory = await fs.mkdtemp(path.join(tmpdir(), 'analytics-csv-'))
+      onTestFinished(() => fs.rm(directory, { force: true, recursive: true }))
+      const file = await save(path.join(directory, 'report.csv'))
+      const csv = await fs.readFile(file, 'utf8')
+      expect(csv).toContain('"2025-12-31","total_critical_alerts",3')
+      expect(csv).toContain(`"2026-01-01","total_critical_alerts",${janCount}`)
+    },
+  )
 
   it('prints a Markdown report when native analytics is piped', async () => {
     vi.stubEnv('SOCKET_SEA_BUILD', 'true')

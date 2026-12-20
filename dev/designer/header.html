@@ -31,7 +31,6 @@
       --gap-small: #fff;
       --gap-edge: #191820;
       --gap-open: #ffda70;
-      background: light-dark(#efefee, #151519);
       color: var(--ink);
     }
     body {
@@ -67,13 +66,13 @@
       flex-wrap: wrap;
       gap: var(--control-row-gap);
     }
-    .preview-choice { display: grid; gap: 4px; width: min(100%, 10rem); }
+    .preview-choice:not([hidden]) { display: grid; gap: 4px; width: min(100%, 10rem); }
     .preview-choice:has(#columns) { width: min(100%, 6rem); }
     .preview-panel > .preview-options { margin-block-start: var(--control-gap); }
     .preview-panel { container-type: inline-size; }
     .console-content {
       container-type: inline-size;
-      padding: 0 var(--panel-padding) var(--panel-padding);
+      padding-inline: var(--shell-padding);
     }
     .layout-picker {
       position: relative;
@@ -964,35 +963,45 @@
     }
     .help-preview #view > summary { background: transparent; }
     .help-preview #view > summary:focus-visible { color: var(--control-accent); outline: 2px solid currentColor; }
-    .logo-slot {
-      flex: none;
+    /* The image defines the frame, even when the block canvas is shorter. */
+    .preview-mark, .logo-slot {
       display: grid;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
       place-items: center;
-      max-inline-size: min(33%, 250px);
     }
-    .logo-mode { margin-block-end: var(--control-gap); }
-    .logo-slot[hidden] { display: none; }
+    .logo-slot { width: 100%; height: 100%; }
+    .help-preview [data-panel="console-demo"] { position: relative; }
+    .console-logo-mode {
+      position: absolute;
+      inset-block-start: calc((var(--heading-height, 42px) - 32px) / 2);
+      inset-inline-end: calc(var(--control-row-gap) + 18px);
+      color: light-dark(#5b555e, #bfc1c9);
+    }
+    .compact-header { display: none; }
+    /* Keep the full header's footprint when showing a single line. */
+    [data-mode="compact"] .head { position: relative; }
+    [data-mode="compact"] .head :is(.preview-mark, .meta) { visibility: hidden; }
+    [data-mode="compact"] .compact-header {
+      position: absolute;
+      inset-inline: 0 var(--scrollbar-gutter);
+      top: 50%;
+      transform: translateY(-50%);
+      display: block;
+      overflow-wrap: anywhere;
+    }
     .unicode-block-logo {
-      flex: none;
-      max-inline-size: 100%;
-      block-size: auto;
+      max-width: 100%;
+      max-height: 100%;
+      justify-self: end;
+      margin-inline-end: HEADER_BLOCK_INSETch;
     }
     #header-logo { aspect-ratio: auto; }
-    .help-preview .head { gap: clamp(10px, 2cqi, 24px); }
-    .help-preview .head[data-unicode-block-logo] {
-      font-family: var(--unicode-block-font);
-      gap: 1ch;
-    }
-    .help-preview .head[data-unicode-block-logo] .meta {
-      font-size: inherit;
-      line-height: var(--unicode-block-line-height);
-    }
     @container (max-width: 720px) {
       .help-preview .meta { flex: 1; min-inline-size: 0; white-space: normal; }
     }
-    @container (max-width: 420px) {
+    @container (max-width: 60ch) {
       .help-preview .head { flex-direction: column; align-items: flex-start; }
-      .logo-slot { max-inline-size: 100%; }
+      .unicode-block-logo { justify-self: start; margin-inline-end: 0; }
     }
     body:not(.show-original-shield) .original-shield,
     body:not(.show-original-word) .original-word,
@@ -1123,10 +1132,6 @@
       </aside>
       <main class="editor-main">
         <article class="preview-panel" aria-label="Console demo">
-          <div class="actions logo-mode" role="group" aria-label="Logo preview">
-            <button type="button" data-logo-mode="image" aria-pressed="true">Image</button>
-            <button type="button" data-logo-mode="text" aria-pressed="false">Unicode block fallback</button>
-          </div>
           <div class="help-preview">HELP_PREVIEW</div>
           <details class="settings-group shape-section preview-options" data-panel="layout-columns">
             <summary>Layout &amp; Columns</summary>
@@ -1331,7 +1336,8 @@
     <script type="module">
       HEADER_COPY
       EDITOR_CLIENT
-      try { mountHeaderEditor({ saved: EDITOR_SETTINGS, encoded: EDITOR_FIELDS, artworkSource: EDITOR_ARTWORK, frameBoxes: FRAME_VIEW_BOXES, feedbackMs: copyFeedbackMs, traffic: EDITOR_TRAFFIC }) } finally { document.documentElement.removeAttribute("data-initializing") }
+      try { mountHeaderEditor({ saved: EDITOR_SETTINGS, generatedMatches: EDITOR_GENERATED_MATCH, encoded: EDITOR_FIELDS, artworkSource: EDITOR_ARTWORK, frameBoxes: FRAME_VIEW_BOXES, feedbackMs: copyFeedbackMs, traffic: EDITOR_TRAFFIC }) } finally { document.documentElement.removeAttribute("data-initializing") }
     </script>
+    HEADER_SHEET
   </body>
 </html>

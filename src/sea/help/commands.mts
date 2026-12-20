@@ -6,13 +6,32 @@ import {
   commandDetailLayout,
   commandStackWidth,
 } from '../../utils/terminal/help/commands.mts'
+import { terminalColors } from '../../utils/terminal/help/palette.mts'
 
 import type { CommandRows } from '../../utils/terminal/help/commands.mts'
-import type { helpPalette } from '../../utils/terminal/help/palette.mts'
+import type { Palette } from '../screen.mts'
 import type { CliRenderer, ScrollBoxRenderable } from '@opentui/core'
 
-type Palette = (typeof helpPalette)[keyof typeof helpPalette]
 type DetailRow = ReturnType<typeof commandDetailLayout>['rows'][number]
+
+export function paintHelpRow(
+  row: BoxRenderable,
+  label: TextRenderable,
+  colors: Palette,
+  active: boolean,
+  hovered: boolean,
+) {
+  label.fg = active
+    ? colors.accent
+    : hovered
+      ? colors.shortcut
+      : terminalColors.ink
+  row.backgroundColor = active
+    ? colors.fill
+    : hovered
+      ? colors.hover
+      : 'transparent'
+}
 
 export function commandList(
   renderer: CliRenderer,
@@ -58,7 +77,7 @@ export function commandList(
     })
     const name = new TextRenderable(ctx, {
       content: detail?.label ?? '',
-      ...(detail && { fg: '#e3e2e5' }),
+      ...(detail && { fg: terminalColors.text }),
       width: detail && layout === 'column' ? '100%' : columns,
       maxWidth: '100%',
       selectable: false,
@@ -66,7 +85,7 @@ export function commandList(
     })
     const text = new TextRenderable(ctx, {
       content: description,
-      fg: '#cbc9d0',
+      fg: terminalColors.description,
       selectable: false,
       wrapMode: 'word',
       flexShrink: 1,
@@ -118,12 +137,7 @@ export function commandList(
     row.border = bordered
     row.paddingX = bordered ? 1 : 2
     row.paddingY = graphic || bordered ? 0 : 1
-    name.fg = open ? colors.accent : hovered ? colors.shortcut : '#f4f4f5'
-    row.backgroundColor = open
-      ? colors.fill
-      : hovered
-        ? colors.hover
-        : 'transparent'
+    paintHelpRow(row, name, colors, open, hovered)
   }
   function paint() {
     for (let i = 0; i < entries.length; i++) {

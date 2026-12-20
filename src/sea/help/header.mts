@@ -11,8 +11,7 @@ import {
   TextRenderable,
 } from '@opentui/core'
 
-import { writeHelpFrame } from './frame.mts'
-import { watchModifier } from './modifiers.mts'
+import { writeHelpFrame, writeLinkFrame } from './frame.mts'
 import {
   copyFeedbackMs,
   headerLayers,
@@ -21,6 +20,7 @@ import {
 import {
   blockHasMotion,
   createBlockFrame,
+  fitBlockGap,
   headerRow,
   headerRows,
   headerTextColumns,
@@ -30,8 +30,11 @@ import {
   detectTerminalFps,
 } from '../../utils/terminal/header/cadence.mts'
 import { headerLabels } from '../../utils/terminal/header/metadata.mts'
+import {
+  helpPalette,
+  terminalColors,
+} from '../../utils/terminal/help/palette.mts'
 import { transferSheet } from '../../utils/terminal/kitty/transfer.mts'
-import { isMac } from '../../utils/terminal/session.mts'
 
 import type { getHelpLogo } from '../../utils/terminal/header/render.mts'
 import type { CliRenderer, MouseEvent, TextChunk } from '@opentui/core'
@@ -148,16 +151,24 @@ export function helpDetails(
     const before = text.slice(0, offset)
     const after = text.slice(offset + command.length)
     let restore: ReturnType<typeof setTimeout> | undefined
-    // iTerm maps Command to the SGR mouse Meta bit (8), named alt by OpenTUI.
-    const copyModifier = (event: MouseEvent) =>
-      isMac
-        ? event.modifiers.alt && !event.modifiers.ctrl
-        : event.modifiers.ctrl
-    const modifierKey = (name: string) =>
-      isMac
-        ? name === 'leftsuper' || name === 'rightsuper'
-        : name === 'leftctrl' || name === 'rightctrl'
-    let hovering = false
+    const tip = new TextRenderable(renderer.root.ctx, {
+      content: 'Click to copy',
+      fg: terminalColors.text,
+      bg: helpPalette[renderer.themeMode ?? 'dark'].hover,
+      position: 'absolute',
+      visible: false,
+      selectable: false,
+      zIndex: 1,
+    })
+    panel.add(tip)
+    function showHint() {
+      const row = commandRow()
+      tip.visible = active && !feedback && row >= 0
+      if (tip.visible) {
+        tip.left = label.x - panel.x + start
+        tip.top = label.y - panel.y + row + 1
+      }
+    }
     let active = false
     let decorated = false
     let feedback: string | undefined
@@ -166,11 +177,12 @@ export function helpDetails(
         return
       }
       active = next
+      showHint()
       renderer.setMousePointer(active && !feedback ? 'pointer' : 'default')
       renderer.requestRender()
     }
     // OpenTUI only supports solid underlines. Apply SGR 4:4 after the
-    // renderer commits, and restore the original cells on modifier release.
+    // renderer commits, and restore the original cells on pointer exit.
     renderer.on('frame', () => {
       if (!panel.visible) {
         return
@@ -180,58 +192,28 @@ export function helpDetails(
         return
       }
       decorated = underline
-      const x = label.x + start
       const visualRow = commandRow()
-      const y = label.y + visualRow
-      if (
-        visualRow < 0 ||
-        x + command.length > renderer.width ||
-        y >= renderer.height
-      ) {
-        return
+      if (visualRow >= 0) {
+        // Clear the whole decorated span, including cells shared by "socket" and "Copied!".
+        writeLinkFrame(
+          renderer,
+          label.x + start,
+          label.y + visualRow,
+          feedback ?? command,
+          true,
+          underline,
+        )
       }
-      // OpenTUI skips unchanged cells (such as the 'o' in both 'socket' and
-      // 'Copied!'). Clear the entire decorated span, including its padding.
-      writeHelpFrame(
-        renderer,
-        `\x1b7\x1b[${y + 1};${x + 1}H\x1b[0;1m${underline ? '\x1b[4:4m' : ''}${feedback ?? command}\x1b8`,
-      )
     })
-    const modifier = localClipboard ? watchModifier(setActive) : undefined
-    const leave = () => {
-      modifier?.stop()
-      hovering = false
-      setActive(false)
-    }
+    const leave = () => setActive(false)
     renderer.on('blur', leave)
-    renderer.keyInput.on('keypress', key => {
-      if (modifierKey(key.name)) {
-        modifier?.reported()
-        setActive(hovering)
-      }
-    })
-    renderer.keyInput.on('keyrelease', key => {
-      if (modifierKey(key.name)) {
-        modifier?.reported()
-        setActive(false)
-      }
-    })
-    renderer.once('destroy', () => {
-      modifier?.stop()
-      clearTimeout(restore)
-    })
-    label.onMouseOver = label.onMouseMove = event => {
-      if (!overCommand(event)) {
-        leave()
-        return
-      }
-      hovering = true
-      modifier?.start()
-      setActive(copyModifier(event))
-    }
+    renderer.on('resize', leave)
+    renderer.once('destroy', () => clearTimeout(restore))
+    label.onMouseOver = label.onMouseMove = event =>
+      setActive(overCommand(event))
     label.onMouseOut = leave
     label.onMouseDown = async event => {
-      if (!copyModifier(event) || event.button !== 0 || !overCommand(event)) {
+      if (event.button !== 0 || !overCommand(event)) {
         return
       }
       const copied = await copyCommand(renderer, command, localClipboard)
@@ -240,10 +222,12 @@ export function helpDetails(
       }
       clearTimeout(restore)
       feedback = (copied ? 'Copied!' : 'Copy failed').padEnd(command.length)
+      showHint()
       renderer.setMousePointer('default')
       label.content = styledHeader(before + feedback + after)
       restore = setTimeout(() => {
         feedback = undefined
+        showHint()
         renderer.setMousePointer(active ? 'pointer' : 'default')
         label.content = normal
       }, copyFeedbackMs)
@@ -259,7 +243,7 @@ function blockColor(ink: number) {
 // Build OpenTUI runs directly from the cell colors. Only the inline terminal
 // needs ANSI escapes. Keep unchanged rows and never mutate a published run.
 export function createStyledBlockLogo() {
-  const frame = createBlockFrame()
+  const frame = createBlockFrame({ repeatGleam: false })
   const cache: TextChunk[][] = []
   return (elapsed: number) => {
     if (!frame.update(elapsed)) {
@@ -275,7 +259,8 @@ export function createStyledBlockLogo() {
         }
         let foreground: number | undefined
         let background: number | undefined
-        let run: TextChunk | undefined
+        // A row can start with a blank. Keep it with the unstyled newline.
+        let run: TextChunk | undefined = runs[0]
         for (const [glyph, ink, bolt] of row.cells) {
           const next = glyph === ' ' ? foreground : ink
           if (!run || next !== foreground || bolt !== background) {
@@ -309,12 +294,20 @@ export function addHelpBlockLogo(
   { animate = true, color = true, env = process.env } = {},
 ) {
   const context = renderer.root.ctx
+  const detailWidth = Math.max(
+    ...stripVTControlCharacters(details)
+      .split('\n')
+      .map(line => line.length),
+  )
   const header = new BoxRenderable(context, {
     width: '100%',
-    minHeight: headerRows.length,
+    alignItems: 'center',
     flexDirection: 'row',
     flexShrink: 0,
-    gap: 1,
+    gap: fitBlockGap(renderer.width, detailWidth),
+    onSizeChange() {
+      this.gap = fitBlockGap(this.width, detailWidth)
+    },
   })
   const still = headerRows.map((_, row) => headerRow(row, color)).join('\n')
   const logo = new TextRenderable(context, {
@@ -331,7 +324,7 @@ export function addHelpBlockLogo(
   panel.add(header)
 
   if (!animate || !color || !blockHasMotion) {
-    return
+    return { header, logo }
   }
   const started = performance.now()
   const nextFrame = createStyledBlockLogo()
@@ -340,6 +333,7 @@ export function addHelpBlockLogo(
   function paint() {
     if (
       !panel.visible ||
+      !logo.visible ||
       renderer.isDestroyed ||
       process.stderr.writableNeedDrain
     ) {
@@ -362,6 +356,7 @@ export function addHelpBlockLogo(
     void selectRate()
   }
   renderer.once('destroy', () => clearInterval(timer))
+  return { header, logo }
 }
 
 export function addHelpLogo(
@@ -383,17 +378,27 @@ export function addHelpLogo(
   const { columns, rows } = graphics
   const playing = animate && graphics.frameEnds.length > 0
   const context = renderer.root.ctx
-  const detailRows = details.split('\n').length
+  const lines = stripVTControlCharacters(details).split('\n')
+  const detailWidth = Math.max(...lines.map(line => line.length))
+  const rightMargin = (width: number) =>
+    Math.max(
+      graphics.inkColumns - columns,
+      Math.min(0, width - columns - headerLogoGap - detailWidth),
+    )
   const header = new BoxRenderable(context, {
     width: '100%',
-    height: Math.max(rows, detailRows),
+    alignItems: 'center',
     flexDirection: 'row',
     flexShrink: 0,
     gap: headerLogoGap,
+    onSizeChange() {
+      logo.marginRight = rightMargin(this.width)
+    },
   })
   const logo = new BoxRenderable(context, {
     width: columns,
-    marginRight: graphics.inkColumns - columns,
+    // Reclaim only the clear edge when a narrow terminal needs the room.
+    marginRight: rightMargin(renderer.width),
     height: rows,
     flexShrink: 0,
   })
@@ -405,7 +410,7 @@ export function addHelpLogo(
     localClipboard,
     panel,
   )
-  metadata.marginTop = Math.max(0, Math.floor((rows - detailRows) / 2))
+  metadata.flexShrink = 1
   header.add(metadata)
   panel.add(header)
   if (!playing) {
@@ -420,10 +425,11 @@ export function addHelpLogo(
         source,
       }),
     )
-    return
+    return { header, logo }
   }
 
   animateLogo(renderer, panel, logo, graphics, env)
+  return { header, logo }
 }
 
 function animateLogo(
@@ -447,7 +453,7 @@ function animateLogo(
     advance()
   }
   renderer.on('frame', () => {
-    if (!panel.visible) {
+    if (!panel.visible || !logo.visible) {
       return
     }
     // OpenTUI can repaint the alternate screen several times as terminal
@@ -468,7 +474,13 @@ function animateLogo(
 
   function advance() {
     // Resume on the first frame at the new size, using the live clock.
-    if (!playing || waiting || renderer.isDestroyed || !panel.visible) {
+    if (
+      !playing ||
+      waiting ||
+      renderer.isDestroyed ||
+      !panel.visible ||
+      !logo.visible
+    ) {
       return
     }
     // Wait once, even if the menu repaints. Resume from the live clock so
@@ -479,12 +491,10 @@ function animateLogo(
       return
     }
     const elapsed = performance.now() - started
-    const phase = elapsed % graphics.cycleMs
     const { base, delay, overlay } = headerLayers(
       graphics.frameEnds,
       graphics.loopFrame,
       elapsed,
-      phase,
     )
     if (base !== previous || overlay !== previousOverlay || redraw) {
       const refresh = redraw || (previousOverlay >= 0 && overlay < 0)
@@ -496,10 +506,8 @@ function animateLogo(
       previousOverlay = overlay
       redraw = false
     }
-    if (delay || graphics.sweepMs) {
-      // Stay idle between sweeps when there is no particle loop.
-      const next = delay || graphics.cycleMs - phase
-      const remaining = started + elapsed + next - performance.now()
+    if (delay) {
+      const remaining = started + elapsed + delay - performance.now()
       timer = setTimeout(advance, Math.max(1, Math.ceil(remaining)))
     }
   }

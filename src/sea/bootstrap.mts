@@ -5,7 +5,10 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { isAgent } from 'std-env'
+
 import { withEmbeddedCoana } from './coana.mts'
+import { runSaveDialog } from './dialog/index.mts'
 import { cleanupBundledTool, getBundledTool } from './runtime.mts'
 import { digestVfs } from './vfs-digest.mts'
 import {
@@ -94,11 +97,27 @@ if (
     process.exitCode = 1
   })
 } else if (
+  process.argv[2] === 'sea' &&
+  process.argv[3] === 'save-dialog' &&
+  process.argv.length <= 5
+) {
+  // Only emit the selected path. Cancel is an empty successful result.
+  try {
+    process.stdout.write(runSaveDialog(process.argv[4]) ?? '')
+  } catch {
+    process.exitCode = 1
+  }
+} else if (
   // Keep the hook in the uncompressed bootstrap so the installer can detect it.
   process.argv[2] === nativeCompletionRefreshArg &&
   (process.argv.length !== 4 || !isNativeCompletionMode(process.argv[3]))
 ) {
   process.exitCode = 2
 } else {
+  // Color libraries read these once when the CLI loads.
+  if (process.env['CI'] || isAgent) {
+    delete process.env['FORCE_COLOR']
+    process.env['NO_COLOR'] = '1'
+  }
   require('./dist/cli.js')
 }

@@ -6,15 +6,15 @@ import {
 } from '../../../src/utils/terminal/header/block-grid.mts'
 
 const blockWordmarkColumn = 5
+export const shieldWordGap = 2
+const legacyBase = '     ▄▄▘▝▄▞ ▚▄▖▐ ▚ ▜▙  ▚▄   '
 const defaultBlockRows = [
   '     ▗▄▖       ▗       ▖    ',
   '     ▚▄ ▗▀▚ ▞▀▘▐▄▘ ▞▚ ▝▛▘   ',
-  '     ▄▄▘▝▄▞ ▚▄▖▐ ▚ ▜▙  ▚▄   ',
+  '     🬋🬋🬀🬁🬋🬅 🬈🬋🬃🬉 🬈 🬊🬌  🬈🬋   ',
 ] as const
-// Keep the shallow roof and pointed base visible on the tile grid.
-// The top center cell needs two colors to keep the roof transparent.
-// Start the bolt in the next row, where it can use the background color.
-const defaultSextantShield = ['🬭🬹🬹🬹🬭', '█🬴 🬸█', '🬁🬎🬻🬎🬀'] as const
+// The wider shield leaves solid cells for the bolt tip and moving dots.
+const defaultSextantShield = ['🬹█🬝█🬺🬓', '█🬴🬏🬡█▌', '🬁🬎🬺🬝🬆 '] as const
 
 // Keep older designs centered as the shield width changes.
 function resizeShieldRow(cells: string[], row: number) {
@@ -23,11 +23,13 @@ function resizeShieldRow(cells: string[], row: number) {
     const pixels = masks.flatMap(mask =>
       [0, 1].map(x => (mask >> (y * 2 + x)) & 1),
     )
-    if (cells.length > blockShieldColumns) {
-      return pixels.slice(1, -1)
-    }
+    const extra = blockShieldColumns - cells.length
     const extend = row * 3 + y >= 1 && row * 3 + y <= 6
-    return [extend ? pixels[0]! : 0, ...pixels, extend ? pixels.at(-1)! : 0]
+    return [
+      ...Array(extra).fill(extend ? pixels[0] : 0),
+      ...pixels,
+      ...Array(extra).fill(extend ? pixels.at(-1) : 0),
+    ]
   })
   return Array.from({ length: blockShieldColumns }, (_, column) => {
     let mask = 0
@@ -47,6 +49,13 @@ export function parseSextantShield(input: unknown): string[] {
     throw new Error(`Use ${defaultSextantShield.length} text shield rows.`)
   }
   const earlierDefaults = [
+    ['🬹█🬝🬬🬺🬓', '█🬴🬏🬡█▌', '🬁🬎🬹🬝🬆 '],
+    ['🬹██🬬█🬹', '🬬█🬮🬡█🬝', ' 🬊🬺█🬆 '],
+    ['🬭🬹🬹🬹🬭', '█🬴🬑🬸█', '🬁🬎🬻🬎🬀'],
+    ['🬭🬹🬹🬹🬭', '█🬝🬈🬬█', '🬁🬎🬶🬎🬀'],
+    ['🬹█🬥█🬹', '🬬🬺🬢🬻🬝', ' 🬊█🬆 '],
+    ['🬹█🬥█🬹', '🬬🬺🬢🬻🬝', ' 🬂🬎🬂 '],
+    ['🬭🬹🬹🬹🬭', '█🬴 🬸█', '🬁🬎🬻🬎🬀'],
     ['🬭🬹🬹🬹🬭', '█🬝🬀🬬█', '🬁🬎🬵🬎🬀'],
     ['🬻█🬬🬺', '█🬐🬠█', '🬊🬺█🬆'],
     ['🬹█🬝█🬹', '█🬴 🬸█', '🬂🬬🬻🬝🬂'],
@@ -63,7 +72,7 @@ export function parseSextantShield(input: unknown): string[] {
     const cells = typeof row === 'string' ? Array.from(row) : []
     if (
       cells.length < 4 ||
-      cells.length > 6 ||
+      cells.length > blockShieldColumns ||
       cells.some(glyph => blockMask(glyph, 3) < 0)
     ) {
       throw new Error(`Use ${blockShieldColumns} text shield cells per row.`)
@@ -81,13 +90,21 @@ export function parseBlockWordmark(input: unknown): string[] {
   if (!Array.isArray(input) || input.length !== defaultSextantShield.length) {
     throw new Error(`Use ${defaultSextantShield.length} block rows.`)
   }
+  if (
+    input[2] === legacyBase &&
+    input[0] === defaultBlockRows[0] &&
+    input[1] === defaultBlockRows[1]
+  ) {
+    return [...defaultBlockRows]
+  }
   return input.map((row: unknown) => {
+    const cells = typeof row === 'string' ? Array.from(row.trimEnd()) : []
     if (
       typeof row === 'string' &&
-      row.trimEnd().length <= headerColumns &&
-      Array.from(row).every(glyph => blockMask(glyph, 2) >= 0)
+      cells.length <= headerColumns &&
+      cells.every(glyph => blockMask(glyph, 2) >= 0 || blockMask(glyph, 3) >= 0)
     ) {
-      return row.trimEnd().padEnd(headerColumns)
+      return cells.join('') + ' '.repeat(headerColumns - cells.length)
     }
     throw new Error(
       `Use block characters or spaces, up to ${headerColumns} per row.`,
@@ -99,7 +116,14 @@ export function textLogoRows(
   shield: readonly string[],
   wordmark: readonly string[],
 ) {
-  return shield.map(
-    (row, i) => row + ' ' + wordmark[i]!.slice(blockWordmarkColumn),
+  // Consume a spare trailing space before moving the header details.
+  const lines = shield.map((row, i) =>
+    Array.from(
+      row +
+        ' '.repeat(shieldWordGap) +
+        Array.from(wordmark[i]!.trimEnd()).slice(blockWordmarkColumn).join(''),
+    ),
   )
+  const width = Math.max(headerColumns + 1, ...lines.map(line => line.length))
+  return lines.map(line => line.join('') + ' '.repeat(width - line.length))
 }

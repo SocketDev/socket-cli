@@ -28,7 +28,10 @@ import constants, {
 } from '../constants.mts'
 import { commonFlags } from '../flags.mts'
 import { withNativeUi } from '../sea/native-ui.mts'
-import { headerLabels } from './terminal/header/metadata.mts'
+import {
+  formatHeaderStatus,
+  headerLabels,
+} from './terminal/header/metadata.mts'
 import {
   animateHelpHeader,
   getHelpLogo,
@@ -43,6 +46,7 @@ import {
   helpCatalogForBuild,
 } from './terminal/help/catalog.mts'
 import { commandColumns } from './terminal/help/commands.mts'
+import { warningRgb } from './terminal/help/palette.mts'
 import {
   canUseNativeUi,
   configureInteraction,
@@ -234,24 +238,47 @@ function getAsciiHeader(
     : colors.red
   const originLabel = (origin: string) =>
     origin ? ' ' + unsetColor(origin) : ''
+  const org =
+    orgFlag || (defaultOrg && defaultOrg !== 'null' ? defaultOrg : undefined)
+  const maskedToken = tokenPrefix ? tokenPrefix + '***' : ''
+  const coloredToken = () =>
+    colors.green(maskedToken) + originLabel(tokenOrigin)
   if (compactMode) {
-    const org = orgFlag || (defaultOrg !== 'null' && defaultOrg)
-    const token = tokenPrefix
-      ? `${tokenPrefix}***${tokenOrigin ? ' ' + tokenOrigin : ''}`
-      : ''
-    if (isSeaBuild()) {
+    const token =
+      maskedToken && maskedToken + (tokenOrigin ? ' ' + tokenOrigin : '')
+    if (!isSeaBuild()) {
+      const compactToken = noApiToken ? '(disabled)' : token || '(not set)'
       return {
-        text: [
-          command,
-          cliVersion,
-          org ? `org: ${org}` : headerLabels.noOrg,
-          noApiToken ? 'token disabled' : token ? `token ${token}` : 'no token',
-        ].join(` ${headerLabels.dot} `),
+        text: `CLI: ${cliVersion} | cmd: ${command} | org: ${org || '(not set)'} | token: ${compactToken}`,
       }
     }
-    const compactToken = noApiToken ? '(disabled)' : token || '(not set)'
+    if (
+      nonInteractive ||
+      constants.ENV.CI ||
+      !process.stderr.isTTY ||
+      'NO_COLOR' in env ||
+      term === 'dumb' ||
+      !process.stderr.hasColors?.()
+    ) {
+      return {
+        text: formatHeaderStatus({
+          command,
+          version: cliVersion,
+          org,
+          token: noApiToken ? headerLabels.disabled : token,
+        }),
+      }
+    }
     return {
-      text: `CLI: ${cliVersion} | cmd: ${command} | org: ${org || '(not set)'} | token: ${compactToken}`,
+      text: formatHeaderStatus({
+        command: colors.bold(command),
+        version: colors.bold(cliVersion),
+        org: org && orgColor(org),
+        token: noApiToken
+          ? disabledColor(headerLabels.disabled)
+          : maskedToken && coloredToken(),
+        unsetColor,
+      }),
     }
   }
 
@@ -262,36 +289,32 @@ function getAsciiHeader(
     : noApiToken
       ? disabledColor(disabledLabel)
       : tokenPrefix
-        ? `${colors.green(tokenPrefix + '***')}${originLabel(tokenOrigin)}`
+        ? coloredToken()
         : unsetColor(unsetLabel)
 
   const relCwd = redacting ? REDACTED : normalizePath(tildify(process.cwd()))
 
   // Consolidated org display format.
   const orgOrigin = interactive ? configOrigin : '(config)'
-  const orgPart = redacting
-    ? `org: ${REDACTED}`
-    : orgFlag
-      ? `org: ${orgColor(orgFlag)}${originLabel(`(${FLAG_ORG})`)}`
-      : defaultOrg && defaultOrg !== 'null'
-        ? `org: ${orgColor(defaultOrg)}${originLabel(orgOrigin)}`
-        : `org: ${unsetColor(unsetLabel)}`
+  const orgName = redacting
+    ? REDACTED
+    : org
+      ? orgColor(org) + originLabel(orgFlag ? `(${FLAG_ORG})` : orgOrigin)
+      : undefined
 
+  const orgPart = 'org: ' + (orgName ?? unsetColor(unsetLabel))
   if (interactive) {
     const warning = trueColor
-      ? (value: string) => `\x1b[38;2;255;163;92m${value}\x1b[39m`
+      ? (value: string) => `\x1b[38;2;${warningRgb.join(';')}m${value}\x1b[39m`
       : colors.yellow
     if (headerMode === 'help') {
       const dot = ' ' + unsetColor(headerLabels.dot) + ' '
-      const token =
-        redacting || tokenPrefix || noApiToken
-          ? 'token ' + shownToken
-          : unsetColor('no token')
-      const org =
-        redacting || orgFlag || (defaultOrg && defaultOrg !== 'null')
-          ? orgPart
-          : unsetColor(headerLabels.noOrg)
-      const status = [colors.bold(cliVersion), token, org].join(dot)
+      const status = formatHeaderStatus({
+        version: colors.bold(cliVersion),
+        org: orgName,
+        token: redacting || tokenPrefix || noApiToken ? shownToken : undefined,
+        unsetColor,
+      })
       const details: HeaderDetails = [
         ...headerVersionLines(
           showNodeVersion ? status + dot + 'Node ' + nodeVersion : status,
@@ -310,7 +333,7 @@ function getAsciiHeader(
         warning,
         unsetColor(headerLabels.divider),
       ),
-      `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}`,
+      `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}${orgPart}, token: ${shownToken}`,
       `Command: ${colors.bold(command)}, cwd: ${relCwd}`,
     ]
     return { text: renderTerminalHeader(details, headerMode, env), details }
@@ -418,6 +441,15 @@ export function emitBanner(
 // For debugging. Whenever you call meowOrExit it will store the command here
 // This module exports a getter that returns the current value.
 let lastSeenCommand = ''
+let readReportHeader:
+  | ((
+      command: string,
+    ) => { details: HeaderDetails; animate: boolean } | undefined)
+  | undefined
+
+export function getReportHeaderDetails(command: string) {
+  return readReportHeader?.(command)
+}
 
 /**
  * Get the last command that was processed by meowOrExit (for debugging).
@@ -998,6 +1030,19 @@ export function meowOrExit(
   const headerStyle = getHeaderStyle(cli.flags)
   const compactMode = headerStyle === 'compact'
   const noSpinner = nonInteractive || spinnerFlag === false || isDebug()
+  readReportHeader =
+    headerStyle === 'full' && isSeaBuild()
+      ? name => {
+          const { details } = getAsciiHeader(
+            name,
+            orgFlag,
+            false,
+            'help',
+            Boolean(cli.flags['config']),
+          )
+          return details ? { details, animate: !noSpinner } : undefined
+        }
+      : undefined
 
   // Use CI spinner style when --no-spinner is passed.
   // This prevents the spinner from interfering with debug output.

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { optimize } from 'svgo'
 
 import { renderBoltLightDefinitions } from './bolt-light.mts'
@@ -97,7 +99,8 @@ export function headerMotionProfile(template: string) {
   if (angle === undefined) {
     throw new Error('The SVG word gleam must specify a skewX angle.')
   }
-  const wordShear = -Math.tan((Number(angle) * Math.PI) / 180)
+  const wordAngleDegrees = Number(angle)
+  const wordShear = -Math.tan((wordAngleDegrees * Math.PI) / 180)
   const lighting = svgMotionProfile(template)
   const peak = lighting.word.reduce((best, stop) =>
     Math.abs(stop.offset - 0.5) < Math.abs(best.offset - 0.5) ? stop : best,
@@ -110,6 +113,7 @@ export function headerMotionProfile(template: string) {
   )
   return {
     lighting,
+    wordAngleDegrees,
     wordShear,
     gleamColors: {
       peak: channels(peak),
@@ -117,6 +121,15 @@ export function headerMotionProfile(template: string) {
       shield: channels(shield),
     },
   }
+}
+
+export function headerMotionFingerprint({
+  lighting,
+  wordAngleDegrees,
+}: ReturnType<typeof headerMotionProfile>) {
+  return createHash('sha256')
+    .update(JSON.stringify({ lighting, wordAngleDegrees }))
+    .digest('hex')
 }
 
 export function unicodeBlockMotion(

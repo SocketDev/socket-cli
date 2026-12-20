@@ -18,6 +18,7 @@ import {
   highlightKey,
 } from '../../../src/utils/terminal/header/sheet.mts'
 
+import type { GleamInk } from '../../../src/utils/terminal/header/light.mts'
 import type { RgbaImage } from '@termless/core'
 
 type Layout = Parameters<typeof particleCrops>[0]
@@ -36,9 +37,7 @@ export function sampleTime(i: number, fps: number) {
 export function buildHighlights(
   layout: Layout,
   frames: RgbaImage[],
-  light: {
-    left: number
-    right: number
+  light: GleamInk & {
     positions: number[]
     shield: boolean
     word: boolean
@@ -66,7 +65,13 @@ export function buildHighlights(
         if (!light[part] || position === undefined || base < layout.loopFrame) {
           continue
         }
-        const strip = lightStrip(position, part, layout.width, light)
+        const strip = lightStrip(
+          position,
+          part,
+          layout.width,
+          layout.height,
+          light,
+        )
         if (!strip) {
           continue
         }

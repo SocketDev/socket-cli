@@ -153,8 +153,12 @@
 !/src/paths/
 !/src/paths/*.mts
 !/src/sea/
+!/src/sea/image-preview.mts
 !/src/sea/opentui.mts
 !/src/sea/csv-export.mts
+!/src/sea/save-picker.mts
+!/src/sea/dialog/
+!/src/sea/dialog/*.mts
 !/src/sea/screen.mts
 !/src/sea/native-ui.mts
 !/src/sea/firewall-tools.mts

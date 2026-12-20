@@ -3,7 +3,11 @@ import { statSync } from 'node:fs'
 import { expect, it } from 'vitest'
 
 import { measureTraffic } from '../../../../../scripts/refresh/header/traffic.mts'
-import { sheetForRate } from '../../../../../src/utils/terminal/header/render.mts'
+import { createBlockFrame } from '../../../../../src/utils/terminal/header/block-logo.mts'
+import {
+  inlineBlockUpdate,
+  sheetForRate,
+} from '../../../../../src/utils/terminal/header/render.mts'
 import sprites from '../../../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
 }
@@ -11,10 +15,11 @@ import sprites from '../../../../../src/utils/terminal/header/sprites.generated.
 // Round up from the ten-second samples in docs/perf. Keep the first
 // upload separate so a cheaper loop cannot hide a larger startup cost.
 const limits = new Map([
-  [15, { sheet: 1_750_000, direct: 80_000, local: 65_000, blocks: 39_000 }],
-  [30, { sheet: 1_750_000, direct: 155_000, local: 130_000, blocks: 69_000 }],
+  // The slanted word gleam spans more pixels in each opening tile.
+  [15, { sheet: 1_760_000, direct: 80_000, local: 65_000, blocks: 39_000 }],
+  [30, { sheet: 1_760_000, direct: 155_000, local: 130_000, blocks: 69_000 }],
   [60, { sheet: 1_550_000, direct: 300_000, local: 245_000, blocks: 122_000 }],
-  [120, { sheet: 3_000_000, direct: 600_000, local: 485_000, blocks: 220_000 }],
+  [120, { sheet: 3_040_000, direct: 600_000, local: 485_000, blocks: 220_000 }],
 ])
 
 function budget(item: string, bytes: number, limit: number) {
@@ -132,3 +137,26 @@ it('accounts for uploads, placements and controls without sending terminal outpu
     expect(bar.reuse).toBeLessThan(bar.wrapped)
   }
 })
+
+// Measure the first five seconds on the native refresh clock at each rate.
+it.each([
+  [30, 144, 32_462],
+  [60, 267, 58_266],
+  [120, 486, 104_759],
+])(
+  'keeps %i Hz Unicode animation within its opening budget',
+  (fps, maxWrites, maxBytes) => {
+    const frame = createBlockFrame()
+    let writes = 0
+    let bytes = 0
+    for (let i = 0; i < fps * 5; i++) {
+      if (frame.update((i * 1000) / fps)) {
+        writes++
+        bytes += Buffer.byteLength(inlineBlockUpdate(frame))
+      }
+    }
+    expect(writes).toBeGreaterThan(0)
+    expect(writes).toBeLessThanOrEqual(maxWrites)
+    budget(`${fps} Hz Unicode block motion`, bytes, maxBytes)
+  },
+)

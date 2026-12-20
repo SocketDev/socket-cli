@@ -1,4 +1,4 @@
-import { textLogoRows } from './text-fallback.mts'
+import { shieldWordGap, textLogoRows } from './text-fallback.mts'
 import {
   type BlockArtwork,
   type BlockCell,
@@ -8,10 +8,13 @@ import {
 
 import type { Design } from './design.mts'
 
-// The v1.x shield uses five columns of ink and a warm white background
+// The shield uses six columns of ink and a warm white background
 // for the bolt. A raster edge can contain both colors in one pixel.
-const shieldColors = [0xff00aa, 0xe21fc6, 0xc630de, 0xa93fef, 0x8c50ff]
+const shieldColors = [
+  0xff00aa, 0xe719c0, 0xd029d5, 0xb837e6, 0xa044f5, 0x8c50ff,
+]
 const boltColor = 0xf7f3ef
+const wordColumn = blockShieldColumns + shieldWordGap
 
 type Raster = { width: number; height: number; data: ArrayLike<number> }
 type Sample = [r: number, g: number, b: number, weight: number]
@@ -73,26 +76,14 @@ function samplePart(image: Raster, left: number, right: number, mask?: Raster) {
   }
 }
 
-// Project the image's colors onto the approved glyph grid. Sampling cannot
-// move the outline, wordmark, or the background cells that form the bolt.
-export function sampleBlockArtwork(
-  image: Raster,
-  bolt: Raster,
-  inkSplit: number,
-  design: Pick<
-    Design,
-    'textShield' | 'blockFallback' | 'shieldOutline' | 'shieldOutlineColor'
-  >,
+type BlockGeometry = Pick<Design, 'textShield' | 'blockFallback'>
+
+export function blockGeometry(
+  design: BlockGeometry,
+  color = (_column: number, _row: number, _columns: number, _rows: number) => 0,
 ): BlockArtwork {
-  const split = Math.round(image.width * inkSplit)
-  const shieldInk =
-    design.shieldOutline && design.shieldOutlineColor
-      ? samplePart(image, 0, split, bolt)
-      : undefined
-  const wordInk = samplePart(image, split, image.width)
   const glyphs = textLogoRows(design.textShield, design.blockFallback)
   const columns = Array.from(glyphs[0]!).length
-  const wordColumn = blockShieldColumns + 1
   const inkColumns = Math.max(
     wordColumn + 1,
     ...glyphs.map(row => Array.from(row.trimEnd()).length),
@@ -100,22 +91,41 @@ export function sampleBlockArtwork(
   const rows = glyphs.map((line, row) =>
     Array.from(line, (glyph, column): BlockCell => {
       const ink =
-        column < blockShieldColumns
-          ? (shieldInk?.(column, row, blockShieldColumns, glyphs.length) ??
-            shieldColors[column]!)
-          : glyph === ' '
-            ? 0
-            : wordInk(
-                column - wordColumn,
-                row,
-                inkColumns - wordColumn,
-                glyphs.length,
-              )
+        glyph === ' ' && column >= wordColumn
+          ? 0
+          : color(column, row, inkColumns, glyphs.length)
       const hasBolt = blockBoltColumns[row]?.some(value => value === column)
       return hasBolt ? [glyph, ink, boltColor] : [glyph, ink]
     }),
   )
   return { columns, inkColumns, wordColumn, rows }
+}
+
+// Project the image's colors onto the approved glyph grid. Sampling cannot
+// move the outline, wordmark, or the background cells that form the bolt.
+export function sampleBlockArtwork(
+  image: Raster,
+  bolt: Raster,
+  inkSplit: number,
+  design: BlockGeometry & Pick<Design, 'shieldOutline' | 'shieldOutlineColor'>,
+): BlockArtwork {
+  const split = Math.round(image.width * inkSplit)
+  const shieldInk =
+    design.shieldOutline && design.shieldOutlineColor
+      ? samplePart(image, 0, split, bolt)
+      : undefined
+  const wordInk = samplePart(image, split, image.width)
+  return blockGeometry(design, (column, row, columns, rows) => {
+    if (column < blockShieldColumns) {
+      return (
+        shieldInk?.(column, row, blockShieldColumns, rows) ??
+        shieldColors[column]!
+      )
+    }
+    return column < wordColumn
+      ? 0
+      : wordInk(column - wordColumn, row, columns - wordColumn, rows)
+  })
 }
 
 function addColor(
