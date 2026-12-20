@@ -40,7 +40,7 @@ import {
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
-import { errorMessage } from '../../utils/errors.mts'
+import { InputError, errorMessage } from '../../utils/errors.mts'
 import { withTmpDir } from '../../utils/fs.mts'
 import { directoryGlob } from '../../utils/glob.mts'
 import { logger } from '../../utils/logger.mts'
@@ -52,8 +52,10 @@ import {
 } from '../../utils/socket-json.mts'
 import { socketDocsLink } from '../../utils/terminal-link.mts'
 import { pluralize } from '../../utils/words.mts'
+import { writeAtomicallyWithoutOverwrite } from '../../utils/write-new-file.mts'
 import {
   type CiReportFiles,
+  saveCiReport,
   writeCiReports,
   writeCiScanFailure,
   writeFullReachSarif,
@@ -506,15 +508,20 @@ async function createNewScan(
       debugFn('notice', 'Reachability analysis enabled')
       debugDir('inspect', { reachabilityOptions: mergedReachabilityOptions })
 
+      const outputPath =
+        reportFiles?.reachOutputFile && !reach.reachRetainFactsFile
+          ? path.join(manifestTmpDir, constants.DOT_SOCKET_DOT_FACTS_JSON)
+          : constants.DOT_SOCKET_DOT_FACTS_JSON
       const factsSnapshot = await snapshotSocketFacts(packagePaths, {
         cwd,
-        outputPath: constants.DOT_SOCKET_DOT_FACTS_JSON,
+        outputPath,
         tmpDir: manifestTmpDir,
       })
 
       spinner.start()
 
       const reachResult = await performReachabilityAnalysis({
+        outputPath,
         cwd,
         factsOnlyTypes,
         orgSlug,
@@ -611,16 +618,27 @@ async function createNewScan(
     // extractReachabilityErrors) stay correct. The cleanup() in the finally
     // block removes the temp dirs whether the upload succeeded or threw.
     let snapshot: Awaited<ReturnType<typeof stageSubmittedFiles>> | undefined
-    if (manifestTarPath) {
+    const privateReport =
+      reportFiles?.reachOutputFile && !reach.reachRetainFactsFile
+        ? reachabilityReport
+        : undefined
+    if (manifestTarPath || privateReport) {
       try {
         snapshot = await stageSubmittedFiles(
           scanPaths,
           cwd,
           generatedFiles,
           path.join(manifestTmpDir, 'submitted-files'),
+          privateReport,
         )
       } catch (error) {
         setCiExitCode('infrastructure')
+        if (privateReport) {
+          logger.fail(
+            `Could not stage reach facts for upload: ${errorMessage(error)}`,
+          )
+          return
+        }
         logger.fail(
           `Could not stage submitted manifest archive for ${manifestTarPath}: ${errorMessage(error)}`,
         )
@@ -762,6 +780,22 @@ async function createNewScan(
       } catch {
         logger.warn('Reachability facts could not be read for this scan.')
       }
+    }
+
+    const factsFile = reportFiles?.reachOutputFile
+    if (fullScanCResult.ok && factsFile) {
+      await saveCiReport(async () => {
+        if (!reachabilityReport) {
+          throw new InputError(
+            'No reach facts to save. Check the reach step and try again.',
+          )
+        }
+        const source = path.resolve(cwd, reachabilityReport)
+        await writeAtomicallyWithoutOverwrite(factsFile, async temporary => {
+          await fs.copyFile(source, temporary)
+          await fs.chmod(temporary, 0o600)
+        })
+      })
     }
 
     if (fullScanCResult.ok && reportFiles?.fullSarif) {

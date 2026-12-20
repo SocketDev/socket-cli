@@ -74,6 +74,10 @@ socket ci --strict-blocking
 Strict blocking is off by default. `--disable-blocking` takes precedence and
 keeps findings from failing the job.
 
+Run `socket ci --reach --reach-output-file job.json` to keep a new facts file.
+Pick a different name for each job. CI will not replace a file.
+Add `--reach-retain-facts-file` only if you also need the shared `.socket.facts.json`.
+
 Use `--reach` to check which flaws your code can hit. This runs even if
 only code changed. Use one folder per run. The same reach flags work with
 `socket scan create`. CI picks a base scan of the same type. Run `--reach`

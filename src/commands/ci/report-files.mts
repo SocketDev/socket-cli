@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import {
   type PrIgnoreCommand,
   createPrExportAlertSelector,
@@ -47,6 +49,19 @@ export type CiReportFiles = NonNullable<ReturnType<typeof parseCiReportFlags>>
 export function parseCiReportFlags(flags: Record<string, unknown>) {
   const { companionPaths, destinations, fossa, legalFormat, licensesFile } =
     parseDiffReportFlags(flags)
+  const reachOutputFile = flags['reachOutputFile']
+  if (
+    reachOutputFile !== undefined &&
+    (!flags['reach'] ||
+      typeof reachOutputFile !== 'string' ||
+      path.extname(reachOutputFile).toLowerCase() !== '.json' ||
+      path.basename(reachOutputFile).toLowerCase() ===
+        constants.DOT_SOCKET_DOT_FACTS_JSON)
+  ) {
+    throw new InputError(
+      'Use --reach-output-file with --reach and a new JSON path other than .socket.facts.json.',
+    )
+  }
   const supportFile = flags['supportFile']
   if (
     supportFile !== undefined &&
@@ -106,6 +121,7 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   const needsDiff = destinations.length > 0 || !!sarifFile
   for (const destination of [
     support?.path,
+    reachOutputFile,
     file,
     gitlabSecurityFile,
     saveSubmittedFilesList,
@@ -123,6 +139,7 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   }
   return {
     support,
+    reachOutputFile,
     fullSarif,
     reachableOnly,
     companionPaths,

@@ -120,6 +120,7 @@ describe('socket ci', async () => {
             --reach-fallback-to-regular-scan  Run a regular scan if reachability fails. By default, the scan stops.
             --reach-incomplete-analysis-as-error  Treat unreachable results from a partial run as errors. Use --reach-continue-on-analysis-errors to keep going.
             --reach-min-severity  Minimum severity: info, low, moderate, high, critical. Default: all. Unrated issues always qualify.
+            --reach-output-file  Save reach facts to a new JSON file.
             --reach-retain-facts-file  Keep .socket.facts.json after success. Delete it after review. Scans without --reach can upload stale results.
             --reach-skip-cache  Skip cached settings from past runs.
             --reach-use-only-pregenerated-sboms  Scan only existing CycloneDX and SPDX files.

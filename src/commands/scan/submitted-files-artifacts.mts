@@ -74,6 +74,7 @@ export async function stageSubmittedFiles(
   cwd: string,
   generated: ReadonlySet<string>,
   directory: string,
+  privateReport?: string | undefined,
 ) {
   const root = path.parse(path.resolve(cwd)).root
   const realCwd = await fs.realpath(cwd)
@@ -81,7 +82,16 @@ export async function stageSubmittedFiles(
   // Mirror the volume under a private directory. Relative upload names,
   // including those of generated files outside cwd, keep their original shape.
   const staged = (file: string) =>
-    path.join(directory, 'tree', path.relative(root, file))
+    path.join(
+      directory,
+      'tree',
+      path.relative(
+        root,
+        file === privateReport
+          ? path.join(cwd, constants.DOT_SOCKET_DOT_FACTS_JSON)
+          : file,
+      ),
+    )
   const uploadCwd = staged(cwd)
   await fs.mkdir(uploadCwd, { recursive: true, mode: 0o700 })
   const sources = new Set(entries.map(entry => entry.source))

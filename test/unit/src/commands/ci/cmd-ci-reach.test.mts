@@ -419,3 +419,25 @@ it.each(['reachable', 'unreachable'])(
     ).toHaveLength(type === 'reachable' ? 1 : 0)
   },
 )
+
+it('keeps separate facts for each job and protects an existing file', async () => {
+  const outputs = new Set<string>()
+  analyze.mockImplementation(async ({ outputPath }: { outputPath: string }) => {
+    outputs.add(outputPath)
+    await writeFile(outputPath, JSON.stringify({ job: outputs.size }))
+    return { ok: true, data: { reachabilityReport: outputPath } }
+  })
+  mockReport('warn')
+  const one = path.join(cwd, 'one.json')
+  await checkPullRequest('--reach-output-file', one)
+  await checkPullRequest('--reach-output-file', path.join(cwd, 'two.json'))
+  await checkPullRequest('--reach-output-file', one)
+  const [files, , , { cwd: uploadRoot }] = upload.mock.calls[0]!
+  expect(
+    files.map((file: string) => path.relative(uploadRoot, file)),
+  ).toContain('.socket.facts.json.br')
+  expect(outputs.size).toBe(3)
+  expect(await readFile(path.join(cwd, 'one.json'), 'utf8')).toBe('{"job":1}')
+  expect(await readFile(path.join(cwd, 'two.json'), 'utf8')).toBe('{"job":2}')
+  expect(process.exitCode).toBe(3)
+})
