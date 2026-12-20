@@ -322,12 +322,18 @@ async function runChecks(
   if (!reach.runReachabilityAnalysis && hasReachModifiers(cli.flags)) {
     throw new InputError('Add --reach to use --reach-* options.')
   }
-  if (
-    reach.runReachabilityAnalysis &&
-    workspaceScan &&
-    workspaceScan.targets.length > 1
-  ) {
-    throw new InputError('Use only one --sub-path with --reach.')
+  if (reach.runReachabilityAnalysis && workspaceScan) {
+    const { targets } = workspaceScan
+    workspaceScan.targets = targets.filter(
+      dir =>
+        !targets.some(
+          parent =>
+            parent !== dir && (parent === '.' || dir.startsWith(parent + '/')),
+        ),
+    )
+    if (workspaceScan.targets.some(dir => dir.startsWith('-'))) {
+      throw new InputError('Reach folder names cannot start with a dash.')
+    }
   }
   if (cli.flags['dryRun']) {
     logger.log(constants.DRY_RUN_BAILING_NOW)

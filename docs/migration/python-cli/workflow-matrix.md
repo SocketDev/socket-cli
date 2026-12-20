@@ -19,9 +19,8 @@ Each [named workspace](../../commands/scan/workspace.md) has its own scan
 history. Use the same name and paths on the base branch and in the pull
 request (PR). Your policy still sets which alerts block the job.
 
-For reach checks in a repo with more than one app, use one CI job per app.
-Give each job its own workspace name and pass one `--sub-path`. Run the
-same jobs on the base branch and in the PR.
+To check an app and its shared code in one reach scan, use one workspace
+name. Pass `--sub-path` for each folder. Use the same paths on both branches.
 
 ```sh
 socket ci --reach --workspace-name web --sub-path apps/web
