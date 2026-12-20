@@ -80,7 +80,9 @@ it.each(['bitmap', 'canvas', 'refused'])(
     const second = await capture()
     expect(second.pixels === first.pixels).toBe(true)
     expect(second.writes - first.writes).toBe(mode === 'bitmap' ? 0 : 1)
-    await page.keyboard.press('q')
+    await page.locator('#theme-toggle').focus()
+    await page.locator('#list > details[open] > summary').press('q')
+    expect(await page.locator('#view').isHidden()).toBe(true)
     expect((await capture()).released).toBe(mode === 'bitmap' ? 1 : 0)
   },
   30_000,
