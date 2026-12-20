@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 
 import { envAsString } from '../../utils/env.mts'
+import { InputError } from '../../utils/errors.mts'
 import { spawn } from '../../utils/spawn.mts'
 
 export type CiPullRequestContext = {
@@ -50,7 +51,10 @@ function pullRequestUrl(repository: string, path: string): string | undefined {
 function buildkiteRepositoryUrl(
   environment: NodeJS.ProcessEnv,
 ): URL | undefined {
-  const remote = envAsString(environment['BUILDKITE_REPO'])
+  return remoteUrl(envAsString(environment['BUILDKITE_REPO']))
+}
+
+function remoteUrl(remote: string): URL | undefined {
   const scp = /^git@([a-z0-9.-]+):(.+)$/iu.exec(remote)
   let webRemote = scp ? `https://${scp[1]}/${scp[2]}` : remote
   if (/^ssh:\/\//iu.test(remote)) {
@@ -309,5 +313,85 @@ export async function detectCiPullRequestContext(
     number: 0,
     provider: undefined,
     url: undefined,
+  }
+}
+
+export async function checkoutMatches(
+  host: string,
+  repo: string,
+): Promise<boolean> {
+  try {
+    const { stdout } = await spawn('git', ['remote', 'get-url', 'origin'])
+    let remote = stdout.trim()
+    if (/^https:\/\//iu.test(remote)) {
+      const url = new URL(remote)
+      url.username = ''
+      url.password = ''
+      remote = url.href
+    }
+    const origin = remoteUrl(remote)
+    return (
+      origin?.origin === 'https://' + host &&
+      origin.pathname.toLowerCase() === '/' + repo.toLowerCase()
+    )
+  } catch {
+    return false
+  }
+}
+
+// GitHub uses repos named .github for shared defaults.
+// https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file
+const validRepoPart = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value !== '.' &&
+  value !== '..' &&
+  /^[a-z0-9._-]+$/iu.test(value)
+
+export async function explicitPullRequest(
+  flags: Record<string, unknown>,
+): Promise<CiPullRequestContext | undefined> {
+  const { prHost, prNumber, prOwner, prRepo } = flags
+  if ([prHost, prNumber, prOwner, prRepo].every(value => value === undefined)) {
+    return undefined
+  }
+  const number =
+    typeof prNumber === 'string' ? ciPullRequestNumber(prNumber) : 0
+  if (
+    !number ||
+    String(number) !== prNumber ||
+    typeof prOwner !== 'string' ||
+    !(prHost === 'gitlab.com'
+      ? prOwner.split('/').every(validRepoPart)
+      : validRepoPart(prOwner)) ||
+    !validRepoPart(prRepo) ||
+    (prHost !== 'github.com' &&
+      prHost !== 'gitlab.com' &&
+      prHost !== 'bitbucket.org')
+  ) {
+    throw new InputError(
+      'Set --pr-number, --pr-host, --pr-owner and --pr-repo together. Use a positive PR number and a supported host.',
+    )
+  }
+  if (!flags['baseScanId'] && !flags['baseCommitSha']) {
+    throw new InputError('Set --base-scan-id or --base-commit-sha for this PR.')
+  }
+  const repo = prOwner + '/' + prRepo
+  if (!(await checkoutMatches(prHost, repo))) {
+    throw new InputError(
+      'The PR host, owner and repo must match the Git origin.',
+    )
+  }
+  const route =
+    prHost === 'github.com'
+      ? 'pull/'
+      : prHost === 'gitlab.com'
+        ? '-/merge_requests/'
+        : 'pull-requests/'
+  return {
+    number,
+    provider: undefined,
+    baseBranch: undefined,
+    baseCommitHash: undefined,
+    url: pullRequestUrl('https://' + prHost + '/' + repo, route + number),
   }
 }

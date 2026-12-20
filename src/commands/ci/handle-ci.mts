@@ -43,7 +43,7 @@ import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { envAsBoolean, snapshotEnv } from '../../utils/env.mts'
-import { errorMessage } from '../../utils/errors.mts'
+import { InputError, errorMessage } from '../../utils/errors.mts'
 import {
   detectDefaultBranch,
   getCiBranch,
@@ -201,6 +201,7 @@ export async function handleCi(
     baseScanId?: string | undefined
     baselineStrategy?: BaselineStrategy | undefined
     reportFiles?: CiReportFiles | undefined
+    manualPr?: CiPullRequestContext | undefined
     forceScan?: boolean | undefined
     reportOnlyFullScan?: boolean | undefined
     cwd?: string | undefined
@@ -219,8 +220,14 @@ export async function handleCi(
   debugDir('inspect', { autoManifest, pythonJsonFormat })
 
   const environment = getCiEnv()
+  const detected = await detectCiPullRequestContext(environment)
+  if (options.manualPr && (detected.number || isPullRequest(environment))) {
+    throw new InputError(
+      'This job already has PR details. Remove the --pr-* flags.',
+    )
+  }
   const pullRequestContext = {
-    ...(await detectCiPullRequestContext(environment)),
+    ...(options.manualPr ?? detected),
     environment,
   }
   const { number: pullRequest } = pullRequestContext

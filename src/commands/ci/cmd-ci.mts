@@ -1,5 +1,6 @@
 import path from 'node:path'
 
+import { explicitPullRequest } from './detect-ci-pull-request-context.mts'
 import { handleCi } from './handle-ci.mts'
 import { handleGithubComment } from './handle-github-comment.mts'
 import { type CiReportFiles, parseCiReportFlags } from './report-files.mts'
@@ -141,6 +142,24 @@ const config: CliCommandConfig = {
       default: false,
       description:
         'Exit 0 for findings and system errors. Usage errors still fail.',
+    },
+    prHost: {
+      type: 'string',
+      description:
+        'Set the PR host to github.com, gitlab.com or bitbucket.org.',
+    },
+    prNumber: {
+      type: 'string',
+      description:
+        'Link a PR by number. Set its host, owner, repo and base too.',
+    },
+    prOwner: {
+      type: 'string',
+      description: 'Set the PR owner or group.',
+    },
+    prRepo: {
+      type: 'string',
+      description: 'Set the PR repo name.',
     },
     forceScan: {
       type: 'boolean',
@@ -382,6 +401,7 @@ async function runChecks(
       throw new InputError('Reach folder names cannot start with a dash.')
     }
   }
+  const manualPr = await explicitPullRequest(cli.flags)
   if (cli.flags['dryRun']) {
     logger.log(constants.DRY_RUN_BAILING_NOW)
     return
@@ -428,6 +448,7 @@ async function runChecks(
     jsonFormat === 'python-v1',
     Boolean(cli.flags['strictBlocking']),
     {
+      manualPr,
       forceScan: Boolean(cli.flags['forceScan']),
       reportOnlyFullScan: Boolean(cli.flags['reportOnlyFullScan']),
       ref: {
