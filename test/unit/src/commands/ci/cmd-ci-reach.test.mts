@@ -361,6 +361,27 @@ it.each(['.', 'apps/web', 'apps/[web]'])(
   },
 )
 
+it.each(['diff', 'full'] as const)('writes %s SARIF', async scope => {
+  const facts = path.join(cwd, '.socket.facts.json')
+  const file = path.join(cwd, 'full.sarif')
+  analyze.mockImplementation(async () => {
+    await writeFile(facts, JSON.stringify({ components: [] }))
+    return { ok: true, data: { reachabilityReport: facts } }
+  })
+  mockReport('error')
+  await checkPullRequest(
+    '--sarif-file',
+    file,
+    '--sarif-scope',
+    scope,
+    ...(scope === 'full' ? ['--sarif-grouping', 'alert'] : []),
+  )
+  expect(process.exitCode).toBe(1)
+  expect(JSON.parse(await readFile(file, 'utf8')).runs[0].results).toHaveLength(
+    scope === 'full' ? 0 : 1,
+  )
+})
+
 it.each(['reachable', 'unreachable'])(
   'keeps the verdict for a %s SARIF finding',
   async type => {

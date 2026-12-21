@@ -56,6 +56,7 @@ import {
   type CiReportFiles,
   writeCiReports,
   writeCiScanFailure,
+  writeFullReachSarif,
 } from '../ci/report-files.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { generateAutoManifest } from '../manifest/generate_auto_manifest.mts'
@@ -750,7 +751,9 @@ async function createNewScan(
       fullScanCResult.ok &&
       reachabilityEnabled &&
       reachabilityReport &&
-      (reportFiles?.reachableOnly || isSlackNotificationConfigured())
+      (reportFiles?.fullSarif ||
+        reportFiles?.reachableOnly ||
+        isSlackNotificationConfigured())
     ) {
       try {
         notificationReachabilityFacts = JSON.parse(
@@ -759,6 +762,13 @@ async function createNewScan(
       } catch {
         logger.warn('Reachability facts could not be read for this scan.')
       }
+    }
+
+    if (fullScanCResult.ok && reportFiles?.fullSarif) {
+      await writeFullReachSarif(
+        reportFiles.fullSarif,
+        notificationReachabilityFacts,
+      )
     }
 
     if (

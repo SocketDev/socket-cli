@@ -108,6 +108,11 @@ A skipped scan shows `no-scan`. A block shows `blocking` even if the job can pas
 The file has no logs, keys, or paths. Socket does not send it.
 Read it before you share it. Dry runs and PR replies skip this file.
 
+To save all reach results, run `socket ci --reach --sarif-scope full --sarif-file full.sarif`.
+Each match gets a row. Add `--sarif-grouping alert` to group them by alert.
+Use `--sarif-reachability` to pick `all`, `reachable`, `potentially`, or `reachable-or-potentially`.
+This does not change which alerts block the build.
+
 Use `socket ci --reach --sarif-file alerts.sarif --sarif-reachability reachable`
 to show just the PR alerts your code can reach. The filter uses this run’s
 facts. It does not change which alerts block the PR. If facts are missing

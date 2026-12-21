@@ -61,11 +61,20 @@ const config: CliCommandConfig = {
     },
     sarifFile: {
       type: 'string',
-      description: 'Save PR findings as SARIF.',
+      description: 'Save findings as SARIF.',
+    },
+    sarifGrouping: {
+      type: 'string',
+      description: 'Group full results by instance (default) or alert.',
     },
     sarifReachability: {
       type: 'string',
-      description: 'Show all or only reachable findings in SARIF.',
+      description:
+        'Select all or reachable. Full also accepts potentially or reachable-or-potentially.',
+    },
+    sarifScope: {
+      type: 'string',
+      description: 'Save a diff (default) or full reach report with --reach.',
     },
     ...manifestDiscoveryFlags,
     ...reachFlag,
