@@ -58,7 +58,6 @@ export function motionLighting(
     bolt: gradient('bolt-window-color'),
     spill: gradient('bolt-light-color'),
     particles: gradient('particle-shield-color'),
-    originalParticles: gradient('original-particle-color'),
     wordParticles: [motionLightStop(0, wordRimParticleColor, 1)],
   }
 }

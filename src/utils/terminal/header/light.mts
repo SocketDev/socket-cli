@@ -96,25 +96,42 @@ export function lightBounds(part: 'shield' | 'word', width: number) {
     : { left: split, width: width - split }
 }
 
+export type GleamSkew = { centerY: number; shear: number }
+
+export type GleamInk = { left: number; right: number; wordSkew?: GleamSkew }
+
+export function gleamShift(y: number, skew?: GleamSkew) {
+  return skew ? Math.round((y - skew.centerY) * skew.shear) : 0
+}
+
 export function lightStrip(
   position: number,
   part: 'shield' | 'word',
   width: number,
-  ink: { left: number; right: number },
+  height: number,
+  ink: GleamInk,
 ) {
   if (!Number.isFinite(position) || ink.right <= ink.left) {
     return undefined
   }
   const bounds = lightBounds(part, width)
+  const skew = part === 'word' ? ink.wordSkew : undefined
+  const firstShift = gleamShift(0, skew)
+  const lastShift = gleamShift(height - 1, skew)
+  const minShift = Math.min(firstShift, lastShift)
+  const maxShift = Math.max(firstShift, lastShift)
   const cell = width / headerImageColumns
   const scale = (ink.right - ink.left) / (headerColumns - 1)
   const left = Math.max(
     bounds.left,
-    Math.floor((ink.left + (position - gleamRadius) * scale) / cell) * cell,
+    Math.floor(
+      (ink.left + (position - gleamRadius) * scale - maxShift) / cell,
+    ) * cell,
   )
   const end = Math.min(
     bounds.left + bounds.width,
-    Math.ceil((ink.left + (position + gleamRadius) * scale) / cell) * cell,
+    Math.ceil((ink.left + (position + gleamRadius) * scale - minShift) / cell) *
+      cell,
   )
   if (end <= left) {
     return undefined
@@ -127,6 +144,9 @@ export function lightStrip(
     scale,
     origin: ink.left,
     position,
+    skew,
+    minShift,
+    maxShift,
   }
 }
 
@@ -137,28 +157,48 @@ export function paintStrip(
   gleamColors: GleamColors,
   pixels: Uint8Array | Uint8ClampedArray,
 ) {
-  const { left, offset, origin, position, scale, stride, width } = strip
-  // The caller may reuse storage. Clear transparent gaps from the previous frame.
-  pixels.fill(0)
-  let visible = 0
-  const colors = new Uint8ClampedArray(6)
-  for (let x = 0; x < width; x++) {
-    const weight = gleamWeight((left + x - origin) / scale, position)
+  const {
+    left,
+    maxShift,
+    minShift,
+    offset,
+    origin,
+    position,
+    scale,
+    skew,
+    stride,
+    width,
+  } = strip
+  // Shift the row's lookup index, so both straight and slanted sweeps
+  // compute the light profile once per column, outside the pixel loop.
+  const profileWidth = width + maxShift - minShift
+  const alphas = new Float64Array(profileWidth)
+  const colors = new Uint8ClampedArray(profileWidth * 6)
+  for (let x = 0; x < profileWidth; x++) {
+    const weight = gleamWeight((left + x + minShift - origin) / scale, position)
     if (!weight) {
       continue
     }
     const alpha = weight + (1 - weight) * Math.max(0, (weight - 0.8) / 0.2)
+    alphas[x] = alpha
     for (let c = 0; c < 6; c++) {
-      colors[c] = Math.round(
+      colors[x * 6 + c] = Math.round(
         gleamChannel(0, c % 3, weight, c >= 3, gleamColors) / alpha,
       )
     }
-    for (let y = 0; y < height; y++) {
+  }
+  // The caller may reuse storage. Clear transparent gaps from the previous frame.
+  pixels.fill(0)
+  let visible = 0
+  for (let y = 0; y < height; y++) {
+    const shift = gleamShift(y, skew) - minShift
+    for (let x = 0; x < width; x++) {
+      const alpha = alphas[x + shift]!
       const code = mask[y * stride + offset + x]!
-      if (!(code & 127)) {
+      if (!alpha || !(code & 127)) {
         continue
       }
-      const color = (code >>> 7) * 3
+      const color = (x + shift) * 6 + (code >>> 7) * 3
       const i = (y * width + x) * 4
       pixels[i] = colors[color]!
       pixels[i + 1] = colors[color + 1]!

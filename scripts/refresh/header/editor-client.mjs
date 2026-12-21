@@ -71,7 +71,12 @@ import {
   showPixelValue,
   showSliderValue,
 } from './editor-values.mjs'
-import { mapShieldParticles, mapWordParticles } from './text-motion.mts'
+import { mountPreviewLogo } from './preview-logo.mjs'
+import {
+  mapShieldParticles,
+  mapWordParticles,
+  textBoltSource,
+} from './text-motion.mts'
 import {
   animationTiming,
   gleamSweep,
@@ -456,6 +461,7 @@ export function mountHeaderEditor({
   encoded,
   feedbackMs,
   frameBoxes,
+  generatedMatches,
   saved,
   traffic,
 }) {
@@ -551,27 +557,92 @@ export function mountHeaderEditor({
   }
   const columnSelect = document.getElementById('columns')
   const headerLogo = document.getElementById('header-logo')
-  const widths = [20, 30, headerImageColumns]
-  // Size the canvas once for the widest and tallest preset, then only change the artwork.
-  const [frameX, frameY, frameWidth, frameHeight] = frameBoxes.larger
-    .split(' ')
-    .map(Number)
-  const inkWidth = Math.max(
-    ...Object.values(layouts).map(
-      layout =>
-        shield.x +
-        shield.width * layout.scale +
-        gap * layout.gap +
-        word.width -
-        frameX +
-        1,
-    ),
+  const generatedLogo = document.getElementById('generated-header-logo')
+  const previewView = generatedLogo.closest('#view')
+  const generated = mountPreviewLogo(
+    previewView,
+    generatedLogo,
+    generatedLogo.closest('.help-preview'),
+    { repeatGleam: true },
   )
-  const viewBox = [frameX, frameY, inkWidth, frameHeight].join(' ')
-  const inkFraction = inkWidth / frameWidth
+  const modeButton = document.getElementById('fallback-toggle')
+  const icons = [...modeButton.querySelectorAll('[data-mode]')]
+  function nextIcon(mode) {
+    const index = icons.findIndex(icon => icon.dataset.mode === mode)
+    return icons[(index + 1) % icons.length]
+  }
+  function linkedMode() {
+    if (location.hash === '#compact') {
+      return 'compact'
+    }
+    return ['#text', '#sextants'].includes(location.hash) ? 'block' : undefined
+  }
+  function savedMode() {
+    const mode = preferences['logo-mode']
+    if (
+      mode === 'text' ||
+      (mode === undefined &&
+        (previewPreference('block-fallback') ||
+          previewPreference('text-fallback')))
+    ) {
+      return 'block'
+    }
+    return icons.some(icon => icon.dataset.mode === mode) ? mode : 'image'
+  }
+  function setHeaderMode(mode) {
+    previewView.dataset.mode = mode
+    for (const icon of icons) {
+      icon.toggleAttribute('hidden', icon.dataset.mode !== mode)
+    }
+    modeButton.title = nextIcon(mode).dataset.label
+    modeButton.setAttribute('aria-label', modeButton.title)
+    unicodeBlockFallback.show(mode === 'block')
+    queueHeaderSync()
+  }
+  modeButton.addEventListener('click', () => {
+    if (linkedMode()) {
+      const url = new URL(location.href)
+      url.hash = ''
+      history.replaceState(history.state, '', url)
+    }
+    const mode = nextIcon(previewView.dataset.mode).dataset.mode
+    setEditorPreference('logo-mode', mode)
+    setHeaderMode(mode)
+  })
+  const savedKey = JSON.stringify(saved)
+  let headerSyncPending = false
+  function queueHeaderSync() {
+    if (headerSyncPending) {
+      return
+    }
+    headerSyncPending = true
+    queueMicrotask(() => {
+      headerSyncPending = false
+      const image = previewView.dataset.mode === 'image'
+      const useGenerated =
+        image &&
+        generatedMatches &&
+        !editingGaps &&
+        columns === headerImageColumns &&
+        !previewMode() &&
+        !previewParts.some(isOriginal) &&
+        JSON.stringify(parseDesign(JSON.stringify(exportDesign()))) === savedKey
+      if (generatedLogo.hidden === useGenerated) {
+        generatedLogo.hidden = !useGenerated
+        if (useGenerated) {
+          generated.animateLogo()
+        } else {
+          generated.stopLogo()
+        }
+      }
+      slot.hidden = useGenerated || !image
+      columnSelect.closest('.preview-choice').hidden = !image
+      generated.setPaused(clock.paused)
+    })
+  }
+  previewView.addEventListener('toggle', queueHeaderSync)
+  const widths = [20, 30, headerImageColumns]
   const slot = headerLogo.parentElement
-  slot.style.width = headerImageColumns * inkFraction + 'ch'
-  slot.style.aspectRatio = inkWidth + ' / ' + frameHeight
   const widthKey = 'socket-cli.header-editor.columns.v1'
   let columns = headerImageColumns
   try {
@@ -586,9 +657,8 @@ export function mountHeaderEditor({
     columns = width
     headerLogo.style.width = (100 * width) / headerImageColumns + '%'
     columnSelect.value = String(width)
-    unicodeBlockFallback.setColumns(width)
+    queueHeaderSync()
   }
-  headerLogo.setAttribute('viewBox', viewBox)
   for (const width of widths) {
     columnSelect.add(new Option(String(width), String(width)))
   }
@@ -632,6 +702,7 @@ export function mountHeaderEditor({
       `<g class="gap-guide" data-gap-guide="shield" transform="${transforms.shield}"/>
         <g class="gap-guide" data-gap-guide="word" transform="${transforms.word}"/>`
     refreshGapGuides()
+    headerLogo.setAttribute('viewBox', frameBoxes[id])
     headerLogo.innerHTML = shape(o)
     setWidth(columns)
     stats.innerHTML = [
@@ -659,6 +730,7 @@ export function mountHeaderEditor({
   const pendingResets = new Map()
   let pendingDesign = false
   function persistDesign() {
+    queueHeaderSync()
     pendingDesign = false
     unicodeBlockFallback.refresh()
     try {
@@ -814,8 +886,6 @@ export function mountHeaderEditor({
   }
   const span = word.x + word.width - shield.x
   const editedColumnWidth = span / (headerColumns - 1)
-  const hasTextParticles = () =>
-    textTracks.shield.length > 0 || textTracks.word.length > 0
   const originalColumnWidth = () =>
     (headerLogo.viewBox.baseVal.width - 2) / (headerColumns - 1)
   function boltLightAt(position) {
@@ -905,7 +975,7 @@ export function mountHeaderEditor({
     const { base, cycleMs, sweep } = previewTiming
     const phase = (now - sweepStarted) % cycleMs
     paintGleam(mapGleamPhase(phase, sweep, base))
-    if (!hasTextParticles() || clock.paused) {
+    if (!particleLayers.length || clock.paused) {
       paintTextFallback(now)
     }
     if (clock.paused) {
@@ -972,25 +1042,28 @@ export function mountHeaderEditor({
     ]),
   )
   let particleFrame, particleEpoch, restoreShield, wordGeometry
+  let particleElapsedAtEpoch = 0
+  if (clock.paused) {
+    const elapsed = pausedFrame.particleElapsed
+    particleElapsedAtEpoch =
+      Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 120
+  }
+  function particleElapsed(now) {
+    return particleEpoch === undefined
+      ? 0
+      : Math.max(0, now - particleEpoch) + particleElapsedAtEpoch
+  }
   const unicodeBlockFallback = mountUnicodeBlockFallback({
     onShow: () => paintTextFallback(),
     wordShear,
     imageSlot: slot,
     settings,
-    saved,
+    saved: generatedMatches ? saved : undefined,
     fields,
     source: artworkSource,
-    initialText:
-      ['#text', '#sextants'].includes(location.hash) ||
-      (preferences['logo-mode'] === undefined
-        ? previewPreference('block-fallback') ||
-          previewPreference('text-fallback')
-        : preferences['logo-mode'] !== 'image'),
-    onModeChange: text =>
-      setEditorPreference('logo-mode', text ? 'text' : 'image'),
   })
   function paintTextFallback(now = clock.read()) {
-    if (!unicodeBlockFallback.visible || document.hidden) {
+    if (previewView.dataset.mode !== 'block' || document.hidden) {
       return
     }
     const { base, cycleMs, splitColumn, sweep } = previewTiming
@@ -1010,32 +1083,33 @@ export function mountHeaderEditor({
     }
     const shieldParticles = particle('shield')
     const wordParticles = particle('word')
-    const position = gleamPosition(mapGleamPhase(phase, sweep, base))
+    const position =
+      gleamPosition(mapGleamPhase(phase, sweep, base)) / (headerColumns - 1)
+    const shieldGleam = playingGleam && gleams.shield.checked
+    const bolt =
+      shieldGleam && activity ? textBoltSource(settings, fields) : undefined
     unicodeBlockFallback.paint(
-      position / (headerColumns - 1),
+      position,
       activity,
       splitColumn / (headerColumns - 1),
       shieldParticles,
       wordParticles,
       {
-        shieldGleam: playingGleam && gleams.shield.checked,
+        shieldGleam,
         shieldParticles: shieldParticles.phase !== undefined,
         wordParticles: wordParticles.phase !== undefined,
         wordGleam: playingGleam && gleams.word.checked,
       },
-      isOriginal('shield'),
-      mapBoltLight(shield, boltLightAt(position)),
+      bolt &&
+        mapBoltLight(
+          bolt.shield,
+          projectBoltLight(bolt.aperture, bolt.start + position * bolt.span),
+        ),
+      particleElapsed(now),
     )
-  }
-  function mapTextParticles(part, tracks) {
-    textTracks[part] =
-      part === 'shield'
-        ? mapShieldParticles(fields.shield, tracks)
-        : mapWordParticles(fields.word, tracks)
   }
   function addParticleLayer(target, build, markup, part, dotted = false) {
     const tracks = build()
-    mapTextParticles(part, tracks)
     if (dotted && tracks.length > 750) {
       // Thousands of individual SVG nodes are expensive to update in five previews.
       // Draw a single path per opacity level when the dot grid is dense.
@@ -1116,7 +1190,6 @@ export function mountHeaderEditor({
       const phase = particleMotionPhase(elapsed, rate, offset)
       if (dirtyPaths.has(entry.part)) {
         entry.tracks = entry.build()
-        mapTextParticles(entry.part, entry.tracks)
       }
       const boundary =
         entry.part === 'word' && wordStyle.value !== 'rim'
@@ -1140,15 +1213,13 @@ export function mountHeaderEditor({
       }
     }
     dirtyPaths.clear()
-    if (hasTextParticles()) {
-      paintTextFallback(now)
-    }
+    paintTextFallback(now)
     if (!clock.paused) {
       particleFrame = requestAnimationFrame(advanceParticles)
     }
   }
   function wordInk() {
-    return (baseInk.get('word') ?? []).concat(placedDots('word', ''))
+    return (baseInk.get('word') ?? []).concat(placedInk.get('word') ?? [])
   }
   function syncParticleControls() {
     const active = {}
@@ -1217,7 +1288,11 @@ export function mountHeaderEditor({
       }
       addParticleLayer(
         wordParticles,
-        () => build(settings.particles.word),
+        () => {
+          const tracks = build(settings.particles.word)
+          textTracks.word = mapWordParticles(fields.word, tracks, settings)
+          return tracks
+        },
         tracks =>
           tracks
             .map(({ radius, x, y }) =>
@@ -1261,6 +1336,7 @@ export function mountHeaderEditor({
         return
       }
       particleEpoch = undefined
+      particleElapsedAtEpoch = 0
       for (const part of previewParts) {
         particleTiming[part].offset = 0
       }
@@ -1271,17 +1347,20 @@ export function mountHeaderEditor({
       const { layout } = settings
       const scale = layouts[layout].scale
       const variant = scale === 1 ? 'official' : 'larger'
-      const dotted = !isOriginal('shield') && shieldStyle.value === 'dotted'
-      let target, dottedInk
+      const textDotted = shieldStyle.value === 'dotted'
+      const dotted = !isOriginal('shield') && textDotted
+      const suffix = scale === 1 ? '' : '-larger'
+      const dottedInk = textDotted
+        ? (baseInk.get('shield' + suffix) ?? []).concat(
+            placedInk.get('shield' + suffix) ?? [],
+          )
+        : undefined
+      let target
       if (isOriginal('shield')) {
         target = originalBorder
       } else if (dotted) {
-        const suffix = scale === 1 ? '' : '-larger'
         const grid = document.getElementById('shield-grid' + suffix)
         const marks = document.getElementById('shield-marks' + suffix)
-        dottedInk = (baseInk.get('shield' + suffix) ?? []).concat(
-          placedDots('shield', suffix),
-        )
         grid.setAttribute('href', '#animated-shield-dots')
         marks.setAttribute('visibility', 'hidden')
         restoreShield = () => {
@@ -1301,17 +1380,31 @@ export function mountHeaderEditor({
         fields,
         settings,
         dotted,
-        dottedInk,
+        dotted ? dottedInk : undefined,
       )
+      const buildText =
+        textDotted === dotted
+          ? build
+          : prepareShieldParticleTracks(fields, settings, textDotted, dottedInk)
       const radius = dotRadius('shield', settings.shield.size, layout)
       let coreInset
       addParticleLayer(
         target,
         () => {
-          const model = build(settings.particles.shield)
+          const options = settings.particles.shield
+          const model = build(options)
+          const textModel = buildText === build ? model : buildText(options)
+          const tracks = model.tracks.concat(model.core)
+          textTracks.shield = mapShieldParticles(
+            fields.shield,
+            textModel === model
+              ? tracks
+              : textModel.tracks.concat(textModel.core),
+            settings,
+          )
           coreInset = model.coreInset
           if (target !== originalBorder) {
-            return model.tracks.concat(model.core)
+            return tracks
           }
           // Move the launch band over the solid contour so dots can visibly
           // drift away from it when the full original artwork is showing.
@@ -1428,6 +1521,7 @@ export function mountHeaderEditor({
   const painters = {}
   const brushGrids = {}
   const baseInk = new Map()
+  const placedInk = new Map()
   const gapInk = new Map()
   function brushSuffix(part) {
     return part !== 'word' && layouts[settings.layout].scale !== 1
@@ -1478,12 +1572,14 @@ export function mountHeaderEditor({
     const layer = brushFamily(part)
     for (const name of familyParts[layer]) {
       const group = document.getElementById('placed-' + name + suffix)
+      const start = ink.length
       group.innerHTML = renderPlacedDots(
         name,
         settings[name].placed ?? [],
         fields[layer],
         ink,
       )
+      placedInk.set(name + suffix, ink.slice(start))
       indexDots(group, suffix ? layouts.larger.scale : 1, layer)
     }
     if (suffix === brushSuffix(part)) {
@@ -1573,6 +1669,7 @@ export function mountHeaderEditor({
     )
   }
   function updateReset() {
+    queueHeaderSync()
     const now = Date.now()
     for (const family of previewParts) {
       const reset = resets[family]
@@ -2138,6 +2235,7 @@ export function mountHeaderEditor({
     // Store phase, not wall time. Gap Fill never changes a manual pause.
     const now = clock.read()
     const held = {
+      particleElapsed: particleElapsed(now),
       gleam:
         sweepStarted === undefined
           ? 0
@@ -2266,6 +2364,7 @@ export function mountHeaderEditor({
     return { ...settings, particles, gleam: gleamRates() }
   }
   function updateTiming(redraw = true) {
+    queueHeaderSync()
     const design = exportDesign()
     const timing = animationTiming(design, fields)
     const previous = previewTiming
@@ -2408,6 +2507,7 @@ export function mountHeaderEditor({
   select(settings.layout)
   syncBrushTools()
   function applyMotionPreview() {
+    setHeaderMode(linkedMode() ?? savedMode())
     const mode = previewMode()
     applyParticleChoices()
     const animateGleam =

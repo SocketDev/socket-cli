@@ -1,67 +1,17 @@
-// iTerm can report Command on mouse movement without sending a standalone
-// key event. Read only aggregate session flags, never individual keystrokes.
-export function commandHeld() {
-  const ffi = process.getBuiltinModule('node:ffi') as
-    | {
-        dlopen(
-          path: string,
-          symbols: object,
-        ): {
-          functions: { CGEventSourceFlagsState(state: number): bigint }
-        }
-      }
-    | undefined
-  if (!ffi) {
-    return undefined
-  }
-  const { functions } = ffi.dlopen(
-    '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics',
-    { CGEventSourceFlagsState: { arguments: ['i32'], return: 'u64' } },
-  )
-  // Combined session state (0). Match Command without Control.
-  const command = 1n << 20n
-  const control = 1n << 18n
-  return () =>
-    (functions.CGEventSourceFlagsState(0) & (command | control)) === command
-}
+import { isMac } from '../../utils/terminal/session.mts'
 
-export function watchModifier(
-  update: (active: boolean) => void,
-  read = commandHeld,
+import type { KeyEvent } from '@opentui/core'
+
+// Kitty keyboard events use Super for Command. Meta is Option.
+export function reportShortcut(
+  key: Pick<KeyEvent, 'name' | 'shift' | 'meta' | 'hyper' | 'super' | 'ctrl'>,
+  name: 'a' | 's',
 ) {
-  let timer: ReturnType<typeof setInterval> | undefined
-  let held: (() => boolean) | undefined
-  let reportsKeys = false
-  function stop() {
-    clearInterval(timer)
-    timer = undefined
-  }
-  return {
-    start() {
-      if (timer || reportsKeys) {
-        return
-      }
-      try {
-        held ??= read()
-        if (held) {
-          let previous = held()
-          timer = setInterval(() => {
-            const next = held!()
-            if (previous !== next) {
-              previous = next
-              update(next)
-            }
-          }, 32)
-        }
-      } catch {
-        // Keep using mouse and terminal key events if CoreGraphics is unavailable.
-        reportsKeys = true
-      }
-    },
-    stop,
-    reported() {
-      reportsKeys = true
-      stop()
-    },
-  }
+  return (
+    key.name === name &&
+    !key.shift &&
+    !key.meta &&
+    !key.hyper &&
+    (isMac ? key.super && !key.ctrl : key.ctrl && !key.super)
+  )
 }

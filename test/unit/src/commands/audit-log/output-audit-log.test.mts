@@ -350,7 +350,7 @@ describe('output-audit-log', () => {
     expect(nativeTable).not.toHaveBeenCalled()
   })
 
-  it('shows the selected audit event in the native table and logs its payload', async () => {
+  it('shows audit event fields and payload in the native table', async () => {
     vi.stubEnv('SOCKET_SEA_BUILD', 'true')
     for (const stream of ['stdin', 'stdout'] as const) {
       vi.spyOn(process, stream, 'get').mockReturnValue(
@@ -358,7 +358,6 @@ describe('output-audit-log', () => {
       )
     }
     const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
-    nativeTable.mockResolvedValueOnce(1)
     await outputAuditLog(
       { ok: true, data: structuredClone(FIXTURE) },
       {
@@ -369,12 +368,11 @@ describe('output-audit-log', () => {
         perPage: 10,
       },
     )
-    const [title, , rows, detailsAt] = nativeTable.mock.calls[0]!
-    expect(title).toBe('Audit Logs for socket')
+    const [title, rows, detailsAt] = nativeTable.mock.calls[0]!
+    expect(title).toBe('Socket Audit Log')
+    expect(detailsAt(1)).toContain('Organization: socket')
     expect(rows[1]).toContain('122421')
-    expect(detailsAt(1)).toContain('event_id: "122421"')
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining('"event_id": "122421"'),
-    )
+    expect(detailsAt(1)).toContain('Event id: 122421')
+    expect(log).not.toHaveBeenCalled()
   })
 })

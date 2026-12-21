@@ -10,6 +10,7 @@ import {
 } from '../../../../../../src/utils/terminal/header/art.mts'
 import {
   animatedBlockRows,
+  blockLogoGap,
   encodeBlockCells,
   headerRow,
   headerRows,
@@ -137,6 +138,21 @@ it.each([
     ])
   },
 )
+
+it('uses the image spacing until the details need room', () => {
+  const { stderr } = stubTerminal('xterm')
+  const label = 'a'.repeat(45)
+  const space = (columns: number) => {
+    stderr.columns = columns
+    const [line] = renderTerminalHeader([label, 'cwd'], 'help', {
+      NO_COLOR: '1',
+    }).split('\n')
+    return line!.slice(headerRows[0]!.length, -label.length)
+  }
+  expect(space(110)).toBe(' '.repeat(blockLogoGap))
+  expect(space(82)).toBe(' '.repeat(7))
+  expect(space(76)).toBe(' ')
+})
 
 it('keeps the override intact and repaints above a fourth metadata row', () => {
   const { stderr, writes } = stubTerminal('xterm')
@@ -968,16 +984,16 @@ it('limits interactive and inline playback by iTerm settings, displays and power
 })
 
 it.each([
-  [10, 10],
-  [12, 8],
-  [15, 10],
-  [20, 8],
-  [24, 16],
-  [30, 10],
-  [60, 8],
-  [75, 16],
-  [90, 16],
-  [120, 16],
+  [10, 12],
+  [12, 9],
+  [15, 12],
+  [20, 9],
+  [24, 18],
+  [30, 12],
+  [60, 9],
+  [75, 18],
+  [90, 18],
+  [120, 18],
 ] as const)(
   'selects frames at %i Hz from the first %i rows of the same sheet',
   (fps, rows) => {

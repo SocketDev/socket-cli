@@ -92,6 +92,13 @@ const threatFeed = {
   nextPage: '',
 }
 
+export const reportFixture = {
+  org: 'fixture-org',
+  audits: audit.results,
+  threats: threatFeed.results,
+  analytics,
+}
+
 export async function createTuiApiFixture(
   waitForAuditResponse?: Promise<void>,
 ): Promise<TuiApiFixture> {

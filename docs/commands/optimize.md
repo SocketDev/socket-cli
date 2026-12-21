@@ -11,13 +11,38 @@ socket optimize --images ./assets --write
 socket optimize --images logo.svg --csv report.csv
 ```
 
-Files sort by name, so `logo2.png` comes before `logo10.png`.
-A **ready** file passed the pixel check. Use `--write` to save it.
-The table uses 1,000 bytes per kB. Details, CSV and JSON show exact bytes.
+**After ↑** shows the smallest images first. Click a heading to sort.
+Click again to flip the order. ↑ means low to high. ↓ means high to low.
+Only the column you sort by has an arrow. **File** puts `logo2.png`
+before `logo10.png`.
 
-In the native CLI, use ↑ and ↓ to see each file. Click **Create CSV** or
-type `:save ~/Downloads/images.csv` and press Enter. Pick a new file name.
-Press `esc` to cancel or `q` to quit. Use `--csv` in a script or the npm CLI.
+**Status ↑** lists images you can save first, then saved, skipped, unchanged,
+and failed images. **Status ↓** puts errors first.
+
+The table uses 1,000 bytes per kB. CSV and JSON show exact bytes.
+
+In the native CLI, use ↑ and ↓ to pick a file. Use `+` and `-` to zoom.
+
+- Click **💾** or press Enter. Pick a folder for the smaller copy.
+- Click **all images (42) 💾** or press `s`. Pick one folder for all 42 copies.
+  Socket keeps the subfolders so files with the same name stay apart.
+- Choose **Cancel** to go back. No files change.
+
+Socket saves new copies and leaves existing files alone.
+
+Socket checks each file again before it saves. If you edited a file, it
+keeps your edits and moves on.
+
+- **✓** means saved. A hyphen (`-`) means no smaller file passed the check.
+- Click **⏭** (skipped) or **✖** (error) to see the reason. Press `esc` to close.
+  After a fix, press Enter to check the image again. This won’t save it.
+
+Use `--dry-run` to hide the save actions. To save just the report,
+click **csv 💾**. Pick a folder and a new file name that ends in `.csv`.
+Linux needs GTK 3 to show the file picker.
+
+In scripts, over SSH, or in the npm CLI, use `--csv <path.csv>` to save
+a report. Use `--write` only if you want to replace the originals.
 
 Socket checks every PNG pixel, including transparency. It renders SVGs at
 1× and 2× and checks both sizes. It skips files it can't verify, such as

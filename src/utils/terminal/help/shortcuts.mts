@@ -6,28 +6,38 @@ export function helpShortcuts(mac: boolean) {
   }
 }
 
-export function helpLegend(mac: boolean, commands: boolean) {
-  const { enter, pagedown, pageup } = helpShortcuts(mac)
-  return [
-    { action: 'Move', keys: { up: '↑', down: '↓' } },
-    ...(commands
-      ? [
-          { action: 'Expand', keys: { right: '⇄' } },
-          { action: 'Details', keys: { enter } },
-        ]
-      : []),
+export type LegendGroup = { action: string; keys: Record<string, string> }
+
+const move = { action: 'Move', keys: { up: '↑', down: '↓' } }
+const zoom = { action: 'Zoom', keys: { plus: '+', separator: '/', minus: '-' } }
+const details = { action: 'Details', keys: { enter: '↵' } }
+
+const quit = {
+  action: 'Quit',
+  keys: { q: 'q', separator: '/', escape: 'esc' },
+}
+
+// Keep navigation first, then view controls and exits.
+export function helpLegend(mac: boolean, commands: boolean): LegendGroup[] {
+  const { pagedown, pageup } = helpShortcuts(mac)
+  const groups: LegendGroup[] = [
+    move,
     {
-      action: 'Scroll',
+      action: 'Page',
       keys: mac
         ? { modifier: 'fn+', pageup, pagedown }
         : { pageup, separator: '/', pagedown },
     },
-    { action: 'Quit', keys: { q: 'q' } },
   ]
+  if (commands) {
+    groups.push({ action: 'Expand', keys: { right: '⇄' } }, details)
+  }
+  groups.push(quit)
+  return groups
 }
 
 // Key repeat extends the highlight without redrawing the same legend.
-export function shortcutFeedback(show: (key: string) => void) {
+export function shortcutFeedback(show: (key: string) => void, duration = 500) {
   let active = ''
   let timer: ReturnType<typeof setTimeout> | undefined
   function set(key: string) {
@@ -45,7 +55,7 @@ export function shortcutFeedback(show: (key: string) => void) {
     press(key: string) {
       clearTimeout(timer)
       set(key === 'left' ? 'right' : key)
-      timer = setTimeout(clear, 500)
+      timer = setTimeout(clear, duration)
     },
     dispose() {
       clearTimeout(timer)
@@ -53,41 +63,39 @@ export function shortcutFeedback(show: (key: string) => void) {
   }
 }
 
-export type LegendGroup = { action: string; keys: Record<string, string> }
-
 export function reportLegend(
-  kind: 'analytics' | 'table' | 'images' | 'save',
+  kind: 'analytics' | 'table' | 'details' | 'images' | 'empty',
   mac: boolean,
-  zoomed = false,
+  action?: 'save' | 'check',
 ): LegendGroup[] {
-  if (kind === 'save') {
-    return [
-      { action: 'Save', keys: { enter: helpShortcuts(mac).enter } },
-      { action: 'Cancel', keys: { escape: 'esc' } },
-    ]
+  const groups: LegendGroup[] = kind === 'empty' ? [] : [move]
+  if (kind === 'images' || kind === 'analytics') {
+    groups.push(zoom)
   }
-  const arrows = { up: '↑', down: '↓' }
-  const quit = {
-    action: 'Quit',
-    keys: { q: 'q', separator: ' / ', escape: 'esc' },
+  if (kind === 'images' && action) {
+    groups.push({
+      action: action === 'save' ? 'Save' : 'Recheck',
+      keys: { enter: helpShortcuts(mac).enter },
+    })
   }
-  if (kind === 'analytics') {
-    return [
-      {
-        action: zoomed ? '⊖⸜' : '⊕⸜',
-        keys: { plus: '+', separator: '/', minus: '-' },
-      },
-      { action: 'Sample', keys: { sample: '●' } },
-      { action: 'Alerts', keys: { a: 'A' } },
-      { action: 'Scroll', keys: arrows },
-      quit,
-    ]
+  if (kind === 'table') {
+    groups.push(details)
   }
-  return [
-    { action: 'Move', keys: arrows },
-    kind === 'images'
-      ? { action: '<path.csv>', keys: { save: ':save' } }
-      : { action: 'Select', keys: { enter: '↵' } },
-    quit,
-  ]
+  if (kind === 'details') {
+    groups.push(
+      { action: 'Back', keys: { escape: 'esc' } },
+      { action: 'Quit', keys: { q: 'q' } },
+    )
+  } else {
+    groups.push(quit)
+  }
+  return groups
+}
+
+export function zoomDirection(key: string) {
+  return ['+', '=', 'kpplus', 'kpequal'].includes(key)
+    ? 1
+    : key === '-' || key === '−' || key === 'kpminus'
+      ? -1
+      : 0
 }

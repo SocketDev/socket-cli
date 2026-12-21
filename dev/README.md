@@ -67,14 +67,45 @@ Run these from the repo root with the repo's development Node and pnpm.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run logo:serve` | Build and serve the designer and mockup with Portless. |
+| `pnpm run logo:serve` | Serve all previews with Portless. |
+| `pnpm run preview:images` | Open the sample image report in OpenTUI with the pinned Node 27. |
 | `pnpm run logo:edit` | Build standalone HTML in `build/designer` and `build/preview/command`. |
 | `pnpm run snapshots:header-gleam` | Rebuild the art, timing data, masks and cached highlights. |
 | `pnpm run snapshots:header-gleam --check` | Fail if generated art is stale. |
 | `pnpm run build:sea` | Build the native executable in `build/sea`. |
 
-Open [the designer](https://socket-cli.localhost/designer/header.html) or
-[command help](https://socket-cli.localhost/preview/command/help.html).
+Open [Socket CLI](https://socket-cli.localhost) and click the menu at the top left.
+
+- **Designers** let you edit the art. Pick [Header](https://socket-cli.localhost/designer/header.html).
+- **Mockups** show what the CLI prints. Pick [`socket --help`](https://socket-cli.localhost/preview/command/help.html)
+  or expand `socket optimize` and pick [`--images`](https://socket-cli.localhost/preview/command/optimize/images.html).
+
+Node 26 adds three mockups with sample data from OpenTUI.
+Try [`socket analytics`](https://socket-cli.localhost/preview/command/analytics.html),
+[`socket audit-log`](https://socket-cli.localhost/preview/command/audit-log.html), or
+[`socket threat-feed`](https://socket-cli.localhost/preview/command/threat-feed.html).
+Click **Top alert types** to show or hide more alerts. Use + or - to zoom.
+In a table, use ↑ and ↓ to
+move and Enter to open the row’s full details in the terminal. Press `esc` to
+return to the table.
+
+Click the command in the header to copy it. Click **csv 💾** to save a report.
+You can also press Command+S on Mac or Ctrl+S elsewhere. Pick a new name
+and folder. Browsers without a file picker use the download folder.
+
+Mockups start at 132 columns or less to fit the window. Drag an edge to
+resize one. Each saves its own size. Click **Reset terminal size** to
+restore the default for that mockup.
+
+Preview paths follow the command. For example, `socket optimize --images`
+maps to `/preview/command/optimize/images.html`.
+
+Use ↑ and ↓ to pick an image. Click **💾** or **all images** and pick a folder.
+Both mockups mark the samples as saved until you start over. They write no images.
+The native CLI saves smaller copies in the folder you picked.
+A second Socket process opens the system dialog with Node 27 FFI.
+It uses AppKit on Mac, the common file dialog on Windows, and GTK 3 on Linux.
+Closing the dialog returns the path or an empty result if you cancel.
 
 ### Save the art
 
@@ -96,10 +127,11 @@ fills the gap. This lets the terminal reuse the light on each pass.
    the designer’s `logo-motion-style` block to update both versions.
    The generator groups the light strips for each rate in
    `highlights.generated.bin`. The CLI reads just the group it needs.
-3. Run `pnpm run logo:edit` to build both pages at once. They share
+3. Run `pnpm run logo:edit` to build the previews. Help and the designer share
    [one sample header](../scripts/refresh/header/help-meta.html) and the
    SEA version. Only the designer edits the art. The help mockup plays
-   the saved frames.
+   the saved frames. Click the shield in Preview to switch from the image
+   to Unicode blocks, then to the [compact header](https://socket-cli.localhost/designer/header.html#compact).
 4. Run `pnpm run build:sea`. On Apple silicon, try
    `./build/sea/socket-darwin-arm64 --help`.
 
@@ -216,9 +248,13 @@ Allow one retry per resize. Ignore other IDs and duplicate errors.
   runs the OpenTUI tests, image checks and preview tests. Use a Node build
   with `node:ffi` for the OpenTUI cases.
 - `pnpm run test:sea test/integration/src/commands/tui.native.test.mts`
-  runs the compiled CLI under Termless. The macOS graphics checks use
-  Chrome. Termless injects a missing-image reply and captures what the
-  CLI writes. It cannot prove how iTerm stores image data.
+  runs the compiled CLI under Termless. Add `--build` to build it first.
+  Termless also tests how the CLI responds to a missing image.
+- On macOS, Chrome draws the mockup and the CLI output on the same grid.
+  We check Help, Analytics, Audit Log, Threat Feed and Optimize Images
+  in both themes. One changed pixel in a checked panel fails the test.
+  Compare the `-mockup.png` and `-native.png` files in
+  `build/native-test-artifacts/`. The error gives the first spot to check.
 - In iTerm, expand a command, drag below 64 columns and widen again.
   Check that the logo and selection return together, the command stays
   open and Q leaves no header behind. Repeat in light and dark mode.

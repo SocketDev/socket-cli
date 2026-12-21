@@ -13,6 +13,8 @@ import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { reportCsv, saveCsv } from '../../utils/terminal/report-csv.mts'
+import { screenTitles } from '../../utils/terminal/screen-titles.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
@@ -74,29 +76,80 @@ export async function outputAuditLog(
 
   if (isSeaBuild()) {
     const { results } = result.data
-    const index = await withNativeUi(ui =>
-      ui.showNativeTable(
-        `Audit Logs for ${orgSlug}`,
-        [
-          'Event id',
-          'Created at',
-          'Event type',
-          'User email',
-          'IP address',
-          'User agent',
-        ],
-        auditRows(results),
-        index => formatResult(results[index]),
+    await withNativeUi(ui =>
+      ui.showNativeTable(...auditLogTable(orgSlug, results), file =>
+        saveCsv(file, auditLogCsv(orgSlug, results)),
       ),
     )
-    if (index !== undefined) {
-      logger.log(
-        `Last selection:\n${formatResult(results[index], true).trim()}`,
-      )
-    }
   } else {
     await outputWithBlessed(result.data, orgSlug)
   }
+}
+
+export function auditLogCsv(
+  org: string,
+  results: SocketSdkSuccessResult<'getAuditLogEvents'>['data']['results'],
+) {
+  return reportCsv(
+    [
+      'Organization',
+      'Event id',
+      'Created at',
+      'Event type',
+      'User email',
+      'IP address',
+      'User agent',
+      'Payload',
+    ],
+    results.map(event => [
+      org,
+      event.event_id,
+      event.created_at,
+      event.type,
+      event.user_email,
+      event.ip_address,
+      event.user_agent,
+      JSON.stringify(event.payload ?? {}),
+    ]),
+  )
+}
+
+export function auditLogTable(
+  orgSlug: string,
+  results: SocketSdkSuccessResult<'getAuditLogEvents'>['data']['results'],
+) {
+  return [
+    screenTitles.auditLog,
+    auditRows(results),
+    (index: number) => {
+      const event = results[index]
+      if (!event) {
+        return ''
+      }
+      const fields = [
+        ['Organization', orgSlug],
+        ['Event id', event.event_id],
+        ['Created at', event.created_at],
+        ['Event type', event.type],
+        ['User email', event.user_email],
+        ['IP address', event.ip_address],
+        ['User agent', event.user_agent],
+      ]
+      const lines = fields.map(([label, value]) => `${label}: ${value ?? '—'}`)
+      if (event.payload && typeof event.payload === 'object') {
+        const extra = Object.entries(event.payload)
+        if (extra.length) {
+          lines.push('', 'Payload')
+          for (const [key, value] of extra) {
+            lines.push(
+              `  ${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
+            )
+          }
+        }
+      }
+      return lines.join('\n')
+    },
+  ] as const
 }
 
 function formatResult(

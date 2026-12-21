@@ -53,6 +53,10 @@ it.skipIf(!isBuiltin('node:ffi'))(
       expect(place).toHaveBeenCalledOnce()
       expect(place.mock.calls[0]![1]).toBe(-1)
       expect(place.mock.calls[0]![4]).toBe(true)
+      place.mockClear()
+      await vi.advanceTimersByTimeAsync(graphics.cycleMs)
+      expect(place.mock.calls.length).toBeGreaterThan(0)
+      expect(place.mock.calls.every(([, overlay]) => overlay === -1)).toBe(true)
       blocked = true
       await vi.advanceTimersByTimeAsync(50)
       expect(stderr.listenerCount('drain')).toBe(1)

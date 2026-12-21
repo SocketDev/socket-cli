@@ -493,7 +493,7 @@ it('builds the standalone page with importable editor and brush mounts', async (
   const html = await buildLogoEditor()
   const help = await buildStandaloneHelp()
   expect(html).toContain('<title>Designer › Header</title>')
-  expect(help).toContain('<title>Preview › Command › Help</title>')
+  expect(help).toContain('<title>Socket Help</title>')
   const header = await previewHeader()
   expect(header).toContain('aria-label="Copy socket --help"')
   for (const page of [html, help]) {
@@ -516,7 +516,9 @@ it('builds the standalone page with importable editor and brush mounts', async (
         `<link rel="icon" type="image/png" sizes="${size}" href="data:image/png;base64,iVBOR`,
       )
     }
-    expect(page).toContain('· no org')
+    expect(header.replace(/<[^>]+>/gu, '')).toContain(
+      '· no org · token disabled',
+    )
     expect(page).toContain('· cwd:')
     expect(page).not.toContain('SOCKET_CLI_NO_API_TOKEN')
   }

@@ -3,24 +3,43 @@ import { stripVTControlCharacters } from 'node:util'
 
 import { expect, it, vi } from 'vitest'
 
+import { blockMask } from '../../../../../src/utils/terminal/header/block-grid.mts'
 import {
   animatedBlockLogo,
   headerRow,
   headerRows,
 } from '../../../../../src/utils/terminal/header/block-logo.mts'
 
-it('keeps the same glyphs while the gleam and shield particles change color', () => {
+it('moves diagonal dots without changing the bolt or letters', () => {
   const still = headerRows.map((_, row) => headerRow(row, true)).join('\n')
   expect(animatedBlockLogo(0)).toBe(still)
+  const positions = new Set<string>()
   for (const elapsed of [850, 1660, 2750, 3200]) {
     const frame = animatedBlockLogo(elapsed)
     expect(frame).not.toBe(still)
     expect(animatedBlockLogo(elapsed + 5000)).toBe(frame)
-    expect(stripVTControlCharacters(frame)).toBe(headerRows.join('\n'))
+    const lines = stripVTControlCharacters(frame).split('\n')
+    for (const [row, line] of lines.entries()) {
+      const original = Array.from(headerRows[row]!)
+      expect(Array.from(line)).toHaveLength(original.length)
+      for (const [column, glyph] of Array.from(line).entries()) {
+        if (glyph !== original[column]) {
+          expect(column).toBeLessThan(6)
+          expect(original[column]).toBe('█')
+          const dot = 63 ^ blockMask(glyph, 3)
+          // One sextant, or two touching diagonally during a step.
+          expect([1, 2, 4, 8, 16, 32, 9, 6, 36, 24]).toContain(dot)
+          positions.add([row, column, dot].join(','))
+        }
+      }
+    }
   }
-  // Both times are after the gleam. Only the shield colors can change.
-  const afterGleam = [2750, 3200].map(animatedBlockLogo)
-  expect(afterGleam[0]).not.toBe(afterGleam[1])
+  expect(positions.size).toBeGreaterThan(2)
+  // Sample the whole pause between sweeps. A dot may rest on one tile.
+  const afterGleam = Array.from({ length: 9 }, (_, i) =>
+    stripVTControlCharacters(animatedBlockLogo(2750 + i * 250)),
+  )
+  expect(new Set(afterGleam).size).toBeGreaterThan(2)
 })
 
 it.skipIf(!isBuiltin('node:ffi'))(
@@ -53,7 +72,11 @@ it.skipIf(!isBuiltin('node:ffi'))(
       expect(characters.replace(/\s/gu, '')).toContain('long-cwd-tail')
       await vi.advanceTimersByTimeAsync(850)
       await test.renderOnce()
-      expect(test.captureCharFrame()).toBe(characters)
+      const moving = test.captureCharFrame()
+      expect(moving).not.toBe(characters)
+      const afterShield = (frame: string) =>
+        frame.split('\n').map(line => Array.from(line).slice(6).join(''))
+      expect(afterShield(moving)).toEqual(afterShield(characters))
       expect(test.captureSpans()).not.toEqual(still)
       expect(vi.getTimerCount()).toBe(1)
       await test.dispose()
@@ -68,21 +91,24 @@ it.skipIf(!isBuiltin('node:ffi'))(
 )
 
 it.skipIf(!isBuiltin('node:ffi'))(
-  'keeps native chunks in sync with the inline colors through the loop',
+  'matches inline colors on open and repeats only the particles in OpenTUI',
   async () => {
     const { createStyledBlockLogo, styledHeader } = await import(
       '../../../../../src/sea/help/header.mts'
     )
     const next = createStyledBlockLogo()
     let last = animatedBlockLogo(0)
-    for (const elapsed of [
-      0, 500, 500, 850, 1390, 1660, 2200, 2450, 5100, 5300, 0,
-    ]) {
+    for (const elapsed of [0, 500, 500, 850, 1390, 1660, 2200, 2450, 0]) {
       const current = animatedBlockLogo(elapsed)
       expect(next(elapsed)?.chunks).toEqual(
         current === last ? undefined : styledHeader(current).chunks,
       )
       last = current
     }
+    const first = next(1390)!
+    const second = next(6390)!
+    expect(second.chunks).not.toEqual(first.chunks)
+    expect(next(11390)).toBeUndefined()
+    expect(next(11890)).toBeDefined()
   },
 )

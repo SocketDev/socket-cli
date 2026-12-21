@@ -25,6 +25,7 @@ import {
   expectTerminalAnimation,
 } from '../../scripts/test/termless/animation.mts'
 import {
+  blockLogoGap,
   headerRows,
   headerTextColumns,
 } from '../../src/utils/terminal/header/block-logo.mts'
@@ -84,7 +85,7 @@ test('captures the resting three-row Unicode block fallback with terminal colors
   const normalizer = normalizeBackendOutput(backend, [
     { search: `v${version}`, replacement: '<version>' },
   ])
-  const terminal = createTerminal({ backend, cols: 82, rows: 160 })
+  const terminal = createTerminal({ backend, cols: 100, rows: 160 })
   onTestFinished(async () => await terminal.close())
   const home = await realpath(await mkdtemp(join(tmpdir(), 'socket-header-')))
   onTestFinished(async () => await rm(home, { recursive: true, force: true }))
@@ -128,22 +129,25 @@ test('captures the resting three-row Unicode block fallback with terminal colors
   // ConPTY may position the cursor between rows instead of emitting newlines.
   // Capture the rendered cells with their original colors on every platform.
   const details = [
-    '<version> · no token · org: acme (config.json)',
+    '<version> · org: acme (config.json) · no token',
     'socket scan create · cwd: ~/src/app',
     '',
   ]
   // Long help scrolls the header off screen. Use the same full buffer
   // as captureCheckpoint so its row numbers include scrollback.
+  // ConPTY can move past a gap instead of printing spaces. Keep one
+  // column per cell so the version stays at the exact expected offset.
   const rows = terminal
     .getRows()
-    .map(row => row.map(cell => cell.char).join(''))
+    .map(row => row.map(cell => cell.char || ' ').join(''))
   const firstRow = rows.findIndex(row => row.includes('<version>'))
   expect(firstRow).toBeGreaterThanOrEqual(0)
+  const gap = ' '.repeat(blockLogoGap)
   for (const [offset, detail] of details.entries()) {
     const cells = Array.from(rows[firstRow + offset]!)
     expect(cells.slice(0, headerTextColumns).join('')).toBe(headerRows[offset])
     expect(cells.slice(headerTextColumns).join('').trimEnd()).toBe(
-      detail ? ` ${detail}` : '',
+      detail ? gap + detail : '',
     )
   }
   const dots = await captureCheckpoint(terminal, 'dots', {

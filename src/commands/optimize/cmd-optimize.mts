@@ -145,6 +145,7 @@ async function run(
         csv,
         outputKind,
         cli.flags['spinner'] !== false,
+        dryRun,
       )
     } catch (error) {
       process.exitCode = 1

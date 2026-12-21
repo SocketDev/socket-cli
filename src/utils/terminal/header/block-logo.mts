@@ -1,15 +1,17 @@
+import { headerLogoGap } from './art.mts'
 import {
   type BlockArtwork,
   type BlockCell,
+  blockMotionHandoff,
+  blockMotionSlant,
   blockShieldColumns,
-  blockTiles,
+  projectBlockArtwork,
+  sampleBlockCell,
 } from './block-grid.mts'
-import {
-  particleTint,
-  textMotionColor,
-  textMotionFrame,
-} from './text-motion.mts'
+import { textMotionFrame } from './text-motion.mts'
 import fallback from './unicode-block.generated.json' with { type: 'json' }
+
+import type { TextMotion } from './text-motion.mts'
 
 export const unicodeBlockArtwork: BlockArtwork =
   fallback.artwork as unknown as BlockArtwork
@@ -17,11 +19,24 @@ export const headerRows = unicodeBlockArtwork.rows.map(row =>
   row.map(([glyph]) => glyph).join(''),
 )
 export const headerTextColumns = unicodeBlockArtwork.columns
+// Count the clear space after the last letter in both logo formats.
+const trailing = headerTextColumns - unicodeBlockArtwork.inkColumns
+export const blockLogoGap = Math.max(
+  1,
+  fallback.imagePadding + headerLogoGap - trailing,
+)
 
-const { artwork, motion } = fallback
+export function fitBlockGap(columns: number, detailWidth: number) {
+  return Math.max(
+    1,
+    Math.min(blockLogoGap, columns - headerTextColumns - detailWidth),
+  )
+}
+
+const motion = fallback.motion as unknown as TextMotion & typeof fallback.motion
 export const logoGleamColors = motion.gleamColors
-const handoff = (artwork.wordColumn - 0.5) / artwork.inkColumns
-const slant = (motion.wordShear * 2 * artwork.rows.length) / artwork.inkColumns
+const handoff = blockMotionHandoff(unicodeBlockArtwork)
+const slant = blockMotionSlant(unicodeBlockArtwork, motion.wordShear)
 const layers = {
   shieldGleam: motion.timing.shieldGleam,
   shieldParticles: Boolean(motion.timing.particleMs),
@@ -34,62 +49,15 @@ export const blockHasMotion = Boolean(
   blockSweepMs || layers.shieldParticles || layers.wordParticles,
 )
 
-// A terminal cell has one foreground and one background. Average only
-// the visible tiles of each so a tiny spark cannot light the whole cell.
-function groupBlockTiles() {
-  const tiles = blockTiles(unicodeBlockArtwork).map(tile => ({
-    ...tile,
-    tint:
-      tile.kind === 'shield'
-        ? particleTint(tile.driftX, motion.lighting)
-        : undefined,
-  }))
-  const samples = unicodeBlockArtwork.rows.map(row =>
-    row.map(() => ({
-      foreground: [] as typeof tiles,
-      background: [] as typeof tiles,
-    })),
-  )
-  for (const tile of tiles) {
-    const cell = samples[tile.row]![tile.column]!
-    const group = tile.kind === 'bolt' ? cell.background : cell.foreground
-    group.push(tile)
-  }
+let grouped: ReturnType<typeof projectBlockArtwork> | undefined
 
-  return samples
-}
-let grouped: ReturnType<typeof groupBlockTiles> | undefined
-
-type Samples = ReturnType<typeof groupBlockTiles>[number][number]['foreground']
-
-function averageInk(
-  group: Samples,
-  frame: ReturnType<typeof textMotionFrame>,
-  ink: number,
-) {
-  if (!group.length) {
-    return ink
-  }
-  let r = 0,
-    g = 0,
-    b = 0
-  for (const tile of group) {
-    const color = textMotionColor(tile, frame, layers, slant, motion.lighting)
-    r += color[0]!
-    g += color[1]!
-    b += color[2]!
-  }
-  return (
-    (Math.round(r / group.length) << 16) |
-    (Math.round(g / group.length) << 8) |
-    Math.round(b / group.length)
-  )
-}
-
-// Keep a private copy of the last colors for each terminal. The glyphs never
-// change. Compare at cell boundaries so a sextant is never split in half.
-export function createBlockFrame() {
-  const samples = (grouped ??= groupBlockTiles())
+// Compare complete cells. A particle can move to another sextant without
+// changing either color. Restore the resting glyph when it leaves.
+export function createBlockFrame({ repeatGleam = true } = {}) {
+  const samples = (grouped ??= projectBlockArtwork(
+    unicodeBlockArtwork,
+    motion.lighting,
+  ))
   const rows = unicodeBlockArtwork.rows.map(cells => ({
     cells: cells.map(cell => [...cell] as [string, number, number?]),
     dirty: new Uint8Array(cells.length),
@@ -98,9 +66,9 @@ export function createBlockFrame() {
   }))
   let wordWasActive = false
   function update(elapsed: number) {
-    const frame = textMotionFrame(elapsed, handoff, motion)
+    const frame = textMotionFrame(elapsed, handoff, motion, repeatGleam)
     const wordActive = Boolean(
-      (layers.wordGleam && frame.activity) || frame.wordLights.length,
+      (layers.wordGleam && frame.activity) || frame.wordLights.size,
     )
     // Visit the lettering once more when its last light leaves.
     const columns =
@@ -109,25 +77,32 @@ export function createBlockFrame() {
     let changed = false
     for (let row = 0; row < rows.length; row++) {
       const line = rows[row]!
-      const originals = unicodeBlockArtwork.rows[row]!
       const groups = samples[row]!
       line.start = columns
       line.end = 0
       for (let column = 0; column < columns; column++) {
         const cell = line.cells[column]!
-        const original = originals[column]!
-        const group = groups[column]!
-        const ink = averageInk(group.foreground, frame, original[1])
-        const bolt =
-          original[2] === undefined
-            ? undefined
-            : averageInk(group.background, frame, original[2])
-        const dirty = cell[1] !== ink || cell[2] !== bolt
+        const [
+          ink,
+          background,
+          glyph = unicodeBlockArtwork.rows[row]![column]![0],
+        ] = sampleBlockCell(
+          groups[column]!,
+          frame,
+          layers,
+          slant,
+          motion.lighting,
+        )
+        const dirty =
+          cell[0] !== glyph || cell[1] !== ink || cell[2] !== background
         line.dirty[column] = Number(dirty)
         if (dirty) {
+          cell[0] = glyph
           cell[1] = ink
-          if (bolt !== undefined) {
-            cell[2] = bolt
+          if (background === undefined) {
+            cell.length = 2
+          } else {
+            cell[2] = background
           }
           line.start = Math.min(line.start, column)
           line.end = column + 1

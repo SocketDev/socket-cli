@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest'
 
 import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
 import { REDACTED } from '../../../../src/constants/redaction.mts'
+import { type Ffi, bindings } from '../../../../src/sea/dialog/ffi.mts'
 import { createSystemAppearanceReader } from '../../../../src/utils/terminal/appearance.mts'
 import { blockRgb } from '../../../../src/utils/terminal/header/block-grid.mts'
 import {
@@ -16,8 +17,13 @@ import {
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 import { createHelpComparison } from '../../../lib/termless/help-preview.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
-import { describeTuiSnapshots } from '../../../lib/termless/tui-snapshots.mts'
+import {
+  describeTuiSnapshots,
+  headlessSession,
+} from '../../../lib/termless/tui-snapshots.mts'
 
+// eslint-disable-next-line no-control-regex -- Detect ANSI foreground and background colors.
+const colorSequence = /\x1b\[(?:\d+;)*(?:[349]\d|10\d)(?:;\d+)*m/u
 const helpBackground = { r: 24, g: 24, b: 27 }
 const scrollShortcut = process.platform === 'darwin' ? 'fn+↑↓' : 'PgUp/PgDn'
 const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
@@ -28,6 +34,239 @@ if (!binary) {
 describeTuiSnapshots('sea', [binary], rows =>
   createNativeTerminalFixture(rows, process.env, 120),
 )
+
+// Hosted Windows runners can show a dialog without bringing it to the front.
+// Check its title, owner and visibility without relying on input focus.
+it.skipIf(process.platform !== 'win32').each([
+  { title: 'Save CSV', args: ['images.csv'] },
+  { title: 'Save optimized images', args: [] },
+])(
+  'opens and cancels the Windows $title dialog',
+  async ({ args, title }) => {
+    const user = bindings(
+      process.getBuiltinModule('node:ffi') as Ffi,
+      'user32.dll',
+    )
+    const find = user(
+      'FindWindowExW',
+      'pointer',
+      'pointer',
+      'pointer',
+      'pointer',
+      'buffer',
+    )
+    const owner = user('GetWindowThreadProcessId', 'u32', 'pointer', 'buffer')
+    const visible = user('IsWindowVisible', 'i32', 'pointer')
+    const post = user(
+      'PostMessageW',
+      'i32',
+      'pointer',
+      'u32',
+      'pointer',
+      'pointer',
+    )
+    const caption = Buffer.from(title + '\0', 'utf16le')
+    const pid = Buffer.alloc(4)
+    const result = promisify(execFile)(
+      binary,
+      ['sea', 'save-dialog', ...args],
+      {
+        timeout: 15_000,
+        windowsHide: true,
+      },
+    )
+    function findDialog() {
+      let window = 0n
+      while ((window = find(0n, window, 0n, caption))) {
+        if (owner(window, pid) && pid.readUInt32LE() === result.child.pid) {
+          return window
+        }
+      }
+      return 0n
+    }
+    async function cancelDialog() {
+      const window = await vi.waitUntil(findDialog, {
+        timeout: 10_000,
+        interval: 100,
+      })
+      await expect
+        .poll(() => visible(window), {
+          timeout: 3_000,
+          message: title + ' opened but Windows never marked it visible',
+        })
+        .toBeTruthy()
+      expect(findDialog(), 'Socket must still own the dialog').toBe(window)
+      expect(
+        post(window, 0x10, 0n, 0n),
+        'Windows must accept WM_CLOSE',
+      ).toBeTruthy()
+    }
+    try {
+      const [{ stdout }] = await Promise.all([result, cancelDialog()])
+      expect(stdout, 'Cancel must return no path').toBe('')
+      expect(findDialog(), 'The dialog must close with its process').toBe(0n)
+    } finally {
+      if (result.child.exitCode === null) {
+        result.child.kill()
+      }
+    }
+  },
+  20_000,
+)
+
+async function openImages(
+  write: (folder: string) => Promise<void>,
+  apply = false,
+) {
+  const { cwd, terminal } = await createNativeTerminalFixture(
+    34,
+    process.env,
+    132,
+    // Preserve cell positions when ConPTY wraps the path at the right edge.
+    { normalize: process.platform !== 'win32' },
+  )
+  const folder = path.join(cwd, 'logos')
+  await mkdir(folder)
+  await write(folder)
+  try {
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('NO_COLOR', undefined)
+    await terminal.spawn(
+      [
+        binary,
+        'optimize',
+        '--images',
+        './logos',
+        '--header=full',
+        ...(apply ? ['--write'] : []),
+      ],
+      {
+        cwd,
+        env: {
+          ...openTuiTerminalEnv,
+          ...headlessSession,
+          SOCKET_CLI_CONFIG: '{}',
+          NO_MOTION: '1',
+          NO_UPDATE_NOTIFIER: '1',
+        },
+      },
+    )
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  await terminal.waitFor('After ↑', 10_000)
+  terminal.type('\x1b[?997;1n')
+  await terminal.waitForStable(250)
+  return { terminal, folder }
+}
+
+it.skipIf(process.platform !== 'darwin')(
+  'matches the image mockup when a row or its status icon is clicked',
+  async () => {
+    const { compareImageReasons } = await import(
+      '../../../lib/termless/report-preview.mts'
+    )
+    const { folder, terminal } = await openImages(async dir => {
+      await writeFile(path.join(dir, 'broken.svg'), '<svg><a></svg>')
+      const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text>Hello</text></svg>'
+      await Promise.all(
+        Array.from({ length: 32 }, (_, i) =>
+          writeFile(path.join(dir, 'text' + i + '.svg'), svg),
+        ),
+      )
+    })
+    await compareImageReasons(terminal, folder)
+    terminal.press('q')
+    // The broken SVG still sets the exit code after the report is closed.
+    await expect
+      .poll(() => terminal.exitInfo, { timeout: 10_000 })
+      .toBe('exit=1')
+  },
+  30_000,
+)
+
+it('keeps the image report open when a desktop dialog is unavailable', async () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">\n    <path fill="#ffffff" d="M0 0L20 20H0Z"/>\n</svg>'
+  const names = ['a.svg', 'b.svg', 'c.svg']
+  const larger = svg.replace('<path', ' '.repeat(200) + '<path')
+  const { folder, terminal } = await openImages(async dir => {
+    await Promise.all(
+      names.map((file, i) =>
+        writeFile(path.join(dir, file), i === 1 ? larger : svg),
+      ),
+    )
+  })
+  const files = names.map(file => path.join(folder, file))
+  await terminal.waitFor('all images (3) 💾', 10_000)
+  expect(terminal.findText('Status ↑')).toBeFalsy()
+  await terminal.waitFor('100% fit')
+  const preview =
+    process.platform === 'darwin'
+      ? await import('../../../lib/termless/report-preview.mts').then(module =>
+          module.compareImages(terminal, folder),
+        )
+      : undefined
+  terminal.type('+')
+  await terminal.waitFor('[+]')
+  await expect.poll(() => terminal.findText('[+]')).toBeFalsy()
+  terminal.type('-')
+  await terminal.waitFor('75% fit')
+  await preview?.zoomOut()
+  terminal.type('+')
+  await terminal.waitFor('100% fit')
+  const savings = terminal.findText('Savings')!
+  terminal.click(savings.col + 1, savings.row)
+  await terminal.waitFor('Savings ↓')
+  await preview?.sort()
+  expect(terminal.findText('b.svg')!.row).toBeLessThan(
+    terminal.findText('a.svg')!.row,
+  )
+  await expect
+    .poll(() =>
+      terminal.screen
+        .getText()
+        .split('\n')
+        .find(line => line.includes('all images (3)')),
+    )
+    .toContain('csv')
+  const all = terminal.findText('all images (3) 💾')!
+  terminal.press('Enter')
+  await terminal.waitFor('desktop session')
+  terminal.press('ArrowDown')
+  await expect.poll(() => terminal.findText('desktop session')).toBeFalsy()
+  terminal.click(all.col + 1, all.row)
+  await terminal.waitFor('desktop session')
+  expect(await Promise.all(files.map(file => readFile(file, 'utf8')))).toEqual([
+    svg,
+    larger,
+    svg,
+  ])
+  await quitTerminal(terminal)
+}, 30_000)
+
+it('matches the saved mockup after applying images with --write', async () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">\n    <path fill="#ffffff" d="M0 0L20 20H0Z"/>\n</svg>'
+  const { folder, terminal } = await openImages(async dir => {
+    await writeFile(path.join(dir, 'a.svg'), svg)
+    await mkdir(path.join(dir, '..', 'originals'))
+    await writeFile(path.join(dir, '..', 'originals', 'a.svg'), svg)
+  }, true)
+  await terminal.waitFor('csv 💾')
+  expect(terminal.findText('all images (')).toBeFalsy()
+  expect((await readFile(path.join(folder, 'a.svg'))).length).toBeLessThan(
+    svg.length,
+  )
+  if (process.platform === 'darwin') {
+    const { compareImages } = await import(
+      '../../../lib/termless/report-preview.mts'
+    )
+    await compareImages(terminal, path.join(folder, '..', 'originals'), true)
+  }
+  await quitTerminal(terminal)
+}, 30_000)
 
 it('shows the generated Unicode block fallback when graphics are unavailable', async () => {
   const { cwd, terminal } = await createNativeTerminalFixture(
@@ -85,6 +324,7 @@ it('prints full help and exits in an agent TTY', async () => {
       env: {
         ...openTuiTerminalEnv,
         CODEX_THREAD_ID: 'test-thread',
+        FORCE_COLOR: '3',
         TERM_PROGRAM: 'iTerm.app',
         TERM_PROGRAM_VERSION: '3.7.10',
         SOCKET_CLI_NO_API_TOKEN: '1',
@@ -98,6 +338,7 @@ it('prints full help and exits in an agent TTY', async () => {
   await expect.poll(() => terminal.exitInfo, { timeout: 10_000 }).toBe('exit=0')
   const text = terminal.screen.getText()
   expect(text).toContain(`socket · v${REDACTED} · no org · token disabled`)
+  expect(terminal.output.getText()).not.toMatch(colorSequence)
   expect(terminal.output.getText()).not.toContain('\x1b_G')
   expect(text).toContain('Environment variables')
   expect(text).toContain('Debug settings')
@@ -199,7 +440,48 @@ it('prints the compact header in CI even in a graphics-capable terminal', async 
   expect(header?.trimEnd()).toBe(
     `socket config · v${REDACTED} · no org · token disabled`,
   )
+  expect(terminal.output.getText()).not.toMatch(colorSequence)
 })
+
+it('colors the compact status for an interactive terminal', async () => {
+  const { cwd, terminal } = await createNativeTerminalFixture(
+    32,
+    process.env,
+    120,
+  )
+  try {
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('NO_COLOR', undefined)
+    await terminal.spawn([binary, '--help', '--header=compact'], {
+      cwd,
+      env: {
+        ...openTuiTerminalEnv,
+        FORCE_COLOR: '3',
+        NO_UPDATE_NOTIFIER: '1',
+        SOCKET_CLI_CONFIG: '{}',
+        SOCKET_CLI_NO_API_TOKEN: '1',
+        VITEST: '',
+      },
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  await terminal.waitFor('no org · token disabled', 10_000)
+  const org = terminal.findText('no org')!
+  const disabled = terminal.findText('disabled')!
+  expect(org.row).toBe(disabled.row)
+  expect(terminal.cell(org.row, org.col).fg).toMatchObject({
+    r: 153,
+    g: 152,
+    b: 159,
+  })
+  expect(terminal.cell(disabled.row, disabled.col).fg).toMatchObject({
+    r: 255,
+    g: 113,
+    b: 107,
+  })
+  await quitTerminal(terminal)
+}, 15_000)
 
 it('shimmers while the audit request is pending and stops when the table opens', async () => {
   let release!: () => void
@@ -246,9 +528,15 @@ it('shimmers while the audit request is pending and stops when the table opens',
     expect(terminal.screen.getText()).toContain('(env)')
     expect(terminal.screen.getText()).toContain('│ override: SOCKET_CLI_CONFIG')
     const topRow = headerRows[0]
-    const header = terminal.findText(topRow)
+    // The shield changes glyphs as particles move. Locate the row by its letters.
+    const letters = Array.from(topRow!)
+      .slice(unicodeBlockArtwork.wordColumn)
+      .join('')
+      .trimEnd()
+    const header = terminal.findText(letters)
     expect(header).toBeTruthy()
-    const { col, row } = header!
+    const { row } = header!
+    const col = 0
     const readColor = (column: number) => {
       const color = terminal.cell(row, column).fg
       return color ? `${color.r},${color.g},${color.b}` : undefined
@@ -267,7 +555,7 @@ it('shimmers while the audit request is pending and stops when the table opens',
     await expect
       .poll(
         () => {
-          if (!terminal.screen.getText().includes(topRow)) {
+          if (!terminal.screen.getLines()[row]?.includes(letters)) {
             return changedGroups.size
           }
           for (let i = 0; i < groups.length; i += 1) {
@@ -422,10 +710,16 @@ it.skipIf(process.platform !== 'darwin')(
     const light = (await createSystemAppearanceReader()?.()) === 'light'
     const rows = terminal.screen.getText().split('\n')
     expect(rows.filter(line => line.includes('╭'))).toHaveLength(1)
-    expect(rows[0]).toContain(' Help ')
-    expect(rows.join('\n')).toContain(' · token disabled · no org')
+    const border = rows.findIndex(line => line.startsWith('╭─ Help '))
+    expect(border).toBeGreaterThan(terminal.findText('socket --help')!.row)
+    expect(rows[border + 1]).toMatch(/^│ +│$/u)
+    const keys = rows.findIndex(line => line.includes('q/esc Quit'))
+    expect(keys).toBe(rows.findIndex(line => line.startsWith('╰')) - 2)
+    expect(rows[keys - 1]).toMatch(/^│ +│$/u)
+    expect(rows[keys + 1]).toMatch(/^│ +│$/u)
+    expect(rows.join('\n')).toContain(' · no org · token disabled')
     expect(rows.join('\n')).not.toContain('SOCKET_CLI_NO_API_TOKEN')
-    expect(terminal.findText('socket --help')).toMatchObject({ col: 36 })
+    expect(terminal.findText('socket --help')).toMatchObject({ col: 42 })
     const first = terminal.findText('Scan project')!
     const second = terminal.findText('Fix vulns')!
     const third = terminal.findText('Optimize deps')!
@@ -550,7 +844,7 @@ it.skipIf(process.platform !== 'darwin').each(['light', 'dark'] as const)(
     await compare('expanded')
     await quitTerminal(terminal)
   },
-  30_000,
+  60_000, // Cold Chromium startup and four pixel comparisons on a shared runner.
 )
 
 it.skipIf(process.platform !== 'darwin')(
@@ -634,49 +928,30 @@ async function checkHelpHover(terminal: HelpTerminal) {
   await expect.poll(rowColors).toEqual(inactive)
 }
 
-it('copies the help command only with the platform modifier and keeps row hover working', async () => {
+it('copies the help command with a click and keeps row hover working', async () => {
   const terminal = await openInteractiveHelp()
   const match = terminal.findText('socket --help')!
   const line = terminal.screen.getText().split('\n')[match.row]!
   // Termless finds text by JS string offset. Each logo glyph takes one cell.
   const command = { ...match, col: Array.from(line.slice(0, match.col)).length }
-  const mac = process.platform === 'darwin'
-  // iTerm encodes Command as SGR Meta (8). Other platforms use Control (16).
-  const modifier = mac ? 8 : 16
-  const copy = (column: number) => {
-    const press = `\x1b[<${modifier};${column + 1};${command.row + 1}`
-    terminal.type(press + 'M' + press + 'm')
-  }
   const commandCell = () => terminal.cell(command.row, command.col)
   const idle = commandCell().underline
-  terminal.type(`\x1b[<35;${command.col + 1};${command.row + 1}M`)
-  terminal.click(command.col, command.row)
-  await terminal.waitForStable(100)
-  expect(commandCell().underline).toBe(idle)
-  expect(terminal.clipboardWrites).toEqual([])
-  // Terminals with modifier reporting can update a stationary pointer.
-  terminal.type(mac ? '\x1b[57444;9:1u' : '\x1b[57442;5:1u')
+  const hover = (col: number) =>
+    terminal.type(`\x1b[<35;${col + 1};${command.row + 1}M`)
+  hover(command.col)
   await expect.poll(() => commandCell().underline).toBe('dotted')
-  terminal.type(mac ? '\x1b[57444;1:3u' : '\x1b[57442;1:3u')
-  await expect.poll(() => commandCell().underline).toBe(idle)
-  const other = mac ? 16 : 8
-  terminal.type(`\x1b[<${35 + other};${command.col + 1};${command.row + 1}M`)
-  terminal.click(command.col, command.row, mac ? { ctrl: true } : { alt: true })
-  await terminal.waitForStable(100)
-  expect(commandCell().underline).toBe(idle)
-  expect(terminal.clipboardWrites).toEqual([])
-  terminal.type(`\x1b[<${35 + modifier};${command.col + 1};${command.row + 1}M`)
-  await expect.poll(() => commandCell().underline).toBe('dotted')
+  expect(commandCell().fg).toMatchObject({ r: 146, g: 219, b: 210 })
   expect(terminal.cell(command.row, command.col - 1).underline).toBe(idle)
   expect(
     terminal.cell(command.row, command.col + 'socket --help'.length).underline,
   ).toBe(idle)
-  terminal.type(`\x1b[<35;${command.col + 1};${command.row + 1}M`)
+  await terminal.waitFor('Click to copy')
+  expect(terminal.clipboardWrites).toEqual([])
+  hover(command.col + 'socket --help'.length)
   await expect.poll(() => commandCell().underline).toBe(idle)
-  // Keep the modifier held and pointer stationary through the confirmation.
-  terminal.type(`\x1b[<${35 + modifier};${command.col + 1};${command.row + 1}M`)
+  hover(command.col)
   await expect.poll(() => commandCell().underline).toBe('dotted')
-  copy(command.col)
+  terminal.click(command.col, command.row)
   await terminal.waitFor('Copied!')
   for (let i = 0; i < 'socket --help'.length; i++) {
     expect(
@@ -685,7 +960,7 @@ it('copies the help command only with the platform modifier and keeps row hover 
     ).toBe(idle)
   }
   expect(terminal.clipboardWrites).toEqual(['socket --help'])
-  copy(command.col + 2)
+  terminal.click(command.col + 2, command.row)
   await expect
     .poll(() => terminal.clipboardWrites)
     .toEqual(['socket --help', 'socket --help'])
@@ -696,8 +971,7 @@ it('copies the help command only with the platform modifier and keeps row hover 
 it('browses command flags with the keyboard and mouse without running the command', async () => {
   const terminal = await openInteractiveHelp(24)
   await terminal.waitFor('⇄ Expand')
-  const enter = process.platform === 'darwin' ? '↵' : 'Enter'
-  await terminal.waitFor(enter + ' Details')
+  await terminal.waitFor('↵ Details')
   for (let i = 0; i < 3; i++) {
     terminal.press('ArrowDown')
   }
@@ -756,7 +1030,9 @@ it.skipIf(process.platform !== 'darwin')(
     terminal.resize(100, 36)
     terminal.resize(136, 36)
     await expect.poll(column).toBe(before - 24)
-    expect(terminal.screen.getLines()[0]).toMatch(/^╭.{134}╮$/u)
+    expect(
+      terminal.screen.getLines().find(line => line.startsWith('╭─ Help ')),
+    ).toMatch(/^╭.{134}╮$/u)
     const restored = () => terminal.output.getText().slice(start)
     // An expanded command can scroll to the top of the viewport. Its
     // selection then loses the top 16 pixels, leaving two visible rows.
@@ -796,7 +1072,7 @@ it.skipIf(process.platform !== 'darwin')(
     // The old wide frame also contains the command. Wait for its stacked row.
     await terminal.waitFor('Run scans and vie')
     expect(terminal.screen.getText()).toContain('▼ socket scan')
-    expect(terminal.screen.getLines()[0]).toBe('╭─ Help ' + '─'.repeat(16))
+    expect(terminal.screen.getLines()).toContain('╭─ Help ' + '─'.repeat(16))
     terminal.resize(136, 36)
     await expect.poll(column).toBe(before - 24)
     await quitTerminal(terminal)
@@ -880,9 +1156,7 @@ it('highlights only the last help shortcut and restores mint after half a second
   const commandArrows = terminal.findText('⇄')!
   const commandColor = (offset: number) =>
     terminal.cell(commandArrows.row, commandArrows.col + offset).fg
-  const returnKey = terminal.findText(
-    process.platform === 'darwin' ? '↵' : 'Enter',
-  )!
+  const returnKey = terminal.findText('↵ Details')!
   terminal.press('ArrowRight')
   await expect.poll(() => commandColor(0)).toMatchObject(blue)
   terminal.press('Enter')

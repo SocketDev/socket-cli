@@ -45,24 +45,43 @@ export function isSlimdeerPng(png: Buffer): boolean {
   return false
 }
 
+export function isStaticPng(png: Buffer) {
+  for (const { type } of chunks(png)) {
+    if (type === 'acTL' || type === 'fcTL' || type === 'fdAT') {
+      return false
+    }
+  }
+  return true
+}
+
 // A single RGBA8 frame cannot verify animation, color profiles, or custom metadata.
 export function isSimplePng(
   png: Buffer,
   { keepBackground = false } = {},
 ): boolean {
+  return !pngSkipReason(png, keepBackground)
+}
+
+export function pngSkipReason(
+  png: Buffer,
+  keepBackground: boolean,
+): string | undefined {
   for (const { data, type } of chunks(png)) {
     // An indexed background depends on the original palette order.
     if (type === 'bKGD' && (!keepBackground || png[25] === 3)) {
-      return false
+      return 'Socket can’t check this PNG background.'
     }
     if (type === 'IHDR' && data[8]! > 8) {
-      return false
+      return 'Socket can’t check 16-bit PNGs.'
+    }
+    if (type === 'acTL' || type === 'fcTL' || type === 'fdAT') {
+      return 'Socket can’t check animated PNGs.'
     }
     if (!structuralChunks.has(type) && !displayChunks.has(type)) {
-      return false
+      return 'Socket can’t check this PNG metadata.'
     }
   }
-  return true
+  return undefined
 }
 
 // Color intent and physical pixel size affect display even when decoded pixels match.

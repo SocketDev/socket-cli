@@ -15,9 +15,12 @@ export function watchHelpResize(
   graphics?: ReturnType<typeof getHelpLogo>,
   animate = false,
   output = process.stdout,
+  limitWidth = true,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined
-  panel.minWidth = minHelpColumns
+  if (limitWidth) {
+    panel.minWidth = minHelpColumns
+  }
   let canRetry = false
   if (graphics && animate) {
     renderer.prependInputHandler(sequence => {

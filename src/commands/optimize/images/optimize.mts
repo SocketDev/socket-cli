@@ -1,15 +1,50 @@
-import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
 import { optimizeLosslessPng } from './codecs/oxipng.mts'
-import { isSimplePng } from './codecs/png-format.mts'
-import { svgCandidate } from './codecs/svg.mts'
-import { writeAssetAtomically } from './codecs/write.mts'
+import { pngSkipReason } from './codecs/png-format.mts'
+import { readImageSource } from './codecs/read.mts'
+import { checkSvg } from './codecs/svg.mts'
+import { saveImageCopy, writeAssetAtomically } from './codecs/write.mts'
 import { SvgSizeLimitError, assertSvgPixels } from './render.mts'
 import { compareImageFiles } from './report.mts'
 import { errorMessage } from '../../../utils/errors.mts'
 
 import type { ImageResult } from './report.mts'
+
+// Read titles and individual failures before the result becomes plain text.
+export function imageErrorMessage(
+  error: unknown,
+  seen = new Set<unknown>(),
+): string {
+  if (typeof error === 'string') {
+    return error
+  }
+  const title =
+    error &&
+    typeof error === 'object' &&
+    'title' in error &&
+    typeof error.title === 'string'
+      ? error.title.trim()
+      : ''
+  const message = error instanceof Error ? error.message : errorMessage(error)
+  const lines = [title, message !== title ? message : '']
+  if (error instanceof AggregateError && !seen.has(error)) {
+    seen.add(error)
+    for (const part of error.errors) {
+      if (!seen.has(part)) {
+        lines.push('• ' + imageErrorMessage(part, seen))
+      }
+    }
+    seen.delete(error)
+  }
+  return lines.filter(Boolean).join('\n') || errorMessage(error)
+}
+
+// Bind a confirmed save to the bytes that passed the preview. Keep neither
+// the image nor its digest in the JSON report.
+const checkedSources = new WeakMap<ImageResult, string>()
 
 const ignored = new Set(['.git', '.hg', '.svn', 'node_modules'])
 const extension = /\.(?:png|svg)$/iu
@@ -24,7 +59,7 @@ async function* imageFiles(root: string): AsyncGenerator<string | ImageResult> {
       before: 0,
       after: 0,
       status: 'error',
-      message: errorMessage(error),
+      message: imageErrorMessage(error),
     }
     return
   }
@@ -41,15 +76,14 @@ async function* imageFiles(root: string): AsyncGenerator<string | ImageResult> {
 export async function optimizeImage(
   file: string,
   write: boolean,
+  preview?: ImageResult,
+  copy?: { folder: string; root: string },
 ): Promise<ImageResult> {
   let before = 0
   try {
-    const stat = await lstat(file)
-    before = stat.size
-    if (!stat.isFile() || (await realpath(file)) !== file) {
-      throw new Error('Expected a regular file without symlinks.')
-    }
-    if (before > 32 * 1024 * 1024) {
+    const { size, source } = await readImageSource(file)
+    before = size
+    if (!source) {
       return {
         file,
         before,
@@ -58,17 +92,24 @@ export async function optimizeImage(
         message: 'File exceeds 32 MiB.',
       }
     }
-    const source = await readFile(file)
+    if (
+      preview &&
+      (preview.file !== file ||
+        checkedSources.get(preview) !==
+          createHash('sha256').update(source).digest('hex'))
+    ) {
+      throw new Error('File changed since preview. Recheck it before saving.')
+    }
     let candidate: Buffer
     if (file.toLowerCase().endsWith('.svg')) {
-      const svg = svgCandidate(source, true)
-      if (!svg) {
+      const svg = checkSvg(source, true)
+      if (typeof svg === 'string') {
         return {
           file,
           before,
           after: before,
           status: 'skipped',
-          message: 'SVG needs a feature the pixel check cannot verify.',
+          message: svg,
         }
       }
       if (svg !== source) {
@@ -76,8 +117,9 @@ export async function optimizeImage(
       }
       candidate = svg
     } else {
+      const reason = pngSkipReason(source, true)
       if (
-        !isSimplePng(source, { keepBackground: true }) ||
+        reason ||
         source.readUInt32BE(16) * source.readUInt32BE(20) > 40_000_000
       ) {
         return {
@@ -85,8 +127,7 @@ export async function optimizeImage(
           before,
           after: before,
           status: 'skipped',
-          message:
-            'PNG size, animation, bit depth or metadata cannot be verified.',
+          message: reason ?? 'The PNG has more than 40 million pixels.',
         }
       }
       candidate = await optimizeLosslessPng(source)
@@ -100,30 +141,36 @@ export async function optimizeImage(
         message: 'No smaller verified file.',
       }
     }
-    if (write) {
-      // A slow encode must not clobber edits made during the scan.
-      if (
-        (await realpath(file)) !== file ||
-        !(await readFile(file)).equals(source)
-      ) {
-        throw new Error('File changed during the scan. Try again.')
-      }
-      await writeAssetAtomically(file, candidate)
+    if (copy) {
+      await saveImageCopy(
+        copy.folder,
+        path.relative(copy.root, file) || path.basename(file),
+        candidate,
+      )
+    } else if (write) {
+      await writeAssetAtomically(file, candidate, source)
     }
-    return {
+    const result: ImageResult = {
       file,
       before,
       after: candidate.length,
       status: write ? 'saved' : 'preview',
       message: '0 changed pixels',
     }
+    if (!write) {
+      checkedSources.set(
+        result,
+        createHash('sha256').update(source).digest('hex'),
+      )
+    }
+    return result
   } catch (error) {
     return {
       file,
       before,
       after: before,
       status: error instanceof SvgSizeLimitError ? 'skipped' : 'error',
-      message: errorMessage(error),
+      message: imageErrorMessage(error),
     }
   }
 }

@@ -1,4 +1,4 @@
-/* global OffscreenCanvasRenderingContext2D CanvasRenderingContext2D ImageBitmap HTMLElement HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
+/* global SVGPathElement DOMPoint OffscreenCanvasRenderingContext2D CanvasRenderingContext2D ImageBitmap HTMLElement HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
 /* eslint-disable no-await-in-loop -- The test advances one browser playhead in order. */
 
 import { chromium } from 'playwright'
@@ -6,7 +6,14 @@ import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
 
 import { buildLogoEditor } from '../../../../../scripts/refresh/header/editor.mts'
 import { buildStandaloneHelp } from '../../../../../scripts/refresh/header/help-preview.mts'
-import { unicodeBlockArtwork } from '../../../../../src/utils/terminal/header/block-logo.mts'
+import {
+  blockMask,
+  blockTiles,
+} from '../../../../../src/utils/terminal/header/block-grid.mts'
+import {
+  createBlockFrame,
+  unicodeBlockArtwork,
+} from '../../../../../src/utils/terminal/header/block-logo.mts'
 
 let html: string
 let help: string
@@ -20,16 +27,17 @@ beforeAll(async () => {
 
 afterAll(() => browser?.close())
 
-it.each(['bitmap', 'canvas', 'refused'])(
-  'replays the help gleam with %s rendering',
+it.each(['bitmap', 'canvas', 'refused', 'mockup'])(
+  'loops the gleam only in the Designer with %s rendering',
   async mode => {
+    const mockup = mode === 'mockup'
     const page = await browser.newPage()
     onTestFinished(() => page.close())
     await page.route('https://designer.test/help', route =>
-      route.fulfill({ contentType: 'text/html', body: help }),
+      route.fulfill({ contentType: 'text/html', body: mockup ? help : html }),
     )
     await page.addInitScript(mode => {
-      const counters = { writes: 0, released: 0 }
+      const counters = { writes: 0, released: 0, created: 0 }
       Object.assign(window, { counters })
       for (const prototype of [
         CanvasRenderingContext2D.prototype,
@@ -45,6 +53,14 @@ it.each(['bitmap', 'canvas', 'refused'])(
       ImageBitmap.prototype.close = function () {
         counters.released++
         return close.call(this)
+      }
+      if (mode === 'mockup') {
+        const prototype = window.OffscreenCanvas.prototype
+        const transfer = prototype.transferToImageBitmap
+        prototype.transferToImageBitmap = function () {
+          counters.created++
+          return transfer.call(this)
+        }
       }
       if (mode === 'canvas') {
         Object.defineProperty(window, 'OffscreenCanvas', { value: undefined })
@@ -73,16 +89,29 @@ it.each(['bitmap', 'canvas', 'refused'])(
     await page.clock.fastForward(720)
     const first = await capture()
     expect(first.writes).toBeGreaterThan(0)
-    // Paint a resting frame so the next sweep must draw the strip again.
+    // Compare the same particle position one full cycle later.
     await page.clock.fastForward(2500)
     expect((await capture()).pixels === first.pixels).toBe(false)
     await page.clock.fastForward(2500)
     const second = await capture()
+    if (mockup) {
+      expect(second.pixels === first.pixels).toBe(false)
+      expect(second.writes).toBe(first.writes)
+      await page.clock.fastForward(500)
+      expect((await capture()).pixels === second.pixels).toBe(false)
+      await page.locator('#theme-toggle').focus()
+      await page.locator('#list > details[open] > summary').press('q')
+      expect(await page.locator('#view').isHidden()).toBe(true)
+      // A single sweep has no reason to cache bitmaps for a later cycle.
+      expect(await capture()).toMatchObject({ created: 0, released: 0 })
+      await page.locator('#again').click()
+      await page.clock.fastForward(720)
+      expect((await capture()).pixels === first.pixels).toBe(true)
+      return
+    }
     expect(second.pixels === first.pixels).toBe(true)
     expect(second.writes - first.writes).toBe(mode === 'bitmap' ? 0 : 1)
-    await page.locator('#theme-toggle').focus()
-    await page.locator('#list > details[open] > summary').press('q')
-    expect(await page.locator('#view').isHidden()).toBe(true)
+    await page.locator('#columns').selectOption('20', { force: true })
     expect((await capture()).released).toBe(mode === 'bitmap' ? 1 : 0)
   },
   30_000,
@@ -199,9 +228,54 @@ it('uses the designer playback and effect toggles in the Unicode block fallback'
   await page.clock.fastForward(400)
   expect(await capture()).not.toEqual(paused)
 
-  await page
-    .locator('[data-logo-mode="image"]')
-    .evaluate((button: HTMLButtonElement) => button.click())
+  const mode = page.locator('#view .console-logo-mode')
+  const toggle = mode.getByRole('button')
+  expect((await mode.innerText()).trim()).toBe('')
+  expect(await toggle.getAttribute('title')).toBe('Show compact header')
+  expect(await toggle.getAttribute('aria-label')).toBe('Show compact header')
+  const icon = await toggle
+    .locator('[data-mode="block"] path')
+    .evaluate(path => {
+      const shape = path as SVGPathElement
+      return Array.from({ length: 9 }, (_, y) =>
+        Array.from({ length: 11 }, (_, x) =>
+          shape.isPointInFill(new DOMPoint(x + 0.5, y + 0.5)),
+        ),
+      )
+    })
+  const shield = blockTiles(unicodeBlockArtwork, 2, 3).filter(
+    tile => tile.kind === 'shield',
+  )
+  expect(icon).toEqual(
+    Array.from({ length: 9 }, (_, y) =>
+      Array.from({ length: 11 }, (_, x) =>
+        shield.some(tile => tile.x === x && tile.y === y),
+      ),
+    ),
+  )
+  expect(
+    await page
+      .locator('#columns')
+      .evaluate(el => el.closest('.preview-choice')!.hasAttribute('hidden')),
+  ).toBe(true)
+  const cycle = () =>
+    toggle.evaluate((button: HTMLButtonElement) => button.click())
+  await cycle()
+  expect(await toggle.getAttribute('title')).toBe('Show image logomark')
+  expect(await toggle.getAttribute('aria-label')).toBe('Show image logomark')
+  expect(new URL(page.url()).hash).toBe('')
+  await page.reload()
+  expect(await toggle.locator('svg:visible').getAttribute('data-mode')).toBe(
+    'compact',
+  )
+  expect(await page.locator('.compact-header').innerText()).toMatch(
+    /^socket --help · v\S+ · no org · token disabled$/u,
+  )
+  expect(await page.locator('.head .meta').isVisible()).toBe(false)
+  expect(await page.locator('.head [role="img"]:visible').count()).toBe(0)
+  await cycle()
+  expect(await toggle.getAttribute('title')).toBe('Show block fallback')
+  expect(await toggle.getAttribute('aria-label')).toBe('Show block fallback')
   expect(new URL(page.url()).hash).toBe('')
   await page.reload()
   expect(await logo.isVisible()).toBe(false)
@@ -238,7 +312,7 @@ it('keeps the gleam in place when the particle loop changes after two passes', a
   expect(await position()).not.toBe(resting)
 })
 
-it('lights individual sextants within one shield character', async () => {
+it('paints the terminal colors as the bolt lights and shield glints move', async () => {
   const page = await browser.newPage()
   onTestFinished(() => page.close())
   await page.route('https://designer.test/header', route =>
@@ -247,29 +321,95 @@ it('lights individual sextants within one shield character', async () => {
   await page.clock.install({ time: new Date(0) })
   await page.clock.pauseAt(new Date(1000))
   await page.goto('https://designer.test/header#text')
-  // After the gleam, a glint passes the lower edge of the left full block.
-  await page.clock.fastForward(2450)
-  const colors = await page
-    .locator('.unicode-block-logo')
-    .evaluate((canvas: HTMLCanvasElement) => {
-      const dx = Number(canvas.dataset['tileColumnWidth']) / 2
-      const dy = canvas.height / 9
-      const context = canvas.getContext('2d')!
-      return Array.from({ length: 6 }, (_, i) =>
-        context
-          .getImageData(
-            ((i % 2) + 0.5) * dx,
-            (3.5 + Math.floor(i / 2)) * dy,
-            1,
-            1,
-          )
-          .data.join(','),
-      )
+
+  const tiles = blockTiles(unicodeBlockArtwork)
+  const points = tiles.map(({ u, v }) => [
+    (u * unicodeBlockArtwork.inkColumns) / unicodeBlockArtwork.columns,
+    v + 0.5,
+  ])
+  const terminal = createBlockFrame()
+  const terminalColors = () =>
+    tiles.map(({ bit, column, kind, row }) => {
+      const [glyph, ink, background] = terminal.rows[row]!.cells[column]!
+      return kind === 'word' || blockMask(glyph, 3) & bit ? ink : background
     })
-  expect(new Set(colors).size).toBeGreaterThan(1)
+  const rest = terminalColors()
+  let previous = 0
+  let boltLit = false
+  const glintPositions = new Set<string>()
+  for (const elapsed of [0, 50, 500, 1700, 2700, 3600, 4900, 5000, 5250]) {
+    if (elapsed !== previous) {
+      await page.clock.fastForward(elapsed - previous)
+    }
+    previous = elapsed
+    const colors = await page
+      .locator('.unicode-block-logo')
+      .evaluate((canvas: HTMLCanvasElement, points) => {
+        const { height, width } = canvas
+        const pixels = canvas
+          .getContext('2d')!
+          .getImageData(0, 0, width, height).data
+        return points.map(([u, v]) => {
+          const offset =
+            (Math.floor(v! * height) * width + Math.floor(u! * width)) * 4
+          return (
+            (pixels[offset]! << 16) |
+            (pixels[offset + 1]! << 8) |
+            pixels[offset + 2]!
+          )
+        })
+      }, points)
+    terminal.update(elapsed)
+    expect(colors, `Terminal frame at ${elapsed} ms`).toEqual(terminalColors())
+    const litBlocks: number[] = []
+    for (const [i, tile] of tiles.entries()) {
+      if (colors[i] === rest[i]) {
+        continue
+      }
+      if (tile.kind === 'bolt') {
+        boltLit = true
+      }
+      if (elapsed >= 2700 && elapsed < 5000 && tile.kind === 'shield') {
+        litBlocks.push(i)
+      }
+    }
+    if (litBlocks.length) {
+      glintPositions.add(litBlocks.join(','))
+    }
+  }
+  expect(boltLit).toBe(true)
+  expect(glintPositions.size).toBeGreaterThan(1)
 }, 30_000)
 
-it('keeps the v1.x shield and bolt when the layout or outline color changes', async () => {
+it('renders the saved block design when the generated logo is stale', async () => {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  onTestFinished(() => page.close())
+  const editor = html.replace(
+    /saved: (\{.*?\}), generatedMatches: true/u,
+    (_, json) => {
+      const design = JSON.parse(json)
+      design.blockFallback[0] = '█'.repeat(28)
+      return `saved: ${JSON.stringify(design)}, generatedMatches: false`
+    },
+  )
+  await page.route('https://designer.test/header', route =>
+    route.fulfill({ contentType: 'text/html', body: editor }),
+  )
+  await page.goto('https://designer.test/header#text')
+  // The wider first row adds two columns beyond the shipped artwork.
+  await expect
+    .poll(() =>
+      page
+        .locator('.unicode-block-logo')
+        .evaluate(
+          (canvas: HTMLCanvasElement) =>
+            canvas.width / Number(canvas.dataset['tileColumnWidth']),
+        ),
+    )
+    .toBe(31)
+})
+
+it('keeps the shield and bolt when the layout or outline color changes', async () => {
   const page = await browser.newPage({ reducedMotion: 'reduce' })
   onTestFinished(() => page.close())
   await page.route('https://designer.test/header', route =>
@@ -300,14 +440,15 @@ it('keeps the v1.x shield and bolt when the layout or outline color changes', as
       const dy = canvas.height / 9
       const palette = [
         'ff00aa',
-        'e21fc6',
-        'c630de',
-        'a93fef',
+        'e719c0',
+        'd029d5',
+        'b837e6',
+        'a044f5',
         '8c50ff',
         'f7f3ef',
       ]
       return Array.from({ length: 9 }, (_, row) =>
-        Array.from({ length: 10 }, (_, column) => {
+        Array.from({ length: 12 }, (_, column) => {
           const pixel = context.getImageData(
             (column + 0.5) * dx,
             (row + 0.5) * dy,
@@ -320,20 +461,20 @@ it('keeps the v1.x shield and bolt when the layout or outline color changes', as
           const hex = Array.from(pixel.slice(0, 3), value =>
             value.toString(16).padStart(2, '0'),
           ).join('')
-          return '01234B'[palette.indexOf(hex)] ?? '?'
+          return '012345B'[palette.indexOf(hex)] ?? '?'
         }).join(''),
       )
     })
   const expected = [
-    '..........',
-    '..112233..',
-    '0011223344',
-    '0011BB3344',
-    '001BBBB344',
-    '0011BB3344',
-    '.011B2334.',
-    '..112233..',
-    '....22....',
+    '..1122334...',
+    '00112233445.',
+    '00112B33445.',
+    '0011BB33445.',
+    '001BBBBB445.',
+    '00112BB3445.',
+    '.0112B3344..',
+    '..1122334...',
+    '....223.....',
   ]
   await page.locator('#animate-shield, #gleam-shield').evaluateAll(inputs => {
     for (const input of inputs as HTMLInputElement[]) {
@@ -578,3 +719,109 @@ it('compares terminal costs at each rate without changing the design', async () 
   await page.locator('#theme-toggle').click()
   expect(await panel.locator('#bar-note').textContent()).toContain('light mode')
 }, 30_000)
+
+it.each(['light', 'dark'] as const)(
+  'uses the same %s page background for the designer and help',
+  async colorScheme => {
+    const page = await browser.newPage({ colorScheme, reducedMotion: 'reduce' })
+    onTestFinished(() => page.close())
+    const background = async (source: string) => {
+      await page.setContent(source)
+      return await page
+        .locator('html')
+        .evaluate(element => window.getComputedStyle(element).backgroundColor)
+    }
+    const expected = await background(help)
+    expect(expected).not.toBe('rgba(0, 0, 0, 0)')
+    expect(await background(html)).toBe(expected)
+  },
+)
+
+it('uses the same generated header in the Designer and Help mockup', async () => {
+  // Leave room for the Designer controls and both lines of header text.
+  const page = await browser.newPage({
+    reducedMotion: 'reduce',
+    viewport: { width: 1500, height: 940 },
+  })
+  onTestFinished(() => page.close())
+  await page.setContent(help)
+  const mockup = page.locator('canvas.logo')
+  const geometry = () =>
+    page.locator('.help-preview .head').evaluate(head => {
+      const logo = head
+        .querySelector('canvas.logo:not([hidden]), .logo-slot:not([hidden])')!
+        .getBoundingClientRect()
+      const meta = head.querySelector('.meta')!.getBoundingClientRect()
+      return [logo.width, logo.height, meta.left - logo.left, meta.height].map(
+        Math.round,
+      )
+    })
+  const expected = await geometry()
+  const still = await mockup.getAttribute('style')
+  const layout = await mockup.getAttribute('data-layout')
+
+  await page.setContent(html)
+  const generated = page.locator('#generated-header-logo')
+  const editable = page.locator('#header-logo')
+  await generated.waitFor({ state: 'visible' })
+  expect(await generated.getAttribute('style')).toBe(still)
+  expect(await generated.getAttribute('data-layout')).toBe(layout)
+  expect(await geometry()).toEqual(expected)
+
+  const columns = page.locator('#columns')
+  const standardWidth = await columns.inputValue()
+  await columns.selectOption('20', { force: true })
+  expect(await editable.isVisible()).toBe(true)
+  expect(await generated.isVisible()).toBe(false)
+  expect(await geometry()).toEqual(expected)
+  await columns.selectOption(standardWidth, { force: true })
+  expect(await generated.isVisible()).toBe(true)
+  const panel = page.locator('[data-panel="console-demo"]')
+  const toggle = page.locator('#fallback-toggle')
+  const details = panel.locator('.meta')
+  const block = panel.locator('.unicode-block-logo')
+  const compact = panel.locator('.compact-header')
+  const status = await details.locator('div').innerText()
+  expect(status).toMatch(/^v\S+ · no org · token disabled$/u)
+  const styles = (selector: string) =>
+    panel.locator(selector).evaluate(el => {
+      const style = (part: string) =>
+        window.getComputedStyle(el.querySelector(part)!)
+      return [
+        window.getComputedStyle(el).fontSize,
+        style('.bad').color,
+        style('.unset').color,
+        style('b').fontWeight,
+      ]
+    })
+  for (const width of [1500, 1280, 740, 500, 350]) {
+    await page.setViewportSize({ width, height: 940 })
+    await panel.scrollIntoViewIfNeeded()
+    const before = await panel.boundingBox()
+    const text = await details.boundingBox()
+    await toggle.click()
+    expect(await panel.boundingBox()).toEqual(before)
+    expect(await details.boundingBox()).toEqual(text)
+    const mark = (await block.boundingBox())!
+    const frame = (await panel.locator('.preview-mark').boundingBox())!
+    expect(mark.y + mark.height / 2).toBeCloseTo(frame.y + frame.height / 2, 0)
+    expect(
+      await panel
+        .locator('.head')
+        .evaluate(head => head.scrollWidth - head.clientWidth),
+    ).toBe(0)
+    await toggle.click()
+    expect(await compact.isVisible()).toBe(true)
+    expect(await compact.innerText()).toBe('socket --help · ' + status)
+    expect(await styles('.compact-header')).toEqual(await styles('.meta'))
+    expect(await panel.boundingBox()).toEqual(before)
+    expect(
+      await panel
+        .locator('.head')
+        .evaluate(head => head.scrollWidth - head.clientWidth),
+    ).toBe(0)
+    await toggle.click()
+    expect(await generated.isVisible()).toBe(true)
+    expect(await panel.boundingBox()).toEqual(before)
+  }
+}, 15_000)

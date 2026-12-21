@@ -9,6 +9,7 @@ import {
   headerImageColumns,
   headerInkColumns,
   headerLayers,
+  headerLogoGap,
   particleCrops,
   sheetPatch,
   spriteCrop,
@@ -17,6 +18,7 @@ import {
   blockSweepMs,
   createBlockFrame,
   encodeBlockCells,
+  fitBlockGap,
   headerRow,
   headerRows,
   headerTextColumns,
@@ -49,7 +51,7 @@ const imageRows = Math.ceil(
   (headerImageColumns * sprites.height) / (2 * sprites.width),
 )
 const restingFrame = -1
-const inlineDetailColumn = headerImageColumns + 2
+const inlineDetailColumn = headerImageColumns + headerLogoGap
 const textPadding = ' '.repeat(headerTextColumns + 1)
 const inlinePadding = ' '.repeat(inlineDetailColumn)
 const { frameEnds } = sprites
@@ -75,11 +77,15 @@ function formatTextHeader(details: HeaderDetails, color: boolean): string {
     { length: Math.max(headerHeight, details.length) },
     (_, row) => details[row] ?? '',
   )
+  const width = Math.max(
+    ...lines.map(line => stripVTControlCharacters(line).length),
+  )
+  const gap = ' '.repeat(fitBlockGap((process.stderr.columns ?? 0) - 1, width))
+  const blank = ' '.repeat(headerTextColumns)
   return lines
     .map((detail, row) => {
-      const prefix =
-        row < headerHeight ? headerRow(row, color) + ' ' : textPadding
-      return prefix + detail
+      const prefix = row < headerHeight ? headerRow(row, color) : blank
+      return prefix + gap + detail
     })
     .join('\n')
 }
@@ -520,7 +526,7 @@ function placeLight(
   const position = sprites.light.positions[overlay]
   const strip =
     tile !== undefined && tile >= 0 && position !== undefined
-      ? lightStrip(position, part, sprites.width, sprites.light)
+      ? lightStrip(position, part, sprites.width, sprites.height, sprites.light)
       : undefined
   if (strip && tile !== undefined) {
     const id = sheetId + placement
@@ -574,7 +580,7 @@ function liveLight(
   const strip =
     position === undefined
       ? undefined
-      : lightStrip(position, part, sprites.width, sprites.light)
+      : lightStrip(position, part, sprites.width, sprites.height, sprites.light)
   // A stale light paired with a frame in the pause must clear the
   // placement without reading past the last saved mask.
   const frame = base - sprites.loopFrame

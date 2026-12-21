@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -6,11 +8,20 @@ import { brotliCompressSync, constants as zlib } from 'node:zlib'
 
 import { decodePngRgba, encodePng } from '@termless/core'
 
-import { designPath, prepareHeaderArtwork, readLogo } from './artwork.mts'
+import {
+  designPath,
+  frameViewBox,
+  prepareHeaderArtwork,
+  readLogo,
+} from './artwork.mts'
 import { sampleBlockArtwork } from './block-artwork.mts'
-import { parseDesign } from './design.mts'
+import { density, parseDesign } from './design.mts'
 import { buildHighlights, playbackRates } from './highlights.mts'
-import { headerMotionProfile, unicodeBlockMotion } from './motion-asset.mts'
+import {
+  headerMotionFingerprint,
+  headerMotionProfile,
+  unicodeBlockMotion,
+} from './motion-asset.mts'
 import { animationTiming, mapGleamPhase, replayIssue } from './timing.mts'
 import { optimizeLosslessPng } from '../../../src/commands/optimize/images/codecs/oxipng.mts'
 import { writeAssetAtomically } from '../../../src/commands/optimize/images/codecs/write.mts'
@@ -25,10 +36,12 @@ import {
   headerColumns,
   headerFps,
   headerImageColumns,
+  headerInkColumns,
   shieldTileWidth,
   spriteCrop,
 } from '../../../src/utils/terminal/header/art.mts'
 import {
+  gleamShift,
   inkMask,
   lightBounds,
 } from '../../../src/utils/terminal/header/light.mts'
@@ -38,7 +51,8 @@ import {
 } from '../../../src/utils/terminal/header/sheet.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
 
-import type { Design } from './design.mts'
+import type { Design, Field } from './design.mts'
+import type { GleamSkew } from '../../../src/utils/terminal/header/light.mts'
 import type { RgbaImage } from '@termless/core'
 
 const frameMs = 1000 / headerFps
@@ -60,18 +74,39 @@ function readGleamColors() {
   return headerMotionProfile(readFileSync(designerTemplate, 'utf8')).gleamColors
 }
 
+export function rasterWordGleam(
+  layout: Design['layout'],
+  word: Field,
+  width: number,
+  height: number,
+  shear = headerMotionProfile(readFileSync(designerTemplate, 'utf8')).wordShear,
+): GleamSkew {
+  const [, top, frameWidth, frameHeight] = frameViewBox(layout)
+    .split(' ')
+    .map(Number)
+  const scaleY = height / frameHeight!
+  return {
+    centerY: (word.y + word.height / (2 * density) - top!) * scaleY,
+    shear: (shear * (width / frameWidth!)) / scaleY,
+  }
+}
+
 function createGleamPainter(
   { data, height, width }: RgbaImage,
   colors: GleamColors = readGleamColors(),
+  word?: { left: number; skew: GleamSkew },
 ) {
   const ink: Array<{
     offset: number
     x: number
+    shiftedX: number
     opacity: number
     pale: boolean
   }> = []
   let left = width
   let right = 0
+  let minShift = 0
+  let maxShift = 0
   for (let offset = 0; offset < data.length; offset += 4) {
     const r = data[offset]!
     const g = data[offset + 1]!
@@ -82,19 +117,27 @@ function createGleamPainter(
     const x = (offset / 4) % width
     left = Math.min(left, x)
     right = Math.max(right, x)
+    const shift =
+      word && x >= word.left
+        ? gleamShift(Math.floor(offset / 4 / width), word.skew)
+        : 0
+    minShift = Math.min(minShift, shift)
+    maxShift = Math.max(maxShift, shift)
     ink.push({
       offset,
       x,
+      shiftedX: x + shift,
       opacity: (data[offset + 3]! / 255) * Math.min(1, Math.max(r, g, b) / 200),
       pale: Math.max(r, g, b) - Math.min(r, g, b) < 60,
     })
   }
 
-  // Every ink pixel in a column receives the same sweep weight.
+  // Share the light profile by column after projecting each row onto the sweep.
   const span = Math.max(1, right - left)
+  const scale = (headerColumns - 1) / span
   const columns = Array.from(
-    { length: right - left + 1 },
-    (_, x) => (x / span) * (headerColumns - 1),
+    { length: right - left + 1 + maxShift - minShift },
+    (_, x) => (x + minShift) * scale,
   )
   const paint = (
     elapsed: number,
@@ -104,9 +147,9 @@ function createGleamPainter(
     const position = gleamPosition(elapsed)
     const weights = columns.map(column => gleamWeight(column, position))
     const pixels = light?.data ?? new Uint8Array(data.length)
-    for (const { offset, opacity, pale, x } of ink) {
-      const weight = weights[x - left]!
-      if (!weight || !enabled(columns[x - left]!)) {
+    for (const { offset, opacity, pale, shiftedX, x } of ink) {
+      const weight = weights[shiftedX - left - minShift]!
+      if (!weight || !enabled((x - left) * scale)) {
         continue
       }
       // Source-over the sweep onto the bolt light. No base logo pixels
@@ -132,8 +175,11 @@ function createGleamPainter(
   return { paint, left, right }
 }
 
-export function gleamFrames(image: RgbaImage) {
-  return paintGleamFrames(createGleamPainter(image).paint)
+export function gleamFrames(
+  image: RgbaImage,
+  word?: { left: number; skew: GleamSkew },
+) {
+  return paintGleamFrames(createGleamPainter(image, undefined, word).paint)
 }
 
 function paintGleamFrames(
@@ -155,11 +201,25 @@ interface HeaderMotionSheet {
 export async function buildHeaderMotion(
   artwork: Awaited<ReturnType<typeof prepareHeaderArtwork>>,
   design: Design,
-  painter = createGleamPainter(decodePngRgba(artwork.images[2])),
+  prepared?: ReturnType<typeof createGleamPainter>,
 ): Promise<HeaderMotionSheet | undefined> {
   if (!artwork.animated && design.gleam === undefined) {
     return undefined
   }
+  const painter =
+    prepared ??
+    (() => {
+      const image = decodePngRgba(artwork.images[2])
+      return createGleamPainter(image, undefined, {
+        left: image.width * artwork.inkSplit,
+        skew: rasterWordGleam(
+          design.layout,
+          artwork.fields.word,
+          image.width,
+          image.height,
+        ),
+      })
+    })()
   const rates = design.gleam ?? { shield: 1, word: 1 }
   const timing = animationTiming(design, artwork.fields)
   const { base, loopMs, periods, splitColumn, sweepMs: sweep } = timing
@@ -438,7 +498,17 @@ export async function refreshHeaderGleam(check = false, config?: string) {
   const dotted = decodePngRgba(images[2])
   const template = await readFile(designerTemplate, 'utf8')
   const blockMotion = unicodeBlockMotion(design, artwork, template)
-  const painter = createGleamPainter(dotted, blockMotion.gleamColors)
+  const wordSkew = rasterWordGleam(
+    design.layout,
+    artwork.fields.word,
+    dotted.width,
+    dotted.height,
+    blockMotion.wordShear,
+  )
+  const painter = createGleamPainter(dotted, blockMotion.gleamColors, {
+    left: dotted.width * artwork.inkSplit,
+    skew: wordSkew,
+  })
   const motion = await buildHeaderMotion(artwork, design, painter)
   const frames = motion?.frames ?? paintGleamFrames(painter.paint)
   const { cropped, sheet, ...layout } = packHeaderSprites(
@@ -511,6 +581,8 @@ export async function refreshHeaderGleam(check = false, config?: string) {
     positions,
     shield: !!masks.shield.length,
     word: !!masks.word.length,
+    wordAngleDegrees: blockMotion.wordAngleDegrees,
+    wordSkew,
   }
   const { data, opening } = buildHighlights(
     layout,
@@ -550,6 +622,8 @@ export async function refreshHeaderGleam(check = false, config?: string) {
             artwork.inkSplit,
             design,
           ),
+          imagePadding:
+            headerImageColumns - headerInkColumns(dotted.width, right),
           motion: blockMotion,
         },
         null,
@@ -562,6 +636,10 @@ export async function refreshHeaderGleam(check = false, config?: string) {
     JSON.stringify(
       {
         ...layout,
+        motionHash: headerMotionFingerprint(blockMotion),
+        designHash: createHash('sha256')
+          .update(JSON.stringify(design))
+          .digest('hex'),
         masks,
         light,
         opening,
@@ -607,4 +685,17 @@ if (isMainModule(import.meta.url)) {
     options: { config: { type: 'string' }, check: { type: 'boolean' } },
   })
   await refreshHeaderGleam(values.check, values.config)
+  if (values.config && !values.check) {
+    // Start a fresh process so the previews read the newly written sprite metadata.
+    const editor = fileURLToPath(new URL('editor.mts', import.meta.url))
+    const { error, status } = spawnSync(process.execPath, [editor], {
+      stdio: 'inherit',
+    })
+    if (error) {
+      throw error
+    }
+    if (status !== 0) {
+      throw new Error('Could not refresh the Designer and command mockups.')
+    }
+  }
 }

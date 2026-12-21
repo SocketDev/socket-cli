@@ -30,12 +30,15 @@ const preserveElements = new Set([
   'style',
 ])
 
-export function needsOriginalMarkup(node: XastNode): boolean {
+// Return the first reason so the report can explain a skip without parsing twice.
+export function svgSkipReason(
+  node: XastNode,
+  staticOnly: boolean,
+): string | undefined {
   if (node.type === 'root') {
     const svg = node.children.find(
       child => child.type === 'element' && child.name === 'svg',
     )
-    // Symbols without a viewport get their dimensions from the embedding document.
     if (
       svg?.type !== 'element' ||
       !(
@@ -43,50 +46,80 @@ export function needsOriginalMarkup(node: XastNode): boolean {
         (svg.attributes['width'] && svg.attributes['height'])
       )
     ) {
-      return true
+      return 'The SVG has no viewBox or fixed size.'
     }
-    return node.children.some(needsOriginalMarkup)
-  }
-  if (node.type === 'instruction') {
-    // Only rewrite documents with ordinary UTF-8 XML declarations.
-    return (
+  } else if (node.type === 'instruction') {
+    if (
       node.name !== 'xml' ||
       (node.value.includes('encoding') &&
         !/encoding\s*=\s*["']utf-8["']/iu.test(node.value))
-    )
+    ) {
+      return 'Socket can’t check this XML instruction.'
+    }
+    return undefined
+  } else if (node.type === 'element') {
+    if (node.name.includes(':')) {
+      return 'Socket can’t check namespaced SVG tags.'
+    }
+    if (preserveElements.has(node.name)) {
+      return `Socket can’t check SVGs with <${node.name}> tags.`
+    }
+    const names = Object.keys(node.attributes)
+    if (names.some(name => name.startsWith('on'))) {
+      return 'Socket can’t check SVG event handlers.'
+    }
+    if (staticOnly) {
+      // WASM has no system fonts or linked assets.
+      if (node.name === 'text') {
+        return 'Socket can’t check fonts in SVG text.'
+      }
+      if (['image', 'feImage', 'use', 'filter'].includes(node.name)) {
+        return `Socket can’t check SVGs with <${node.name}> tags.`
+      }
+      if (names.includes('style')) {
+        return 'Socket can’t check inline SVG styles.'
+      }
+      if (names.some(name => name.endsWith('href'))) {
+        return 'Socket can’t check links in this SVG.'
+      }
+    }
+  } else {
+    return undefined
   }
-  if (node.type !== 'element') {
-    return false
+  for (const child of node.children) {
+    const reason = svgSkipReason(child, staticOnly)
+    if (reason) {
+      return reason
+    }
   }
-  return (
-    node.name.includes(':') ||
-    preserveElements.has(node.name) ||
-    Object.keys(node.attributes).some(name => name.startsWith('on')) ||
-    node.children.some(needsOriginalMarkup)
-  )
+  return undefined
 }
 
-export function svgCandidate(
-  source: Buffer,
-  staticOnly = false,
-): Buffer | undefined {
+export function needsOriginalMarkup(node: XastNode): boolean {
+  return Boolean(svgSkipReason(node, false))
+}
+
+export function svgCandidate(source: Buffer, staticOnly = false) {
+  const result = checkSvg(source, staticOnly)
+  return typeof result === 'string' ? undefined : result
+}
+
+export function checkSvg(source: Buffer, staticOnly: boolean): Buffer | string {
   // SVGO reads UTF-8. Keep other encodings and documents with custom entities intact.
   if (!isUtf8(source) || source.includes(0)) {
-    return undefined
+    return 'Socket only checks SVGs in UTF-8.'
   }
   const svg = source.toString('utf8')
   if (svg.includes('<!DOCTYPE')) {
-    return undefined
+    return 'Socket can’t check SVGs with a DOCTYPE.'
   }
-  let preserve = false
+  let reason: string | undefined
   const optimized = minifySvg(svg, [
     {
       name: 'checkSvgSemantics',
       fn(root) {
-        preserve =
-          needsOriginalMarkup(root) ||
-          (staticOnly && needsExternalRenderer(root))
-        if (staticOnly && !preserve) {
+        reason = svgSkipReason(root, staticOnly)
+        if (staticOnly && !reason) {
           // Only trim redundant separators and leading zeros. Never round coordinates.
           return {
             element: {
@@ -106,25 +139,8 @@ export function svgCandidate(
     },
   ])
   const candidate = Buffer.from(optimized + (svg.endsWith('\n') ? '\n' : ''))
-  if (preserve) {
-    return undefined
+  if (reason) {
+    return reason
   }
   return candidate.length < source.length ? candidate : source
-}
-
-// WASM has no system fonts or linked assets. Skip documents that rely on them.
-export function needsExternalRenderer(node: XastNode): boolean {
-  if (node.type === 'root') {
-    return node.children.some(needsExternalRenderer)
-  }
-  if (node.type !== 'element') {
-    return false
-  }
-  return (
-    ['text', 'image', 'feImage', 'use', 'filter'].includes(node.name) ||
-    Object.keys(node.attributes).some(
-      name => name === 'style' || name.endsWith('href'),
-    ) ||
-    node.children.some(needsExternalRenderer)
-  )
 }

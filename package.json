@@ -117,6 +117,7 @@
     "pack:native": "node scripts/release/native-packages.mts",
     "precommit": "dotenvx -q run -f .env.local -- lint-staged",
     "prepare": "dotenvx -q run -f .env.local -- husky",
+    "preview:images": "node scripts/refresh/header/image-terminal.mjs",
     "release:preflight": "node scripts/release/preflight.mts",
     "s": "dotenvx -q run -f .env.local -- pnpm exec socket --",
     "snapshots": "node scripts/refresh/snapshots.mts",

@@ -1,5 +1,11 @@
 {
   "layout": "official",
+  "blockFallback": [
+    "     ▗▄▖       ▗       ▖    ",
+    "     ▚▄ ▗▀▚ ▞▀▘▐▄▘ ▞▚ ▝▛▘   ",
+    "     🬋🬋🬀🬁🬋🬅 🬈🬋🬃🬉 🬈 🬊🬌  🬈🬋   "
+  ],
+  "textShield": ["🬹█🬝█🬺🬓", "█🬴🬏🬡█▌", "🬁🬎🬺🬝🬆 "],
   "particles": {
     "shield": {
       "agitation": 1,

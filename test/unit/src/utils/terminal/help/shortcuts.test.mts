@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest'
 
 import {
+  helpLegend,
   helpShortcuts,
+  reportLegend,
   shortcutFeedback,
 } from '../../../../../../src/utils/terminal/help/shortcuts.mts'
 
@@ -16,6 +18,45 @@ it('shows Mac key equivalents only on Mac', () => {
     pageup: 'PgUp',
     pagedown: 'PgDn',
   })
+})
+
+it('keeps navigation first and exits last on every screen', () => {
+  const actions = (groups: ReturnType<typeof reportLegend>) =>
+    groups.map(group => group.action)
+  expect(actions(helpLegend(true, true))).toEqual([
+    'Move',
+    'Page',
+    'Expand',
+    'Details',
+    'Quit',
+  ])
+  expect(actions(helpLegend(false, false))).toEqual(['Move', 'Page', 'Quit'])
+  expect(actions(reportLegend('analytics', true))).toEqual([
+    'Move',
+    'Zoom',
+    'Quit',
+  ])
+  expect(actions(reportLegend('images', true))).toEqual([
+    'Move',
+    'Zoom',
+    'Quit',
+  ])
+  expect(actions(reportLegend('table', true))).toEqual([
+    'Move',
+    'Details',
+    'Quit',
+  ])
+  expect(actions(reportLegend('details', true))).toEqual([
+    'Move',
+    'Back',
+    'Quit',
+  ])
+})
+
+it('omits controls that have no action', () => {
+  expect(reportLegend('empty', true).map(group => group.action)).toEqual([
+    'Quit',
+  ])
 })
 
 it('highlights one shared arrow for both directions', () => {

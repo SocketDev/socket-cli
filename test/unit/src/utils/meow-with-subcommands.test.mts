@@ -755,7 +755,11 @@ describe('subcommand dispatch', () => {
       const header = stripVTControlCharacters(
         String(mockLogger.error.mock.calls[0]?.[0]),
       )
-      expect(header).toContain(`token: sk-test***, org: ${missingOrg}`)
+      expect(header).toContain(
+        isTTY
+          ? `org: ${missingOrg}, token: sk-test***`
+          : `token: sk-test***, org: ${missingOrg}`,
+      )
       expect(header).not.toContain('(env)')
     },
   )

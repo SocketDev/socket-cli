@@ -1,15 +1,19 @@
 /* eslint-disable n/no-unsupported-features/node-builtins -- This module runs in the browser. */
-/* global Blob document getComputedStyle history Image location URL window HTMLButtonElement HTMLElement SVGStopElement requestAnimationFrame */
+/* global Blob document getComputedStyle Image URL HTMLElement SVGStopElement requestAnimationFrame */
 
 import { sampleBlockArtwork } from './block-artwork.mts'
 import { buildHeaderArtwork, imageHeight, imageWidth } from './logo-artwork.mts'
 import { motionLighting } from './motion-lights.mts'
-import { headerImageColumns } from '../../../src/utils/terminal/header/art.mts'
-import { blockTiles } from '../../../src/utils/terminal/header/block-grid.mts'
 import {
-  projectTextMotion,
-  textMotionColor,
-} from '../../../src/utils/terminal/header/text-motion.mts'
+  blockMask,
+  blockMotionHandoff,
+  blockMotionSlant,
+  blockRgb,
+  blockTiles,
+  projectBlockArtwork,
+  sampleBlockCell,
+} from '../../../src/utils/terminal/header/block-grid.mts'
+import { projectTextMotion } from '../../../src/utils/terminal/header/text-motion.mts'
 import fallback from '../../../src/utils/terminal/header/unicode-block.generated.json' with {
   type: 'json',
 }
@@ -78,8 +82,6 @@ function appearanceKey({
 export function mountUnicodeBlockFallback({
   fields,
   imageSlot,
-  initialText,
-  onModeChange,
   onShow,
   saved,
   settings,
@@ -88,17 +90,12 @@ export function mountUnicodeBlockFallback({
 }: {
   imageSlot: HTMLElement
   settings: Design
-  saved: Design
+  saved: Design | undefined
   fields: Parameters<typeof buildHeaderArtwork>[0]
   source: { refs: Parameters<typeof buildHeaderArtwork>[2]; shield: string }
-  initialText: boolean
-  onModeChange: (showText: boolean) => void
   onShow: () => void
   wordShear: number
 }) {
-  const buttons = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('[data-logo-mode]'),
-  )
   const logo = document.createElement('canvas')
   logo.className = 'unicode-block-logo'
   logo.setAttribute('role', 'img')
@@ -106,12 +103,7 @@ export function mountUnicodeBlockFallback({
   imageSlot.after(logo)
 
   const context = logo.getContext('2d')!
-  const head = imageSlot.parentElement!
   const lighting = readMotionLights()
-  const originalLighting = {
-    ...lighting,
-    particles: lighting.originalParticles,
-  }
   const family = 'Monaco, Menlo, monospace'
   const fontSize = 12
   const scale = 4
@@ -120,54 +112,65 @@ export function mountUnicodeBlockFallback({
   const cellWidth = Math.round(font.width) * scale
   const cellHeight =
     (font.fontBoundingBoxAscent + font.fontBoundingBoxDescent + 2) * scale
-  head.style.setProperty('--unicode-block-font', family)
-  head.style.setProperty(
-    '--unicode-block-line-height',
-    String(cellHeight / scale / fontSize),
-  )
+  logo.style.fontFamily = family
   let artwork: BlockArtwork = fallback.artwork as unknown as BlockArtwork
-  let columns = headerImageColumns
   let frame: ReturnType<typeof projectTextMotion> | undefined
   let layers: TextMotionLayers | undefined
-  let originalShield = false
   let scheduled = false
-  const savedKey = appearanceKey(saved)
+  const savedKey = saved && appearanceKey(saved)
   let previous = savedKey
-  let tiles: ReturnType<typeof blockTiles>
-  const colors: string[] = []
-
-  function setColumns(value: number) {
-    columns = value
-    logo.style.inlineSize = `${(artwork.inkColumns * cellWidth * columns) / (fontSize * scale * headerImageColumns)}em`
-  }
+  let slant: number
+  let drawable: Array<{
+    projection: ReturnType<typeof projectBlockArtwork>[number][number]
+    tiles: ReturnType<typeof blockTiles>
+    ink?: number
+    background?: number | undefined
+    glyph?: string | undefined
+  }>
 
   function resize() {
-    logo.width = artwork.inkColumns * cellWidth
+    // Reserve the same whole cells as the terminal, including trailing spaces.
+    logo.width = artwork.columns * cellWidth
     logo.height = artwork.rows.length * cellHeight
-    setColumns(columns)
+    logo.style.inlineSize = `${artwork.columns}ch`
+    logo.style.blockSize = `${logo.height / (scale * fontSize)}em`
     logo.dataset['tileColumnWidth'] = String(cellWidth)
-    tiles = blockTiles(artwork, cellWidth, cellHeight)
-    colors.length = 0
+    slant = blockMotionSlant(artwork, wordShear)
+    const cells = projectBlockArtwork(artwork, lighting).map(row =>
+      row.map(projection => ({
+        projection,
+        tiles: [] as ReturnType<typeof blockTiles>,
+      })),
+    )
+    for (const tile of blockTiles(artwork, cellWidth, cellHeight)) {
+      cells[tile.row]![tile.column]!.tiles.push(tile)
+    }
+    drawable = cells.flat().filter(cell => cell.tiles.length)
   }
   function draw() {
-    const slant = (wordShear * logo.height) / logo.width
-    for (const [i, tile] of tiles.entries()) {
-      const rgb =
+    for (const cell of drawable) {
+      const [ink, background, glyph] =
         frame && layers
-          ? textMotionColor(
-              tile,
-              frame,
-              layers,
-              slant,
-              originalShield ? originalLighting : lighting,
-            )
-          : tile.color
-      const color = `rgb(${rgb.map(Math.round).join(' ')})`
-      if (colors[i] !== color) {
-        colors[i] = color
-        context.fillStyle = color
+          ? sampleBlockCell(cell.projection, frame, layers, slant, lighting)
+          : cell.projection.rest
+      if (
+        cell.ink === ink &&
+        cell.background === background &&
+        cell.glyph === glyph
+      ) {
+        continue
+      }
+      const mask = glyph ? blockMask(glyph, 3) : undefined
+      for (const tile of cell.tiles) {
+        const filled =
+          mask === undefined ? tile.kind !== 'bolt' : mask & tile.bit
+        const color = filled ? ink : background!
+        context.fillStyle = `rgb(${blockRgb(color).join(' ')})`
         context.fillRect(tile.x, tile.y, tile.width, tile.height)
       }
+      cell.ink = ink
+      cell.background = background
+      cell.glyph = glyph
     }
   }
   function refresh() {
@@ -219,49 +222,17 @@ export function mountUnicodeBlockFallback({
     })
   }
 
-  function show(text: boolean, notify = true) {
-    for (const button of buttons) {
-      button.setAttribute(
-        'aria-pressed',
-        String((button.dataset['logoMode'] === 'text') === text),
-      )
-    }
-    head.toggleAttribute('data-unicode-block-logo', text)
-    imageSlot.hidden = text
-    logo.hidden = !text
-    if (text) {
-      refresh()
-      if (notify) {
+  resize()
+  logo.hidden = true
+  return {
+    show(visible: boolean) {
+      logo.hidden = !visible
+      if (visible) {
+        refresh()
         onShow()
       }
-    }
-  }
-  for (const button of buttons) {
-    button.addEventListener('click', () => {
-      const text = button.dataset['logoMode'] === 'text'
-      if (!text && ['#text', '#sextants'].includes(location.hash)) {
-        const url = new URL(location.href)
-        url.hash = ''
-        history.replaceState(history.state, '', url)
-      }
-      show(text)
-      onModeChange(text)
-    })
-  }
-  window.addEventListener('hashchange', () => {
-    if (['#text', '#sextants'].includes(location.hash)) {
-      show(true)
-    }
-  })
-  resize()
-  show(initialText, false)
-  draw()
-  return {
-    get visible() {
-      return !logo.hidden
     },
     refresh,
-    setColumns,
     paint(
       position: number,
       activity: number,
@@ -269,20 +240,20 @@ export function mountUnicodeBlockFallback({
       shield: TextParticleLayer,
       word: TextParticleLayer,
       effects: TextMotionLayers,
-      original: boolean,
       bolt: Parameters<typeof projectTextMotion>[6],
+      elapsed: number,
     ) {
       frame = projectTextMotion(
         position,
         activity,
         split,
-        (artwork.wordColumn - 0.5) / artwork.inkColumns,
+        blockMotionHandoff(artwork),
         shield,
         word,
         bolt,
+        elapsed,
       )
       layers = effects
-      originalShield = original
       draw()
     },
   }
