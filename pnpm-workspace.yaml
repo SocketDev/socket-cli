@@ -62,6 +62,7 @@ overrides:
   "has-symbols": "npm:@socketregistry/has-symbols@^1.0.7"
   "has-tostringtag": "npm:@socketregistry/has-tostringtag@^1.0.7"
   "hasown": "npm:@socketregistry/hasown@^1.0.7"
+  "http-cache-semantics@<4.3.0": "4.3.0"
   "indent-string": "npm:@socketregistry/indent-string@^1.0.14"
   "ip-address": "10.7.6"
   "is-core-module": "npm:@socketregistry/is-core-module@^1.0.11"
