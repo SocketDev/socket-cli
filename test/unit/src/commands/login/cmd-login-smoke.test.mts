@@ -21,11 +21,10 @@ describe('socket login - smoke test scenarios', () => {
       expect(result.exitCode).toBe(0)
     })
 
-    it('should run interactively without args: `login`', async () => {
+    it('rejects browser sign-in with an isolated read-only config', async () => {
       const result = await runWithConfig('login')
-      // In test environment, will fail or exit since no real interactive session.
-      // Just verify it doesn't crash unexpectedly.
-      expect(result).toBeDefined()
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('Browser sign-in cannot be saved')
     })
   })
 

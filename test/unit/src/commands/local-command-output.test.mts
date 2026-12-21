@@ -251,12 +251,12 @@ it('prints GitHub scan results in the selected format', async () => {
   expect(logger.success).toHaveBeenCalledWith('Finished!')
 })
 
-it('rejects interactive login when no terminal is attached and still supports previews', async () => {
+it('rejects the API-token prompt without a terminal and still supports previews', async () => {
   await cmdLogin.run(['--dry-run'], import.meta, { parentName: 'socket' })
   expect(logger.log).toHaveBeenCalledWith(DRY_RUN_BAILING_NOW)
   await expect(
     cmdLogin.run(['--api-token'], import.meta, { parentName: 'socket' }),
-  ).rejects.toThrow('Login requires an interactive terminal')
+  ).rejects.toThrow('API-token login requires an interactive terminal')
 })
 
 it('validates manifest setup exclusions before writing configuration', async () => {

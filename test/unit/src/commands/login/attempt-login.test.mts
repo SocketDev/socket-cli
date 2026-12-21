@@ -169,6 +169,27 @@ describe('attemptLogin', () => {
     expect(mocks.applyLogin).not.toHaveBeenCalled()
   })
 
+  it('prints the manual sign-in URL without opening the browser or prompting for a saved token', async () => {
+    mocks.config['apiToken'] = 'existing-api-token'
+    const url = 'https://api.socket.dev/authorize'
+    mocks.beginOAuthLogin.mockImplementationOnce(async options => {
+      expect(options.openBrowser).toBe(false)
+      options.onAuthorizationUrl(url)
+      expect(mocks.config['apiToken']).toBe('existing-api-token')
+      expect(mocks.updateConfigValue).not.toHaveBeenCalled()
+      return credentials
+    })
+
+    await attemptLogin(undefined, undefined, false, false)
+
+    expect(mocks.select).not.toHaveBeenCalled()
+    expect(mocks.logger.log).toHaveBeenCalledWith(url)
+    expect(mocks.logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('replace your saved API token'),
+    )
+    expect(mocks.updateConfigValue).toHaveBeenCalledWith('authType', 'oauth')
+  })
+
   it('requires API-token login when the configured API URL is custom', async () => {
     mocks.getDefaultApiBaseUrl.mockReturnValue('https://custom.example/v0/')
 
