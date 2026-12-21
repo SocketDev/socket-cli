@@ -782,3 +782,21 @@ describe('CI scan orchestration', () => {
     )
   })
 })
+
+it('rejects manual PR details when CI already found a PR', async () => {
+  mocks.detectCiPullRequestContext.mockResolvedValue({
+    number: 12,
+    provider: 'github',
+  })
+  await expect(
+    handleCi(false, false, false, {
+      manualPr: {
+        number: 13,
+        provider: undefined,
+        baseBranch: undefined,
+        baseCommitHash: undefined,
+      },
+    }),
+  ).rejects.toThrow('already has PR details')
+  expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
+})

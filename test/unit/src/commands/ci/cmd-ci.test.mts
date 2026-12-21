@@ -103,6 +103,10 @@ describe('socket ci', async () => {
             --legal             Save the Socket legal bundle, including the package license inventory
             --legal-format      Choose the legal export format: socket or fossa
             --license-file      Save the Socket license inventory to this file
+            --pr-host           Set the PR host to github.com, gitlab.com or bitbucket.org.
+            --pr-number         Link a PR by number. Set its host, owner, repo and base too.
+            --pr-owner          Set the PR owner or group.
+            --pr-repo           Set the PR repo name.
             --reach             Run full application reachability analysis
             --reach-advisories  Check GHSA or CVE IDs. Repeat or use commas. GitHub maps CVEs to GHSAs. Other IDs get unknown status. Default: all.
             --reach-analysis-memory-limit  Memory per run, e.g. 512MB or 8GB (default 8GB).

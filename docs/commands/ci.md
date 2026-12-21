@@ -208,6 +208,18 @@ The full-scan API accepts the provider and PR number only for PR attribution.
 With `--json-format python-v1`, a missing baseline produces an incomplete
 comparison. An upload error or blocking scan keeps its own exit code.
 
+## Link a PR from another CI tool
+
+If CI cannot find the PR, pass its details and a base.
+
+```sh
+socket ci --pr-host github.com --pr-owner team --pr-repo shop --pr-number 42 --base-scan-id BASE
+```
+
+Use `github.com`, `gitlab.com` or `bitbucket.org`. The repo must match
+`origin`. You can also set `--base-commit-sha` in place of the scan ID.
+These flags add a link. They do not post comments.
+
 ## Handle GitHub PR replies
 
 Run `socket ci` when someone posts a PR comment. It can update the list of

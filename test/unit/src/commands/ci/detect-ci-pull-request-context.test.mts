@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildkiteRepositoryPath,
   detectCiPullRequestContext,
+  explicitPullRequest,
 } from '../../../../../src/commands/ci/detect-ci-pull-request-context.mts'
 
 const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }))
@@ -260,4 +261,58 @@ it('reads the GitHub base commit from the event and tolerates a malformed payloa
   } finally {
     await fs.rm(dir, { recursive: true, force: true })
   }
+})
+
+it('checks manual PR links against the checkout and leaves branch builds alone', async () => {
+  const flags = {
+    prNumber: '42',
+    prHost: 'github.com',
+    prOwner: 'team',
+    prRepo: 'shop',
+    baseScanId: 'base',
+  }
+  await expect(explicitPullRequest({})).resolves.toBeUndefined()
+  await Promise.all(
+    [
+      { prHost: 'example.org' },
+      { prOwner: undefined },
+      { prNumber: '-2' },
+      { prRepo: '.' },
+      { prRepo: '..' },
+      { baseScanId: undefined },
+    ].map(async change => {
+      await expect(
+        explicitPullRequest({ ...flags, ...change }),
+      ).rejects.toThrow()
+    }),
+  )
+  spawn.mockResolvedValueOnce({ stdout: 'git@github.com:other/shop.git' })
+  await expect(explicitPullRequest(flags)).rejects.toThrow('origin')
+  spawn.mockResolvedValueOnce({ stdout: 'git@github.com:team/.github.git' })
+  await expect(
+    explicitPullRequest({ ...flags, prRepo: '.github' }),
+  ).resolves.toMatchObject({ url: 'https://github.com/team/.github/pull/42' })
+  spawn.mockResolvedValueOnce({ stdout: 'git@github.com:team/shop.git' })
+  await expect(explicitPullRequest(flags)).resolves.toMatchObject({
+    number: 42,
+    provider: undefined,
+    url: 'https://github.com/team/shop/pull/42',
+  })
+})
+
+it('links a GitLab subgroup from a credentialed checkout with mixed case', async () => {
+  spawn.mockResolvedValueOnce({
+    stdout: 'https://user:example@gitlab.com/Group/Sub/Shop.git',
+  })
+  await expect(
+    explicitPullRequest({
+      prHost: 'gitlab.com',
+      prOwner: 'group/sub',
+      prRepo: 'shop',
+      prNumber: '7',
+      baseScanId: 'base',
+    }),
+  ).resolves.toMatchObject({
+    url: 'https://gitlab.com/group/sub/shop/-/merge_requests/7',
+  })
 })
