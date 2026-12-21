@@ -5,7 +5,9 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  buildkiteCommentTarget: vi.fn(),
   detectCiPullRequestContext: vi.fn(),
+  getGithubPullRequest: vi.fn(),
   getDefaultOrgSlug: vi.fn(),
   handleCreateNewScan: vi.fn(),
   publishPullRequestComments: vi.fn(),
@@ -25,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   serializeResultJson: vi.fn((value: unknown) => JSON.stringify(value)),
   constants: {
     ENV: {
+      GITHUB_API_URL: 'https://api.github.com',
       SOCKET_CLI_GITHUB_TOKEN: '',
     },
     REPORT_LEVEL_ERROR: 'error',
@@ -37,6 +40,7 @@ vi.mock(
     ...(await importOriginal<
       typeof import('../../../../../src/commands/ci/detect-ci-pull-request-context.mts')
     >()),
+    buildkiteCommentTarget: mocks.buildkiteCommentTarget,
     detectCiPullRequestContext: mocks.detectCiPullRequestContext,
   }),
 )
@@ -101,6 +105,12 @@ vi.mock('../../../../../src/utils/git.mts', async importOriginal => ({
   detectDefaultBranch: mocks.detectDefaultBranch,
   getRepoName: mocks.getRepoName,
   gitBranch: mocks.gitBranch,
+}))
+vi.mock('../../../../../src/utils/github.mts', async importOriginal => ({
+  ...(await importOriginal<
+    typeof import('../../../../../src/utils/github.mts')
+  >()),
+  getOctokit: () => ({ pulls: { get: mocks.getGithubPullRequest } }),
 }))
 vi.mock('../../../../../src/utils/socket-json.mts', () => ({
   readOrDefaultSocketJsonUp: mocks.readOrDefaultSocketJsonUp,
@@ -725,6 +735,100 @@ describe('CI scan orchestration', () => {
     } finally {
       stderr.mockRestore()
     }
+  })
+
+  describe('Buildkite PR comments', () => {
+    const commit = 'a'.repeat(40)
+    let stderr: ReturnType<typeof vi.spyOn<typeof process.stderr, 'write'>>
+
+    beforeEach(() => {
+      vi.stubEnv('BUILDKITE', 'true')
+      vi.stubEnv('BUILDKITE_BRANCH', 'feature/test')
+      vi.stubEnv('BUILDKITE_COMMIT', commit)
+      vi.stubEnv('SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS', 'true')
+      mocks.detectCiPullRequestContext.mockResolvedValue({
+        baseBranch: 'main',
+        baseCommitHash: 'b'.repeat(40),
+        number: 42,
+        provider: 'buildkite',
+      })
+      mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = 'test-token'
+      mocks.buildkiteCommentTarget.mockReset().mockResolvedValue({
+        fullName: 'example/project',
+        owner: 'example',
+        repo: 'project',
+      })
+      mocks.getGithubPullRequest.mockReset()
+      stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    })
+
+    afterEach(() => {
+      stderr.mockRestore()
+      mocks.constants.ENV.GITHUB_API_URL = 'https://api.github.com'
+    })
+
+    it('stays quiet when comments are off', async () => {
+      vi.stubEnv('SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS', 'false')
+      await reportDiff()
+      expect(stderr).not.toHaveBeenCalled()
+      expect(mocks.buildkiteCommentTarget).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['SOCKET_CLI_GITHUB_TOKEN', '', 'set SOCKET_CLI_GITHUB_TOKEN'],
+      ['GITHUB_API_URL', 'https://git.example/api', 'GitHub API URL must be'],
+    ] as const)(
+      'reports an unusable %s before checking the target',
+      async (key, value, reason) => {
+        mocks.constants.ENV[key] = value
+        await reportDiff()
+        expect(stderr).toHaveBeenCalledWith(expect.stringContaining(reason))
+        expect(mocks.buildkiteCommentTarget).not.toHaveBeenCalled()
+      },
+    )
+
+    it('reports a checkout mismatch without contacting GitHub', async () => {
+      mocks.buildkiteCommentTarget.mockResolvedValue(undefined)
+      await reportDiff()
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining('PR and checkout must match'),
+      )
+      expect(mocks.getGithubPullRequest).not.toHaveBeenCalled()
+    })
+
+    it('reports a stale PR head without posting a comment', async () => {
+      const repo = { full_name: 'example/project' }
+      mocks.getGithubPullRequest.mockResolvedValue({
+        data: {
+          state: 'open',
+          number: 42,
+          base: { repo },
+          head: { repo, sha: 'c'.repeat(40) },
+        },
+      })
+      await reportDiff()
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'PR must be open and its repo and head must match',
+        ),
+      )
+      expect(mocks.publishPullRequestComments).not.toHaveBeenCalled()
+    })
+
+    it('reports GitHub HTTP status without logging request details', async () => {
+      mocks.getGithubPullRequest.mockRejectedValue(
+        Object.assign(new Error('private request details'), { status: 403 }),
+      )
+      await reportDiff()
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'could not post the Buildkite PR comment (HTTP 403)',
+        ),
+      )
+      expect(stderr).not.toHaveBeenCalledWith(
+        expect.stringContaining('private request details'),
+      )
+    })
   })
 
   describe('GitLab merge request notes', () => {

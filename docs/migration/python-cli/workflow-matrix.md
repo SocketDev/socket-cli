@@ -61,8 +61,8 @@ pass `--base-commit-sha` or `--base-scan-id`.
 To set the PR number yourself, set `BUILDKITE_PULL_REQUEST` or `BITBUCKET_PR_ID`
 for that job. Leave the PR number unset for a branch job.
 
-If your Buildkite job posted GitHub comments, run a GitHub Actions PR job for
-comments when you switch.
+Trusted Buildkite jobs can [post one GitHub comment](../../commands/ci.md#post-github-results-from-buildkite).
+Keep the write token out of fork jobs.
 
 If the Python job uses `GH_API_TOKEN`, pass that secret to Socket CLI as
 `SOCKET_CLI_GITHUB_TOKEN`. Use the same account that posted the findings.

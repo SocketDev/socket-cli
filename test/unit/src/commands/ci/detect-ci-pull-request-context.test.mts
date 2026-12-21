@@ -5,9 +5,11 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  buildkiteCommentTarget,
   buildkiteRepositoryPath,
   detectCiPullRequestContext,
   explicitPullRequest,
+  matchesOpenPullRequest,
 } from '../../../../../src/commands/ci/detect-ci-pull-request-context.mts'
 
 const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }))
@@ -315,4 +317,55 @@ it('links a GitLab subgroup from a credentialed checkout with mixed case', async
   ).resolves.toMatchObject({
     url: 'https://gitlab.com/group/sub/shop/-/merge_requests/7',
   })
+})
+
+it('only lets a trusted Buildkite job post for its own GitHub head', async () => {
+  const commit = 'a'.repeat(40)
+  const env = {
+    BUILDKITE: 'true',
+    BUILDKITE_COMMIT: commit,
+    BUILDKITE_PULL_REQUEST: '42',
+    BUILDKITE_REPO: 'git@github.com:team_org/shop.git',
+    BUILDKITE_PULL_REQUEST_REPO: 'https://github.com/TEAM_ORG/SHOP.git',
+    SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS: 'true',
+  }
+  await Promise.all(
+    [
+      { BUILDKITE_PULL_REQUEST: 'false' },
+      { BUILDKITE_PULL_REQUEST_REPO: 'git@github.com:fork/shop.git' },
+      { BUILDKITE_PULL_REQUEST_REPO: '' },
+      { SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS: 'false' },
+      { BUILDKITE_COMMIT: 'b'.repeat(40) },
+    ].map(async change => {
+      await expect(
+        buildkiteCommentTarget({ ...env, ...change }, 42, commit),
+      ).resolves.toBeUndefined()
+    }),
+  )
+  spawn
+    .mockResolvedValueOnce({ stdout: env.BUILDKITE_REPO })
+    .mockResolvedValueOnce({ stdout: commit })
+  await expect(buildkiteCommentTarget(env, 42, commit)).resolves.toMatchObject({
+    owner: 'team_org',
+    repo: 'shop',
+  })
+  const repo = { full_name: 'TEAM_ORG/shop' }
+  const pr = {
+    state: 'open',
+    number: 42,
+    base: { repo },
+    head: { repo, sha: commit },
+  }
+  expect(matchesOpenPullRequest(pr, 'team_org/shop', 42, commit)).toBe(true)
+  expect(
+    matchesOpenPullRequest(
+      { ...pr, head: { repo: { full_name: 'fork/shop' }, sha: commit } },
+      'team_org/shop',
+      42,
+      commit,
+    ),
+  ).toBe(false)
+  expect(matchesOpenPullRequest(pr, 'team_org/shop', 42, 'b'.repeat(40))).toBe(
+    false,
+  )
 })

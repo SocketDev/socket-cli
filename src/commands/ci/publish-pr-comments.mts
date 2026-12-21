@@ -47,6 +47,7 @@ export async function fetchRenderedPullRequestComments({
 }
 
 export async function publishPullRequestComments({
+  buildkite = false,
   diffScanId,
   disableIgnore = false,
   disableOverview,
@@ -61,6 +62,7 @@ export async function publishPullRequestComments({
   workspaceName,
 }: {
   diffScanId: string
+  buildkite?: boolean
   disableIgnore?: boolean | undefined
   disableOverview: boolean
   disableSecurity: boolean
@@ -88,6 +90,29 @@ export async function publishPullRequestComments({
     pullRequestUrl: pullRequestUrl.href,
     includeIgnoreCommands: !disableIgnore,
   })
+  if (buildkite) {
+    const body = [
+      disableOverview ? '' : comments.overview,
+      disableSecurity ? '' : comments.alerts,
+    ]
+      .filter(text => text.trim())
+      .join('\n\n')
+    if (!body && disableSecurity) {
+      return
+    }
+    await upsertPullRequestComment({
+      marker: markers.buildkite,
+      owner,
+      repo,
+      pullRequest,
+      body:
+        markers.buildkite +
+        '\n' +
+        (body || 'No findings to show for this scan.'),
+      ...(!body && { updateOnly: true }),
+    })
+    return
+  }
   let alerts = comments.alerts
   if (!disableIgnore) {
     alerts = alerts.includes('<!-- start-socket-alert-')

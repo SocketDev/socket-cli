@@ -208,6 +208,18 @@ The full-scan API accepts the provider and PR number only for PR attribution.
 With `--json-format python-v1`, a missing baseline produces an incomplete
 comparison. An upload error or blocking scan keeps its own exit code.
 
+## Post GitHub results from Buildkite
+
+Use a trusted job on GitHub.com. Never give fork jobs or untrusted code
+a write token. Set both of these in the trusted job only.
+
+- Set `SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS=true`.
+- Give `SOCKET_CLI_GITHUB_TOKEN` pull request write access.
+
+CI checks the source repo, Git origin, and PR head. It skips forks, closed
+PRs, old builds, and jobs with no `BUILDKITE_PULL_REQUEST_REPO`.
+A new run updates the same comment for that workspace.
+
 ## Link a PR from another CI tool
 
 If CI cannot find the PR, pass its details and a base.
