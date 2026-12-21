@@ -99,8 +99,10 @@ it.each(['bitmap', 'canvas', 'refused', 'mockup'])(
       expect(second.writes).toBe(first.writes)
       await page.clock.fastForward(500)
       expect((await capture()).pixels === second.pixels).toBe(false)
-      await page.locator('#theme-toggle').focus()
-      await page.locator('#list > details[open] > summary').press('q')
+      // Target Help's quit handler while the browser clock is paused.
+      await page
+        .locator('#list > details[open] > summary')
+        .dispatchEvent('keydown', { key: 'q' })
       expect(await page.locator('#view').isHidden()).toBe(true)
       // A single sweep has no reason to cache bitmaps for a later cycle.
       expect(await capture()).toMatchObject({ created: 0, released: 0 })

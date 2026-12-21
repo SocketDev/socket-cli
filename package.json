@@ -198,7 +198,7 @@
     "@socketregistry/is-interactive": "1.0.6",
     "@socketregistry/packageurl-js": "1.7.1",
     "@socketsecurity/config": "3.0.1",
-    "@socketsecurity/sdk": "4.5.0",
+    "@socketsecurity/sdk": "4.6.0",
     "@termless/core": "0.11.0",
     "@termless/xtermjs": "0.11.0",
     "@types/blessed": "0.1.25",
