@@ -32,6 +32,7 @@ import {
   isBuiltin,
   normalizeId,
 } from '../scripts/utils/packages.js'
+import { NPM_DIST_ENTRY_POINTS } from '../src/sea/build/input-fingerprint.mts'
 import {
   detectLinuxLibc,
   seaNativeToolPaths,
@@ -484,17 +485,12 @@ export default async () => {
         [CONSTANTS]: `${srcPath}/constants.mts`,
         ...(seaBuild
           ? {}
-          : {
-              'npm-cli': `${srcPath}/npm-cli.mts`,
-              'npx-cli': `${srcPath}/npx-cli.mts`,
-              'pnpm-cli': `${srcPath}/pnpm-cli.mts`,
-              'yarn-cli': `${srcPath}/yarn-cli.mts`,
-              [SHADOW_NPM_BIN]: `${srcPath}/shadow/npm/bin.mts`,
-              [SHADOW_NPM_INJECT]: `${srcPath}/shadow/npm/inject.mts`,
-              [SHADOW_NPX_BIN]: `${srcPath}/shadow/npx/bin.mts`,
-              [SHADOW_PNPM_BIN]: `${srcPath}/shadow/pnpm/bin.mts`,
-              [SHADOW_YARN_BIN]: `${srcPath}/shadow/yarn/bin.mts`,
-            }),
+          : Object.fromEntries(
+              Object.entries(NPM_DIST_ENTRY_POINTS).map(([name, filename]) => [
+                name,
+                `${srcPath}/${filename}`,
+              ]),
+            )),
         ...(buildEnv[INLINED_SOCKET_CLI_SENTRY_BUILD]
           ? {
               [INSTRUMENT_WITH_SENTRY]: `${srcPath}/${INSTRUMENT_WITH_SENTRY}.mts`,

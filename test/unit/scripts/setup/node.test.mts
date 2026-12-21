@@ -255,29 +255,39 @@ describe('Node.js setup entrypoint', () => {
     expect(install).not.toHaveBeenCalled()
   })
 
-  it('passes runner paths and the version to installation and emits JSON', async () => {
-    const install = vi.fn(async () => ({
-      bin: '/tmp/fixture/bin',
-      version: '24.12.0',
-    }))
-    const stdout = vi.fn()
-    expect(
-      await runNodeSetup(['--version', '24', '--json'], {
-        env: { GITHUB_PATH: '/tmp/fixture-path', RUNNER_TEMP: '/tmp/fixture' },
-        install,
-        stdout,
-      }),
-    ).toBe(0)
-    expect(install).toHaveBeenCalledExactlyOnceWith({
-      githubPath: '/tmp/fixture-path',
-      runnerTemp: '/tmp/fixture',
-      version: '24',
-    })
-    expect(JSON.parse(stdout.mock.calls[0]![0])).toEqual({
-      bin: '/tmp/fixture/bin',
-      version: '24.12.0',
-    })
-  })
+  it.each([
+    [[], '24'],
+    [['--version', '18'], '18'],
+  ] as const)(
+    'uses NODE_VERSION unless command-line arguments override it (%j)',
+    async (args, version) => {
+      const install = vi.fn(async () => ({
+        bin: '/tmp/fixture/bin',
+        version: '24.12.0',
+      }))
+      const stdout = vi.fn()
+      expect(
+        await runNodeSetup([...args, '--json'], {
+          env: {
+            GITHUB_PATH: '/tmp/fixture-path',
+            NODE_VERSION: '24',
+            RUNNER_TEMP: '/tmp/fixture',
+          },
+          install,
+          stdout,
+        }),
+      ).toBe(0)
+      expect(install).toHaveBeenCalledExactlyOnceWith({
+        githubPath: '/tmp/fixture-path',
+        runnerTemp: '/tmp/fixture',
+        version,
+      })
+      expect(JSON.parse(stdout.mock.calls[0]![0])).toEqual({
+        bin: '/tmp/fixture/bin',
+        version: '24.12.0',
+      })
+    },
+  )
 
   it('returns failure with a structured error for unsupported arguments', async () => {
     const install = vi.fn()

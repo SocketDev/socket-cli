@@ -35,7 +35,7 @@ Release and native-build jobs use this same Node version. They install the pnpm 
 
 Build on the target OS and architecture. The builder supports `darwin`, `linux`, and `win32`, with `x64` and `arm64` archives where Node publishes them. Cross-target builds fail.
 
-The builder creates a private temporary copy of the distribution. It does not replace the checkout's `dist` or `external` directories. It writes the executable and manifest to `build/sea`. Use `--output-dir` or `SOCKET_CLI_SEA_OUTPUT_DIR` to select another directory; the command-line option takes precedence.
+The builder creates a private temporary copy of the distribution. It does not replace the checkout's `dist` or `external` directories. It writes the executable and manifest to `build/sea`. Use `--output-dir=<directory>` or `SOCKET_CLI_SEA_OUTPUT_DIR` to select another directory; the command-line option takes precedence.
 
 The builder gets files in parallel. If a step fails, it stops the other downloads and waits for staging to stop before it cleans up.
 
@@ -88,12 +88,11 @@ Use the executable's `--version` output and the adjacent manifest's recorded Soc
 See [native command help](../../dev/README.md) for the preview, animation,
 resize behavior and terminal checks.
 
-Use the Node version in `src/sea/.node-version` and build the prototype on the host OS before running its native tests:
+`pnpm test:sea` builds the host executable with the Node version in `src/sea/.node-version` when the executable is missing or build inputs change. It reuses a current build for test-only changes.
 
 Run `pnpm snapshots` to verify the terminal screenshots and print the HTML report path. Use `pnpm snapshots:termless:refresh` to refresh the images, `pnpm snapshots:vite:refresh` for Vitest unit snapshots, or `pnpm snapshots:refresh` for both.
 
 ```sh
-pnpm build:sea
 SOCKET_CLI_NATIVE_TEST_ARTIFACTS=build/native-test-artifacts/run-1 pnpm test:sea test/integration/src/commands/cli.native.test.mts test/integration/src/commands/cli-behavior.native.test.mts
 node scripts/test/terminal-report.mts --artifacts build/native-test-artifacts/run-1 --output build/native-test-artifacts/run-1/index.html
 ```
@@ -104,7 +103,7 @@ Terminal images trim unused rows while preserving internal spacing. Each animati
 
 ### Build, test, and publish the RC
 
-Run `pnpm build:sea` on the target OS and CPU. The builder checks help and version output and runs `patch --version` where available. It generates SBOMs for npm and Yarn Classic fixtures.
+`pnpm build:sea` selects the host OS and architecture automatically. The builder checks help and version output and runs `patch --version` where available. It generates SBOMs for npm and Yarn Classic fixtures.
 
 `socket sea smoke-test` verifies VFS integrity. It checks the bundled Node and uv versions and removes the extracted executables. Run `pnpm test:sea` for the native suite.
 

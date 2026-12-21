@@ -271,7 +271,7 @@ async function createBuildFixture() {
   }
   const commands: string[] = []
   const options = {
-    argv: ['--platform=darwin', '--arch=arm64', `--output-dir=${output}`],
+    argv: [`--output-dir=${output}`],
     hostPlatform: 'darwin',
     hostArch: 'arm64',
     repositoryRoot: root,
@@ -332,17 +332,12 @@ async function createBuildFixture() {
 }
 
 describe('SEA build arguments and pinned artifact metadata', () => {
-  it('selects a platform target and resolves output paths from CLI arguments', () => {
+  it('prefers the CLI output directory over the environment setting', () => {
     expect(
-      parseArgs(
-        ['--platform=linux', '--arch=x64', '--output-dir=artifacts/sea'],
-        { SOCKET_CLI_SEA_OUTPUT_DIR: 'ignored-by-cli' },
-      ),
-    ).toEqual({
-      platform: 'linux',
-      arch: 'x64',
-      outputDir: path.resolve('artifacts/sea'),
-    })
+      parseArgs(['--output-dir=artifacts/sea'], {
+        SOCKET_CLI_SEA_OUTPUT_DIR: 'ignored-by-cli',
+      }),
+    ).toEqual({ outputDir: path.resolve('artifacts/sea') })
   })
 
   it('uses the output directory environment setting when no CLI override is passed', () => {
@@ -351,12 +346,14 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     })
   })
 
-  it('keeps the default output when only target selectors and a separator are passed', () => {
-    expect(parseArgs(['--', '--platform=win32', '--arch=arm64'], {})).toEqual({
-      platform: 'win32',
-      arch: 'arm64',
-      outputDir: expect.any(String),
-    })
+  it('keeps the default output when passing only the argument separator', () => {
+    expect(parseArgs(['--'], {})).toEqual(parseArgs([], {}))
+  })
+
+  it('requires a directory for an explicit output override', () => {
+    expect(() => parseArgs(['--output-dir='], {})).toThrow(
+      '--output-dir requires a directory',
+    )
   })
 
   it('preserves additional equals signs in output directory values', () => {
@@ -365,39 +362,32 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     })
   })
 
-  it('accepts the pinned Node version and rejects attempts to change it', () => {
-    expect(parseArgs([`--node-version=${NODE_VERSION}`], {})).toMatchObject({
-      outputDir: expect.any(String),
-    })
-    expect(() => parseArgs(['--node-version=99.0.0'], {})).toThrow(
-      `Node version is pinned to ${NODE_VERSION}`,
+  it('rejects overrides of the pinned Node version and unknown options', () => {
+    expect(() => parseArgs([`--node-version=${NODE_VERSION}`], {})).toThrow(
+      'Unknown build option: --node-version',
     )
     expect(() => parseArgs(['--unknown=value'], {})).toThrow(
       'Unknown build option: --unknown=value',
     )
   })
 
-  it('rejects unsupported targets before updating release metadata', async () => {
+  it('rejects unsupported hosts before updating release metadata', async () => {
     await expect(
       main({
-        argv: ['--platform=freebsd', '--arch=x64'],
+        argv: [],
+        hostPlatform: 'freebsd',
+        hostArch: 'x64',
         updateReadme: failIfReadmeUpdateRuns,
       }),
-    ).rejects.toThrow('No matching supported target')
+    ).rejects.toThrow('SEA builds are unavailable on freebsd-x64')
   })
 
-  it('rejects cross-host SEA builds before reading package metadata', async () => {
-    await expect(
-      main({
-        argv: ['--platform=linux', '--arch=x64'],
-        hostPlatform: 'darwin',
-        hostArch: 'arm64',
-        updateReadme: skipReadmeUpdate,
-      }),
-    ).rejects.toThrow(
-      'SEA prototype builds require a native host (darwin-arm64); requested linux-x64',
-    )
-  })
+  it.each(['--platform=linux', '--arch=x64'])(
+    'rejects the retired target flag %s',
+    flag => {
+      expect(() => parseArgs([flag], {})).toThrow('Unknown build option')
+    },
+  )
 
   it.each(['@cyclonedx/cdxgen', 'synp'])(
     'rejects a floating %s build dependency and releases the output lock',
@@ -431,11 +421,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
         )
         await expect(
           main({
-            argv: [
-              '--platform=darwin',
-              '--arch=arm64',
-              `--output-dir=${output}`,
-            ],
+            argv: [`--output-dir=${output}`],
             hostPlatform: 'darwin',
             hostArch: 'arm64',
             repositoryRoot: root,
@@ -464,11 +450,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       )
       await expect(
         main({
-          argv: [
-            `--platform=${process.platform}`,
-            `--arch=${process.arch}`,
-            `--output-dir=${path.join(root, 'out')}`,
-          ],
+          argv: [`--output-dir=${path.join(root, 'out')}`],
           hostPlatform: process.platform,
           hostArch: process.arch,
           repositoryRoot: root,
@@ -639,6 +621,22 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     },
   )
 
+  it('does not publish a build when its inputs change during staging', async () => {
+    const { options, output } = await createBuildFixture()
+    await expect(
+      main({
+        ...options,
+        smokeTest: async () => {
+          await fs.appendFile(
+            path.join(options.repositoryRoot, 'package.json'),
+            '\n',
+          )
+        },
+      }),
+    ).rejects.toThrow('SEA build inputs changed during the build')
+    expect(await fs.readdir(output)).toEqual([])
+  })
+
   it('reports malformed installed metadata before locking or staging artifacts', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-metadata-'))
     const output = path.join(root, 'out')
@@ -663,7 +661,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     )
     await expect(
       main({
-        argv: ['--platform=darwin', '--arch=arm64', `--output-dir=${output}`],
+        argv: [`--output-dir=${output}`],
         hostPlatform: 'darwin',
         hostArch: 'arm64',
         repositoryRoot: root,
@@ -718,11 +716,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       try {
         await expect(
           main({
-            argv: [
-              '--platform=darwin',
-              '--arch=arm64',
-              `--output-dir=${output}`,
-            ],
+            argv: [`--output-dir=${output}`],
             hostPlatform: 'darwin',
             hostArch: 'arm64',
             repositoryRoot: root,
@@ -826,7 +820,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     }
     const commands: Array<{ command: string; args: string[] }> = []
     await main({
-      argv: ['--platform=win32', '--arch=x64', `--output-dir=${output}`],
+      argv: [`--output-dir=${output}`],
       hostPlatform: 'win32',
       hostArch: 'x64',
       repositoryRoot: root,
@@ -914,11 +908,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     )
     await expect(
       main({
-        argv: [
-          '--platform=win32',
-          '--arch=x64',
-          `--output-dir=${failedOutput}`,
-        ],
+        argv: [`--output-dir=${failedOutput}`],
         hostPlatform: 'win32',
         hostArch: 'x64',
         repositoryRoot: failureRoot,

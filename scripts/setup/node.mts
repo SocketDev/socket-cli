@@ -307,7 +307,7 @@ export async function runNodeSetup(
     }
     if (argv.includes('--help') || argv.includes('-h')) {
       stdout(
-        'Usage: node scripts/setup/node.mts --version <X.Y.Z|X|X.x> [--json]\n',
+        'Usage: node scripts/setup/node.mts [--version <X.Y.Z|X|X.x>] [--json]\nUses NODE_VERSION unless --version is supplied.\n',
       )
       return 0
     }
@@ -315,7 +315,7 @@ export async function runNodeSetup(
     for (let index = 0; index < argv.length; index += 1) {
       const argument = argv[index]
       if (argument === '--version' && version === undefined) {
-        version = argv[++index]
+        version = argv[++index] ?? ''
       } else if (argument !== '--json') {
         throw new NodeSetupError(
           'INVALID_ARGUMENT',
@@ -324,10 +324,11 @@ export async function runNodeSetup(
         )
       }
     }
+    version ??= env['NODE_VERSION']
     if (typeof version !== 'string') {
       throw new NodeSetupError(
         'INVALID_VERSION',
-        '--version',
+        '--version or NODE_VERSION',
         'a missing version input',
       )
     }

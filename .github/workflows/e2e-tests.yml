@@ -50,7 +50,7 @@ jobs:
         shell: bash
         env:
           NODE_VERSION: ${{ matrix.node-version }}
-        run: node scripts/setup/node.mts --version "$NODE_VERSION"
+        run: node scripts/setup/node.mts
 
       - name: Install pinned package managers
         shell: bash

@@ -7,6 +7,7 @@ import process from 'node:process'
 
 import fastGlob from 'fast-glob'
 
+import { fingerprintSeaBuildInputs } from '../../src/sea/build/input-fingerprint.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
   persistNativeSigningReceipt,
@@ -25,6 +26,7 @@ import type { ScriptMeta } from '../lib/run-main.mts'
 import type { SpawnSyncOptions } from 'node:child_process'
 
 type NativeManifest = {
+  buildInputsSha256?: string
   application: { name: string; version: string }
   target: { triple: string }
   payloads: Array<{ id: string; sha256?: string; version?: string }>
@@ -64,10 +66,33 @@ function run(
   }
 }
 
+async function hasCurrentBuild(inputsSha256: string): Promise<boolean> {
+  try {
+    const [binary, manifest] = await Promise.all([
+      fs.stat(BUILT_BINARY),
+      fs.readFile(BUILT_MANIFEST, 'utf8'),
+    ])
+    return (
+      binary.isFile() &&
+      (JSON.parse(manifest) as NativeManifest | null)?.buildInputsSha256 ===
+        inputsSha256
+    )
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      (error as NodeJS.ErrnoException).code === 'ENOENT'
+    ) {
+      return false
+    }
+    throw error
+  }
+}
+
 async function verifyArtifact(
   packageInfo: PackageMetadata,
   binaryPath: string,
   manifestPath: string,
+  inputsSha256: string,
 ) {
   const [binaryStat, manifestText] = await Promise.all([
     fs.stat(binaryPath),
@@ -80,6 +105,11 @@ async function verifyArtifact(
     throw new Error(`Native CLI is not executable: ${binaryPath}`)
   }
   const manifest = JSON.parse(manifestText) as NativeManifest
+  if (manifest.buildInputsSha256 !== inputsSha256) {
+    throw new Error(
+      'SEA build inputs changed before staging. Run pnpm test:sea again.',
+    )
+  }
   if (
     manifest.application?.name !== packageInfo.name ||
     manifest.application?.version !== SEA_VERSION
@@ -134,10 +164,7 @@ async function main(): Promise<number> {
   // The 1.x line builds its native CLI as the configured 2.1 prerelease.
   const nativeApp: PackageMetadata = { name, version: SEA_VERSION }
   const userArgs = process.argv.slice(2)
-  const build = userArgs.includes('--build')
-  const vitestArgs = userArgs.filter(
-    arg => arg !== '--build' && arg !== '--require-apple-signature',
-  )
+  const vitestArgs = userArgs.filter(arg => arg !== '--require-apple-signature')
   if (vitestArgs.length === 0) {
     const nativeTests = await fastGlob(NATIVE_TEST_GLOB, { cwd: ROOT })
     vitestArgs.push(...nativeTests.sort())
@@ -216,8 +243,18 @@ async function main(): Promise<number> {
   try {
     process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] = artifactsDir
     process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH'] = receiptPath
-    if (build) {
-      runPnpm(['run', 'build:sea'], sanitizeNativeEnvironment(process.env))
+    const buildEnv = sanitizeNativeEnvironment(process.env)
+    const coanaArchive = process.env['SOCKET_SEA_COANA_ARCHIVE']
+    if (coanaArchive) {
+      buildEnv['SOCKET_SEA_COANA_ARCHIVE'] = coanaArchive
+    }
+    let inputsSha256 = await fingerprintSeaBuildInputs(ROOT, buildEnv)
+    if (await hasCurrentBuild(inputsSha256)) {
+      console.log('Reusing the SEA build for the current inputs.')
+    } else {
+      console.log('Building the SEA executable for the current inputs.')
+      runPnpm(['run', 'build:sea'], buildEnv)
+      inputsSha256 = await fingerprintSeaBuildInputs(ROOT, buildEnv)
     }
 
     // Snapshot the verified artifact into this run's private stage so another
@@ -229,7 +266,12 @@ async function main(): Promise<number> {
     if (process.platform !== 'win32') {
       await fs.chmod(binaryPath, 0o700)
     }
-    const manifest = await verifyArtifact(nativeApp, binaryPath, manifestPath)
+    const manifest = await verifyArtifact(
+      nativeApp,
+      binaryPath,
+      manifestPath,
+      inputsSha256,
+    )
     const sourceDigest = manifest.payloads.find(
       payload => payload.id === 'socket-vfs',
     )!.sha256!
@@ -369,11 +411,10 @@ function sanitizeNativeEnvironment(
 const SCRIPT_META: ScriptMeta = {
   describe: 'runs integration tests against the host-native Socket SEA binary',
   help: `Usage: pnpm run test:sea [vitest options]
-       pnpm run build:sea && pnpm run test:sea [vitest options]
 
-  The native lane requires a matching build/sea/socket-<platform>-<arch> binary
-  and manifest. Build it first with pnpm run build:sea. Native test
-  package-manager caches are isolated and test files run serially.
+  Builds the host SEA when its executable is missing or build inputs change.
+  Reuses a current executable and verifies it against its manifest.
+  Native test package-manager caches are isolated and test files run serially.
 
   With no arguments, run all native integration test files. Pass Vitest
   arguments to run a specific file or filter tests.`,

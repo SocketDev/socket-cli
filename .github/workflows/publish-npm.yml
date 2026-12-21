@@ -501,9 +501,7 @@ jobs:
         env:
           NODE_OPTIONS: ${{ runner.os == 'macOS' && '--max-old-space-size=4096' || '' }}
         shell: bash
-        run: |
-          pnpm build:sea
-          pnpm test:sea
+        run: pnpm test:sea
 
       - name: Pack verified platform binary
         shell: bash
