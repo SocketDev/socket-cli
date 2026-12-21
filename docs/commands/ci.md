@@ -19,6 +19,9 @@ Use `--no-default-branch` to keep the old head, or
 the scan ref with `--branch` and `--commit-sha`. A missing commit keeps
 the old head unless you force the update.
 
+When the commit is available locally, Socket CI sends its Git author name
+and up to 200 characters of its commit message with the scan.
+
 `socket ci` uses `repo`, `branch`, and `workspace` from
 `defaults.scan.create` in `socket.json` when present. Override them for a
 run with `--repo`, `--branch`, and `--workspace`. The Socket workspace

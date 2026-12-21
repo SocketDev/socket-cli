@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -195,6 +196,70 @@ async function reportDiff() {
 }
 
 describe('CI scan orchestration', () => {
+  it('sends the selected commit details and omits them when the revision is missing', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-ci-commit-'))
+    try {
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'user.name=Build Service',
+            '-c',
+            'user.email=build@example.invalid',
+            '-c',
+            'commit.gpgsign=false',
+            '-c',
+            'core.hooksPath=',
+            ...args,
+          ],
+          { cwd, encoding: 'utf8' },
+        ).trim()
+      git('init', '-q')
+      git('config', 'i18n.logOutputEncoding', 'ISO-8859-1')
+      git(
+        'commit',
+        '--allow-empty',
+        '--author=Example Autór <author@example.invalid>',
+        '-qm',
+        'Update dependencies',
+        '-m',
+        'Keep the lockfile in sync.',
+      )
+      const commitSha = git('rev-parse', 'HEAD')
+      git('commit', '--allow-empty', '-qm', `${'a'.repeat(196)}😀 extra`)
+      const unicode = git('rev-parse', 'HEAD')
+      git('commit', '--allow-empty', '-qm', 'b'.repeat(201))
+      const ascii = git('rev-parse', 'HEAD')
+      git('replace', commitSha, ascii)
+      const missing = 'a'.repeat(40)
+
+      for (const sha of [commitSha, unicode, ascii, missing]) {
+        // eslint-disable-next-line no-await-in-loop -- One CI invocation at a time.
+        await handleCi(false, false, false, { cwd, ref: { commitSha: sha } })
+      }
+
+      expect(
+        mocks.handleCreateNewScan.mock.calls.map(([config]) => [
+          config.commitHash,
+          config.commitMessage,
+          config.committers,
+        ]),
+      ).toEqual([
+        [
+          commitSha,
+          'Update dependencies\n\nKeep the lockfile in sync.',
+          'Example Autór',
+        ],
+        [unicode, `${'a'.repeat(196)}...`, 'Build Service'],
+        [ascii, `${'b'.repeat(197)}...`, 'Build Service'],
+        [missing, '', ''],
+      ])
+    } finally {
+      await rm(cwd, { recursive: true, force: true })
+    }
+  })
+
   it.each([
     ['GITHUB_EVENT_NAME', 'pull_request'],
     ['GITHUB_EVENT_NAME', 'pull_request_target'],
