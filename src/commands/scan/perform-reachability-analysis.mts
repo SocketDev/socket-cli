@@ -145,21 +145,23 @@ export async function performReachabilityAnalysis(
 
   const sockSdk = sockSdkCResult.data
 
-  spinner?.start('Uploading manifests for reachability analysis...')
-
   const outputFilePath = outputPath || constants.DOT_SOCKET_DOT_FACTS_JSON
+  const inputs = packagePaths.filter(
+    p => !isReachabilityReportPath(p, { cwd, outputPath: outputFilePath }),
+  )
+  if (reachabilityOptions.reachUseOnlyPregeneratedSboms && !inputs.length) {
+    return {
+      ok: false,
+      message: 'No pregenerated SBOMs found for reachability analysis.',
+    }
+  }
+  spinner?.start('Uploading manifests for reachability analysis...')
 
   // Ensure uploaded manifest files are relative to analysis target as coana resolves SBOM manifest files relative to this path
   const uploadCResult = await handleApiCall(
-    sockSdk.uploadManifestFiles(
-      orgSlug,
-      packagePaths.filter(
-        p => !isReachabilityReportPath(p, { cwd, outputPath: outputFilePath }),
-      ),
-      {
-        pathsRelativeTo: path.resolve(cwd, analysisTarget),
-      },
-    ),
+    sockSdk.uploadManifestFiles(orgSlug, inputs, {
+      pathsRelativeTo: path.resolve(cwd, analysisTarget),
+    }),
     {
       description: 'upload manifests',
       spinner,
