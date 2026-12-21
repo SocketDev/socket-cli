@@ -78,7 +78,12 @@ async function run(
         'Use --from-python FILE with at most one output directory.',
       )
     }
-    const destination = await migratePythonScanConfig(fromPython, cwd, dryRun)
+    const destination = await migratePythonScanConfig(
+      fromPython,
+      cwd,
+      dryRun,
+      settings => logger.log(settings),
+    )
     logger.log(
       dryRun
         ? `Valid scan defaults in ${fromPython}`

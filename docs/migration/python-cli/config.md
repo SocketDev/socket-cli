@@ -6,7 +6,7 @@ Python CLI TOML or JSON file to a new `socket.json`. Both `socket ci` and
 
 ## Check your file first
 
-Use a copy of your old file. Keep only the three keys above.
+Use a copy of your old file. Keep only the keys shown here.
 Keep your API token in your environment or CI secrets.
 
 You can put the keys at the top of the file or under `socketcli`.
@@ -17,6 +17,10 @@ If the file has a `socketcli` section, Socket CLI reads that section alone.
 repo = "shop"
 branch = "main"
 workspace = "store"
+workspace_name = "site"
+sub_paths = ["web", "ui"]
+reach = true
+strict_blocking = true
 ```
 
 For `team/shop`, use `shop` as the repo name. Use the name of the Socket
@@ -25,6 +29,8 @@ workspace that owns the repo.
 ```sh
 socket scan setup --from-python socketcli.toml --dry-run
 ```
+
+The preview shows what will change. Check the paths and names.
 
 ## Save the new file
 
@@ -45,9 +51,12 @@ socket scan setup --from-python socketcli.toml ./imported
 | --- | --- |
 | `api_token` | Set `SOCKET_CLI_API_TOKEN` in your environment or CI secrets. |
 | `target_path` | Run `socket scan create --cwd DIR .`. |
-| `sub_paths`, `workspace_name` | Add `--workspace-name NAME` and one `--sub-path DIR` for each folder. |
-| `reach`, `reach_min_severity` | Add `--reach --reach-min-severity high` to show high and critical findings. |
-| `strict_blocking` | Run `socket ci --strict-blocking`. |
+| `reach_min_severity` | Use `--reach-min-severity high` to show high and critical findings. |
+
+Run `socket ci --use-ci-defaults` to use the saved folders, reach checks,
+and strict mode. Use this only if you trust the file. Reach checks can run
+build tools. Flags like `--no-reach` and `--no-strict-blocking` win.
+Pass a new name and paths together to change the folder list.
 
 To use a different destination for one CI run, use `--repo`, `--branch`, or
 `--workspace`. The API workspace selects where the scan and its baseline
