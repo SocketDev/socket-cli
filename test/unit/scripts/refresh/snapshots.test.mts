@@ -55,7 +55,7 @@ describe('native snapshot runner', () => {
     expect(dependencySnapshotArgs('coana')).toEqual([
       'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
-      'captures native help for (fix|scan create|scan reach)',
+      'captures native help for (ci|fix|scan create|scan reach)$',
       '--update',
     ])
   })
@@ -64,7 +64,7 @@ describe('native snapshot runner', () => {
     const patchArgs = [
       'test/integration/src/commands/cli.native.test.mts',
       '--testNamePattern',
-      'captures bundled patch help for (apply|rollback|get|scan|list|remove|setup|repair)|captures bundled socket-patch version',
+      'captures bundled patch help for |captures bundled socket-patch version$',
       '--update',
     ]
     expect(dependencySnapshotArgs('socket-patch')).toEqual(patchArgs)
