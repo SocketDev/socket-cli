@@ -56,6 +56,8 @@ socket ci --workspace-name web --sub-path apps/web --sub-path packages/ui
 ```
 
 For a repository named `shop`, this scans both directories under `shop-web`.
+Add `--reach` to check both folders in one run. A linked project can still be
+checked if your app uses it.
 Each named workspace runs a comparison even on source-only PRs. It posts its own
 overview and security comments on the checkout's pull or merge request.
 

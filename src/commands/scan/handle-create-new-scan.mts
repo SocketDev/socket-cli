@@ -520,6 +520,7 @@ async function createNewScan(
 
       spinner.start()
 
+      const combined = workspaceRelativeExcludes && targets.length > 1
       const reachResult = await performReachabilityAnalysis({
         outputPath,
         cwd,
@@ -527,12 +528,22 @@ async function createNewScan(
         orgSlug,
         outputKind,
         packagePaths,
-        reachabilityOptions: mergedReachabilityOptions,
+        reachabilityOptions: combined
+          ? {
+              ...mergedReachabilityOptions,
+              reachExcludePaths: fromScanRoot(
+                mergedReachabilityOptions.reachExcludePaths,
+              ),
+            }
+          : mergedReachabilityOptions,
+        includeDirs: combined
+          ? targets.map(dir => directoryGlob(dir, '**'))
+          : undefined,
         repoName,
         socketFactsSidecar:
           factsContext.workDir && socketFactsSidecar(factsContext.workDir),
         spinner,
-        target: targets[0]!,
+        target: combined ? '.' : targets[0]!,
       })
 
       spinner.stop()

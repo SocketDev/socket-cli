@@ -62,6 +62,7 @@ export type ReachabilityAnalysisOptions = {
   cwd?: string | undefined
   // Purl types whose artifacts Coana takes only from facts files.
   factsOnlyTypes?: FactsOnlyTypes | undefined
+  includeDirs?: string[] | undefined
   // Required: the manifest upload they drive produces the tar hash Coana needs
   // to run without Docker.
   orgSlug: string
@@ -87,6 +88,7 @@ export async function performReachabilityAnalysis(
   const {
     cwd = process.cwd(),
     factsOnlyTypes,
+    includeDirs,
     orgSlug,
     outputKind = 'text',
     outputPath,
@@ -267,6 +269,7 @@ export async function performReachabilityAnalysis(
     ...(reachabilityOptions.reachAdvisories.length
       ? ['--ghsas', ...reachabilityOptions.reachAdvisories]
       : []),
+    ...(includeDirs?.length ? ['--include-dirs', ...includeDirs] : []),
     ...(reachabilityOptions.reachExcludePaths.length
       ? ['--exclude-dirs', ...reachabilityOptions.reachExcludePaths]
       : []),

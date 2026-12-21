@@ -306,24 +306,54 @@ it('stops before uploading a fallback scan without a regular base', async () => 
   expect(process.exitCode).toBe(0)
 })
 
-it('rejects two workspace roots instead of checking only the first', async () => {
-  await Promise.all(['src', 'test'].map(dir => mkdir(path.join(cwd, dir))))
+it('rejects a reach folder that looks like an option', async () => {
+  await mkdir(path.join(cwd, '-app'))
   await expect(
-    cmdCI.run(
-      [
-        '--reach',
-        '--dry-run',
-        '--workspace-name',
-        'api',
-        '--sub-path',
-        'src',
-        '--sub-path',
-        'test',
-      ],
-      import.meta,
-      { parentName: 'socket' },
-    ),
-  ).rejects.toThrow('Use only one --sub-path with --reach.')
+    checkPullRequest('--workspace-name', 'app', '--sub-path=-app'),
+  ).rejects.toThrow('Reach folder names cannot start with a dash.')
+  expect(analyze).not.toHaveBeenCalled()
+})
+
+it('checks an app and shared code once under one base', async () => {
+  await Promise.all(
+    ['app', 'lib', 'other'].map(async dir => {
+      await mkdir(path.join(cwd, dir))
+      await writeFile(path.join(cwd, dir, 'package.json'), '{}')
+    }),
+  )
+  const facts = path.join(cwd, '.socket.facts.json')
+  analyze.mockImplementation(async () => {
+    await writeFile(facts, '{}')
+    return { ok: true, data: { reachabilityReport: facts } }
+  })
+  mockReport('warn')
+  await checkPullRequest(
+    '--workspace-name',
+    'api',
+    '--sub-path',
+    'app',
+    '--sub-path',
+    'lib',
+    '--sub-path',
+    'lib',
+    '--exclude-paths',
+    'vendor/**',
+  )
+  expect(analyze).toHaveBeenCalledTimes(1)
+  expect(analyze).toHaveBeenCalledWith(
+    expect.objectContaining({
+      target: '.',
+      includeDirs: ['app/**', 'lib/**'],
+      reachabilityOptions: expect.objectContaining({
+        reachExcludePaths: ['app/vendor/**', 'lib/vendor/**'],
+      }),
+    }),
+  )
+  const files: string[] = analyze.mock.calls[0]![0].packagePaths
+  expect(
+    files.map(file => normalizePath(path.relative(cwd, file))).sort(),
+  ).toEqual(['app/package.json', 'lib/package.json'])
+  expect(compare).toHaveBeenCalledTimes(1)
 })
 
 it.each(['.', 'apps/web', 'apps/[web]'])(
