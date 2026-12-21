@@ -1,8 +1,6 @@
 /**
- * @file Write the release section into CHANGELOG.md in this repo's Keep a
- *   Changelog shape — `## [X.Y.Z](<repo>/releases/tag/vX.Y.Z) - YYYY-MM-DD`,
- *   then `### Added` / `### Changed` / `### Fixed` blocks. Pure over its inputs:
- *   the caller reads the file, calls `promoteChangelog`, and writes the result.
+ * @file Write a version heading and release notes into CHANGELOG.md.
+ *   The caller reads the file, calls `promoteChangelog`, and writes the result.
  *
  *   TWO SOURCES, ONE WINNER. Notes accrue by hand under `## [Unreleased]` in the
  *   repo's marketing voice, which is what this changelog is for. A release
@@ -81,17 +79,9 @@ function hasListItem(node: Nodes): boolean {
   return false
 }
 
-// User-visible commit types → the Keep a Changelog section each lands under. A
-// type absent from this map is internal churn and never reaches the changelog,
-// matching the repo's "exclude internal changes" rule.
-const TYPE_TO_SECTION = new Map<string, string>([
-  ['feat', 'Added'],
-  ['fix', 'Fixed'],
-  ['perf', 'Changed'],
-  ['revert', 'Changed'],
-])
+const RELEASE_NOTE_TYPES = ['fix', 'feat', 'perf', 'revert', 'docs']
 
-// Section display order in a generated entry.
+// Section display order for entries written under Unreleased.
 const SECTION_ORDER: readonly string[] = [
   'Added',
   'Changed',
@@ -142,43 +132,10 @@ function escapeMarkdownProse(value: string): string {
     .replace(/[\\`*_]/gu, '\\$&')
 }
 
-/**
- * Render one bullet for a commit: a bold scope prefix when present, then the
- * description. A breaking change is emphasized rather than labelled, so the
- * reader's eye lands on what changed.
- */
-export function renderBullet(commit: ConventionalCommit): string {
-  const scope = commit.scope ? `**\`${commit.scope}\`** — ` : ''
-  const description = escapeMarkdownProse(commit.description)
-  return `- ${scope}${commit.breaking ? `_${description}_` : description}`
-}
-
-/**
- * Render a `{ section -> bullets }` map under `heading`, standard sections in
- * canonical order first, then any others. Empty sections are omitted. The
- * bullet list hugs its `###` heading with no blank line between, matching every
- * existing entry in this repo's changelog.
- */
-export function renderSectionMap(
-  heading: string,
-  bySection: ReadonlyMap<string, readonly string[]>,
-): string {
-  const blocks: string[] = [heading]
-  const emit = (section: string): void => {
-    const bullets = bySection.get(section)
-    if (bullets && bullets.length > 0) {
-      blocks.push(`### ${section}\n${bullets.join('\n')}`)
-    }
-  }
-  for (let i = 0, { length } = SECTION_ORDER; i < length; i += 1) {
-    emit(SECTION_ORDER[i]!)
-  }
-  for (const section of bySection.keys()) {
-    if (!SECTION_ORDER.includes(section)) {
-      emit(section)
-    }
-  }
-  return blocks.join('\n\n')
+function renderBullet(commit: ConventionalCommit): string {
+  const scope = commit.scope ? `(${escapeMarkdownProse(commit.scope)})` : ''
+  const breaking = commit.breaking ? '!' : ''
+  return `- ${commit.type}${scope}${breaking}: ${escapeMarkdownProse(commit.description)}`
 }
 
 export interface GenerateSectionConfig {
@@ -187,31 +144,36 @@ export interface GenerateSectionConfig {
 }
 
 /**
- * Build the changelog body for a version from its commits. Only user-visible
- * commits appear; a breaking commit lands under Changed whatever its type, so a
- * `!` can never vanish from the changelog. Returns the heading alone when
- * nothing user-visible landed.
+ * List user-visible commits in release note order. Other breaking changes
+ * follow the listed types. An empty list renders only the version heading.
  */
 export function generateChangelogSection(
   config: GenerateSectionConfig,
 ): string {
   const cfg = { __proto__: null, ...config } as GenerateSectionConfig
-  const bySection = new Map<string, string[]>()
+  const notes: Array<{ rank: number; text: string }> = []
   const seen = new Set<string>()
   for (let i = 0, { length } = cfg.commits; i < length; i += 1) {
     const commit = cfg.commits[i]!
-    const section =
-      TYPE_TO_SECTION.get(commit.type) ??
-      (commit.breaking ? 'Changed' : undefined)
-    if (!section) {
+    if (
+      commit.type === 'ci' ||
+      /^(?:ci|github-actions|workflows?)$/iu.test(commit.scope ?? '') ||
+      (commit.type === 'revert' &&
+        /^(?:revert\s+)?["\x27]?(?:ci(?:\([^)]*\))?|[a-z]+\((?:ci|github-actions|workflows?)\))!?\s*:/iu.test(
+          commit.description,
+        ))
+    ) {
+      continue
+    }
+    const rank = RELEASE_NOTE_TYPES.indexOf(commit.type)
+    if (rank === -1 && !commit.breaking) {
       continue
     }
     // GitHub adds a PR number to squash subjects. Ignore it for grouping.
     const description = commit.description.replace(/ \(#\d+\)$/u, '')
     if (
       !commit.breaking &&
-      (commit.scope === 'ci' ||
-        commit.scope === 'release' ||
+      (commit.scope === 'release' ||
         commit.scope === 'wheelhouse' ||
         /^(?:add|fix|refresh|remove|update) (?:the )?(?:README )?(?:coverage badges?|badge coverage)$/iu.test(
           description,
@@ -220,26 +182,29 @@ export function generateChangelogSection(
       continue
     }
     const routineApiSync =
+      commit.type === 'fix' &&
       !commit.breaking &&
       commit.scope === 'openapi' &&
       /^(?:sync|update|refresh) API contracts$/iu.test(description)
     const key = routineApiSync
       ? 'openapi-sync'
-      : JSON.stringify([section, commit.scope, commit.breaking, description])
+      : JSON.stringify([commit.type, commit.scope, commit.breaking, description])
     if (seen.has(key)) {
       continue
     }
     seen.add(key)
-    const target = routineApiSync ? 'Changed' : section
-    const bullets = bySection.get(target) ?? []
-    bullets.push(
-      routineApiSync
-        ? '- Updated the Socket API contracts.'
+    notes.push({
+      rank: rank === -1 ? RELEASE_NOTE_TYPES.length : rank,
+      text: routineApiSync
+        ? '- fix(openapi): update the Socket API contracts.'
         : renderBullet(commit),
-    )
-    bySection.set(target, bullets)
+    })
   }
-  return renderSectionMap(cfg.heading, bySection)
+  if (!notes.length) {
+    return cfg.heading
+  }
+  notes.sort((a, b) => a.rank - b.rank)
+  return [cfg.heading, '', ...notes.map(note => note.text)].join('\n')
 }
 
 /**

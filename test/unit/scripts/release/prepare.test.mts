@@ -170,7 +170,9 @@ describe('prepareStableChangelog', () => {
     })
 
     expect(result.source).toBe('derived')
-    expect(result.section).toContain('### Fixed\n- repair the launcher')
+    expect(result.section).toBe(
+      '## [1.18.1](https://github.com/SocketDev/socket-cli/releases/tag/v1.18.1) - 2026-12-02\n\n- fix: repair the launcher',
+    )
     expect(result.changelog).toContain('## [1.18.0]')
   })
 })
