@@ -17,7 +17,7 @@ If the result says `"updated": false`, the release already matches. Stop here.
 - In `package.json`, check `socket.build.dependencies.coana`.
   The version, SHA-256 hash, and file size must match the CLI release.
   The script reads the manifest. It does not fetch the archive.
-- Check the note under `Unreleased` and the help screens for `fix`,
+- Check the note under `Unreleased` and the help screens for `ci`, `fix`,
   `scan create`, and `scan reach`.
 - If the version won't fit, fix the help screen in a separate PR.
   Use the current version on `v1.x` for that fix. Once it lands, rebase

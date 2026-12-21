@@ -1,5 +1,36 @@
 # `socket optimize`
 
+## Shrink PNG and SVG files
+
+Preview one file or a folder. Add `--write` to replace only the files that
+get smaller and pass the pixel check. Images stay on your machine.
+
+```sh
+socket optimize --images ./assets
+socket optimize --images ./assets --write
+socket optimize --images logo.svg --csv report.csv
+```
+
+Files sort by name, so `logo2.png` comes before `logo10.png`.
+A **ready** file passed the pixel check. Use `--write` to save it.
+The table uses 1,000 bytes per kB. Details, CSV and JSON show exact bytes.
+
+In the native CLI, use ↑ and ↓ to see each file. Click **Create CSV** or
+type `:save ~/Downloads/images.csv` and press Enter. Pick a new file name.
+Press `esc` to cancel or `q` to quit. Use `--csv` in a script or the npm CLI.
+
+Socket checks every PNG pixel, including transparency. It renders SVGs at
+1× and 2× and checks both sizes. It skips files it can't verify, such as
+animated PNGs and SVGs that need fonts. The first PNG run downloads and
+checks Oxipng. You don't need a Socket token or a package file.
+
+To save memory, Socket checks up to 16 million pixels per SVG render.
+At 2×, both width and height double. That makes four times as many pixels.
+If Socket skips a large SVG, it keeps the original. Export a copy with
+up to 4 million pixels, such as 2,000 × 2,000, and run the command on it.
+
+## Update dependencies
+
 Add or update `@socketregistry` package overrides in the current project. The
 command requires a valid `package.json` and a nonempty lockfile. It updates
 the lockfile when needed.

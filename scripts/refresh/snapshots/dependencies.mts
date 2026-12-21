@@ -21,11 +21,13 @@ export const SNAPSHOT_DEPENDENCIES = {
     source: 'package.json',
     versionPath: ['socket', 'build', 'dependencies', 'coana', 'version'],
     snapshots: [
+      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-ci.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-fix.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-scan-create.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-help-scan-reach.svg`,
     ],
-    testNamePattern: 'captures native help for (fix|scan create|scan reach)',
+    testNamePattern:
+      'captures native help for (ci|fix|scan create|scan reach)$',
   },
   patch: {
     packageName: '@socketsecurity/socket-patch',
@@ -197,9 +199,9 @@ export function snapshotDependencyUpdateHint(
   return stale
     .map(
       dependency =>
-        `Snapshot output for ${dependency.packageName}@${dependency.version} is stale:\n` +
+        `These screens do not match ${dependency.packageName}@${dependency.version}.\n` +
         dependency.snapshots.map(snapshot => `  - ${snapshot}`).join('\n') +
-        `\nRun: pnpm snapshots:refresh:dep ${dependency.dependencyName}`,
+        `\nRun pnpm snapshots:refresh:dep ${dependency.dependencyName}`,
     )
     .join('\n\n')
 }

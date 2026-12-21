@@ -4,15 +4,15 @@ import sharp from 'sharp'
 import { expect, it } from 'vitest'
 
 import {
-  isSimplePng,
-  isSlimdeerPng,
-  samePngDisplayMetadata,
-} from '../../../../scripts/assets/png-format.mts'
-import {
   decodePixels,
   optimizePerceptualPng,
   samePngAppearance,
 } from '../../../../scripts/assets/png.mts'
+import {
+  isSimplePng,
+  isSlimdeerPng,
+  samePngDisplayMetadata,
+} from '../../../../src/commands/optimize/images/codecs/png-format.mts'
 
 function chunk(type: string, bytes: Buffer) {
   const chunk = Buffer.alloc(bytes.length + 12)
@@ -54,7 +54,7 @@ it('keeps color intent and physical pixel size when comparing candidates', async
     chunk('sRGB', Buffer.from([1])),
     chunk('pHYs', Buffer.from('00000ec400000ec401', 'hex')),
   )
-  expect(isSimplePng(source, true)).toBe(true)
+  expect(isSimplePng(source)).toBe(true)
   expect(samePngDisplayMetadata(source, samplePng())).toBe(false)
   const optimized = await optimizePerceptualPng(source)
   expect(samePngDisplayMetadata(source, optimized)).toBe(true)
@@ -68,7 +68,7 @@ it('preserves the source profile and skips images a single RGBA8 frame cannot ve
     .withIccProfile('p3')
     .png()
     .toBuffer()
-  expect(isSimplePng(png, true)).toBe(false)
+  expect(isSimplePng(png)).toBe(false)
   expect(await optimizePerceptualPng(png)).toBe(png)
 })
 
@@ -100,4 +100,14 @@ it('rejects a local pixel change, a changed alpha channel, and a dimension misma
   expect(
     await samePngAppearance(original, { width, height, data: changed }),
   ).toBe(true)
+})
+
+it('only accepts PNG backgrounds when the encoder keeps them intact', () => {
+  const white = samplePng(chunk('bKGD', Buffer.from('00ff00ff00ff', 'hex')))
+  const black = samplePng(chunk('bKGD', Buffer.alloc(6)))
+  expect(isSimplePng(white)).toBe(false)
+  expect(isSimplePng(white, { keepBackground: true })).toBe(true)
+  expect(samePngDisplayMetadata(white, black)).toBe(false)
+  expect(samePngDisplayMetadata(white, samplePng())).toBe(false)
+  expect(samePngDisplayMetadata(white, white)).toBe(true)
 })
