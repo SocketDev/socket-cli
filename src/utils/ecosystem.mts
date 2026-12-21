@@ -83,10 +83,9 @@ export type _Check_ALL_ECOSYSTEMS_has_no_extras =
 
 export const ALL_SUPPORTED_ECOSYSTEMS = new Set<string>(ALL_ECOSYSTEMS)
 
-// Purl types accepted by Coana's reachability `--purl-types` gate
-// (@coana-tech/cli `getAdvisoryEcosystemFromPurlType`), narrower than
-// ALL_ECOSYSTEMS. Values outside this set are rejected by the engine at scan
-// time, so we validate up front. Keep in sync when bumping @coana-tech/cli.
+// Purl types `coana run --purl-types` accepts: those with a reachability
+// analyzer (@coana-tech/cli `REACHABILITY_PURL_TYPES`). Coana rejects any
+// other, so we validate up front. Keep in sync when bumping @coana-tech/cli.
 export const REACHABILITY_SUPPORTED_ECOSYSTEMS = [
   'cargo',
   'composer',
