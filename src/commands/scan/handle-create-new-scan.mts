@@ -35,14 +35,13 @@ import { checkCommandInput } from '../../utils/check-input.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import {
   compressSocketFactsForUpload,
-  isFactsOnlyTypes,
   isReachabilityReportPath,
   snapshotSocketFacts,
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { errorMessage } from '../../utils/errors.mts'
-import { readJson, withTmpDir } from '../../utils/fs.mts'
+import { withTmpDir } from '../../utils/fs.mts'
 import { directoryGlob } from '../../utils/glob.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
@@ -75,7 +74,6 @@ import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { REPORT_LEVEL } from './types.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
-import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { Remap } from '../../utils/objects.mts'
 import type { PrIgnoreCommand } from '../ci/pr-ignore-commands.mts'
 import type {
@@ -184,18 +182,6 @@ export type HandleCreateNewScanConfig = {
   workspaceRelativeExcludes?: boolean | undefined
   tmp: boolean
   workspace?: string | undefined
-}
-
-// A target's tree can hold another ecosystem's packages, as a Python binary
-// running a Java tool holds Maven ones.
-async function bazelFactsTypes(factsPath: string): Promise<PURL_Type[]> {
-  const facts = (await readJson(factsPath)) as {
-    components?: Array<{ type: PURL_Type }>
-    projects?: Array<{ type: PURL_Type }>
-  }
-  return arrayUnique(
-    [...(facts.projects ?? []), ...(facts.components ?? [])].map(p => p.type),
-  ).sort()
 }
 
 async function createNewScan(
@@ -309,12 +295,6 @@ async function createNewScan(
       // The scan is of the targets alone.
       generatedFiles.add(result.targetPath)
       bazelFacts = [result.targetPath]
-      if (reach.runReachabilityAnalysis) {
-        const types = await bazelFactsTypes(result.targetPath)
-        if (isFactsOnlyTypes(types)) {
-          factsOnlyTypes = types
-        }
-      }
     } else if (autoManifest || reach.dynamicSbomInference) {
       logger.info('Auto-generating manifest files ...')
       debugFn('notice', 'Manifest auto-generation enabled')
