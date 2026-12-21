@@ -41,6 +41,49 @@ describe('publishPullRequestComments', () => {
     })
   })
 
+  it('keeps the prior Buildkite comment when only hidden findings exist', async () => {
+    vi.mocked(queryApiSafeJson).mockResolvedValue({
+      ok: true,
+      data: { diff_scan: { comments: { overview: '', alerts: 'Finding' } } },
+    })
+    await publishPullRequestComments({
+      ...config,
+      buildkite: true,
+      disableSecurity: true,
+    })
+    expect(upsertPullRequestComment).not.toHaveBeenCalled()
+  })
+
+  it('only updates an existing Buildkite comment when there are no findings', async () => {
+    vi.mocked(queryApiSafeJson).mockResolvedValue({
+      ok: true,
+      data: { diff_scan: { comments: { overview: '', alerts: '' } } },
+    })
+
+    await publishPullRequestComments({ ...config, buildkite: true })
+
+    const marker = '<!-- socket-buildkite-comment -->'
+    expect(upsertPullRequestComment).toHaveBeenCalledExactlyOnceWith({
+      body: `${marker}\nNo findings to show for this scan.`,
+      marker,
+      owner: 'SocketDev',
+      pullRequest: 42,
+      repo: 'socket-cli',
+      updateOnly: true,
+    })
+  })
+
+  it('uses the same Buildkite marker for a rerun', async () => {
+    const job = { ...config, buildkite: true, disableIgnore: true }
+    await publishPullRequestComments({ ...job, diffScanId: 'first' })
+    await publishPullRequestComments({ ...job, diffScanId: 'second' })
+    const calls = vi.mocked(upsertPullRequestComment).mock.calls
+    expect(calls).toHaveLength(2)
+    expect(calls[0]![0].marker).toBe(calls[1]![0].marker)
+    expect(calls[0]![0].body).toContain('Dependency summary')
+    expect(calls[0]![0].body).toContain('Security findings')
+  })
+
   it('publishes separate marked overview and security comments', async () => {
     await publishPullRequestComments(config)
     const [route] = vi.mocked(queryApiSafeJson).mock.calls[0]!

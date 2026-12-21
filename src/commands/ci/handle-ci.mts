@@ -6,8 +6,10 @@ import {
 } from './branch-head.mts'
 import {
   type CiPullRequestContext,
+  buildkiteCommentTarget,
   buildkiteRepositoryPath,
   detectCiPullRequestContext,
+  matchesOpenPullRequest,
 } from './detect-ci-pull-request-context.mts'
 import { getDefaultOrgSlug } from './fetch-default-org-slug.mts'
 import {
@@ -50,6 +52,7 @@ import {
   getRepoName,
   gitBranch,
 } from '../../utils/git.mts'
+import { getOctokit } from '../../utils/github.mts'
 import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
@@ -94,7 +97,9 @@ export function getCiEnv(env = process.env) {
       'BUILDKITE_PIPELINE_PROVIDER',
       'BUILDKITE_PULL_REQUEST',
       'BUILDKITE_PULL_REQUEST_BASE_BRANCH',
+      'BUILDKITE_PULL_REQUEST_REPO',
       'BUILDKITE_REPO',
+      'SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS',
       'CI_COMMIT_BRANCH',
       'CI_COMMIT_SHA',
       'CI_DEFAULT_BRANCH',
@@ -751,6 +756,81 @@ async function runCiScan({
           commands: ignoreEffects.effectiveCommands,
           context: pullRequestContext,
         })
+        return
+      }
+      if (pullRequestContext.provider === 'buildkite') {
+        if (
+          environment['SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS'] !==
+            'true' ||
+          (commentOptions.disableOverview && commentOptions.disableSecurity)
+        ) {
+          return
+        }
+        if (!SOCKET_CLI_GITHUB_TOKEN) {
+          process.stderr.write(
+            'Socket skipped the Buildkite PR comment: set SOCKET_CLI_GITHUB_TOKEN in the trusted job.\n',
+          )
+          return
+        }
+        if (constants.ENV.GITHUB_API_URL !== 'https://api.github.com') {
+          process.stderr.write(
+            'Socket skipped the Buildkite PR comment: the GitHub API URL must be https://api.github.com.\n',
+          )
+          return
+        }
+        try {
+          const target = await buildkiteCommentTarget(
+            environment,
+            pullRequest,
+            commitHash,
+          )
+          if (!target) {
+            process.stderr.write(
+              'Socket skipped the Buildkite PR comment: the PR and checkout must match the GitHub repo and commit in this build.\n',
+            )
+            return
+          }
+          const { fullName, owner, repo } = target
+          const { data } = await getOctokit().pulls.get({
+            owner,
+            repo,
+            pull_number: pullRequest,
+            request: { redirect: 'error' },
+          })
+          if (
+            !matchesOpenPullRequest(data, fullName, pullRequest, commitHash)
+          ) {
+            process.stderr.write(
+              'Socket skipped the Buildkite PR comment: the GitHub PR must be open and its repo and head must match this build.\n',
+            )
+            return
+          }
+          await publishPullRequestComments({
+            diffScanId,
+            ...commentOptions,
+            orgSlug,
+            owner,
+            repo,
+            pullRequest,
+            workspaceName: workspaceScan?.name,
+            serverUrl: 'https://github.com',
+            disableIgnore: true,
+            buildkite: true,
+          })
+        } catch (error) {
+          // Request errors can include headers and response data. Log only the status.
+          const status =
+            error &&
+            typeof error === 'object' &&
+            'status' in error &&
+            typeof error.status === 'number' &&
+            Number.isInteger(error.status)
+              ? ` (HTTP ${error.status})`
+              : ''
+          process.stderr.write(
+            `Socket could not post the Buildkite PR comment${status}. Check the checkout and GitHub PR write access.\n`,
+          )
+        }
         return
       }
       if (

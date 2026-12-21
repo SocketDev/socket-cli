@@ -395,3 +395,62 @@ export async function explicitPullRequest(
     url: pullRequestUrl('https://' + prHost + '/' + repo, route + number),
   }
 }
+
+export async function buildkiteCommentTarget(
+  env: NodeJS.ProcessEnv,
+  number: number,
+  commit: string,
+) {
+  if (
+    env['SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS'] !== 'true' ||
+    env['BUILDKITE'] !== 'true' ||
+    !Number.isSafeInteger(number) ||
+    number < 1 ||
+    env['BUILDKITE_PULL_REQUEST'] !== String(number) ||
+    !/^[a-f0-9]{40}$/u.test(commit) ||
+    commit !== env['BUILDKITE_COMMIT']
+  ) {
+    return undefined
+  }
+  const base = buildkiteRepositoryUrl(env)
+  const source = remoteUrl(envAsString(env['BUILDKITE_PULL_REQUEST_REPO']))
+  if (
+    base?.origin !== 'https://github.com' ||
+    base.href.toLowerCase() !== source?.href.toLowerCase()
+  ) {
+    return undefined
+  }
+  const fullName = base.pathname.slice(1)
+  const [owner, repo, extra] = fullName.split('/')
+  if (
+    !owner ||
+    !repo ||
+    extra !== undefined ||
+    !/^[a-z0-9_-]+\/[a-z0-9_.-]+$/iu.test(fullName) ||
+    !(await checkoutMatches('github.com', fullName))
+  ) {
+    return undefined
+  }
+  const head = await spawn('git', ['rev-parse', '--verify', 'HEAD'])
+  return head.stdout.trim() === commit ? { owner, repo, fullName } : undefined
+}
+
+export function matchesOpenPullRequest(
+  pr: {
+    state: string
+    number: number
+    base: { repo: { full_name: string } }
+    head: { repo: { full_name: string } | null; sha: string }
+  },
+  fullName: string,
+  number: number,
+  commit: string,
+) {
+  return (
+    pr.state === 'open' &&
+    pr.number === number &&
+    pr.base.repo.full_name.toLowerCase() === fullName.toLowerCase() &&
+    pr.head.repo?.full_name.toLowerCase() === fullName.toLowerCase() &&
+    pr.head.sha === commit
+  )
+}

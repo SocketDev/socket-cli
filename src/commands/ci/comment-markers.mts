@@ -4,6 +4,7 @@ export function getScanCommentMarkers(workspaceName?: string) {
     ? ` workspace=${Buffer.from(workspaceName).toString('hex')}`
     : ''
   return {
+    buildkite: `<!-- socket-buildkite-comment${scope} -->`,
     overview: `<!-- socket-overview-comment-actions${scope} -->`,
     security: `<!-- socket-security-comment-actions${scope} -->`,
   }
