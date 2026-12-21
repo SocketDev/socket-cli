@@ -4,7 +4,7 @@ import path from 'node:path'
 import { applyFullExcludePaths } from './exclude-paths.mts'
 import { fetchCreateOrgFullScan } from './fetch-create-org-full-scan.mts'
 import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.mts'
-import { filterToPregeneratedSboms } from './filter-to-pregenerated-sboms.mts'
+import { selectReachabilityInputs } from './filter-to-pregenerated-sboms.mts'
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import {
   type PrDiffReportCallback,
@@ -488,9 +488,11 @@ async function createNewScan(
       debugFn('notice', 'Reachability analysis enabled')
       debugDir('inspect', { reachabilityOptions: mergedReachabilityOptions })
 
-      const reachPaths = reach.reachUseOnlyPregeneratedSboms
-        ? filterToPregeneratedSboms(packagePaths, supportedFiles)
-        : packagePaths
+      const reachPaths = selectReachabilityInputs(
+        packagePaths,
+        supportedFiles,
+        reach,
+      )
       const factsSnapshot = await snapshotSocketFacts(packagePaths, {
         cwd,
         outputPath: constants.DOT_SOCKET_DOT_FACTS_JSON,

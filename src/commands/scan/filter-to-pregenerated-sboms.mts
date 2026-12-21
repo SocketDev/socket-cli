@@ -1,18 +1,19 @@
-import micromatch from 'micromatch'
+import { filterBySupportedScanFiles } from '../../utils/glob.mts'
 
+import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
 
-export function filterToPregeneratedSboms(
+export function selectReachabilityInputs(
   filepaths: string[],
   supportedFiles: SocketSdkSuccessResult<'getSupportedFiles'>['data'],
+  options: Pick<ReachabilityOptions, 'reachUseOnlyPregeneratedSboms'>,
 ): string[] {
-  const patterns: string[] = []
-  for (const key of ['cdx', 'socket', 'spdx']) {
-    for (const entry of Object.values(supportedFiles[key] ?? {})) {
-      patterns.push(`**/${entry.pattern}`)
-    }
+  if (!options.reachUseOnlyPregeneratedSboms) {
+    return filepaths
   }
-  return filepaths.filter(filepath =>
-    micromatch.some(filepath, patterns, { dot: true, nocase: true }),
-  )
+  return filterBySupportedScanFiles(filepaths, {
+    cdx: supportedFiles['cdx'] ?? {},
+    socket: supportedFiles['socket'] ?? {},
+    spdx: supportedFiles['spdx'] ?? {},
+  })
 }
