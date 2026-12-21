@@ -214,6 +214,9 @@ export async function spawnBazel(
     ...options
   }: Omit<SpawnOptions, 'stdioString'>,
 ) {
+  if (signal.aborted) {
+    throw makeAbortError(signal.reason)
+  }
   const env = getBazelEnvironment(options.env)
   const invocation = buildBazelProcessInvocation(bin, args, env)
   const controller = new AbortController()
@@ -238,6 +241,10 @@ export async function spawnBazel(
     })
   }
   const onAbort = () => {
+    // A failed spawn may still have a handle. Let its pending error settle without signaling it.
+    if (pending.process.pid === undefined) {
+      return
+    }
     // taskkill finds descendants through the launcher, so the launcher must outlive the tree kill.
     void stop().finally(() => controller.abort(signal.reason))
   }

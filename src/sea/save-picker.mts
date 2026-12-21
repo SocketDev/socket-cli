@@ -35,7 +35,7 @@ export async function pickDestination(renderer: CliRenderer, csv?: string) {
     // In the developer preview the executable is Node itself.
     const args = isSea()
       ? ['sea', 'save-dialog']
-      : [fileURLToPath(new URL('./dialog/index.mts', import.meta.url))]
+      : [fileURLToPath(new URL('./dialog/cli.mts', import.meta.url))]
     if (csv) {
       args.push(csv)
     }

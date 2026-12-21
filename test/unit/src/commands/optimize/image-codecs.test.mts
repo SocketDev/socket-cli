@@ -155,8 +155,9 @@ it.each(['identity', 'short', 'growth'] as const)(
     const stat = await handle.stat()
     vi.spyOn(fs, 'open').mockResolvedValueOnce(handle)
     if (change === 'identity') {
+      // Large inode numbers can round back to the same value when incremented.
       vi.spyOn(handle, 'stat').mockResolvedValueOnce(
-        Object.assign(stat, { ino: stat.ino + 1 }),
+        Object.assign(stat, { ino: stat.ino === 1 ? 2 : 1 }),
       )
     } else if (change === 'short') {
       vi.spyOn(handle, 'read').mockResolvedValueOnce({

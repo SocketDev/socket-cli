@@ -21,6 +21,9 @@ packageExtensions:
   "@actions/cache@6.3.0":
     dependencies:
       "@protobuf-ts/runtime": "^2.11.1"
+  "@npmcli/config@10.4.0":
+    dependencies:
+      node-gyp: "13.1.0"
 overrides:
   "@humanfs/node": "0.16.8"
   "@octokit/graphql": "$@octokit/graphql"

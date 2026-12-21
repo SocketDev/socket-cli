@@ -62,7 +62,7 @@ it('launches the dialog module directly from the Node preview', async () => {
   run.mockResolvedValueOnce({ stdout: selected })
   expect(await pickDestination(desktop(), 'images.csv')).toBe(selected)
   expect(run.mock.calls[0]![1]).toEqual([
-    path.resolve('src/sea/dialog/index.mts'),
+    path.resolve('src/sea/dialog/cli.mts'),
     'images.csv',
   ])
 })
