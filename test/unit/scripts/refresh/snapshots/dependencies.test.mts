@@ -1,6 +1,10 @@
+import { readFile, readdir } from 'node:fs/promises'
+
 import { describe, expect, it } from 'vitest'
 
+import { TERMINAL_SNAPSHOTS_DIR } from '../../../../../scripts/paths/terminal-tests.mts'
 import {
+  SNAPSHOT_DEPENDENCIES,
   findStaleSnapshotDependencies,
   snapshotContainsVersion,
   snapshotDependencyUpdateHint,
@@ -52,6 +56,27 @@ describe('swapVersionInSnapshot', () => {
 })
 
 describe('snapshot dependency hints', () => {
+  it('tracks every native help snapshot that shows the Coana pin', async () => {
+    const help = (await readdir(TERMINAL_SNAPSHOTS_DIR))
+      .filter(file => /^cli\.native\.socket-help.*\.svg$/u.test(file))
+      .map(file => `${TERMINAL_SNAPSHOTS_DIR}/${file}`)
+    const coana = SNAPSHOT_DEPENDENCIES.coana
+    const contents = await Promise.all(help.map(file => readFile(file, 'utf8')))
+    const tracked = help.filter((_file, index) =>
+      contents[index]?.includes(coana.packageName),
+    )
+    expect([...coana.snapshots].sort()).toEqual(tracked.sort())
+  })
+
+  it('tracks every bundled Socket Patch help and version snapshot', async () => {
+    const tracked = (await readdir(TERMINAL_SNAPSHOTS_DIR))
+      .filter(file => /^cli\.native\.socket-patch-.*\.svg$/u.test(file))
+      .map(file => `${TERMINAL_SNAPSHOTS_DIR}/${file}`)
+    expect([...SNAPSHOT_DEPENDENCIES.patch.snapshots].sort()).toEqual(
+      tracked.sort(),
+    )
+  })
+
   it('matches pinned Coana and socket-patch versions in their snapshots', async () => {
     await expect(findStaleSnapshotDependencies()).resolves.toEqual([])
   })

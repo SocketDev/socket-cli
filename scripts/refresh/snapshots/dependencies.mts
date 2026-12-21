@@ -40,13 +40,12 @@ export const SNAPSHOT_DEPENDENCIES = {
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-scan-help.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-list-help.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-remove-help.svg`,
-      `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-setup-help.svg`,
       `${TERMINAL_SNAPSHOTS_DIR}/cli.native.socket-patch-repair-help.svg`,
       PATCH_VERSION_SCREENSHOT,
     ],
     versionSnapshots: [PATCH_VERSION_SCREENSHOT],
     testNamePattern:
-      'captures bundled patch help for (apply|rollback|get|scan|list|remove|setup|repair)|captures bundled socket-patch version',
+      'captures bundled patch help for |captures bundled socket-patch version$',
   },
 } as const satisfies Record<string, SnapshotDependency>
 
