@@ -838,11 +838,15 @@
 !/src/npx-cli.mts
 !/src/pnpm-cli.mts
 !/src/sea/README.md
+!/src/sea/adapters/cdxgen-npm-bom.mts
+!/src/sea/adapters/cdxgen-npm-project.mts
 !/src/sea/adapters/cdxgen-worker.mts
 !/src/sea/adapters/cdxgen.mts
+!/src/sea/adapters/synp-project.mts
 !/src/sea/adapters/synp-worker.mts
 !/src/sea/adapters/synp.mts
 !/src/sea/bootstrap.mts
+!/src/sea/embedded-smoke-test.mts
 !/src/sea/build-sea.mts
 !/src/sea/help/
 !/src/sea/help/*.mts
@@ -977,7 +981,6 @@
 !/src/utils/markdown.mts
 !/src/utils/markdown.test.mts
 !/src/utils/meow-with-subcommands.mts
-!/src/utils/lockfile.mts
 !/src/utils/ms-at-home.mts
 !/src/utils/npm-package-arg.mts
 !/src/utils/npm-paths.mts
@@ -1087,6 +1090,7 @@
 /.type-coverage/
 /build/
 /coverage/
+/coverage-assets/
 /coverage-e2e/
 /coverage-unit/
 /coverage-granular/

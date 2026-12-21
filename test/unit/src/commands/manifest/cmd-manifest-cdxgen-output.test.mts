@@ -85,6 +85,28 @@ describe('socket manifest cdxgen output', () => {
     )
   })
 
+  it('propagates a scanner transport failure without an exit status', async () => {
+    vi.mocked(isSea).mockReturnValue(false)
+    const failure = new Error('scanner transport closed')
+    vi.mocked(runCdxgen).mockImplementationOnce(
+      async () =>
+        ({
+          spawnPromise: Object.assign(Promise.reject(failure), {
+            process: Object.assign(new EventEmitter(), {
+              exitCode: null,
+              signalCode: null,
+            }),
+          }),
+        }) as Awaited<ReturnType<typeof runCdxgen>>,
+    )
+
+    await expect(
+      cmdManifestCdxgen.run([dir], import.meta, {
+        parentName: 'socket manifest',
+      }),
+    ).rejects.toBe(failure)
+  })
+
   it('waits for cleanup and returns the child failure code', async () => {
     vi.mocked(isSea).mockReturnValue(false)
     const child = Object.assign(new EventEmitter(), {

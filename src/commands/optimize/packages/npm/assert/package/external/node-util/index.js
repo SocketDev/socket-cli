@@ -155,4 +155,8 @@ function inspect(value) {
   return format(value, 0)
 }
 
+if (typeof Symbol === 'function' && typeof Symbol.for === 'function') {
+  inspect.custom = Symbol.for('nodejs.util.inspect.custom')
+}
+
 module.exports = { inspect, types }

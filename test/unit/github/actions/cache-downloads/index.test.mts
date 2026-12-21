@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { restoreCache } from '@actions/cache'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -16,6 +17,7 @@ import {
   runCacheAction,
   seaDownloadBlobPath,
 } from '../../../../../.github/actions/cache-downloads/index.mts'
+import { spawn } from '../../../../../src/utils/spawn.mts'
 
 const reporter = () => ({
   warning: vi.fn(),
@@ -48,6 +50,69 @@ describe('SEA download cache action', () => {
     } finally {
       await rm(directory, { force: true, recursive: true })
     }
+  })
+
+  it('warns when invoked directly in read-only mode without an output file', async () => {
+    const entry = fileURLToPath(
+      new URL(
+        '../../../../../.github/actions/cache-downloads/index.mts',
+        import.meta.url,
+      ),
+    )
+    const result = await spawn(
+      process.execPath,
+      ['--experimental-strip-types', entry],
+      {
+        env: {
+          ACTIONS_CACHE_MODE: 'read-only',
+          GITHUB_OUTPUT: undefined,
+          INPUT_KEY: 'fixture-key',
+          INPUT_MODE: 'save',
+          INPUT_PATH: seaDownloadBlobPath(),
+        },
+      },
+    )
+    expect(result.code).toBe(0)
+    expect(result.stderr).toContain(
+      '::warning::SEA download cache save skipped in read-only mode',
+    )
+  })
+
+  it('writes a GitHub warning when main runs in read-only save mode', async () => {
+    vi.stubEnv('INPUT_MODE', 'save')
+    vi.stubEnv('INPUT_KEY', 'fixture')
+    vi.stubEnv('INPUT_PATH', seaDownloadBlobPath())
+    vi.stubEnv('ACTIONS_CACHE_MODE', 'read-only')
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    const argv = process.argv
+    process.argv = [
+      process.execPath,
+      fileURLToPath(
+        new URL(
+          '../../../../../.github/actions/cache-downloads/index.mts',
+          import.meta.url,
+        ),
+      ),
+    ]
+    vi.resetModules()
+    try {
+      await import('../../../../../.github/actions/cache-downloads/index.mts')
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining('::warning::'),
+      )
+    } finally {
+      process.argv = argv
+      stderr.mockRestore()
+    }
+  })
+
+  it('accepts a disabled restore without a GITHUB_OUTPUT file', async () => {
+    vi.stubEnv('GITHUB_OUTPUT', undefined)
+    vi.stubEnv('INPUT_MODE', 'restore')
+    vi.stubEnv('INPUT_KEY', 'fixture-key')
+    vi.stubEnv('INPUT_PATH', seaDownloadBlobPath())
+    vi.stubEnv('ACTIONS_CACHE_MODE', 'none')
+    await expect(main()).resolves.toBeUndefined()
   })
 
   it('resolves cache directories and nested files with the installed Actions glob', async () => {

@@ -558,6 +558,7 @@ Fetched repositories:
         repoName: 'maven_dev',
       }),
     )
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
     const result = await extractBazelToMaven({
       bazelFlags: undefined,
       bazelOutputBase: undefined,
@@ -567,8 +568,18 @@ Fetched repositories:
       out: tmp,
       outLayout: 'flat',
       perRepoTimeoutMs: 60_000,
-      verbose: false,
+      verbose: true,
     })
+    const queries = vi.mocked(runMetadataCqueryForRepo).mock.calls
+    expect(queries).toHaveLength(2)
+    const firstRoot = queries[0]?.[0].opts.outputUserRoot
+    const survivorRoot = queries[1]?.[0].opts.outputUserRoot
+    expect(survivorRoot).toEqual(expect.any(String))
+    expect(survivorRoot).not.toBe(firstRoot)
+    expect(log).toHaveBeenCalledWith(
+      `[VERBOSE] minted fresh --output_user_root=${survivorRoot} after timeout`,
+    )
+    log.mockRestore()
     expect(result.status).toBe('partial')
     expect(result.artifactCount).toBe(1)
     expect(result.manifestPaths).toHaveLength(1)
@@ -813,7 +824,11 @@ Fetched repositories:
     )
   })
 
-  it('keeps only root-imported hubs, dropping transitive ruleset hubs (B)', async () => {
+  it('keeps only root-imported hubs, dropping transitive ruleset hubs (B)', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     vi.mocked(runBazelModShowMavenExtension).mockResolvedValue({
       code: 0,
       stdout: `## @@rules_jvm_external+//:extensions.bzl%maven:
@@ -839,8 +854,11 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('dropped rules_jvm_external_deps'),
+    )
     expect(result.status).toBe('complete')
     // Only @maven is queried; the ruleset hubs are filtered out.
     expect(runMetadataCqueryForRepo).toHaveBeenCalledTimes(1)
@@ -1040,7 +1058,11 @@ Fetched repositories:
     expect(result.complete).toBe(false)
   })
 
-  it('skips emitting a hub manifest when a committed lockfile already covers it', async () => {
+  it('skips emitting a hub manifest when a committed lockfile already covers it', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     // A committed maven_install.json under the workspace means the server-side
     // walker already ingests it; the CLI must NOT re-emit a synthetic copy.
     writeFileSync(
@@ -1062,9 +1084,12 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
     // The hub was skipped, so no synthetic manifest and the cquery never runs.
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('skipped (committed lockfile'),
+    )
     expect(result.manifestPaths).toHaveLength(0)
     expect(runMetadataCqueryForRepo).not.toHaveBeenCalled()
     const skipped = result.workspaceOutcomes.flatMap(w =>
@@ -1155,6 +1180,59 @@ Fetched repositories:
     expect(summary.status).toBe('complete')
   })
 
+  it('keeps the successful manifest when another hub cannot write its output', async () => {
+    const output = path.join(tmp, '.socket-auto-manifest')
+    mkdirSync(path.join(output, 'maven_install.json'), { recursive: true })
+    vi.mocked(runBazelModShowMavenExtension).mockResolvedValueOnce({
+      code: 0,
+      stderr: '',
+      stdout: SHOW_EXT_HUB_ONLY + '  - maven_dev (imported by <root>)\n',
+    })
+    vi.mocked(runMetadataCqueryForRepo)
+      .mockResolvedValueOnce(
+        mkResult({ artifacts: [mkArt('com.example:a:1.0', 'a')] }),
+      )
+      .mockResolvedValueOnce(
+        mkResult({
+          artifacts: [
+            mkArt('com.example:b:1.0', 'b', { sourceRepo: 'maven_dev' }),
+          ],
+          repoName: 'maven_dev',
+        }),
+      )
+
+    const result = await extractBazelToMaven({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      outLayout: 'flat',
+      verbose: true,
+    })
+
+    expect(result).toMatchObject({
+      artifactCount: 1,
+      complete: false,
+      manifestPaths: [path.join(output, 'maven_dev_maven_install.json')],
+      status: 'partial',
+      workspaceOutcomes: [
+        {
+          hubs: expect.arrayContaining([
+            { hub: 'maven', reason: 'manifest-write-failed', state: 'failed' },
+            expect.objectContaining({ hub: 'maven_dev' }),
+          ]),
+        },
+      ],
+    })
+    expect(
+      readNamedManifest(tmp, 'maven_dev_maven_install.json'),
+    ).toMatchObject({
+      artifacts: { 'com.example:b': { version: '1.0' } },
+    })
+  })
+
   it('does not treat a prior-run synthetic manifest in the output dir as a committed lockfile', async () => {
     // A previous run left a synthetic maven_install.json inside the output dir
     // (.socket-auto-manifest). A later run must NOT read it as a committed
@@ -1190,6 +1268,34 @@ Fetched repositories:
       w.hubs.filter(h => h.state === 'skipped-lockfile').map(h => h.hub),
     )
     expect(skipped).toEqual([])
+  })
+
+  it('rebuilds a manifest when the standalone output is the workspace directory', async () => {
+    const manifest = path.join(tmp, 'maven_install.json')
+    writeFileSync(manifest, JSON.stringify({ artifacts: {}, dependencies: {} }))
+    vi.mocked(runMetadataCqueryForRepo).mockResolvedValueOnce(
+      mkResult({
+        artifacts: [mkArt('com.example:a:1.0', 'a')],
+        repoName: 'maven',
+      }),
+    )
+
+    const result = await extractBazelToMaven({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      outLayout: 'standalone',
+      verbose: false,
+    })
+
+    expect(runMetadataCqueryForRepo).toHaveBeenCalledOnce()
+    expect(result.manifestPaths).toEqual([manifest])
+    expect(JSON.parse(readFileSync(manifest, 'utf8'))).toMatchObject({
+      artifacts: { 'com.example:a': { version: '1.0' } },
+    })
   })
 
   it('maps a hub named maven to maven_install.json for the committed-lockfile gate', async () => {
@@ -1251,7 +1357,11 @@ Fetched repositories:
     expect(skipped).toContain('maven_dev')
   })
 
-  it('flags partial (never complete) when show_extension fails to evaluate the module graph but a probed hub extracts', async () => {
+  it('flags partial (never complete) when show_extension fails to evaluate the module graph but a probed hub extracts', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     // show_extension hit a genuine module-graph EVALUATION failure (not merely
     // "rules_jvm_external isn't a dependency"): authoritative hub enumeration
     // is indeterminate, so custom-named hubs may have been missed. The
@@ -1289,8 +1399,11 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('hub enumeration is indeterminate'),
+    )
     expect(result.status).toBe('partial')
     expect(result.complete).toBe(false)
     expect(result.manifestPaths).toHaveLength(1)
@@ -1346,7 +1459,11 @@ Fetched repositories:
     expect(hubStates).not.toContain('indeterminate')
   })
 
-  it('reports noEcosystem (never hard-fails) when show_extension exits non-zero on a no-Maven bzlmod repo and nothing extracts', async () => {
+  it('reports noEcosystem (never hard-fails) when show_extension exits non-zero on a no-Maven bzlmod repo and nothing extracts', async ({
+    onTestFinished,
+  }) => {
+    const log = vi.spyOn(logger, 'info').mockReturnValue(logger)
+    onTestFinished(() => log.mockRestore())
     // `bazel mod show_extension @rules_jvm_external//:extensions.bzl%maven`
     // exits non-zero on EVERY bzlmod repo that doesn't depend on
     // rules_jvm_external — its argument resolution throws before any Starlark
@@ -1375,8 +1492,11 @@ Fetched repositories:
       cwd: tmp,
       out: tmp,
       outLayout: 'flat',
-      verbose: false,
+      verbose: true,
     })
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('failureCategory=no-supported-ecosystem'),
+    )
     expect(result.status).toBe('noEcosystem')
     expect(result.complete).toBe(false)
     // No hub was flagged indeterminate: the non-zero exit was correctly read as
@@ -1481,6 +1601,30 @@ Fetched repositories:
     expect(result.status).toBe('hardFailure')
     expect(result.complete).toBe(false)
     expect(result.manifestPaths).toEqual([])
+  })
+
+  it('still queries a discovered hub when its lockfile directory cannot be listed', async () => {
+    const missing = path.join(tmp, 'workspace-removed-after-discovery')
+    vi.mocked(findWorkspaceRoots).mockReturnValue([missing])
+    vi.mocked(runMetadataCqueryForRepo).mockResolvedValueOnce(
+      mkResult({
+        artifacts: [mkArt('com.example:a:1.0', 'a')],
+        repoName: 'maven',
+      }),
+    )
+    const result = await extractBazelToMaven({
+      bazelFlags: undefined,
+      bazelOutputBase: undefined,
+      bazelRc: undefined,
+      bin: undefined,
+      cwd: tmp,
+      out: tmp,
+      outLayout: 'flat',
+      verbose: false,
+    })
+
+    expect(result.manifestPaths).toHaveLength(1)
+    expect(runMetadataCqueryForRepo).toHaveBeenCalledOnce()
   })
 
   it('still emits a synthetic manifest when no committed lockfile covers the hub', async () => {
@@ -1653,6 +1797,25 @@ describe('normalizeToMavenInstallJson', () => {
     ])
   })
 
+  it('does not carry dependency edges from a malformed artifact into the graph', () => {
+    const result = normalizeToMavenInstallJson([
+      {
+        deps: ['com.example:target'],
+        mavenCoordinates: 'com.example:broken:',
+        ruleKind: 'jvm_import',
+        ruleName: 'broken',
+      },
+      {
+        deps: [],
+        mavenCoordinates: 'com.example:target:1.0',
+        ruleKind: 'jvm_import',
+        ruleName: 'target',
+      },
+    ])
+    expect(Object.keys(result.json.artifacts)).toEqual(['com.example:target'])
+    expect(result.json.dependencies['com.example:broken']).toBeUndefined()
+  })
+
   it('skips a malformed coordinate (empty version) and reports it as dropped', () => {
     const result = normalizeToMavenInstallJson([
       {
@@ -1768,4 +1931,24 @@ describe('fixture-driven write-output', () => {
       ),
     ).toBe(true)
   })
+})
+
+it('reports a missing Bazel workspace without creating a manifest', async ({
+  onTestFinished,
+}) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'socket-bazel-missing-'))
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+  const cwd = path.join(root, 'missing')
+  vi.mocked(findWorkspaceRoots).mockReturnValueOnce([])
+  const result = await extractBazelToMaven({
+    cwd,
+    out: path.join(root, 'out'),
+    bazelFlags: undefined,
+    bazelOutputBase: undefined,
+    bazelRc: undefined,
+    bin: undefined,
+    verbose: false,
+  })
+  expect(result.artifactCount).toBe(0)
+  expect(existsSync(path.join(root, 'out', 'maven_install.json'))).toBe(false)
 })

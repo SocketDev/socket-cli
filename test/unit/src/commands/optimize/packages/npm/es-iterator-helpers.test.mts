@@ -12,13 +12,9 @@ import { createNpmFallbackLoader } from '../../../../../../utils/npm-fallback.mt
 
 import { setupNpmPackageTest } from '../../../../../../utils/npm-package.mts'
 
-const {
-  eco,
-  module: iteratorHelpers,
-  pkgPath,
-  skip,
-  sockRegPkgName,
-} = setupNpmPackageTest(import.meta.url)
+const { eco, pkgPath, skip, sockRegPkgName } = setupNpmPackageTest(
+  import.meta.url,
+)
 
 const fallbackLoad = createNpmFallbackLoader({
   disabledPaths: [
@@ -72,9 +68,6 @@ describe.each(['entry', 'fallback'])(
     const iteratorFind = loadSub('Iterator.prototype.find')
     const iteratorReduce = loadSub('Iterator.prototype.reduce')
     const iteratorFlatMap = loadSub('Iterator.prototype.flatMap')
-    it('exports expected methods', () => {
-      expect(Array.isArray(iteratorHelpers)).toBe(true)
-    })
 
     describe('Iterator.from', () => {
       it('is a function', { skip: !iteratorFrom }, () => {
@@ -329,6 +322,14 @@ describe.each(['entry', 'fallback'])(
           const method = loadSub(subPath)
           expect(() => method([][Symbol.iterator](), -1)).toThrow()
           expect(() => method([][Symbol.iterator](), Number.NaN)).toThrow()
+          expect(() =>
+            method([][Symbol.iterator](), Number.NEGATIVE_INFINITY),
+          ).toThrow()
+          expect(
+            Array.from(
+              method([1, 2][Symbol.iterator](), Number.POSITIVE_INFINITY),
+            ),
+          ).toEqual(subPath.endsWith('take') ? [1, 2] : [])
           expect(Array.from(method([1, 2, 3][Symbol.iterator](), 1.9))).toEqual(
             subPath.endsWith('take') ? [1] : [2, 3],
           )
@@ -337,3 +338,357 @@ describe.each(['entry', 'fallback'])(
     })
   },
 )
+
+function fallbackFor(module: string) {
+  return fallbackLoad(
+    require.resolve(path.join(pkgPath, module, 'implementation.js')),
+  )
+}
+
+describe(
+  `${eco} > ${sockRegPkgName} iterator cleanup in fallback environments`,
+  { skip },
+  () => {
+    it('closes both flat-map sources when the consumer leaves an active inner iterable', () => {
+      const flatMap = fallbackFor('Iterator.prototype.flatMap')
+      const closed: string[] = []
+      function* outer() {
+        try {
+          yield 1
+          yield 2
+        } finally {
+          closed.push('outer')
+        }
+      }
+      function* inner() {
+        try {
+          yield 'first'
+          yield 'second'
+        } finally {
+          closed.push('inner')
+        }
+      }
+      const result = Reflect.apply(flatMap, outer(), [inner])
+      expect(result.next()).toEqual({ value: 'first', done: false })
+      expect(result.return()).toMatchObject({ done: true })
+      expect(result.return()).toEqual({ value: undefined, done: true })
+      expect(closed).toEqual(['inner', 'outer'])
+    })
+
+    it('closes the outer flat-map source when a mapper returns a primitive', () => {
+      const flatMap = fallbackFor('Iterator.prototype.flatMap')
+      let closed = false
+      function* values() {
+        try {
+          yield 1
+        } finally {
+          closed = true
+        }
+      }
+      expect(() => Reflect.apply(flatMap, values(), [0])).toThrow(
+        expect.objectContaining({ name: 'TypeError' }),
+      )
+      expect(() =>
+        Reflect.apply(flatMap, values(), [() => 'invalid']).next(),
+      ).toThrow(expect.objectContaining({ name: 'TypeError' }))
+      expect(closed).toBe(true)
+    })
+
+    it('closes the outer source before opening an inner iterator', () => {
+      const flatMap = fallbackFor('Iterator.prototype.flatMap')
+      let closed = false
+      const outer = {
+        next: () => ({ value: 1, done: false }),
+        return() {
+          closed = true
+          return { value: 'outer cleanup', done: true }
+        },
+      }
+      expect(Reflect.apply(flatMap, outer, [() => [1]]).return()).toEqual({
+        value: undefined,
+        done: true,
+      })
+      expect(closed).toBe(true)
+    })
+
+    it('validates concat arguments before opening any sources and opens later sources only when reached', () => {
+      const concat = fallbackFor('Iterator.concat')
+      let opened = 0
+      const later = {
+        [Symbol.iterator]() {
+          opened++
+          return ['later'][Symbol.iterator]()
+        },
+      }
+      expect(() => Reflect.construct(concat, [])).toThrow(
+        expect.objectContaining({ name: 'TypeError' }),
+      )
+      expect(() => concat(later, {})).toThrow(
+        expect.objectContaining({ name: 'TypeError' }),
+      )
+      expect(opened).toBe(0)
+      const result = concat(['first'], later)
+      expect(result.next().value).toBe('first')
+      expect(opened).toBe(0)
+      expect(result.next().value).toBe('later')
+      expect(opened).toBe(1)
+      expect(result.next().done).toBe(true)
+    })
+
+    it('can return from concat before any input iterator is opened', () => {
+      const concat = fallbackFor('Iterator.concat')
+      let opened = false
+      const input = {
+        [Symbol.iterator]() {
+          opened = true
+          return ['entry'][Symbol.iterator]()
+        },
+      }
+      const result = concat(input)
+      expect(result.return()).toEqual({ done: true, value: undefined })
+      expect(result.next()).toEqual({ done: true, value: undefined })
+      expect(opened).toBe(false)
+    })
+
+    it('closes the active concat iterator on early return', () => {
+      const concat = fallbackFor('Iterator.concat')
+      let closed = false
+      function* source() {
+        try {
+          yield 'entry'
+        } finally {
+          closed = true
+        }
+      }
+      const stopped = concat(source())
+      expect(stopped.next().value).toBe('entry')
+      expect(stopped.return()).toEqual({ done: true, value: undefined })
+      expect(closed).toBe(true)
+    })
+
+    it('reports concat errors from malformed or failing iterators', () => {
+      const concat = fallbackFor('Iterator.concat')
+      expect(() => concat({ [Symbol.iterator]: () => null }).next()).toThrow(
+        expect.objectContaining({ name: 'TypeError' }),
+      )
+      const unexpected = new Error('could not get next value')
+      const source = {
+        [Symbol.iterator]() {
+          return {
+            next() {
+              throw unexpected
+            },
+          }
+        },
+      }
+      expect(() => concat(source).next()).toThrow(unexpected)
+    })
+  },
+)
+
+it.skipIf(skip)(
+  'rejects reentrant fallback helpers and closes throwing iterators once',
+  () => {
+    const map = fallbackFor('Iterator.prototype.map')
+    const source = [1, 2][Symbol.iterator]()
+    let helper: Iterator<number>
+    helper = Reflect.apply(map, source, [() => helper.next()])
+    expect(() => helper.next()).toThrow(/recursive generator context/iu)
+    expect(helper.next()).toEqual({ done: true, value: undefined })
+
+    const closeError = new Error('cannot close the source')
+    let attempts = 0
+    const brokenSource = {
+      next: () => ({ done: false, value: 1 }),
+      return() {
+        attempts++
+        throw closeError
+      },
+    }
+    const closing = Reflect.apply(map, brokenSource, [(value: number) => value])
+    expect(closing.next()).toEqual({ done: false, value: 1 })
+    expect(() => closing.return()).toThrow(closeError)
+    expect(closing.return()).toEqual({ done: true, value: undefined })
+    expect(attempts).toBe(1)
+  },
+)
+
+it.skipIf(skip)(
+  'rejects detached fallback helper methods on plain objects',
+  () => {
+    const map = fallbackFor('Iterator.prototype.map')
+    const source = [1][Symbol.iterator]()
+    const helper = Reflect.apply(map, source, [(value: number) => value + 1])
+
+    for (const method of [helper.next, helper.return]) {
+      expect(() => Reflect.apply(method, {}, [])).toThrow(
+        /Object is not properly initialized/u,
+      )
+    }
+    expect(helper.next()).toEqual({ done: false, value: 2 })
+    expect(helper.return()).toEqual({ done: true, value: undefined })
+  },
+)
+
+it.skipIf(skip)('rejects operations on an incomplete helper', () => {
+  const { createIteratorFromClosure } = require(path.join(pkgPath, 'shared.js'))
+  const helper = createIteratorFromClosure({})
+  expect(() => helper.next()).toThrow('Generator context not set or invalid')
+  expect(() => helper.return()).toThrow('Iterator must be an Object')
+})
+
+it.skipIf(skip)(
+  'validates the receiver and normalizes completion for Iterator.from fallbacks',
+  () => {
+    const from = fallbackFor('Iterator.from')
+    const wrap = from({ next: () => ({ done: false, value: 1 }) })
+    expect(wrap.next()).toEqual({ done: false, value: 1 })
+    expect(wrap.return()).toEqual({ done: true, value: undefined })
+    const source = {
+      next: () => ({ done: false, value: 1 }),
+      return() {
+        expect(this).toBe(source)
+        return { done: true, value: 'from source' }
+      },
+    }
+    expect(from(source).return()).toEqual({ done: true, value: 'from source' })
+    for (const method of [wrap.next, wrap.return]) {
+      expect(() => Reflect.apply(method, {}, [])).toThrow(/Iterated/u)
+    }
+    expect(() => from({ [Symbol.iterator]: false })).toThrow(
+      /Method is not a function/u,
+    )
+  },
+)
+
+describe(
+  'installing Iterator helpers on engines without native methods',
+  { skip },
+  () => {
+    const names = [
+      'drop',
+      'every',
+      'filter',
+      'find',
+      'flatMap',
+      'forEach',
+      'map',
+      'reduce',
+      'some',
+      'take',
+      'toArray',
+    ]
+    it.each(names)('installs and reuses Iterator.prototype.%s', name => {
+      const prototype: object = Object.getPrototypeOf(
+        Object.getPrototypeOf([][Symbol.iterator]()),
+      )
+      const shim: () => unknown = require(
+        path.join(pkgPath, `Iterator.prototype.${name}`, 'shim.js'),
+      )
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, name)
+      try {
+        Reflect.deleteProperty(prototype, name)
+        const installed = shim()
+        expect(Object.getOwnPropertyDescriptor(prototype, name)).toEqual({
+          configurable: true,
+          enumerable: false,
+          value: expect.any(Function),
+          writable: true,
+        })
+        expect(Reflect.get(prototype, name)).toBe(installed)
+        expect(shim()).toBe(installed)
+      } finally {
+        if (descriptor) {
+          Object.defineProperty(prototype, name, descriptor)
+        } else {
+          Reflect.deleteProperty(prototype, name)
+        }
+      }
+    })
+  },
+)
+
+describe('iterator fallback invocation and cleanup', { skip }, () => {
+  it('rejects construction through the public forEach wrapper', () => {
+    const wrapper = require(path.join(pkgPath, 'Iterator.prototype.forEach'))
+    expect(() => Reflect.construct(wrapper, [])).toThrow(TypeError)
+  })
+
+  it.each([
+    'drop',
+    'every',
+    'filter',
+    'find',
+    'flatMap',
+    'forEach',
+    'map',
+    'reduce',
+    'some',
+    'take',
+    'toArray',
+  ])('rejects constructing Iterator.prototype.%s', name => {
+    const method = fallbackFor(`Iterator.prototype.${name}`)
+    expect(() => Reflect.construct(method, [])).toThrow('not a constructor')
+  })
+
+  it.each(['every', 'filter', 'find', 'forEach', 'reduce', 'some'])(
+    'closes the source if the %s callback throws',
+    name => {
+      const failure = new Error('callback failed')
+      function* values() {
+        yield 1
+        yield 2
+        yield 3
+      }
+      const iterator = values()
+      const callback = () => {
+        throw failure
+      }
+      const method = fallbackFor(`Iterator.prototype.${name}`)
+      const invoke = () => Reflect.apply(method, iterator, [callback, 0])
+
+      expect(name === 'filter' ? () => invoke().next() : invoke).toThrow(
+        failure,
+      )
+      expect(iterator.next()).toMatchObject({ done: true })
+    },
+  )
+
+  it('rejects direct construction of the abstract Iterator class', () => {
+    const constructor = fallbackFor('Iterator')
+    expect(() => constructor()).toThrow(
+      'cannot be called or constructed directly',
+    )
+    expect(() => Reflect.construct(constructor, [])).toThrow(
+      'cannot be called or constructed directly',
+    )
+    class CustomIterator extends constructor {}
+    expect(new CustomIterator()).toBeInstanceOf(constructor)
+  })
+
+  it('rejects using Iterator.from as a constructor', () => {
+    expect(() => Reflect.construct(fallbackFor('Iterator.from'), [])).toThrow(
+      'not a constructor',
+    )
+  })
+
+  it('returns done when a flat-mapped iterator without a return method is closed', () => {
+    const source = { next: () => ({ done: false, value: 'one' }) }
+    const iterator = Reflect.apply(
+      fallbackFor('Iterator.prototype.flatMap'),
+      source,
+      [(value: string) => [value]],
+    )
+    expect(iterator.next()).toEqual({ done: false, value: 'one' })
+    expect(iterator.return()).toEqual({ done: true, value: undefined })
+    expect(iterator.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('rejects a bad zip mode before consuming an iterable', () => {
+    const zip = fallbackFor('Iterator.zip')
+    const iterator = [1, 2][Symbol.iterator]()
+    expect(() => Reflect.construct(zip, [])).toThrow('not a constructor')
+    expect(() => zip([iterator], { mode: 'unknown' })).toThrow('Invalid mode')
+    expect(iterator.next()).toEqual({ value: 1, done: false })
+  })
+})

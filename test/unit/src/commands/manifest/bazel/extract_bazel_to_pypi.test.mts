@@ -810,6 +810,72 @@ describe('extractBazelToPypi', () => {
     expect(readFileSync(manifest, 'utf8')).toBe('original==1.0\n')
   })
 
+  it.each(['empty graph', 'graph timeout', 'alias timeout'] as const)(
+    'preserves the previous manifest after a %s',
+    async scenario => {
+      vi.mocked(discoverPypiHubs).mockResolvedValue(
+        new Map([
+          [
+            'pypi',
+            {
+              hubName: 'pypi',
+              probeStdout: '@pypi//requests:pkg',
+              source: 'MODULE.bazel',
+              workspaceMode: 'bzlmod',
+            },
+          ],
+        ]),
+      )
+      const timeout = {
+        code: -1,
+        stderr: '',
+        stdout: '',
+        timeoutError: new BazelTimeoutError(30_000, undefined),
+      }
+      const query = vi.mocked(runBazelQuery)
+      if (scenario === 'graph timeout') {
+        query.mockResolvedValueOnce(timeout)
+      } else if (scenario === 'empty graph') {
+        query.mockResolvedValueOnce({
+          code: 0,
+          stderr: '',
+          stdout: '//:application',
+        })
+      } else {
+        query
+          .mockResolvedValueOnce({
+            code: 0,
+            stderr: '',
+            stdout: '@pypi//requests:pkg',
+          })
+          .mockResolvedValueOnce({
+            code: 0,
+            stderr: '',
+            stdout: 'alias(name = "pkg", actual = "@pypi_requests//:pkg")',
+          })
+          .mockResolvedValueOnce(timeout)
+      }
+
+      const manifest = path.join(tmp, 'requirements.txt')
+      writeFileSync(manifest, 'original==1.0\n')
+      await expect(
+        extractBazelToPypi({
+          cwd: tmp,
+          out: tmp,
+          perRepoTimeoutMs: 30_000,
+          verbose: false,
+        }),
+      ).resolves.toEqual({ artifactCount: 0, ok: false })
+      expect(readFileSync(manifest, 'utf8')).toBe('original==1.0\n')
+      if (scenario === 'alias timeout') {
+        expect(query).toHaveBeenLastCalledWith(
+          '@pypi_requests//:pkg',
+          expect.objectContaining({ timeoutMs: 30_000 }),
+        )
+      }
+    },
+  )
+
   it('sorts mixed-case names and removes the Python shim', async () => {
     const remove = vi.spyOn(
       await import('../../../../../../src/commands/manifest/bazel/cleanup.mts'),
@@ -827,7 +893,16 @@ describe('extractBazelToPypi', () => {
             hubName: 'pypi',
             source: 'MODULE.bazel',
             workspaceMode: 'bzlmod',
-            probeStdout: '@pypi//Zulu:pkg\n@pypi//alpha:pkg',
+            probeStdout: '@pypi//alpha:pkg\n@pypi//Zulu:pkg\n@pypi//Beta:pkg',
+          },
+        ],
+        [
+          'other',
+          {
+            hubName: 'other',
+            source: 'MODULE.bazel',
+            workspaceMode: 'bzlmod',
+            probeStdout: '@other//alpha:pkg',
           },
         ],
       ]),
@@ -835,7 +910,13 @@ describe('extractBazelToPypi', () => {
     vi.mocked(runBazelQuery)
       .mockResolvedValueOnce({
         code: 0,
-        stdout: '@pypi//Zulu:pkg\n@pypi//alpha:pkg',
+        stdout:
+          '@pypi//alpha:pkg\n@pypi//Zulu:pkg\n@pypi//Beta:pkg\n@other//alpha:pkg',
+        stderr: '',
+      })
+      .mockResolvedValueOnce({
+        code: 0,
+        stdout: 'pypi_name=alpha\npypi_version=1.0.0',
         stderr: '',
       })
       .mockResolvedValueOnce({
@@ -845,7 +926,12 @@ describe('extractBazelToPypi', () => {
       })
       .mockResolvedValueOnce({
         code: 0,
-        stdout: 'pypi_name=alpha\npypi_version=1.0.0',
+        stdout: 'pypi_name=Beta\npypi_version=1.0.0',
+        stderr: '',
+      })
+      .mockResolvedValueOnce({
+        code: 0,
+        stdout: 'pypi_name=Alpha\npypi_version=1.0.0',
         stderr: '',
       })
 
@@ -861,7 +947,7 @@ describe('extractBazelToPypi', () => {
 
     expect(result.ok).toBe(true)
     expect(readFileSync(result.manifestPath!, 'utf8')).toBe(
-      'alpha==1.0.0\nZulu==1.0.0\n',
+      'alpha==1.0.0\nAlpha==1.0.0\nBeta==1.0.0\nZulu==1.0.0\n',
     )
     expect(remove).toHaveBeenCalledWith(path.join(tmp, 'python-shim'))
     remove.mockRestore()

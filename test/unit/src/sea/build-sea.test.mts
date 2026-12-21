@@ -3,9 +3,11 @@ import { promises as fs, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import which from 'which'
 
 import {
   digestTree,
@@ -26,6 +28,9 @@ import { NODE_VERSION } from '../../../../src/sea/node-version.mts'
 import { detectLinuxLibc } from '../../../../src/sea/paths/native-tools.mts'
 import { validateNativeBinary } from '../../../../src/sea/stage/native-binary.mts'
 import { digestVfs } from '../../../../src/sea/vfs-digest.mts'
+import { spawn } from '../../../../src/utils/spawn.mts'
+
+vi.mock('cross-spawn', { spy: true })
 
 function tarEntry(name: string, bytes: Buffer): Buffer {
   const header = Buffer.alloc(512)
@@ -111,7 +116,7 @@ const failIfReadmeUpdateRuns = async (): Promise<void> => {
 
 async function createCdxgenFixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-cdxgen-stage-'))
-  const packageRoot = path.join(root, 'package')
+  const packageRoot = path.join(root, 'node_modules/@cyclonedx/cdxgen')
   const repositoryRoot = path.join(root, 'repo')
   const stageRoot = path.join(root, 'stage')
   await fs.mkdir(path.join(packageRoot, 'data'), { recursive: true })
@@ -369,6 +374,24 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     expect(() => parseArgs(['--unknown=value'], {})).toThrow(
       'Unknown build option: --unknown=value',
     )
+  })
+
+  it('reports an invalid option and exits nonzero from the build entry point', async () => {
+    const entry = fileURLToPath(
+      new URL('../../../../src/sea/build-sea.mts', import.meta.url),
+    )
+    await expect(
+      spawn(
+        process.execPath,
+        ['--experimental-strip-types', entry, '--not-a-build-option'],
+        { stdio: 'pipe' },
+      ),
+    ).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining(
+        'Unknown build option: --not-a-build-option',
+      ),
+    })
   })
 
   it('rejects unsupported hosts before updating release metadata', async () => {
@@ -635,6 +658,52 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       }),
     ).rejects.toThrow('SEA build inputs changed during the build')
     expect(await fs.readdir(output)).toEqual([])
+  })
+
+  it('records the pinned Coana core in the standalone manifest when included', async () => {
+    const { options, output } = await createBuildFixture()
+    const archive = path.join(options.repositoryRoot, 'coana-core.tgz')
+    const data = gzipSync(
+      Buffer.concat([
+        tarEntry('cli.mjs', Buffer.from('export {}')),
+        tarEntry('cli-wrapper.mjs', Buffer.from('export {}')),
+        Buffer.alloc(1024),
+      ]),
+    )
+    const pin = {
+      sha256: createHash('sha256').update(data).digest('hex'),
+      size: data.length,
+      version: '15.16.0',
+    }
+    const packagePath = path.join(options.repositoryRoot, 'package.json')
+    const manifest = JSON.parse(await fs.readFile(packagePath, 'utf8'))
+    manifest.socket = { build: { dependencies: { coana: pin } } }
+    await Promise.all([
+      fs.writeFile(packagePath, JSON.stringify(manifest)),
+      fs.writeFile(archive, data),
+    ])
+
+    await main({
+      ...options,
+      env: { ...process.env, SOCKET_SEA_COANA_ARCHIVE: archive },
+    })
+
+    const manifestName = (await fs.readdir(output)).find(name =>
+      name.endsWith('.json'),
+    )
+    expect(manifestName).toBeDefined()
+    const release = JSON.parse(
+      await fs.readFile(path.join(output, manifestName!), 'utf8'),
+    )
+    expect(release.payloads).toContainEqual(
+      expect.objectContaining({
+        id: 'coana-core',
+        archiveSha256: pin.sha256,
+        archiveSize: pin.size,
+        entrypoint: 'tools/coana/cli-wrapper.mjs',
+        version: pin.version,
+      }),
+    )
   })
 
   it('reports malformed installed metadata before locking or staging artifacts', async () => {
@@ -1427,6 +1496,110 @@ describe('Node runtime payload staging', () => {
     }
   })
 
+  it.skipIf(
+    process.platform !== 'win32' &&
+      (!which.sync('powershell', { nothrow: true }) ||
+        !which.sync('zip', { nothrow: true })),
+  )(
+    'extracts the official Windows ZIP layout from a cache path with spaces',
+    async () => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea node zip '))
+      onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
+      const name = `node-v${NODE_VERSION}-win-x64`
+      const packageRoot = path.join(root, name)
+      await fs.mkdir(packageRoot)
+      await Promise.all([
+        fs.writeFile(path.join(packageRoot, 'node.exe'), 'fixture executable'),
+        fs.writeFile(path.join(packageRoot, 'LICENSE'), 'fixture license'),
+      ])
+      const archive = name + '.zip'
+      await (process.platform === 'win32'
+        ? spawn(
+            path.join(process.env['SystemRoot']!, 'System32', 'tar.exe'),
+            ['-a', '-cf', archive, name],
+            { cwd: root, stdio: 'pipe' },
+          )
+        : spawn('zip', ['-qr', archive, name], { cwd: root, stdio: 'pipe' }))
+      const bytes = await fs.readFile(path.join(root, archive))
+      const hash = createHash('sha256').update(bytes).digest('hex')
+
+      const runtime = await pinnedNode('win-x64', {
+        cacheRoot: path.join(root, 'runtime cache'),
+        cachedDownload: fetchCachedBytes,
+        download: async url =>
+          url.endsWith('SHASUMS256.txt')
+            ? Buffer.from(`${hash}  ${archive}\n`)
+            : bytes,
+      })
+      expect(runtime.temporaryDirectory).toBeUndefined()
+      await expect(fs.readFile(runtime.executable, 'utf8')).resolves.toBe(
+        'fixture executable',
+      )
+      await expect(fs.readFile(runtime.licenseFile, 'utf8')).resolves.toBe(
+        'fixture license',
+      )
+    },
+    15_000,
+  )
+
+  it('asks PowerShell to unpack a Windows archive and copies the executable and license', async ({
+    onTestFinished,
+  }) => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'socket Windows runtime '),
+    )
+    onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
+    const name = `node-v${NODE_VERSION}-win-x64`
+    const archive = name + '.zip'
+    const bytes = Buffer.from('fixture zip')
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const crossSpawn = await import('cross-spawn')
+    const { default: original } =
+      await vi.importActual<typeof crossSpawn>('cross-spawn')
+    const spawnCommand = vi
+      .mocked(crossSpawn.default)
+      .mockImplementation((command, args, options) => {
+        if (command !== 'powershell') {
+          return original(command, args, options)
+        }
+        expect(args?.slice(0, 2)).toEqual(['-NoProfile', '-Command'])
+        const destinations = args?.[2]?.match(
+          /ExtractToDirectory\('([^']+)', '([^']+)'\)/u,
+        )
+        expect(destinations?.[1]).toMatch(/win-x64\.zip$/u)
+        const extracted = destinations?.[2]
+        expect(extracted).toBeDefined()
+        const script = `
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const dir = path.join(process.argv[1], process.argv[2]);
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, 'node.exe'), 'fixture exe');
+        fs.writeFileSync(path.join(dir, 'LICENSE'), 'fixture license');
+      `
+        return original(
+          process.execPath,
+          ['-e', script, extracted!, name],
+          options,
+        )
+      })
+    onTestFinished(() => spawnCommand.mockRestore())
+    const result = await pinnedNode('win-x64', {
+      cacheRoot: path.join(root, 'cache'),
+      cachedDownload: fetchCachedBytes,
+      download: async url =>
+        url.endsWith('SHASUMS256.txt')
+          ? Buffer.from(`${hash}  ${archive}\n`)
+          : bytes,
+    })
+    await expect(fs.readFile(result.executable, 'utf8')).resolves.toBe(
+      'fixture exe',
+    )
+    await expect(fs.readFile(result.licenseFile, 'utf8')).resolves.toBe(
+      'fixture license',
+    )
+  })
+
   it('extracts the official Unix archive layout and promotes runtime directories', async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), 'sea-node-tar-layout-'),
@@ -1467,6 +1640,38 @@ describe('Node runtime payload staging', () => {
       ).resolves.toBe('library')
     } finally {
       await fs.rm(root, { recursive: true, force: true })
+    }
+  }, 15_000)
+
+  it('propagates a failed rename during Unix extraction and removes the private tree', async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'sea-node-rename-fail-'),
+    )
+    onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
+    const archive = nodeRuntimeArchive()
+    const digest = createHash('sha256').update(archive).digest('hex')
+    const failure = Object.assign(new Error('Could not move extracted bin'), {
+      code: 'EACCES',
+    })
+    const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(failure)
+    try {
+      await expect(
+        pinnedNode('linux-x64', {
+          cacheRoot: root,
+          cachedDownload: fetchCachedBytes,
+          download: async url =>
+            url.endsWith('SHASUMS256.txt')
+              ? Buffer.from(
+                  `${digest}  node-v${NODE_VERSION}-linux-x64.tar.gz\n`,
+                )
+              : archive,
+        }),
+      ).rejects.toBe(failure)
+      await expect(
+        fs.readdir(path.join(root, NODE_VERSION, 'linux-x64')),
+      ).resolves.toEqual([])
+    } finally {
+      rename.mockRestore()
     }
   }, 15_000)
 
@@ -1538,45 +1743,59 @@ describe('Node runtime payload staging', () => {
     )
   })
 
-  it('keeps a verified private extraction when a corrupt cache entry exists', async () => {
-    const root = await fs.mkdtemp(
-      path.join(os.tmpdir(), 'sea-node-corrupt-cache-'),
-    )
-    const archiveBytes = Buffer.from('verified pinned Node archive')
-    const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
-    const archiveHash = createHash('sha256').update(archiveBytes).digest('hex')
-    const cache = path.join(root, NODE_VERSION, 'linux-x64', archiveHash)
-    await fs.mkdir(path.join(cache, 'bin'), { recursive: true })
-    await fs.writeFile(path.join(cache, 'bin/node'), 'tampered node')
-    await fs.writeFile(path.join(cache, 'LICENSE'), 'tampered license')
-
-    try {
-      const result = await pinnedNode('linux-x64', {
-        cacheRoot: root,
-        download: async url =>
-          url.endsWith('SHASUMS256.txt')
-            ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-            : archiveBytes,
-        cachedDownload: fetchCachedBytes,
-        extract: async ({ owned }) => {
-          await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
-          await fs.writeFile(path.join(owned, 'bin/node'), 'verified node')
-          await fs.writeFile(path.join(owned, 'LICENSE'), 'verified license')
-        },
-      })
-
-      expect(result.temporaryDirectory).toBeDefined()
-      await expect(fs.readFile(result.executable, 'utf8')).resolves.toBe(
-        'verified node',
+  it.each([false, true])(
+    'uses a private extraction when the cached tree is invalid (empty=%s)',
+    async empty => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'sea-node-corrupt-cache-'),
       )
-      await expect(
-        fs.readFile(path.join(cache, 'bin/node'), 'utf8'),
-      ).resolves.toBe('tampered node')
-      await fs.rm(result.temporaryDirectory!, { recursive: true, force: true })
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
-  })
+      const archiveBytes = Buffer.from('verified pinned Node archive')
+      const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
+      const archiveHash = createHash('sha256')
+        .update(archiveBytes)
+        .digest('hex')
+      const cache = path.join(root, NODE_VERSION, 'linux-x64', archiveHash)
+      await fs.mkdir(path.join(cache, 'bin'), { recursive: true })
+      if (!empty) {
+        await fs.writeFile(path.join(cache, 'bin/node'), 'tampered node')
+        await fs.writeFile(path.join(cache, 'LICENSE'), 'tampered license')
+      }
+
+      try {
+        const result = await pinnedNode('linux-x64', {
+          cacheRoot: root,
+          download: async url =>
+            url.endsWith('SHASUMS256.txt')
+              ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
+              : archiveBytes,
+          cachedDownload: fetchCachedBytes,
+          extract: async ({ owned }) => {
+            await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
+            await fs.writeFile(path.join(owned, 'bin/node'), 'verified node')
+            await fs.writeFile(path.join(owned, 'LICENSE'), 'verified license')
+          },
+        })
+
+        expect(result.temporaryDirectory).toBeDefined()
+        await expect(fs.readFile(result.executable, 'utf8')).resolves.toBe(
+          'verified node',
+        )
+        if (empty) {
+          await expect(fs.readdir(path.join(cache, 'bin'))).resolves.toEqual([])
+        } else {
+          await expect(
+            fs.readFile(path.join(cache, 'bin/node'), 'utf8'),
+          ).resolves.toBe('tampered node')
+        }
+        await fs.rm(result.temporaryDirectory!, {
+          recursive: true,
+          force: true,
+        })
+      } finally {
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('does not follow a symlink at the verified Node cache path', async () => {
     const root = await fs.mkdtemp(
@@ -1651,6 +1870,61 @@ describe('Node runtime payload staging', () => {
     }
   })
 
+  it.each(['cache inaccessible', 'promoted executable missing'] as const)(
+    'cleans a Node runtime staging failure when %s',
+    async failure => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'sea-node-stage-error-'),
+      )
+      onTestFinished(() => fs.rm(root, { force: true, recursive: true }))
+      const archive = Buffer.from('fixture Node archive')
+      const digest = createHash('sha256').update(archive).digest('hex')
+      const cache = path.join(root, NODE_VERSION, 'win-x64', digest)
+      const inaccessible = Object.assign(new Error('Cache inaccessible'), {
+        code: 'EACCES',
+      })
+      const lstat = fs.lstat.bind(fs)
+      const inspect = vi
+        .spyOn(fs, 'lstat')
+        .mockImplementation((filename, options) => {
+          if (failure === 'cache inaccessible' && filename === cache) {
+            return Promise.reject(inaccessible)
+          }
+          return lstat(filename, options)
+        })
+      onTestFinished(() => {
+        inspect.mockRestore()
+      })
+      const staging = pinnedNode('win-x64', {
+        cacheRoot: root,
+        cachedDownload: fetchCachedBytes,
+        download: async url =>
+          url.endsWith('SHASUMS256.txt')
+            ? Buffer.from(`${digest}  node-v${NODE_VERSION}-win-x64.zip\n`)
+            : archive,
+        extract: async ({ owned }) => {
+          await Promise.all([
+            fs.writeFile(path.join(owned, 'node.exe'), 'verified node'),
+            fs.writeFile(path.join(owned, 'LICENSE'), 'verified license'),
+          ])
+        },
+        rename: async (from, to) => {
+          await fs.rename(from, to)
+          await fs.unlink(path.join(to, 'node.exe'))
+        },
+      })
+      if (failure === 'cache inaccessible') {
+        await expect(staging).rejects.toBe(inaccessible)
+        expect(await fs.readdir(path.dirname(cache))).toEqual([])
+      } else {
+        await expect(staging).rejects.toThrow(
+          'did not produce expected executable',
+        )
+        expect(await fs.readdir(path.dirname(cache))).toEqual([digest])
+      }
+    },
+  )
+
   it('uses the matching cache when another build wins the promotion race', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-node-race-hit-'))
     const archiveBytes = Buffer.from('verified pinned Node archive')
@@ -1692,47 +1966,63 @@ describe('Node runtime payload staging', () => {
     }
   })
 
-  it('keeps its private verified tree when a concurrent promotion is corrupt', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-node-race-bad-'))
-    const archiveBytes = Buffer.from('verified pinned Node archive')
-    const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
-    const archiveHash = createHash('sha256').update(archiveBytes).digest('hex')
-    const cache = path.join(root, NODE_VERSION, 'linux-x64', archiveHash)
-
-    try {
-      const result = await pinnedNode('linux-x64', {
-        cacheRoot: root,
-        download: async url =>
-          url.endsWith('SHASUMS256.txt')
-            ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-            : archiveBytes,
-        cachedDownload: fetchCachedBytes,
-        extract: async ({ owned }) => {
-          await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
-          await fs.writeFile(path.join(owned, 'bin/node'), 'verified node')
-          await fs.writeFile(path.join(owned, 'LICENSE'), 'verified license')
-        },
-        rename: async (_from, to) => {
-          await fs.mkdir(to, { recursive: true })
-          await fs.writeFile(path.join(to, 'unrelated'), 'invalid winner')
-          throw Object.assign(new Error('another build promoted first'), {
-            code: 'ENOTEMPTY',
-          })
-        },
-      })
-
-      expect(result.temporaryDirectory).toBeDefined()
-      await expect(fs.readFile(result.executable, 'utf8')).resolves.toBe(
-        'verified node',
+  it.each([false, true])(
+    'uses a private extraction when a concurrent promotion is invalid (empty=%s)',
+    async empty => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), 'sea-node-race-bad-'),
       )
-      await expect(
-        fs.readFile(path.join(cache, 'unrelated'), 'utf8'),
-      ).resolves.toBe('invalid winner')
-      await fs.rm(result.temporaryDirectory!, { recursive: true, force: true })
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
-  })
+      const archiveBytes = Buffer.from('verified pinned Node archive')
+      const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
+      const archiveHash = createHash('sha256')
+        .update(archiveBytes)
+        .digest('hex')
+      const cache = path.join(root, NODE_VERSION, 'linux-x64', archiveHash)
+
+      try {
+        const result = await pinnedNode('linux-x64', {
+          cacheRoot: root,
+          download: async url =>
+            url.endsWith('SHASUMS256.txt')
+              ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
+              : archiveBytes,
+          cachedDownload: fetchCachedBytes,
+          extract: async ({ owned }) => {
+            await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
+            await fs.writeFile(path.join(owned, 'bin/node'), 'verified node')
+            await fs.writeFile(path.join(owned, 'LICENSE'), 'verified license')
+          },
+          rename: async (_from, to) => {
+            await fs.mkdir(to, { recursive: true })
+            if (!empty) {
+              await fs.writeFile(path.join(to, 'unrelated'), 'invalid winner')
+            }
+            throw Object.assign(new Error('another build promoted first'), {
+              code: 'ENOTEMPTY',
+            })
+          },
+        })
+
+        expect(result.temporaryDirectory).toBeDefined()
+        await expect(fs.readFile(result.executable, 'utf8')).resolves.toBe(
+          'verified node',
+        )
+        if (empty) {
+          await expect(fs.readdir(cache)).resolves.toEqual([])
+        } else {
+          await expect(
+            fs.readFile(path.join(cache, 'unrelated'), 'utf8'),
+          ).resolves.toBe('invalid winner')
+        }
+        await fs.rm(result.temporaryDirectory!, {
+          recursive: true,
+          force: true,
+        })
+      } finally {
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    },
+  )
 })
 
 describe('cdxgen API payload staging', () => {
@@ -1827,6 +2117,29 @@ describe('cdxgen API payload staging', () => {
     ).resolves.toEqual(Buffer.alloc(0))
     await fs.rm(fixture.root, { recursive: true, force: true })
   })
+
+  it('bundles the cdxgen API and records its source inventory with Rollup', async () => {
+    const fixture = await createCdxgenFixture()
+    try {
+      const entryDir = path.join(fixture.packageRoot, 'lib/cli')
+      await fs.mkdir(entryDir, { recursive: true })
+      await fs.writeFile(
+        path.join(entryDir, 'index.js'),
+        'export const createBom = () => ({ bomFormat: "CycloneDX" })',
+      )
+      const result = await stageCdxgenApi(fixture.stageRoot, '11.0.0', fixture)
+
+      expect(result.sourceModuleCount).toBeGreaterThan(0)
+      await expect(
+        fs.readFile(
+          path.join(fixture.stageRoot, 'tools/cdxgen/lib/cli/index.js'),
+          'utf8',
+        ),
+      ).resolves.toContain('CycloneDX')
+    } finally {
+      await fs.rm(fixture.root, { recursive: true, force: true })
+    }
+  }, 30_000)
 
   it('requires package metadata to declare the cdxgen license', async () => {
     const fixture = await createCdxgenFixture()
@@ -2228,3 +2541,31 @@ async function fakeSfw(
     size: 1,
   }
 }
+
+it('reports a failed build through the SEA script entry point', async () => {
+  const script = fileURLToPath(
+    new URL('../../../../src/sea/build-sea.mts', import.meta.url),
+  )
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const invocation = Object.create(process, {
+    argv: { value: [process.execPath, script, '--not-a-build-option'] },
+    exitCode: { value: undefined, writable: true },
+  })
+  vi.stubGlobal('process', invocation)
+  vi.resetModules()
+  try {
+    await import('../../../../src/sea/build-sea.mts')
+    await vi.waitFor(() => {
+      expect(error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Unknown build option: --not-a-build-option',
+        }),
+      )
+    })
+    expect(invocation.exitCode).toBe(1)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+    error.mockRestore()
+  }
+})

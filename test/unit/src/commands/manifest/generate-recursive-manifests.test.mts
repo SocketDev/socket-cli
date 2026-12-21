@@ -503,6 +503,52 @@ describe('generateRecursiveManifests', () => {
     }
   })
 
+  it('retains a Gradle run whose facts are still needed by a discarded build', async () => {
+    const root = await fs.realpath(
+      await fs.mkdtemp(path.join(tmpdir(), 'gradle-cover-dropped-')),
+    )
+    const members: Record<string, string[]> = {
+      a: ['.', '../c'],
+      b: ['.', '../a'],
+      c: ['.'],
+    }
+    try {
+      await Promise.all(
+        Object.keys(members).map(async name => {
+          const dir = path.join(root, name)
+          await fs.mkdir(dir)
+          await fs.writeFile(path.join(dir, 'build.gradle'), '')
+          if (name !== 'a') {
+            await fs.writeFile(path.join(dir, 'settings.gradle'), '')
+          }
+        }),
+      )
+      mockFacts(async ({ cwd }) =>
+        gradleFacts(cwd, members[path.basename(cwd)]!),
+      )
+
+      const outcomes = await generateRecursiveManifests({
+        cwd: root,
+        verbose: false,
+      })
+
+      expect(
+        vi
+          .mocked(generateManifestFacts)
+          .mock.calls.map(([run]) => path.basename(run.cwd)),
+      ).toEqual(['a', 'b', 'c'])
+      expect(outcomes.map(run => [path.basename(run.dir), run.status])).toEqual(
+        [
+          ['a', 'generated'],
+          ['b', 'generated'],
+          ['c', 'skippedCovered'],
+        ],
+      )
+    } finally {
+      await fs.rm(root, { force: true, recursive: true })
+    }
+  })
+
   it('does not cover a build root through a reported build file that is absent on disk', async () => {
     const outer = await fs.realpath(
       await fs.mkdtemp(path.join(tmpdir(), 'absent-build-file-')),
@@ -1941,6 +1987,51 @@ describe('generateRecursiveManifests', () => {
     expect(statusOf('bare/pom')).toBe('skippedCovered')
   })
 
+  it('drops both earlier runs when a later Maven build loads both projects', async () => {
+    const root = await fs.realpath(
+      await fs.mkdtemp(path.join(tmpdir(), 'maven-build-coverage-')),
+    )
+    const modules = ['a', 'b', 'combined']
+    try {
+      await Promise.all(
+        modules.map(async name => {
+          const dir = path.join(root, name)
+          await fs.mkdir(dir)
+          await fs.writeFile(path.join(dir, 'pom.xml'), '<project/>')
+        }),
+      )
+      mockFacts(async ({ cwd }) => {
+        const name = path.basename(cwd)
+        return {
+          factsPath: path.join(cwd, 'maven.socket.facts.json'),
+          projects: (name === 'combined' ? modules : [name]).map(part =>
+            mavenProject(root, part),
+          ),
+        }
+      })
+
+      const outcomes = await generateRecursiveManifests({
+        cwd: root,
+        verbose: false,
+      })
+
+      expect(
+        vi
+          .mocked(generateManifestFacts)
+          .mock.calls.map(([options]) => path.basename(options.cwd)),
+      ).toEqual(modules)
+      expect(
+        outcomes.map(outcome => [path.basename(outcome.dir), outcome.status]),
+      ).toEqual([
+        ['a', 'skippedCovered'],
+        ['b', 'skippedCovered'],
+        ['combined', 'generated'],
+      ])
+    } finally {
+      await fs.rm(root, { force: true, recursive: true })
+    }
+  })
+
   it('resolves settings once per directory and passes mavenOpts as written', async () => {
     mockCascade(() => ({
       defaults: {
@@ -2554,6 +2645,21 @@ describe('buildUncoveredRoot', () => {
     expect(covered.dirs).toEqual(new Set([project.dir]))
 
     expect(runManifestFacts).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips a Maven build whose POM is already covered', async () => {
+    const root = { dir: path.join(monorepo, 'reactor'), entryFile: 'pom.xml' }
+    const covered = {
+      dirs: new Set<string>(),
+      files: new Set([path.join(root.dir, root.entryFile)]),
+    }
+    const config = resolveEcosystemConfig('maven', monorepo, {})
+    const priorCalls = vi.mocked(runManifestFacts).mock.calls.length
+
+    await expect(
+      buildUncoveredRoot({ config, covered, ecosystem: 'maven', root }),
+    ).resolves.toBe('covered')
+    expect(runManifestFacts).toHaveBeenCalledTimes(priorCalls)
   })
 
   it('returns an empty build result without changing existing coverage', async () => {

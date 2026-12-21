@@ -151,6 +151,17 @@ describe('discoverBuildRoots', () => {
     })
   })
 
+  it('records the project directory when only its build file was excluded', async () => {
+    const dir = path.join(cwd, 'legacy', 'app')
+    const result = await discoverBuildRoots({
+      cwd,
+      excludePaths: ['legacy/app/pom.xml'],
+      fullByTool: new Map([['maven', mavenRoots(dir)]]),
+      includedByTool: new Map(),
+    })
+    expect(result.excluded).toEqual([{ dir, ecosystems: ['maven'] }])
+  })
+
   it('excludes one POM by itself while a sibling POM there stays included', async () => {
     const service = '/repo/service'
     const result = await discoverBuildRoots({
@@ -360,6 +371,72 @@ describe('setupRecursiveManifestConfig', () => {
     ).toBe(true)
   })
 
+  it('honors a choice to leave root build defaults disabled', async () => {
+    await writeSettings('.', { maven: { disabled: true } })
+    answer([
+      ['Maven builds here are skipped.', false],
+      ['', false],
+    ])
+    await expect(
+      setupRecursiveManifestConfig(repo, false),
+    ).resolves.toMatchObject({
+      ok: true,
+      data: { canceled: false },
+    })
+    expect(asked[0]).toContain('Maven builds here are skipped.')
+    expect((await readSettings('.')).defaults?.manifest?.maven?.disabled).toBe(
+      true,
+    )
+  })
+
+  it('reenables a directory when the user restores its build', async () => {
+    await writeSettings('legacy', { maven: { disabled: true } })
+    loads({ 'pom.xml': ['api'], 'legacy/pom.xml': ['old', 'tool'] })
+    answer([
+      ['This project (maven)', 'inherit'],
+      ['Review the', true],
+      ['legacy (maven) is skipped.', true],
+      ['legacy (maven)', 'inherit'],
+      ['Write it?', true],
+    ])
+    await expect(
+      setupRecursiveManifestConfig(repo, false),
+    ).resolves.toMatchObject({
+      ok: true,
+      data: { canceled: false },
+    })
+    expect(
+      (await readSettings('legacy')).defaults?.manifest?.maven?.disabled,
+    ).toBeUndefined()
+  })
+
+  it('writes a local opt-in when restoring a build beneath a disabled ancestor', async () => {
+    await writeSettings('legacy', { maven: { disabled: true } })
+    await writeSettings('legacy/tool', { maven: { disabled: true } })
+    loads({ 'pom.xml': ['api'], 'legacy/tool/pom.xml': [] })
+    answer([
+      ['This project (maven)', 'inherit'],
+      ['Review the', true],
+      ['legacy (maven) is skipped.', false],
+      ['legacy/tool (maven) is skipped.', true],
+      ['legacy/tool (maven)', 'inherit'],
+      ['Write it?', true],
+    ])
+
+    await expect(
+      setupRecursiveManifestConfig(repo, false),
+    ).resolves.toMatchObject({
+      ok: true,
+      data: { canceled: false },
+    })
+    expect(
+      (await readSettings('legacy')).defaults?.manifest?.maven?.disabled,
+    ).toBe(true)
+    expect(
+      (await readSettings('legacy/tool')).defaults?.manifest?.maven?.disabled,
+    ).toBe(false)
+  })
+
   it('cancels before changing disabled directory defaults', async () => {
     await writeSettings('.', { maven: { disabled: true } })
     answer([['Maven builds here are skipped.', null]])
@@ -544,6 +621,26 @@ describe('setupRecursiveManifestConfig', () => {
     expect(existsSync(file('legacy/socket.json'))).toBe(false)
   })
 
+  it('keeps the draft unwritten when configuring an unloadable build is canceled', async () => {
+    loads({ 'pom.xml': ['api'], 'legacy/pom.xml': undefined })
+    vi.mocked(setupMaven).mockResolvedValueOnce({
+      ok: true,
+      data: { canceled: true },
+    })
+    answer([
+      ['This project (maven)', 'inherit'],
+      ['Review the', true],
+      ['legacy (maven)', 'skip'],
+      ['Socket could not load legacy (maven)', 'configure'],
+    ])
+
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: true },
+    })
+    expect(existsSync(file('legacy/socket.json'))).toBe(false)
+  })
+
   it('loads a build again after configuring it, and skips it once it loads', async () => {
     let attempts = 0
     vi.mocked(listBuildProjects).mockImplementation(async ({ cwd }) => {
@@ -688,6 +785,22 @@ describe('setupRecursiveManifestConfig', () => {
     ).toEqual({})
   })
 
+  it('keeps a skipped build disabled when its re-enable prompt is canceled', async () => {
+    await writeSettings('.', { builds: { 'pom.xml': { disabled: true } } })
+    answer([
+      ['Configure Maven defaults', false],
+      ['This project (maven) is skipped. Build it again?', null],
+    ])
+
+    await expect(setupRecursiveManifestConfig(repo, false)).resolves.toEqual({
+      ok: true,
+      data: { canceled: true },
+    })
+    expect(
+      (await readSettings('.')).defaults?.manifest?.builds?.['pom.xml'],
+    ).toEqual({ disabled: true })
+  })
+
   it('asks about each build file here, after the defaults they share', async () => {
     await fs.writeFile(file('app-alt.pom.xml'), '<project/>')
     loads({ 'pom.xml': ['api'], 'legacy/pom.xml': ['old'] })
@@ -711,30 +824,38 @@ describe('setupRecursiveManifestConfig', () => {
     })
   })
 
-  it("writes a Gradle build's choice under the build file its entry already names", async () => {
-    await fs.mkdir(file('app'))
-    await fs.writeFile(file('app/build.gradle'), '')
-    await fs.writeFile(file('app/settings.gradle'), '')
-    await writeSettings('app', {
-      builds: { 'settings.gradle': { disabled: false } },
-    })
-    loads({ 'pom.xml': ['api'], 'legacy/pom.xml': ['old'] })
-    answer([
-      ['Configure Gradle defaults', false],
-      ['This project (maven)', 'inherit'],
-      ['Review the', true],
-      ['app (gradle)', 'skip'],
-      ['legacy (maven)', 'inherit'],
-      ['legacy/tool (maven)', 'inherit'],
-      ['Write it?', true],
-    ])
+  it.each([
+    { configured: true, expected: 'settings.gradle' },
+    { configured: false, expected: 'build.gradle' },
+  ])(
+    'writes the Gradle choice under $expected',
+    async ({ configured, expected }) => {
+      await fs.mkdir(file('app'))
+      await fs.writeFile(file('app/build.gradle'), '')
+      await fs.writeFile(file('app/settings.gradle'), '')
+      if (configured) {
+        await writeSettings('app', {
+          builds: { 'settings.gradle': { disabled: false } },
+        })
+      }
+      loads({ 'pom.xml': ['api'], 'legacy/pom.xml': ['old'] })
+      answer([
+        ['Configure Gradle defaults', false],
+        ['This project (maven)', 'inherit'],
+        ['Review the', true],
+        ['app (gradle)', 'skip'],
+        ['legacy (maven)', 'inherit'],
+        ['legacy/tool (maven)', 'inherit'],
+        ['Write it?', true],
+      ])
 
-    await setupRecursiveManifestConfig(repo, false)
+      await setupRecursiveManifestConfig(repo, false)
 
-    expect((await readSettings('app')).defaults?.manifest?.builds).toEqual({
-      'settings.gradle': { disabled: true },
-    })
-  })
+      expect((await readSettings('app')).defaults?.manifest?.builds).toEqual({
+        [expected]: { disabled: true },
+      })
+    },
+  )
 
   it('drops an override for an answer the user leaves to its default', async () => {
     await writeSettings('legacy', {
@@ -952,6 +1073,18 @@ describe('setupRecursiveManifestConfig', () => {
     expect(existsSync(file('legacy/socket.json'))).toBe(false)
   })
 
+  it('removes a directory default that duplicates the inherited settings', async () => {
+    await writeSettings('legacy', {
+      maven: { reachability: { build: 'compile', javaHome: '/opt/jdk-17' } },
+    })
+
+    await acceptDefaultsUnder()
+
+    expect(
+      (await readSettings('legacy')).defaults?.manifest?.maven,
+    ).toBeUndefined()
+  })
+
   it('keeps a directory default that differs from the inherited value', async () => {
     await writeSettings('legacy', {
       maven: { reachability: { build: 'none' } },
@@ -1094,6 +1227,30 @@ describe('setupRecursiveManifestConfig', () => {
     expect(await readSettings('legacy')).toMatchObject({
       defaults: { manifest: { maven: { disabled: true } } },
     })
+  })
+
+  it('records a file-specific exclusion without disabling its Maven directory', async () => {
+    await fs.writeFile(file('legacy/alt.pom.xml'), '<project/>')
+    loads({ 'pom.xml': ['api'], 'legacy/pom.xml': ['old', 'tool'] })
+    const regular = mavenRoots(repo, file('api'), file('legacy'))
+    const alternate = { dir: file('legacy'), entryFile: 'alt.pom.xml' }
+    vi.mocked(findBuildToolCandidates)
+      .mockResolvedValueOnce(new Map([['maven', [...regular, alternate]]]))
+      .mockResolvedValueOnce(new Map([['maven', regular]]))
+    answer([
+      ['This project (maven)', 'inherit'],
+      ['Review the', false],
+      ['Write it?', true],
+    ])
+    await expect(
+      setupRecursiveManifestConfig(repo, false, ['legacy/alt.pom.xml']),
+    ).resolves.toMatchObject({
+      ok: true,
+      data: { canceled: false },
+    })
+    const manifest = (await readSettings('legacy')).defaults?.manifest
+    expect(manifest?.builds?.['alt.pom.xml']).toEqual({ disabled: true })
+    expect(manifest?.maven?.disabled).toBeUndefined()
   })
 
   it('reports when --exclude-paths matches no build roots', async () => {

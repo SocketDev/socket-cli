@@ -17,6 +17,8 @@ describe('path helpers', () => {
     expect(isPath(pathToFileURL(path.resolve('src')))).toBe(true)
     expect(isPath('package-name')).toBe(false)
     expect(isPath('')).toBe(false)
+    expect(isPath(42)).toBe(false)
+    expect(isPath(null)).toBe(false)
   })
 
   it('normalizes repeated separators and Windows paths to forward slashes', () => {

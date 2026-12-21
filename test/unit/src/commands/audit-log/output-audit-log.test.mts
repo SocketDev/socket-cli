@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const nativeTable = vi.hoisted(() =>
@@ -70,9 +74,10 @@ import {
   outputAsMarkdown,
   outputAuditLog,
 } from '../../../../../src/commands/audit-log/output-audit-log.mts'
-import constants, {
+import {
   OUTPUT_JSON,
   OUTPUT_MARKDOWN,
+  OUTPUT_TEXT,
 } from '../../../../../src/constants.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
@@ -109,7 +114,26 @@ describe('output-audit-log', () => {
 
     expect(process.exitCode).toBe(7)
     expect(log.mock.calls[0]?.[0]).toContain('"ok": false')
-    expect(fail).toHaveBeenCalledOnce()
+    expect(fail).not.toHaveBeenCalled()
+  })
+
+  it('prints text failures without opening the audit log table', async () => {
+    const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+
+    await outputAuditLog(
+      { ok: false, code: 7, message: 'Request failed', cause: 'Offline' },
+      {
+        logType: 'login',
+        orgSlug: 'fixture-org',
+        outputKind: OUTPUT_TEXT,
+        page: 1,
+        perPage: 10,
+      },
+    )
+
+    expect(process.exitCode).toBe(7)
+    expect(fail).toHaveBeenCalledWith(expect.stringContaining('Offline'))
+    expect(screenMock.render).not.toHaveBeenCalled()
   })
 
   it('writes a Markdown success report and returns before opening the terminal view', async () => {
@@ -130,7 +154,7 @@ describe('output-audit-log', () => {
     expect(log.mock.calls[0]?.[0]).toContain('# Socket Audit Logs')
     expect(fail).not.toHaveBeenCalled()
     expect(process.exitCode).toBe(originalExitCode)
-    expect(constants.ENV.VITEST).toBe(true)
+    expect(screenMock.render).not.toHaveBeenCalled()
   })
 
   it('updates details for the selected table row and logs the final selection', async () => {
@@ -327,27 +351,48 @@ describe('output-audit-log', () => {
     })
   })
 
-  it('prints JSON to stdout in the native CLI without opening the audit table', async () => {
-    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
-    const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+  it.each(['', 'true'])(
+    'prints JSON without opening the audit table (native=%s)',
+    async native => {
+      vi.stubEnv('SOCKET_SEA_BUILD', native)
+      requireMock.mockClear()
+      const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+      await outputAuditLog(
+        { ok: true, data: structuredClone(FIXTURE) },
+        {
+          logType: '',
+          orgSlug: 'socket',
+          outputKind: 'json',
+          page: 1,
+          perPage: 10,
+        },
+      )
+      expect(log).toHaveBeenCalledOnce()
+      expect(JSON.parse(String(log.mock.calls[0]?.[0])).data).toMatchObject({
+        org: 'socket',
+        logs: expect.arrayContaining([
+          expect.objectContaining({ event_id: '123112' }),
+        ]),
+      })
+      expect(nativeTable).not.toHaveBeenCalled()
+      expect(requireMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('shows an empty details pane when there are no audit events', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', '')
+    boxesMock.length = 0
     await outputAuditLog(
-      { ok: true, data: structuredClone(FIXTURE) },
+      { ok: true, data: { ...structuredClone(FIXTURE), results: [] } },
       {
         logType: '',
-        orgSlug: 'socket',
-        outputKind: 'json',
+        orgSlug: 'fixture',
+        outputKind: OUTPUT_TEXT,
         page: 1,
         perPage: 10,
       },
     )
-    expect(log).toHaveBeenCalledOnce()
-    expect(JSON.parse(String(log.mock.calls[0]?.[0])).data).toMatchObject({
-      org: 'socket',
-      logs: expect.arrayContaining([
-        expect.objectContaining({ event_id: '123112' }),
-      ]),
-    })
-    expect(nativeTable).not.toHaveBeenCalled()
+    expect(boxesMock.some(box => box.initialContent === '(none)')).toBe(true)
   })
 
   it('shows audit event fields and payload in the native table', async () => {
@@ -369,6 +414,18 @@ describe('output-audit-log', () => {
       },
     )
     const [title, rows, detailsAt] = nativeTable.mock.calls[0]!
+    const exportDir = await mkdtemp(
+      path.join(tmpdir(), 'socket-report-export-'),
+    )
+    const csv = path.join(exportDir, 'report.csv')
+    try {
+      const [, , detailAt, save] = nativeTable.mock.calls[0]!
+      await expect(save(csv)).resolves.toBe(csv)
+      expect(await readFile(csv, 'utf8')).toContain('122421')
+      expect(detailAt(50)).toBe('')
+    } finally {
+      await rm(exportDir, { recursive: true, force: true })
+    }
     expect(title).toBe('Socket Audit Log')
     expect(detailsAt(1)).toContain('Organization: socket')
     expect(rows[1]).toContain('122421')

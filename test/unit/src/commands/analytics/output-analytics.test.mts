@@ -59,6 +59,7 @@ vi.mock('node:module', async importOriginal => {
 import FIXTURE from '../../../../../src/commands/analytics/analytics-fixture.json' with {
   type: 'json',
 }
+import { handleAnalytics } from '../../../../../src/commands/analytics/handle-analytics.mts'
 import {
   formatDataOrg,
   formatDataRepo,
@@ -74,6 +75,25 @@ describe('output-analytics', () => {
     process.exitCode = originalExitCode
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
+  })
+
+  it('reports an error when repository analytics has no target', async () => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    try {
+      await handleAnalytics({
+        filepath: '',
+        outputKind: 'json',
+        repo: '',
+        scope: 'repo',
+        time: 7,
+      })
+      expect(process.exitCode).toBe(1)
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('Missing repository name in command'),
+      )
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('serializes API failures as JSON and sets their exit code', async () => {

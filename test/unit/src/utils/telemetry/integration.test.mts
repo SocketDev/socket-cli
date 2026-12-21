@@ -21,7 +21,14 @@
  * - utils/telemetry/service.mts (service implementation)
  */
 
+import { homedir } from 'node:os'
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock(import('node:os'), async original => {
+  const actual = await original()
+  return { ...actual, homedir: vi.fn(actual.homedir) }
+})
 
 // Mock TelemetryService.
 const mockTrack = vi.hoisted(() => vi.fn())
@@ -128,6 +135,39 @@ describe('telemetry integration', () => {
 
       expect(mockGetCurrentInstance).toHaveBeenCalled()
       expect(mockFlush).not.toHaveBeenCalled()
+    })
+
+    it('still registers available signals when one is unsupported', async () => {
+      vi.resetModules()
+      const { setupTelemetryExitHandlers: setup } = await import(
+        '../../../../../src/utils/telemetry/integration.mts'
+      )
+      const listeners = new Map<string, () => void>()
+      const on = vi
+        .spyOn(process, 'on')
+        .mockImplementation((event, listener) => {
+          if (event === 'SIGHUP') {
+            throw new Error('Signal unavailable')
+          }
+          listeners.set(String(event), listener)
+          return process
+        })
+      try {
+        setup()
+        expect([...listeners.keys()]).toEqual([
+          'beforeExit',
+          'SIGINT',
+          'SIGTERM',
+        ])
+        expect(mockDebugFn).toHaveBeenCalledWith(
+          'socket:telemetry:integration',
+          expect.stringContaining(
+            'Failed to register handler for signal SIGHUP',
+          ),
+        )
+      } finally {
+        on.mockRestore()
+      }
     })
 
     it('registers exit flush handlers once', () => {
@@ -361,6 +401,51 @@ describe('telemetry integration', () => {
         }),
       )
       expect(mockFlush).toHaveBeenCalled()
+    })
+
+    it('preserves safe arguments and error details without a home directory', async () => {
+      vi.mocked(homedir).mockReturnValue('')
+      try {
+        const failure = new Error('document unavailable')
+        await trackCliError(
+          ['node', 'socket', 'scan', 'package.json'],
+          Date.now(),
+          failure,
+          1,
+        )
+
+        expect(mockTrack).toHaveBeenCalledWith(
+          expect.objectContaining({
+            context: expect.objectContaining({
+              argv: ['scan', 'package.json'],
+            }),
+            error: expect.objectContaining({
+              message: failure.message,
+              stack: failure.stack,
+            }),
+          }),
+        )
+      } finally {
+        vi.mocked(homedir).mockReset()
+      }
+    })
+
+    it('omits the message and stack when the error has neither', async () => {
+      const error = new Error()
+      delete error.stack
+
+      await trackCliError(['node', 'socket', 'scan'], Date.now(), error, 1)
+
+      expect(mockTrack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event_type: 'cli_error',
+          error: expect.objectContaining({
+            message: undefined,
+            stack: undefined,
+            type: 'Error',
+          }),
+        }),
+      )
     })
 
     it('normalizes non-Error objects', async () => {

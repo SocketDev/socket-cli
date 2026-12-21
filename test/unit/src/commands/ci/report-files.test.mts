@@ -6,16 +6,22 @@ import { extract } from 'tar'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { cmdCI } from '../../../../../src/commands/ci/cmd-ci.mts'
-import { parseCiReportFlags } from '../../../../../src/commands/ci/report-files.mts'
+import {
+  parseCiReportFlags,
+  writeCiReports,
+  writeFullReachSarif,
+} from '../../../../../src/commands/ci/report-files.mts'
 import { checkCiManifestChanges } from '../../../../../src/commands/ci/skip-unchanged-manifests.mts'
 import { fetchCreateOrgFullScan } from '../../../../../src/commands/scan/fetch-create-org-full-scan.mts'
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 import { fetchScanData } from '../../../../../src/commands/scan/fetch-report-data.mts'
 import { createGitLabDependencyReport } from '../../../../../src/commands/scan/gitlab-dependency-report.mts'
 import { handlePrDiffScan } from '../../../../../src/commands/scan/handle-diff-scan.mts'
+import { mapDiffScanToPythonJson } from '../../../../../src/commands/scan/python-diff-json.mts'
 import { queryApiSafeJson } from '../../../../../src/utils/api.mts'
 import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
+import { getPackageFilesForScan } from '../../../../../src/utils/path-resolve.mts'
 
 vi.mock('../../../../../src/commands/scan/fetch-diff-scan.mts', () => ({
   fetchDiffScan: vi.fn(),
@@ -50,7 +56,7 @@ vi.mock(
   }),
 )
 vi.mock('../../../../../src/utils/path-resolve.mts', () => ({
-  getPackageFilesForScan: async () => ['package.json'],
+  getPackageFilesForScan: vi.fn(async () => ['package.json']),
 }))
 vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
   ...(await importOriginal<
@@ -379,6 +385,67 @@ it.each(['socket', 'fossa'])(
   },
 )
 
+it('runs the scan when manifest discovery cannot confirm a CI skip', async () => {
+  vi.mocked(checkCiManifestChanges).mockResolvedValueOnce({
+    decision: 'skip',
+    changedFiles: ['src/index.ts'],
+  })
+  vi.mocked(getPackageFilesForScan).mockRejectedValueOnce(
+    new Error('Manifest directory unavailable'),
+  )
+  mockDiff(false)
+
+  await run()
+
+  expect(fetchCreateOrgFullScan).toHaveBeenCalledOnce()
+  expect(JSON.parse(await read('report.json')).comparison_status).toBe(
+    'complete',
+  )
+})
+
+it('does not fetch or export when a complete report lacks its head scan ID', async () => {
+  mockDiff(false)
+  const result = await fetchDiffScan({
+    id1: 'base',
+    id2: headId,
+    orgSlug: 'team',
+  })
+  if (!result.ok) {
+    throw new Error('Expected a completed fixture diff')
+  }
+  const report = mapDiffScanToPythonJson(result)
+  await writeCiReports(
+    parseCiReportFlags({ gitlabSecurityFile: file('gitlab.json') }),
+    { ...report, head_scan_id: null },
+    'team',
+    result.data.diff_scan,
+  )
+
+  expect(fetchScanData).not.toHaveBeenCalled()
+  await expect(fs.stat(file('gitlab.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+  expect(process.exitCode).toBe(1)
+})
+
+it('keeps the comparison report when GitLab export cannot fetch the head scan', async () => {
+  mockDiff(false)
+  vi.mocked(fetchScanData).mockResolvedValueOnce({
+    ok: false,
+    message: 'Head scan unavailable',
+  })
+
+  await run('--gitlab-security-file', file('gitlab.json'))
+
+  expect(JSON.parse(await read('report.json'))).toMatchObject({
+    comparison_status: 'complete',
+  })
+  await expect(fs.stat(file('gitlab.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+  expect(process.exitCode).toBe(3)
+})
+
 it('leaves prior reports intact and fails when a path is taken', async () => {
   vi.mocked(checkCiManifestChanges).mockResolvedValueOnce({
     decision: 'skip',
@@ -466,4 +533,71 @@ it('requires a reach scan and a report for reachable SARIF', () => {
   expect(() => parseCiReportFlags({ sarifReachability: 'unknown' })).toThrow(
     'all or reachable',
   )
+})
+
+it('refuses to export reachable SARIF when the comparison has no reach facts', async () => {
+  mockDiff(false)
+  const result = await fetchDiffScan({
+    id1: 'base',
+    id2: headId,
+    orgSlug: 'team',
+  })
+  if (!result.ok) {
+    throw new Error('Expected a completed fixture diff')
+  }
+  const fail = vi.spyOn(logger, 'fail').mockImplementation(() => {})
+  await writeCiReports(
+    parseCiReportFlags({
+      sarifFile: file('alerts.sarif'),
+      sarifReachability: 'reachable',
+      reach: true,
+    }),
+    mapDiffScanToPythonJson(result),
+    'team',
+    result.data.diff_scan,
+  )
+  expect(fail).toHaveBeenCalledWith(expect.stringContaining('No reach facts'))
+  expect(process.exitCode).toBe(1)
+  await expect(fs.stat(file('alerts.sarif'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+})
+
+it.each([
+  [{ reachOutputFile: 'facts.json' }, '--reach-output-file with --reach'],
+  [{ sarifScope: 'full' }, 'full needs --reach and --sarif-file'],
+  [
+    {
+      reach: true,
+      sarifFile: 'out.sarif',
+      sarifScope: 'full',
+      sarifGrouping: 'bad',
+    },
+    'must be instance or alert',
+  ],
+  [
+    {
+      reach: true,
+      sarifFile: 'out.sarif',
+      sarifScope: 'full',
+      sarifReachability: 'bad',
+    },
+    'must be all, reachable, potentially',
+  ],
+  [{ sarifScope: 'bad' }, 'must be diff or full'],
+  [{ sarifGrouping: 'alert' }, 'needs --sarif-scope full'],
+])('rejects incompatible reach output options %j', (flags, message) => {
+  expect(() => parseCiReportFlags(flags)).toThrow(message)
+})
+
+it('refuses to write a full SARIF file without reach facts', async () => {
+  const sarif = file('full.sarif')
+  const fail = vi.spyOn(logger, 'fail').mockImplementation(() => {})
+  await writeFullReachSarif(
+    { filter: 'all', grouping: 'instance', path: sarif },
+    undefined,
+  )
+  expect(fail).toHaveBeenCalledWith(expect.stringContaining('No reach facts'))
+  expect(process.exitCode).toBe(1)
+  await expect(fs.stat(sarif)).rejects.toMatchObject({ code: 'ENOENT' })
 })

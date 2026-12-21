@@ -162,6 +162,18 @@ it('records pnpm ownership only after the installer accepts the planned changes'
     workspacePath,
     installed.replace(/npm:@socketregistry\/gopd@[^\s"']+/u, '2.0.0'),
   )
+  const rename = vi
+    .spyOn(fs, 'rename')
+    .mockRejectedValueOnce(new Error('ownership file is busy'))
+  try {
+    await expect(applyOptimization(env, options)).resolves.toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('ownership file is busy'),
+    })
+    expect(JSON.parse(await fs.readFile(ownershipPath, 'utf8'))).toEqual(ledger)
+  } finally {
+    rename.mockRestore()
+  }
   const resultAfterEdit = await applyOptimization(env, options)
   expect(resultAfterEdit).toMatchObject({
     ok: true,

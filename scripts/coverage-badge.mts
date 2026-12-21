@@ -85,16 +85,23 @@ export function coverageBadgeReference(svg: string): string {
 }
 
 export async function updateCoverageBadge({
+  assetCoveragePath,
   e2eCoveragePath,
   readmePath,
   unitCoveragePath,
 }: {
+  assetCoveragePath?: string
   readmePath: string
   unitCoveragePath: string
   e2eCoveragePath: string
 }): Promise<void> {
   const [estimate, readme] = await Promise.all([
-    estimateCumulativeCoverageFromFiles(unitCoveragePath, [e2eCoveragePath]),
+    estimateCumulativeCoverageFromFiles(
+      unitCoveragePath,
+      assetCoveragePath
+        ? [e2eCoveragePath, assetCoveragePath]
+        : [e2eCoveragePath],
+    ),
     fs.readFile(readmePath, 'utf8'),
   ])
   const start = readme.indexOf(BADGE_MARKER)
@@ -105,7 +112,13 @@ export async function updateCoverageBadge({
   }
 
   const svg = (
-    await optimizeSvgAsset(Buffer.from(renderCoverageBadge(estimate.lines.pct)))
+    await optimizeSvgAsset(
+      Buffer.from(
+        renderCoverageBadge(
+          estimate.lines.total ? estimate.lines.pct : undefined,
+        ),
+      ),
+    )
   ).toString('utf8')
   const updated = `${readme.slice(0, badgeStart)}${coverageBadgeReference(svg)}${readme.slice(end)}`
   const badgePath = path.join(path.dirname(readmePath), BADGE_PATH)
@@ -127,6 +140,11 @@ export function isCoverageBadgeEntrypoint(entryPath?: string): boolean {
 
 export async function main(): Promise<void> {
   await updateCoverageBadge({
+    assetCoveragePath: path.join(
+      repositoryRoot,
+      'coverage-assets',
+      'coverage-final.json',
+    ),
     readmePath: path.join(repositoryRoot, 'README.md'),
     unitCoveragePath: path.join(
       repositoryRoot,
@@ -144,7 +162,7 @@ export async function main(): Promise<void> {
 if (isCoverageBadgeEntrypoint()) {
   runMain(main, {
     describe:
-      'Generate the README badge from cumulative unit and E2E source coverage.',
+      'Generate the README badge from cumulative unit, E2E, and image source coverage.',
     help: 'Usage: node scripts/coverage-badge.mts',
   })
 }

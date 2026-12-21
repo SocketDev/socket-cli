@@ -72,6 +72,14 @@ describe('handling diff scan results', () => {
     vi.clearAllMocks()
   })
 
+  it('preserves a failed strict diff lookup without hydrating alerts', async () => {
+    const failed = { ok: false as const, message: 'Diff unavailable' }
+    vi.mocked(fetchDiffScan).mockResolvedValueOnce(failed)
+    await handlePrDiffScan({ ...diffArgs, strictBlocking: true })
+    expect(fetchScanData).not.toHaveBeenCalled()
+    expect(outputDiffScan).toHaveBeenCalledWith(failed, expect.anything())
+  })
+
   it('forwards scan inputs and output settings', async () => {
     const result = {
       ok: true,

@@ -29,7 +29,7 @@ export async function outputConfigGet(
   if (outputKind === 'markdown') {
     logger.log(`# Config Value`)
     logger.log('')
-    logger.log(`Config key '${key}' has value '${result.data}`)
+    logger.log(`Config key '${key}' has value '${result.data}'`)
     if (readOnly) {
       logger.log('')
       logger.log(

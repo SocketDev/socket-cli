@@ -1,3 +1,6 @@
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { linuxDialog } from './linux.mts'
 import { macDialog } from './mac.mts'
 import { windowsDialog } from './windows.mts'
@@ -23,6 +26,10 @@ export function runSaveDialog(csv?: string) {
 }
 
 // The standalone OpenTUI preview runs this file directly with Node.
-if (import.meta.main) {
+if (
+  import.meta.main ||
+  (process.argv[1] &&
+    fileURLToPath(import.meta.url) === path.resolve(process.argv[1]))
+) {
   process.stdout.write(runSaveDialog(process.argv[2]) ?? '')
 }

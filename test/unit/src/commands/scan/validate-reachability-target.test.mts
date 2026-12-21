@@ -23,3 +23,15 @@ it('accepts an in-tree directory beginning with two dots', async () => {
     await rm(cwd, { force: true, recursive: true })
   }
 })
+
+it.each([{ targets: [] }, { targets: ['app', 'lib'] }])(
+  'rejects an invalid number of reachability targets ($targets)',
+  async ({ targets }) => {
+    expect(await validateReachabilityTarget(targets, process.cwd())).toEqual({
+      isDirectory: false,
+      isInsideCwd: false,
+      isValid: false,
+      targetExists: false,
+    })
+  },
+)

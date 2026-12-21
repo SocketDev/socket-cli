@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { NPM } from '../../../src/constants.mts'
 import { shadowNpmInstall } from '../../../src/shadow/npm/install.mts'
-import { runAgentInstall } from '../../../src/utils/agent.mts'
+import { isNpmFundFlag, runAgentInstall } from '../../../src/utils/agent.mts'
 import { spawn } from '../../../src/utils/spawn.mts'
 
 import type { EnvDetails } from '../../../src/utils/package-environment.mts'
@@ -59,4 +59,10 @@ describe('runAgentInstall', () => {
       expect(shadowNpmInstall).not.toHaveBeenCalled()
     },
   )
+})
+
+it('recognizes only the explicit npm funding switches', () => {
+  expect(isNpmFundFlag('--fund')).toBe(true)
+  expect(isNpmFundFlag('--no-fund')).toBe(true)
+  expect(isNpmFundFlag('--funding')).toBe(false)
 })

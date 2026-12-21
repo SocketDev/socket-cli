@@ -183,3 +183,77 @@ it.each(['OK', 'error', 'exit'])(
     }
   },
 )
+
+it('avoids reading the image after the renderer is destroyed', async () => {
+  const renderer = Object.assign(new EventEmitter(), {
+    isDestroyed: true,
+    prependInputHandler: vi.fn(),
+    removeInputHandler: vi.fn(),
+  })
+  const graphics = getHelpLogo()
+  const upload = vi.spyOn(graphics, 'upload')
+  const output = new PassThrough()
+  try {
+    await transferSheet(renderer, graphics, local, output)
+    expect(upload).not.toHaveBeenCalled()
+    expect(output.read()).toBeNull()
+  } finally {
+    upload.mockRestore()
+    releaseInlineImages()
+  }
+})
+
+it('cleans up the staging file when the renderer closes while it is written', async () => {
+  const renderer = Object.assign(new EventEmitter(), {
+    isDestroyed: false,
+    prependInputHandler: vi.fn(),
+    removeInputHandler: vi.fn(),
+  })
+  const output = new PassThrough()
+  const graphics = getHelpLogo()
+  const writeFile = fs.writeFile.bind(fs)
+  const write = vi
+    .spyOn(fs, 'writeFile')
+    .mockImplementationOnce(async (...args) => {
+      await writeFile(...args)
+      renderer.isDestroyed = true
+    })
+
+  try {
+    await transferSheet(renderer, graphics, local, output)
+    const file = String(write.mock.calls[0]?.[0])
+    expect(file).toContain('sheet.png')
+    await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(output.read()).toBeNull()
+    expect(renderer.prependInputHandler).not.toHaveBeenCalled()
+  } finally {
+    write.mockRestore()
+    releaseInlineImages()
+  }
+})
+
+it('releases the local image and uses direct chunks when writing the local command fails', async () => {
+  const release = vi.fn()
+  shareImage.mockReturnValueOnce({ name: '/socket-test', release })
+  const renderer = Object.assign(new EventEmitter(), {
+    isDestroyed: false,
+    prependInputHandler: vi.fn(),
+    removeInputHandler: vi.fn(),
+  })
+  const output = new PassThrough()
+  const commands: string[] = []
+  output.on('data', bytes => commands.push(String(bytes)))
+  const graphics = getHelpLogo()
+  const write = vi.spyOn(output, 'write').mockImplementationOnce(() => {
+    throw new Error('Terminal write unavailable')
+  })
+  try {
+    await transferSheet(renderer, graphics, local, output)
+    expect(release).toHaveBeenCalledOnce()
+    expect(renderer.listenerCount('destroy')).toBe(0)
+    expect(commands.join('')).toContain('a=t,f=100,t=d,')
+  } finally {
+    write.mockRestore()
+    releaseInlineImages()
+  }
+})

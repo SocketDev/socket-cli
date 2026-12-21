@@ -7,21 +7,40 @@
  *   https://github.com/browserify/commonjs-assert/blob/c628adcf35900c423ae2c14914eab133cfe9f2ad/test/parallel/test-assert.js.
  */
 
+import path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { setupNpmPackageTest } from '../../../../../../utils/npm-package.mts'
 
 const {
   eco,
-  module: assert,
+  module: nodeAssert,
+  pkgPath,
   skip,
   sockRegPkgName,
 } = setupNpmPackageTest(import.meta.url, { package: 'assert' })
 
-// assert package tests use old util.isError which was deprecated and removed
-// in Node.js 20+.
-// https://nodejs.org/docs/latest-v18.x/api/util.html#deprecated-apis
-describe(`${eco} > ${sockRegPkgName} > deep`, { skip }, () => {
+const implementations = [
+  { name: 'Node export', assert: nodeAssert, rethrowsMismatch: false },
+  {
+    name: 'portable export',
+    rethrowsMismatch: true,
+    assert: skip
+      ? undefined
+      : require(path.join(pkgPath, 'package', 'build', 'assert.js')),
+  },
+]
+
+describe.skipIf(skip).each(implementations)(
+  `${eco} > ${sockRegPkgName} > deep ($name)`,
+  testDeepAssertions,
+)
+
+function testDeepAssertions({
+  assert,
+  rethrowsMismatch,
+}: (typeof implementations)[number]) {
   describe('deepEqual', () => {
     it('should pass for deeply equal objects', () => {
       expect(() => assert.deepEqual({ a: 1 }, { a: 1 })).not.toThrow()
@@ -46,10 +65,10 @@ describe(`${eco} > ${sockRegPkgName} > deep`, { skip }, () => {
       )
     })
 
-    it('should handle null and undefined', () => {
+    it('treats null and undefined as equal in loose comparisons', () => {
+      expect(() => assert.deepEqual(null, null)).not.toThrow()
       expect(() => assert.deepEqual(undefined, undefined)).not.toThrow()
-      expect(() => assert.deepEqual(undefined, undefined)).not.toThrow()
-      expect(() => assert.deepEqual(undefined, undefined)).not.toThrow()
+      expect(() => assert.deepEqual(null, undefined)).not.toThrow()
     })
 
     it('should handle arrays', () => {
@@ -193,11 +212,12 @@ describe(`${eco} > ${sockRegPkgName} > deep`, { skip }, () => {
         }, TypeError),
       ).not.toThrow()
 
+      const unexpected = new TypeError('test')
       expect(() =>
         assert.throws(() => {
-          throw new TypeError('test')
+          throw unexpected
         }, RangeError),
-      ).toThrow(assert.AssertionError)
+      ).toThrow(rethrowsMismatch ? unexpected : assert.AssertionError)
     })
 
     it('should validate error message with regex', () => {
@@ -207,11 +227,12 @@ describe(`${eco} > ${sockRegPkgName} > deep`, { skip }, () => {
         }, /test/),
       ).not.toThrow()
 
+      const unexpected = new Error('test message')
       expect(() =>
         assert.throws(() => {
-          throw new Error('test message')
+          throw unexpected
         }, /other/),
-      ).toThrow(assert.AssertionError)
+      ).toThrow(rethrowsMismatch ? unexpected : assert.AssertionError)
     })
 
     it('should validate error message with regexp', () => {
@@ -266,26 +287,22 @@ describe(`${eco} > ${sockRegPkgName} > deep`, { skip }, () => {
 
   describe('ifError', () => {
     it('does not throw for null or undefined', () => {
-      if (assert.ifError) {
-        expect(() => assert.ifError(undefined)).not.toThrow()
-        expect(() => assert.ifError(undefined)).not.toThrow()
-      }
+      expect(() => assert.ifError(null)).not.toThrow()
+      expect(() => assert.ifError(undefined)).not.toThrow()
     })
 
     it('throws for any other value, including falsy ones', () => {
-      if (assert.ifError) {
-        expect(() => assert.ifError(false)).toThrow(assert.AssertionError)
-        expect(() => assert.ifError(0)).toThrow(assert.AssertionError)
-        expect(() => assert.ifError('')).toThrow(assert.AssertionError)
-      }
+      expect(() => assert.ifError(false)).toThrow(assert.AssertionError)
+      expect(() => assert.ifError(0)).toThrow(assert.AssertionError)
+      expect(() => assert.ifError('')).toThrow(assert.AssertionError)
     })
 
     it('should throw for truthy values', () => {
-      if (assert.ifError) {
-        expect(() => assert.ifError(new Error('test'))).toThrow()
-        expect(() => assert.ifError('error')).toThrow()
-        expect(() => assert.ifError(1)).toThrow()
-      }
+      expect(() => assert.ifError(new Error('test'))).toThrow(
+        assert.AssertionError,
+      )
+      expect(() => assert.ifError('error')).toThrow(assert.AssertionError)
+      expect(() => assert.ifError(1)).toThrow(assert.AssertionError)
     })
   })
 
@@ -396,4 +413,173 @@ describe(`${eco} > ${sockRegPkgName} > deep`, { skip }, () => {
       expect(() => assert.deepEqual(err1, err2)).not.toThrow()
     })
   })
-})
+}
+
+const symbolKey = Symbol('key')
+
+describe.skipIf(skip).each(implementations)(
+  `${eco} > ${sockRegPkgName} > compatibility ($name)`,
+  testEdgeCases,
+)
+
+function testEdgeCases({ assert }: (typeof implementations)[number]) {
+  it.each([
+    {
+      name: 'set insertion order',
+      actual: new Set([{ name: 'one' }, { name: 'two' }]),
+      expected: new Set([{ name: 'two' }, { name: 'one' }]),
+    },
+    {
+      name: 'map keys and values',
+      actual: new Map([[{ name: 'key' }, ['value']]]),
+      expected: new Map([[{ name: 'key' }, ['value']]]),
+    },
+    {
+      name: 'typed arrays',
+      actual: new Uint16Array([0, 256]),
+      expected: new Uint16Array([0, 256]),
+    },
+    {
+      name: 'byte views over different backing stores',
+      actual: new DataView(new Uint8Array([99, 0, 2]).buffer, 1),
+      expected: new DataView(new Uint8Array([0, 2]).buffer),
+    },
+    {
+      name: 'boxed strings',
+      actual: Object('example'),
+      expected: Object('example'),
+    },
+  ])('matches equal $name without coercing data', ({ actual, expected }) => {
+    expect(() => assert.deepStrictEqual(actual, expected)).not.toThrow()
+  })
+
+  it.each([
+    {
+      name: 'set size',
+      actual: new Set([1, 2]),
+      expected: new Set([1]),
+    },
+    {
+      name: 'set values',
+      actual: new Set([{ name: 'one' }]),
+      expected: new Set([{ name: 'two' }]),
+    },
+    {
+      name: 'map values at equal keys',
+      actual: new Map([[{ name: 'key' }, 'one']]),
+      expected: new Map([[{ name: 'key' }, 'two']]),
+    },
+    {
+      name: 'strict map key types',
+      actual: new Map([[1, 'value']]),
+      expected: new Map([['1', 'value']]),
+    },
+    {
+      name: 'typed array content',
+      actual: new Uint16Array([1, 256]),
+      expected: new Uint16Array([1, 1]),
+    },
+    {
+      name: 'typed array class',
+      actual: new Uint8Array([1]),
+      expected: new Uint16Array([1]),
+    },
+    {
+      name: 'enumerable symbol values',
+      actual: { [symbolKey]: 1 },
+      expected: { [symbolKey]: 2 },
+    },
+    {
+      name: 'object prototypes',
+      actual: Object.assign(Object.create(null), { value: 1 }),
+      expected: { value: 1 },
+    },
+    {
+      name: 'boxed string values',
+      actual: Object('one'),
+      expected: Object('two'),
+    },
+  ])('reports a strict mismatch for $name', ({ actual, expected }) => {
+    expect(() => assert.deepStrictEqual(actual, expected)).toThrow(
+      assert.AssertionError,
+    )
+    expect(() => assert.notDeepStrictEqual(actual, expected)).not.toThrow()
+  })
+
+  it('permits primitive coercion in loose set and map comparisons', () => {
+    expect(() =>
+      assert.deepEqual(new Set([1, 2]), new Set(['2', '1'])),
+    ).not.toThrow()
+    expect(() =>
+      assert.deepEqual(new Map([[false, 0]]), new Map([[0, '0']])),
+    ).not.toThrow()
+    expect(() =>
+      assert.deepEqual(new Map([[false, 0]]), new Map([[0, '1']])),
+    ).toThrow(assert.AssertionError)
+  })
+
+  it('checks Error attributes and regular expressions with an exception object', () => {
+    const error = Object.assign(new TypeError('invalid entry'), {
+      code: 'E_ENTRY',
+    })
+    const throwError = () => {
+      throw error
+    }
+    expect(() =>
+      assert.throws(throwError, { code: 'E_ENTRY', message: /invalid/ }),
+    ).not.toThrow()
+    expect(() =>
+      assert.throws(throwError, { code: 'E_OTHER', message: /invalid/ }),
+    ).toThrow(assert.AssertionError)
+    expect(() =>
+      assert.throws(throwError, { code: 'E_OTHER' }, 'custom mismatch'),
+    ).toThrow('custom mismatch')
+    expect(() => assert.throws(throwError, {})).toThrow(/empty/i)
+  })
+
+  it('handles promises and functions returning promises in rejects', async () => {
+    await expect(
+      assert.rejects(Promise.reject(new TypeError('bad')), TypeError),
+    ).resolves.toBeUndefined()
+    await expect(
+      assert.rejects(async () => {
+        throw new Error('failure')
+      }, /fail/),
+    ).resolves.toBeUndefined()
+    await expect(
+      assert.rejects(Promise.resolve('done'), TypeError),
+    ).rejects.toThrow(/missing expected rejection/i)
+    await expect(assert.rejects(() => 'not a promise')).rejects.toMatchObject({
+      code: 'ERR_INVALID_RETURN_VALUE',
+    })
+    await expect(assert.rejects('not a promise')).rejects.toMatchObject({
+      code: 'ERR_INVALID_ARG_TYPE',
+    })
+  })
+
+  it('returns matching and unmatched rejections according to doesNotReject', async () => {
+    const error = new RangeError('out of range')
+    await expect(
+      assert.doesNotReject(Promise.resolve(1)),
+    ).resolves.toBeUndefined()
+    await expect(
+      assert.doesNotReject(Promise.reject(error), RangeError),
+    ).rejects.toBeInstanceOf(assert.AssertionError)
+    await expect(
+      assert.doesNotReject(Promise.reject(error), TypeError),
+    ).rejects.toBe(error)
+  })
+
+  it('treats strict aliases as strict and preserves explicitly supplied errors', () => {
+    const message = new Error('user message')
+    expect(() => assert.strict(true)).not.toThrow()
+    expect(() => assert.strict.equal(1, '1')).toThrow(assert.AssertionError)
+    expect(() => assert.strict.deepEqual({ value: 1 }, { value: '1' })).toThrow(
+      assert.AssertionError,
+    )
+    expect(() => assert.ok()).toThrow('No value argument passed')
+    expect(() => assert.ok(false, message)).toThrow(message)
+    expect(() => assert.strictEqual(1, 2, message)).toThrow(message)
+    expect(() => assert.fail(message)).toThrow(message)
+  })
+}

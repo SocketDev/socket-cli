@@ -280,15 +280,9 @@ export function normalizeToMavenInstallJson(
       depsByKey.set(key, depCoords)
     }
   }
-  // Phase 2: edges. Emit only where both source and target are emitted keys.
+  // Phase 2: each source has been emitted, so prune missing targets.
   const validKeys = new Set(Object.keys(out.artifacts))
   for (const [key, depCoords] of depsByKey) {
-    if (!validKeys.has(key)) {
-      for (const target of depCoords) {
-        prunedEdges.push(`${key} -> ${target}`)
-      }
-      continue
-    }
     const kept: string[] = []
     for (const target of depCoords) {
       if (validKeys.has(target)) {

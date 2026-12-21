@@ -3,18 +3,19 @@ import { promises as fs, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { HttpsProxyAgent } from 'hpagent'
 import open from 'open'
 
-import { isRecord } from './objects.mts'
-
 import { getExtraCaCerts } from './api-transport.mts'
+import { isRecord } from './objects.mts'
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export const OAUTH_ISSUER = 'https://api.socket.dev'
 export const OAUTH_RESOURCE = 'https://mcp.socket.dev/'
+const RESOURCE_ORIGIN = new URL(OAUTH_RESOURCE).origin
 const RESOURCE_METADATA = `${OAUTH_RESOURCE}.well-known/oauth-protected-resource`
 const ISSUER_METADATA = `${OAUTH_ISSUER}/.well-known/oauth-authorization-server`
 const REQUIRED_SCOPES = ['packages:list', 'alerts:list', 'threat-feed:list']
@@ -48,6 +49,12 @@ const random = (n = 32) => randomBytes(n).toString('base64url')
 const form = (data: Record<string, string>) =>
   new URLSearchParams(data).toString()
 
+function requireHttpsOrigin(url: URL, origin: string, message: string) {
+  if (url.protocol !== 'https:' || url.origin !== origin) {
+    throw error(message)
+  }
+}
+
 function trustedEndpoint(value: unknown): string {
   if (typeof value !== 'string') {
     throw error('OAuth metadata is invalid.')
@@ -58,15 +65,10 @@ function trustedEndpoint(value: unknown): string {
   } catch {
     throw error('OAuth metadata is invalid.')
   }
-  if (
-    u.protocol !== 'https:' ||
-    u.origin !== OAUTH_ISSUER ||
-    u.username ||
-    u.password ||
-    u.search ||
-    u.hash
-  ) {
-    throw error('OAuth metadata contains an untrusted endpoint.')
+  const untrusted = 'OAuth metadata contains an untrusted endpoint.'
+  requireHttpsOrigin(u, OAUTH_ISSUER, untrusted)
+  if (u.username || u.password || u.search || u.hash) {
+    throw error(untrusted)
   }
   return u.href
 }
@@ -104,13 +106,11 @@ function http(
   } = {},
 ): Promise<HttpResult> {
   const target = new URL(url)
-  if (
-    target.protocol !== 'https:' ||
-    (target.origin !== OAUTH_ISSUER &&
-      target.origin !== new URL(OAUTH_RESOURCE).origin)
-  ) {
-    throw error('Refusing to contact an untrusted OAuth endpoint.')
-  }
+  requireHttpsOrigin(
+    target,
+    url === RESOURCE_METADATA ? RESOURCE_ORIGIN : OAUTH_ISSUER,
+    'Refusing to contact an untrusted OAuth endpoint.',
+  )
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) {
       reject(opts.signal.reason ?? error('Sign-in was cancelled.'))
@@ -339,6 +339,9 @@ export async function beginOAuthLogin(
   let server: ReturnType<typeof createServer> | undefined
   try {
     const meta = await discover({ signal, apiProxy: options.apiProxy })
+    if (signal.aborted) {
+      throw oauthCancellationError(signal)
+    }
     const state = random()
     const verifier = random(48)
     const challenge = createHash('sha256').update(verifier).digest('base64url')
@@ -398,10 +401,6 @@ export async function beginOAuthLogin(
       },
       { once: true },
     )
-    if (signal.aborted && !settled) {
-      settled = true
-      rejectCode(oauthCancellationError(signal))
-    }
     const redirectUri = await new Promise<string>((resolve, reject) => {
       server!.once('error', () =>
         reject(error('Could not start the local callback listener.')),
@@ -563,10 +562,10 @@ async function locked<T>(
   action: () => Promise<T>,
   signal?: AbortSignal | undefined,
 ): Promise<T> {
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 })
   if (signal?.aborted) {
     throw oauthCancellationError(signal)
   }
-  await fs.mkdir(directory, { recursive: true, mode: 0o700 })
   const lock = `${filePath(directory)}.lock`
   const until = Date.now() + LOCK_TIMEOUT
   while (true) {
@@ -584,23 +583,9 @@ async function locked<T>(
           `Could not acquire sign-in lock ${lock}. After confirming no other Socket CLI process is running, remove this lock directory and retry.`,
         )
       }
-      if (signal?.aborted) {
-        throw oauthCancellationError(signal)
-      }
       // eslint-disable-next-line no-await-in-loop
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          signal?.removeEventListener('abort', onAbort)
-          resolve()
-        }, 100)
-        const onAbort = () => {
-          clearTimeout(timer)
-          reject(oauthCancellationError(signal))
-        }
-        signal?.addEventListener('abort', onAbort, { once: true })
-        if (signal?.aborted) {
-          onAbort()
-        }
+      await delay(100, undefined, { signal }).catch(e => {
+        throw signal?.aborted ? oauthCancellationError(signal) : e
       })
     }
   }
@@ -663,9 +648,6 @@ export async function resolveOAuthAccessToken(
       }
       if (!latest.refreshToken) {
         throw error('The saved session expired. Run `socket login` again.')
-      }
-      if (options.signal?.aborted) {
-        throw oauthCancellationError(options.signal)
       }
       // Durably discard the rotating token before sending it. A timeout/crash can
       // never cause another process to replay a token the server may have used.

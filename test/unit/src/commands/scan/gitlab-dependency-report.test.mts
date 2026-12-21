@@ -204,7 +204,9 @@ describe('GitLab Dependency Scanning report', () => {
           type: 'golang',
           namespace: 'example.com/acme',
           name: 'widget',
+          purl: 'pkg:golang/example.com/acme/widget@1.3.0',
           manifestFiles: [{ file: 'go.sum' }],
+          alerts: [{ ...alert, url: undefined }],
         },
         {
           ...artifact('high'),
@@ -221,6 +223,13 @@ describe('GitLab Dependency Scanning report', () => {
       dependency_files: Array<Record<string, any>>
     }
 
+    expect(
+      reports.vulnerabilities.find(
+        finding => finding.location.file === 'go.sum',
+      )?.links,
+    ).toContainEqual({
+      url: 'https://socket.dev/golang/package/example.com/acme/widget?section=overview&version=1.3.0',
+    })
     expect(reports.vulnerabilities).toHaveLength(5)
     expect(
       reports.vulnerabilities.map(

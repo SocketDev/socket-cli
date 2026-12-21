@@ -253,21 +253,7 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
       abortController.abort(
         Object.assign(new Error('Hangup'), { code: 'SIGHUP' }),
       )
-    let signalHandlersInstalled = false
-    const installSignalHandlers = () => {
-      if (signalHandlersInstalled) {
-        return
-      }
-      signalHandlersInstalled = true
-      process.once('SIGINT', onSigint)
-      process.once('SIGTERM', onSigterm)
-      process.once('SIGHUP', onSighup)
-    }
     const removeSignalHandlers = () => {
-      if (!signalHandlersInstalled) {
-        return
-      }
-      signalHandlersInstalled = false
       process.removeListener('SIGINT', onSigint)
       process.removeListener('SIGTERM', onSigterm)
       process.removeListener('SIGHUP', onSighup)
@@ -323,7 +309,9 @@ export async function runCdxgen(argvObj: ArgvObject): Promise<ShadowBinResult> {
         'The standalone cdxgen build cannot use package-lock.json as the SBOM output path.',
       )
     }
-    installSignalHandlers()
+    process.once('SIGINT', onSigint)
+    process.once('SIGTERM', onSigterm)
+    process.once('SIGHUP', onSighup)
     try {
       const embedded = await runEmbeddedCdxgen(
         root,

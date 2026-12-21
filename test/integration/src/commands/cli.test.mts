@@ -7,9 +7,10 @@ import constants, {
   FLAG_DRY_RUN,
   FLAG_HELP,
   FLAG_VERSION,
+  REDACTED,
 } from '../../../../src/constants.mts'
 import { spawn } from '../../../../src/utils/spawn.mts'
-import { cmdit, spawnSocketCli } from '../../../utils.mts'
+import { cmdit, socketCliInvocation, spawnSocketCli } from '../../../utils.mts'
 
 describe('socket root command', async () => {
   const { binCliPath } = constants
@@ -46,22 +47,21 @@ describe('socket root command', async () => {
       [...subcommand, FLAG_HELP, FLAG_CONFIG, '{}'],
       `prints only a plain-text header for ${command} help in CI`,
       async cmd => {
-        const { code, stderr } = await spawn(
-          constants.execPath,
-          [binCliPath, ...cmd],
-          {
-            env: { CI: '1', SOCKET_CLI_NO_API_TOKEN: '1' },
-            stripAnsi: false,
-          },
-        )
+        const [executable, ...args] = socketCliInvocation(binCliPath, cmd)
+        const { code, stderr } = await spawn(executable, args, {
+          env: { CI: '1', SOCKET_CLI_NO_API_TOKEN: '1' },
+          stripAnsi: false,
+        })
         expect(code).toBe(0)
-        // The build can bake in Vitest redaction. Check the rest of the line verbatim.
-        const { REDACTED } = constants
-        const version = stderr.startsWith(`CLI: ${REDACTED} | `)
+        // Both builds print a single plain-text line in CI.
+        const nativeVersion = process.env['SOCKET_CLI_NATIVE_TEST_VERSION']
+        const version = stderr.includes(REDACTED)
           ? REDACTED
-          : `v${packageJson.version}`
+          : `v${nativeVersion ?? packageJson.version}`
         expect(stderr).toBe(
-          `CLI: ${version} | cmd: ${command} | org: (not set) | token: (disabled)`,
+          nativeVersion
+            ? `${command} · ${version} · no org · token disabled`
+            : `CLI: ${version} | cmd: ${command} | org: (not set) | token: (disabled)`,
         )
       },
     )
@@ -72,53 +72,64 @@ describe('socket root command', async () => {
     `should support ${FLAG_HELP}`,
     async cmd => {
       const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd)
-      expect(stdout).toMatchInlineSnapshot(`
-        "CLI for Socket.dev
+      const native = Boolean(process.env['SOCKET_CLI_NATIVE_TEST_BINARY'])
+      expect(stdout).toContain('CLI for Socket.dev')
+      for (const command of ['scan', 'fix', 'optimize', 'manifest', 'config']) {
+        expect(stdout).toMatch(new RegExp(`^\\s+socket ${command}\\s+\\S`, 'm'))
+      }
+      expect(stdout).toContain(native ? 'Run npm with checks.' : 'Use sfw npm.')
+      if (native) {
+        expect(stdout).toMatch(/^\s+socket <command> \[options\]/m)
+        expect(stdout).toContain('Run uv with checks.')
+      } else {
+        expect(stdout).toMatchInlineSnapshot(`
+          "CLI for Socket.dev
 
-          Scan project
-            socket scan           Run scans and view reports.
-            socket ci             Check dependencies in CI.
+            Scan project
+              socket scan           Run scans and view reports.
+              socket ci             Check dependencies in CI.
 
-          Fix vulns
-            socket fix            Fix vulnerable dependencies.
-            socket patch          Apply certified patches.
+            Fix vulns
+              socket fix            Fix vulnerable dependencies.
+              socket patch          Apply certified patches.
 
-          Optimize deps
-            socket optimize       Optimize dependencies or images.
+            Optimize deps
+              socket optimize       Optimize dependencies or images.
 
-          Inspect packages
-            socket package        Look up package scores.
-            socket deps           Find packages in your org.
+            Inspect packages
+              socket package        Look up package scores.
+              socket deps           Find packages in your org.
 
-          Create SBOM
-            socket manifest       Generate a Socket manifest.
-            socket cdxgen         Generate a CycloneDX SBOM.
+            Create SBOM
+              socket manifest       Generate a Socket manifest.
+              socket cdxgen         Generate a CycloneDX SBOM.
 
-          Manage org
-            socket repository     Manage repositories.
-            socket org            View org settings and policies.
-            socket license        View license policy.
+            Manage org
+              socket repository     Manage repositories.
+              socket org            View org settings and policies.
+              socket license        View license policy.
 
-          View security activity
-            socket analytics      View security trends.
-            socket audit-log      View org activity.
-            socket threat-feed    View new package threats (beta).
+            View security activity
+              socket analytics      View security trends.
+              socket audit-log      View org activity.
+              socket threat-feed    View new package threats (beta).
 
-          Customize CLI
-            socket sfw            Set up Socket Firewall.
-            socket login          Sign in to Socket.
-            socket logout         Sign out of Socket.
-            socket config         Manage CLI settings.
-            socket install        Install tab completion.
-            socket uninstall      Remove tab completion.
+            Customize CLI
+              socket sfw            Set up Socket Firewall.
+              socket login          Sign in to Socket.
+              socket logout         Sign out of Socket.
+              socket config         Manage CLI settings.
+              socket install        Install tab completion.
+              socket uninstall      Remove tab completion.
 
-          Deprecated
-            socket npm            Use sfw npm.
-            socket npx            Use sfw npx.
-            socket wrapper        Use socket sfw on or off.
-            socket raw-npm        Run npm without Socket checks.
-            socket raw-npx        Run npx without Socket checks."
-      `)
+            Deprecated
+              socket npm            Use sfw npm.
+              socket npx            Use sfw npx.
+              socket wrapper        Use socket sfw on or off.
+              socket raw-npm        Run npm without Socket checks.
+              socket raw-npx        Run npx without Socket checks."
+        `)
+      }
       expect(`\n   ${stderr}`).toMatchInlineSnapshot(`
         "
            _____         _       _        /---------------

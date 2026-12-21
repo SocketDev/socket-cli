@@ -6,6 +6,13 @@ import {
   getPurlObject,
   normalizePurl,
 } from '../../../src/utils/purl.mts'
+import { getSocketDevAlertUrl } from '../../../src/utils/socket-url.mts'
+
+it('links an alert type to its Socket documentation', () => {
+  expect(getSocketDevAlertUrl('license')).toBe(
+    'https://socket.dev/alerts/license',
+  )
+})
 
 describe('PURL compatibility', () => {
   it('preserves npm scoped names and creates purl objects', () => {

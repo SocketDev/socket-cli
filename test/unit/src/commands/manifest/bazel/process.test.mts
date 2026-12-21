@@ -29,10 +29,12 @@ import {
 import {
   BazelTimeoutError,
   getBazelEnvironment,
+  prependBazelPath,
   resolveBazelExecutable,
   spawnBazel,
 } from '../../../../../../src/commands/manifest/bazel/process.mts'
 import { splitBazelFlags } from '../../../../../../src/commands/manifest/bazel/query-runner.mts'
+import * as bin from '../../../../../../src/utils/bin.mts'
 import { logger } from '../../../../../../src/utils/logger.mts'
 
 const ARGUMENTS = [
@@ -85,6 +87,37 @@ describe('Bazel process invocation', () => {
       force: true,
       maxRetries: 10,
       retryDelay: 100,
+    })
+  })
+
+  it('prepends the launcher directory without changing the source environment', () => {
+    const env = { PATH: 'existing' }
+    const search = prependBazelPath(env, cwd)
+    expect(search.PATH).toBe(`${cwd}${path.delimiter}existing`)
+    expect(env.PATH).toBe('existing')
+    expect(prependBazelPath({}, cwd).PATH).toBe(`${cwd}${path.delimiter}`)
+  })
+
+  it('reports a missing executable even when the child has no PID', async () => {
+    const binary = path.join(
+      cwd,
+      process.platform === 'win32' ? 'missing.exe' : 'missing',
+    )
+    await expect(spawnBazel(binary, [], { cwd })).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(
+      spawnBazel(binary, [], { cwd, signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('preserves timeout diagnostics when Bazel provides no captured output', () => {
+    const cause = new Error('process did not start')
+    expect(new BazelTimeoutError(25, cause)).toMatchObject({
+      cause,
+      message: 'Bazel did not finish within 25ms',
+      stderr: '',
+      stdout: '',
     })
   })
 
@@ -176,6 +209,113 @@ describe('Bazel process invocation', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('preserves a Windows launcher resolution error other than a missing shim', () => {
+    writeFileSync(path.join(cwd, 'bazel.cmd'), '@echo fixture')
+    const simulated = Object.create(process, { platform: { value: 'win32' } })
+    vi.stubGlobal('process', simulated)
+    const error = Object.assign(new Error('Cannot read launcher'), {
+      code: 'EACCES',
+    })
+    const resolve = vi
+      .spyOn(bin, 'resolveBinPathSync')
+      .mockImplementationOnce(() => {
+        throw error
+      })
+    try {
+      expect(() => resolveBazelExecutable(path.join(cwd, 'bazel.cmd'))).toThrow(
+        error,
+      )
+    } finally {
+      resolve.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps a timeout result when the launcher handles SIGTERM and exits cleanly',
+    async () => {
+      const script = [
+        "process.on('SIGTERM', () => process.exit(0));",
+        'setInterval(() => {}, 1000);',
+      ].join(' ')
+      await expect(
+        spawnBazel(process.execPath, ['-e', script], {
+          cwd,
+          timeout: 800,
+        }),
+      ).rejects.toMatchObject({
+        message: 'Bazel did not finish within 800ms',
+        cause: expect.objectContaining({ code: 0 }),
+      })
+    },
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'still times out if signaling the process group fails',
+    async () => {
+      const kill = process.kill.bind(process)
+      const signal = vi
+        .spyOn(process, 'kill')
+        .mockImplementation((pid, value) => {
+          if (pid < 0) {
+            throw Object.assign(new Error('Cannot signal group'), {
+              code: 'EPERM',
+            })
+          }
+          return kill(pid, value)
+        })
+      try {
+        await expect(
+          spawnBazel(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+            cwd,
+            timeout: 75,
+          }),
+        ).rejects.toBeInstanceOf(BazelTimeoutError)
+        expect(signal).toHaveBeenCalledWith(expect.any(Number), 'SIGTERM')
+      } finally {
+        signal.mockRestore()
+      }
+    },
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'aborts the launcher after the Windows tree terminator exits unsuccessfully',
+    async () => {
+      const controller = new AbortController()
+      const argsFile = path.join(cwd, 'taskkill-args')
+      const terminator = path.join(cwd, 'taskkill')
+      writeFileSync(
+        terminator,
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$SOCKET_TASKKILL_ARGS"\nexit 1\n',
+        { mode: 0o755 },
+      )
+      vi.stubEnv('PATH', `${cwd}${path.delimiter}${process.env.PATH ?? ''}`)
+      vi.stubEnv('SOCKET_TASKKILL_ARGS', argsFile)
+      const simulated = Object.create(process, {
+        platform: { value: 'win32' },
+      })
+      vi.stubGlobal('process', simulated)
+      try {
+        const result = spawnBazel(
+          process.execPath,
+          ['-e', 'setInterval(() => {}, 1000)'],
+          { cwd, signal: controller.signal },
+        )
+        controller.abort()
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+        expect(readFileSync(argsFile, 'utf8').trim().split('\n')).toEqual([
+          '/pid',
+          expect.stringMatching(/^\d+$/u),
+          '/t',
+          '/f',
+        ])
+      } finally {
+        vi.unstubAllGlobals()
+        vi.unstubAllEnvs()
+      }
+    },
+  )
 
   it('normalizes Windows environment key casing', () => {
     const env = getBazelEnvironment(
@@ -404,14 +544,43 @@ if (args.includes('info')) { process.stdout.write(${JSON.stringify(`install_base
       writeFileSync(path.join(userDirectory, 'keep'), 'user data')
       chmodSync(userDirectory, 0o750)
       symlinkSync(userDirectory, path.join(readonly, 'user link'))
+      const child = path.join(readonly, 'nested checkout')
+      mkdirSync(child)
+      writeFileSync(path.join(child, 'artifact'), 'owned nested file')
+      chmodSync(child, 0o500)
       chmodSync(readonly, 0o500)
-      expect(await removeBazelTempdir(root)).toBe(true)
+      const denied = Object.assign(new Error('permission denied'), {
+        code: 'EACCES',
+      })
+      const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(denied)
+      try {
+        expect(await removeBazelTempdir(root)).toBe(true)
+      } finally {
+        remove.mockRestore()
+      }
       expect(readFileSync(path.join(userDirectory, 'keep'), 'utf8')).toBe(
         'user data',
       )
       expect(statSync(userDirectory).mode & 0o777).toBe(0o750)
     },
   )
+
+  it('treats a concurrently removed output root as a successful cleanup', async () => {
+    const root = makeBazelOutputUserRoot({ SOCKET_BAZEL_OUTPUT_ROOT: cwd }, cwd)
+    const denied = Object.assign(new Error('permission denied'), {
+      code: 'EPERM',
+    })
+    const remove = vi.spyOn(fs, 'rm').mockImplementationOnce(async () => {
+      await rmAsync(root, { recursive: true, force: true })
+      throw denied
+    })
+    try {
+      await expect(removeBazelTempdir(root)).resolves.toBe(true)
+      expect(existsSync(root)).toBe(false)
+    } finally {
+      remove.mockRestore()
+    }
+  })
 
   it('keeps the temporary output and reports a cleanup failure when deletion fails', async () => {
     const dir = makeBazelOutputUserRoot({ SOCKET_BAZEL_OUTPUT_ROOT: cwd }, cwd)
@@ -427,6 +596,113 @@ if (args.includes('info')) { process.stdout.write(${JSON.stringify(`install_base
       warn.mockRestore()
     }
   })
+
+  it('does not chmod a file that replaced the output directory before retry', async () => {
+    const root = makeBazelOutputUserRoot({ SOCKET_BAZEL_OUTPUT_ROOT: cwd }, cwd)
+    const denied = Object.assign(new Error('permission denied'), {
+      code: 'EPERM',
+    })
+    const remove = vi.spyOn(fs, 'rm').mockImplementationOnce(async () => {
+      await rmAsync(root, { recursive: true, force: true })
+      writeFileSync(root, 'replacement')
+      throw denied
+    })
+    const chmod = vi.spyOn(fs, 'chmod')
+    try {
+      await expect(removeBazelTempdir(root)).resolves.toBe(true)
+      expect(chmod).not.toHaveBeenCalled()
+      expect(existsSync(root)).toBe(false)
+    } finally {
+      chmod.mockRestore()
+      remove.mockRestore()
+    }
+  })
+
+  it('reports a failed retry when an output root cannot be inspected', async () => {
+    const root = makeBazelOutputUserRoot({ SOCKET_BAZEL_OUTPUT_ROOT: cwd }, cwd)
+    const failed = Object.assign(new Error('inspection failed'), {
+      code: 'EIO',
+    })
+    const denied = Object.assign(new Error('permission denied'), {
+      code: 'EPERM',
+    })
+    const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(denied)
+    const inspect = vi.spyOn(fs, 'lstat').mockRejectedValueOnce(failed)
+    const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+    try {
+      await expect(removeBazelTempdir(root)).resolves.toBe(false)
+      expect(inspect).toHaveBeenCalledWith(root)
+      expect(existsSync(root)).toBe(true)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('inspection failed'),
+      )
+    } finally {
+      inspect.mockRestore()
+      remove.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it('does not force-stop a server that exits before its shutdown check', async () => {
+    const { root } = makeServerRoot()
+    const output = path.join(root, 'workspace hash', 'server')
+    const pid = 19_876
+    mkdirSync(output, { recursive: true })
+    writeFileSync(path.join(output, 'server.pid.txt'), String(pid))
+    const gone = Object.assign(new Error('no such process'), { code: 'ESRCH' })
+    const signal = vi
+      .spyOn(process, 'kill')
+      .mockImplementation(() => {
+        throw gone
+      })
+      .mockReturnValueOnce(true)
+    try {
+      await expect(cleanUpBazelOutputRoot(root, new Map())).resolves.toBe(true)
+      expect(signal.mock.calls).toEqual([
+        [pid, 0],
+        [pid, 0],
+      ])
+      expect(existsSync(root)).toBe(false)
+    } finally {
+      signal.mockRestore()
+    }
+  })
+
+  it('treats an already removed output root as a successful cleanup', async () => {
+    const missing = path.join(cwd, 'already removed')
+    await expect(cleanUpBazelOutputRoot(missing, new Map())).resolves.toBe(true)
+    expect(existsSync(missing)).toBe(false)
+  })
+
+  it('keeps an owned output root when the process cannot be stopped', async () => {
+    const { root } = makeServerRoot()
+    const server = startFakeServer(path.join(root, 'workspace hash'))
+    const denied = Object.assign(new Error('permission denied'), {
+      code: 'EPERM',
+    })
+    const kill = process.kill.bind(process)
+    const signal = vi.spyOn(process, 'kill').mockImplementation((pid, sig) => {
+      if (pid === server && sig === 'SIGKILL') {
+        throw denied
+      }
+      return kill(pid, sig)
+    })
+    const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+    try {
+      await expect(cleanUpBazelOutputRoot(root, new Map())).resolves.toBe(false)
+      expect(existsSync(root)).toBe(true)
+      expect(isAlive(server)).toBe(true)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('permission denied'),
+      )
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('server is still running'),
+      )
+    } finally {
+      signal.mockRestore()
+      warn.mockRestore()
+    }
+  }, 30_000)
 
   it('does not start a shutdown for a workspace without an owned output root', async () => {
     await expect(

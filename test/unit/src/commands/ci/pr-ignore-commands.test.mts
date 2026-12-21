@@ -20,6 +20,8 @@ vi.mock('../../../../../src/utils/gitlab.mts', () => ({
 
 import {
   applyPrIgnoreCommands,
+  authorizeGithubIgnore,
+  createPrExportAlertSelector,
   filterPrAlertComment,
   markPrIgnoreCommandsProcessed,
   parsePrIgnoreCommand,
@@ -156,6 +158,20 @@ describe('PR ignore command grammar and filtering', () => {
     }
   })
 
+  it('preserves a diff with unavailable artifacts', () => {
+    const original = diffData()
+    if (!original.ok) {
+      throw new Error('Expected the diff fixture to contain a result')
+    }
+    Reflect.deleteProperty(original.data.diff_scan, 'artifacts')
+    const command = { author: 'reviewer', commentId: 7, ignoreAll: true }
+
+    const { effects, result } = applyPrIgnoreCommands(original, [command])
+
+    expect(result).toBe(original)
+    expect(effects.effectiveCommands).toEqual([])
+  })
+
   it('filters the same exact package coordinates from reports and the gate', () => {
     const { effects, result: filtered } = applyPrIgnoreCommands(diffData(), [
       {
@@ -187,6 +203,24 @@ describe('PR ignore command grammar and filtering', () => {
     const filteredComment = filterPrAlertComment(comment, effects)
     expect(filteredComment).toContain('left-pad finding')
     expect(filteredComment).not.toContain('lodash finding')
+  })
+
+  it('leaves packages without findings unchanged', () => {
+    const data = diffData()
+    if (!data.ok) {
+      throw new Error('Expected a successful test diff.')
+    }
+    const packageWithNoAlerts = data.data.diff_scan.artifacts.added[0]!
+    packageWithNoAlerts.alerts = []
+    const { effects, result } = applyPrIgnoreCommands(data, [
+      { commentId: 1, author: 'reviewer', ignoreAll: true },
+    ])
+    expect(result.ok && result.data.diff_scan.artifacts.added[0]).toEqual(
+      packageWithNoAlerts,
+    )
+    expect(effects.removedPackages).not.toContainEqual(
+      expect.objectContaining({ name: packageWithNoAlerts.name }),
+    )
   })
 
   it('keeps required policy actions and acknowledges only changed findings', () => {
@@ -383,6 +417,17 @@ describe('readPrIgnoreCommands authorization', () => {
     ).toEqual([])
   })
 
+  it('ignores GitLab notes when there is no project ID for membership verification', async () => {
+    mocks.gitLabRequest.mockResolvedValue({ data: [gitLabNote()] })
+    expect(
+      await readPrIgnoreCommands({
+        authorization: 'strict',
+        context: { ...gitLabContext, environment: {} },
+        disabled: false,
+      }),
+    ).toEqual([])
+  })
+
   it('disables reads and marks accepted commands as handled', async () => {
     expect(
       await readPrIgnoreCommands({
@@ -464,6 +509,29 @@ describe('partial or missing PR comment data', () => {
     },
   )
 
+  it('checks membership on the same project that supplied the notes', async () => {
+    const environment = { CI_MERGE_REQUEST_PROJECT_ID: '12' }
+    mocks.gitLabRequest.mockImplementation(async ({ path }) => {
+      if (String(path).includes('/notes?')) {
+        environment.CI_MERGE_REQUEST_PROJECT_ID = '13'
+        return { data: [gitLabNote()] }
+      }
+      return { data: [{ id: 8, access_level: 40 }] }
+    })
+    await expect(
+      readPrIgnoreCommands({
+        context: { ...gitLabContext, environment },
+        authorization: 'enforce',
+        disabled: false,
+      }),
+    ).resolves.toHaveLength(1)
+    expect(mocks.gitLabRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: expect.stringMatching(/^projects\/12\/members\/all\?/u),
+      }),
+    )
+  })
+
   it('discards GitLab notes when the final page cannot be reached', async () => {
     mocks.gitLabRequest.mockResolvedValue({
       data: [gitLabNote()],
@@ -540,4 +608,55 @@ describe('partial or missing PR comment data', () => {
       }
     },
   )
+})
+
+it('skips reading and marking commands on unsupported CI providers', async () => {
+  const context: CiPullRequestContext = { ...githubContext, provider: 'azure' }
+  await expect(
+    readPrIgnoreCommands({ context, authorization: 'strict', disabled: false }),
+  ).resolves.toEqual([])
+  await markPrIgnoreCommandsProcessed({
+    context,
+    commands: [{ commentId: 42 }],
+  })
+  expect(mocks.getOctokit).not.toHaveBeenCalled()
+  expect(mocks.gitLabRequest).not.toHaveBeenCalled()
+})
+
+it('applies the configured authorization mode only to recognized GitHub repositories', async () => {
+  vi.stubEnv('GITHUB_REPOSITORY', 'invalid')
+  await expect(
+    authorizeGithubIgnore(githubContext, 'strict', 'reviewer', 'OWNER'),
+  ).resolves.toBe(false)
+  await expect(
+    authorizeGithubIgnore(githubContext, 'off', 'reviewer', undefined),
+  ).resolves.toBe(true)
+  expect(mocks.getOctokit).not.toHaveBeenCalled()
+})
+
+it('preserves scoped package names and ignores blank lines in PR comments', () => {
+  expect(
+    parsePrIgnoreCommand('  \r\n@SocketSecurity ignore-all'),
+  ).toBeUndefined()
+  const result = diffData()
+  if (!result.ok) {
+    throw new Error('Expected a successful fixture')
+  }
+  const { artifacts } = result.data.diff_scan
+  const commands = [
+    {
+      commentId: 42,
+      author: 'reviewer',
+      ignoreAll: false,
+      packageName: '@fixture/package',
+      version: '*',
+    },
+  ]
+  const selectAlerts = createPrExportAlertSelector(artifacts, commands)
+  const unchanged = {
+    ...artifacts.added[1]!,
+    name: '@fixture/other',
+  }
+  expect(selectAlerts(unchanged)).toBe(unchanged.alerts)
+  expect(selectAlerts({ ...unchanged, name: '@fixture/package' })).toEqual([])
 })

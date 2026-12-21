@@ -31,6 +31,13 @@ describe('npm package spec parsing', () => {
     })
   })
 
+  it.each(['lodash@ * ', 'lodash@   ', 'alias@npm:lodash@ * '])(
+    'treats a wildcard or whitespace range in %s as versionless',
+    input => {
+      expect(safeNpmSpecToPurl(input)).toBe('pkg:npm/lodash')
+    },
+  )
+
   it.each([
     ['my-alias@npm:real-package@1.2.3', 'real-package', '1.2.3'],
     ['my-alias@npm:real-package@^1.2.0', 'real-package', '^1.2.0'],

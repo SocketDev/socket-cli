@@ -647,7 +647,7 @@ async function walkTool(
       })
       continue
     }
-    let status: RecursiveManifestOutcomeStatus
+    let status: RecursiveManifestOutcomeStatus = 'skippedCovered'
     let discardedFactsPath: string | undefined
     if (run) {
       if (run.result && !keptTargets.has(run.result.targetPath)) {
@@ -699,18 +699,15 @@ async function walkTool(
         discardedFactsPath = staleFactsOf(candidate)
       }
       // eslint-disable-next-line no-await-in-loop
-    } else if (await isCovered(coverage, candidate)) {
-      status = 'skippedCovered'
+    } else if (!(await isCovered(coverage, candidate))) {
       // eslint-disable-next-line no-await-in-loop
-    } else if (await isCovered(skippedCoverage, candidate)) {
-      status = 'skippedDisabled'
-    } else if (heldBackBy(candidate)) {
-      status = 'aborted'
-    } else if (skipOf(candidate)) {
-      status = 'skippedDisabled'
-    } else {
-      // A solution the SDK cannot read, built through its twin.
-      status = 'skippedCovered'
+      if (await isCovered(skippedCoverage, candidate)) {
+        status = 'skippedDisabled'
+      } else if (heldBackBy(candidate)) {
+        status = 'aborted'
+      } else if (skipOf(candidate)) {
+        status = 'skippedDisabled'
+      }
     }
     if (status === 'aborted') {
       discardedFactsPath ??= staleFactsOf(candidate)

@@ -378,6 +378,29 @@ describe('package environment detection', () => {
     }
   })
 
+  it.each(['npm', 'node'])(
+    'reports a project engine mismatch for %s',
+    async engine => {
+      setProject({ packageJson: { engines: { [engine]: '>=999' } } })
+      await expect(
+        detectAndValidatePackageEnvironment('/project'),
+      ).resolves.toMatchObject({
+        ok: false,
+        cause: expect.stringContaining('requires >=999'),
+      })
+    },
+  )
+
+  it('reports a missing manifest before the resulting missing lockfile', async () => {
+    mockExistsSync.mockReturnValueOnce(false)
+    await expect(
+      detectAndValidatePackageEnvironment('/project'),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'Missing package.json',
+    })
+  })
+
   it('reports when the lockfile cannot be found', async () => {
     setProject({ lock: null })
 

@@ -10,10 +10,7 @@ const releasesApi = 'https://api.github.com/repos/SocketDev/socket-cli/releases'
 export const nativeUpdateCheckArg = '--socket-internal-refresh-native-update'
 const day = 86_400_000
 
-function isNativeRc(version: unknown): version is string {
-  if (typeof version !== 'string') {
-    return false
-  }
+function isNativeRc(version: string): boolean {
   const parsed = semver.parse(version)
   return (
     parsed?.version === version &&

@@ -2,8 +2,8 @@
  * @file Parity tests for the deep-equal override's portable (non-node) export
  *   branch — src/commands/optimize/packages/npm/deep-equal/package/index.js. The main suites
  *   (deep-equal.test.mts, deep-equal-types.test.mts) load the override through
- *   the `node` export condition, which resolves to index.cjs (a thin
- *   node:assert / node:util delegation). This file loads package/index.js
+ *   the `node` export condition, which delegates to the portable implementation.
+ *   This file loads package/index.js
  *   DIRECTLY so the hand-rolled algorithm — the branch that historically pulled
  *   in the es-shims micro-deps (which-typed-array, which-collection, is-regex,
  *   object-is, …) — is exercised. It pins behavior across every type path so a
@@ -49,6 +49,36 @@ function makeArguments(): IArguments {
 }
 
 describe(`${eco} > ${sockRegPkgName} (portable branch)`, { skip }, () => {
+  it('compares bytes from array-backed Buffer implementations', () => {
+    class ArrayBackedBuffer {
+      readonly length: number
+      readonly [index: number]: number
+
+      constructor(bytes: number[]) {
+        this.length = bytes.length
+        Object.assign(this, bytes)
+      }
+
+      copy(target: number[]) {
+        Object.assign(target, this.slice())
+      }
+
+      slice() {
+        return Array.from(this)
+      }
+
+      static isBuffer(value: unknown) {
+        return value instanceof ArrayBackedBuffer
+      }
+    }
+
+    const original = new ArrayBackedBuffer([2, 3])
+    expect(strict(original, new ArrayBackedBuffer([2, 3]))).toBe(true)
+    expect(strict(original, new ArrayBackedBuffer([2, 4]))).toBe(false)
+    expect(strict(original, new ArrayBackedBuffer([2]))).toBe(false)
+    expect(loose(original, { 0: 2, 1: 3, length: 2 })).toBe(false)
+  })
+
   describe('primitives', () => {
     it('equal numbers and strings', () => {
       expect(loose(1, 1)).toBe(true)
@@ -266,3 +296,163 @@ describe(`${eco} > ${sockRegPkgName} (portable branch)`, { skip }, () => {
     })
   })
 })
+
+function sharedBuffer(bytes: number[]) {
+  const buffer = new SharedArrayBuffer(bytes.length)
+  new Uint8Array(buffer).set(bytes)
+  return buffer
+}
+
+describe(
+  'portable equality with encoded and mismatched values',
+  { skip },
+  () => {
+    it('checks SharedArrayBuffer byte values and lengths', () => {
+      const fixture = sharedBuffer([1, 4, 9])
+      expect(strict(fixture, sharedBuffer([1, 4, 9]))).toBe(true)
+      expect(strict(fixture, sharedBuffer([1, 5, 9]))).toBe(false)
+      expect(strict(fixture, sharedBuffer([1, 4]))).toBe(false)
+      expect(strict(fixture, new Uint8Array([1, 4, 9]).buffer)).toBe(false)
+      expect(loose(new ArrayBuffer(3), new ArrayBuffer(4))).toBe(false)
+    })
+
+    it('checks both the key and the value of each pending map entry', () => {
+      expect(
+        loose(
+          new Map([[{ id: 1 }, 'entry']]),
+          new Map([[{ id: 1 }, 'different']]),
+        ),
+      ).toBe(false)
+      expect(
+        loose(new Map([[{ id: 1 }, 'entry']]), new Map([[{ id: 2 }, 'entry']])),
+      ).toBe(false)
+      expect(
+        loose(
+          new Map<unknown, unknown>([
+            [1, 'a'],
+            [2, 'b'],
+          ]),
+          new Map<unknown, unknown>([
+            ['1', 'a'],
+            ['3', 'b'],
+          ]),
+        ),
+      ).toBe(false)
+      expect(loose(new Map([[null, 1]]), new Map([[undefined, 2]]))).toBe(false)
+    })
+
+    it('keeps distinct object keys and loose primitive set members apart', () => {
+      expect(loose(new Set([{ id: 1 }]), new Set([{ id: 2 }]))).toBe(false)
+      expect(loose(new Set([1, 2]), new Set(['1', '3']))).toBe(false)
+      expect(loose({ left: 'entry' }, { right: 'entry' })).toBe(false)
+    })
+  },
+)
+
+describe(
+  'portable equality with boxed values and iterable keys',
+  { skip },
+  () => {
+    it('distinguishes boxed BigInts from boxed symbols', () => {
+      const value = Symbol('same')
+      expect(strict(Object(42n), Object(42n))).toBe(true)
+      expect(strict(Object(42n), Object(value))).toBe(false)
+      expect(strict(Object(value), Object(value))).toBe(true)
+    })
+
+    it('matches distinct but structurally equal map keys to the corresponding values', () => {
+      const sequence = new Map([
+        [{ id: 'fixture' }, { marker: 'first' }],
+        [{ id: 'fixture' }, { marker: 'second' }],
+      ])
+      const reordered = new Map(
+        [...sequence]
+          .toReversed()
+          .map(([key, value]) => [{ ...key }, { ...value }]),
+      )
+      expect(strict(sequence, reordered)).toBe(true)
+      expect(
+        strict(sequence, new Map([[{ id: 'fixture' }, { marker: 'second' }]])),
+      ).toBe(false)
+    })
+  },
+)
+
+describe('portable equality with custom object brands', { skip }, () => {
+  it.each([
+    ['String', Object('')],
+    ['Number', Object(1)],
+    ['Boolean', Object(true)],
+    ['Symbol', Object(Symbol('fixture'))],
+    ['BigInt', Object(1n)],
+  ] as const)('requires a boxed %s even when labels match', (tag, value) => {
+    const labeled = Object.defineProperty({}, Symbol.toStringTag, {
+      value: tag,
+    })
+    expect(loose(value, labeled)).toBe(false)
+    expect(loose(labeled, value)).toBe(false)
+  })
+
+  it('distinguishes boxed types with a shared custom label', () => {
+    const tagged = (value: object) =>
+      Object.defineProperty(value, Symbol.toStringTag, { value: 'fixture' })
+    expect(loose(tagged(Object(1)), tagged(Object(1)))).toBe(true)
+    expect(loose(tagged(Object(1)), tagged(Object(true)))).toBe(false)
+    expect(loose(tagged(Object(1)), tagged({}))).toBe(false)
+  })
+
+  it('keeps different display tags unequal for the same typed array type', () => {
+    const original = new Uint8Array([1])
+    const custom = new Uint8Array([1])
+    Object.defineProperty(custom, Symbol.toStringTag, { value: 'fixture' })
+    expect(loose(original, custom)).toBe(false)
+    expect(strict(original, custom)).toBe(false)
+  })
+
+  it.each([
+    ['Date', new Date(1234)],
+    ['RegExp', /pattern/u],
+    ['Error', new Error('example')],
+    ['Array', []],
+    ['ArrayBuffer', new ArrayBuffer(0)],
+    ['SharedArrayBuffer', new SharedArrayBuffer(0)],
+  ] as const)(
+    'requires actual %s instances even when another object has the same label',
+    (brand, value) => {
+      const label = { [Symbol.toStringTag]: brand }
+      expect(Object.prototype.toString.call(label)).toBe(
+        Object.prototype.toString.call(value),
+      )
+      expect(loose(value, label)).toBe(false)
+      expect(loose(label, value)).toBe(false)
+    },
+  )
+})
+
+it.skipIf(skip)(
+  'rejects non-objects and spoofed tags when checking native object types',
+  () => {
+    const brands: {
+      isDate: (value: unknown) => boolean
+      isRegex: (value: unknown) => boolean
+      isArrayBuffer: (value: unknown) => boolean
+      isSharedArrayBuffer: (value: unknown) => boolean
+      whichCollection: (value: unknown) => string | undefined
+    } = require(
+      path.join(pkgPath, 'package', 'external', 'natives', 'index.js'),
+    )
+    const tagged = (tag: string) => ({ [Symbol.toStringTag]: tag })
+    for (const value of [null, 'text', 42, Symbol('value')]) {
+      expect(brands.isDate(value)).toBe(false)
+      expect(brands.isRegex(value)).toBe(false)
+      expect(brands.isArrayBuffer(value)).toBe(false)
+      expect(brands.isSharedArrayBuffer(value)).toBe(false)
+      expect(brands.whichCollection(value)).toBeUndefined()
+    }
+    expect(brands.isDate(tagged('Date'))).toBe(false)
+    expect(brands.isRegex(tagged('RegExp'))).toBe(false)
+    expect(brands.isArrayBuffer(tagged('ArrayBuffer'))).toBe(false)
+    expect(brands.isSharedArrayBuffer(tagged('SharedArrayBuffer'))).toBe(false)
+    expect(brands.whichCollection(tagged('Set'))).toBeUndefined()
+  },
+)

@@ -92,6 +92,45 @@ describe('notification reachability', () => {
     ])
   })
 
+  it('keeps facts with an absent or unrecognized classification unclassified', () => {
+    const report = createScanNotificationReport([], {
+      decision: 'pass',
+      reachabilityEnabled: true,
+      reachabilityFacts: {
+        components: [
+          {
+            type: 'npm',
+            name: 'fixture',
+            version: '1.0.0',
+            vulnerabilities: [
+              { ghsaId: 'GHSA-MISSING', severity: 'low' },
+              { ghsaId: 'GHSA-UNKNOWN', severity: 'medium' },
+            ],
+            reachability: [
+              { ghsa_id: 'GHSA-MISSING', reachability: [{}] },
+              {
+                ghsa_id: 'GHSA-UNKNOWN',
+                reachability: [{ type: 'future_status' }],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    expect(
+      report.reachabilityFindings?.map(
+        ({ advisoryId, reachability, severity }) => [
+          advisoryId,
+          severity,
+          reachability,
+        ],
+      ),
+    ).toEqual([
+      ['GHSA-MISSING', 'low', 'unclassified'],
+      ['GHSA-UNKNOWN', 'medium', 'unclassified'],
+    ])
+  })
+
   it('bounds reachable traces and skips incomplete frames and components', () => {
     const report = createScanNotificationReport([], {
       decision: 'pass',
@@ -311,5 +350,24 @@ describe('notification reachability', () => {
       ['CVE-2025-0001', 'unreachable', 'low'],
     ])
     expect(report.reachabilitySummary).toContain('2 reachability findings')
+  })
+})
+
+it('preserves a finding with no available package URL when enriching reachability', () => {
+  const scan = [
+    {
+      type: 'npm',
+      alerts: [{ type: 'cve', severity: 'high', action: 'error' }],
+    },
+  ] as SocketArtifact[]
+  const report = createScanNotificationReport(scan, {
+    decision: 'fail',
+    reachabilityEnabled: true,
+    reachabilityFacts: { components: [] },
+  })
+  expect(report.findings).toHaveLength(1)
+  expect(report.findings[0]).toMatchObject({
+    packageName: 'unknown',
+    purl: undefined,
   })
 })

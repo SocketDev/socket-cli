@@ -72,17 +72,7 @@ module.exports = function zip(iterables, options) {
 
   collectZipPadding(mode, paddingOption, iterCount, padding)
 
-  // Step 16: Return IteratorZip(iters, mode, padding, finishResults).
-  return iteratorZip(
-    iters,
-    mode,
-    padding,
-    // Step 15: Let finishResults be a new Abstract Closure with parameters (results) that captures nothing and performs the following steps when called:
-    function finishResults(results) {
-      // Step 15.a: Return CreateArrayFromList(results).
-      return results
-    },
-  )
+  return iteratorZip(iters, mode, padding)
 }
 
 function collectZipPadding(mode, paddingOption, iterCount, padding) {

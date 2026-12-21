@@ -116,4 +116,29 @@ describe('getDefaultOrgSlug', () => {
 
     expect(result.ok).toBe(false)
   })
+
+  it('reports an identity failure when the organization has no usable slug', async () => {
+    vi.mocked(fetchOrganization).mockResolvedValue({
+      ok: true,
+      data: {
+        organizations: [
+          {
+            id: 'org-id',
+            name: 'Display Name',
+            image: null,
+            plan: 'free',
+            slug: '',
+          },
+        ],
+      },
+    } as Awaited<ReturnType<typeof fetchOrganization>>)
+
+    await expect(getDefaultOrgSlug()).resolves.toMatchObject({
+      ok: false,
+      message: 'Failed to establish identity',
+      data: expect.stringContaining(
+        'Cannot determine the default organization',
+      ),
+    })
+  })
 })

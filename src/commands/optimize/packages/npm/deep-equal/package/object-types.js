@@ -120,9 +120,6 @@ function sameObjectShape(a, b) {
   if (typeof a !== typeof b) {
     return false
   }
-  if (a == null || b == null) {
-    return false
-  }
 
   if ($objToString(a) !== $objToString(b)) {
     return false

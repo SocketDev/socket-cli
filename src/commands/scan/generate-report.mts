@@ -9,6 +9,15 @@ import type {
 } from '../../utils/alert/artifact.mts'
 import type { Spinner } from '../../utils/spinner.mts'
 
+const REPORT_POLICY_RANK: Record<REPORT_LEVEL, number> & { __proto__: null } = {
+  __proto__: null,
+  defer: 0,
+  error: 4,
+  ignore: 1,
+  monitor: 2,
+  warn: 3,
+}
+
 type AlertKey = string
 type EcoMap = Map<string, ReportLeafNode | PackageMap>
 type FileMap = Map<string, ReportLeafNode | Map<AlertKey, ReportLeafNode>>
@@ -289,38 +298,6 @@ function addAlert(
   }
 }
 
-function isStricterPolicy(was: REPORT_LEVEL, is: REPORT_LEVEL): boolean {
-  // error > warn > monitor > ignore > defer > {unknown}
-  if (was === constants.REPORT_LEVEL_ERROR) {
-    return false
-  }
-  if (is === constants.REPORT_LEVEL_ERROR) {
-    return true
-  }
-  if (was === constants.REPORT_LEVEL_WARN) {
-    return false
-  }
-  if (is === constants.REPORT_LEVEL_WARN) {
-    return false
-  }
-  if (was === constants.REPORT_LEVEL_MONITOR) {
-    return false
-  }
-  if (is === constants.REPORT_LEVEL_MONITOR) {
-    return false
-  }
-  if (was === constants.REPORT_LEVEL_IGNORE) {
-    return false
-  }
-  if (is === constants.REPORT_LEVEL_IGNORE) {
-    return false
-  }
-  if (was === constants.REPORT_LEVEL_DEFER) {
-    return false
-  }
-  if (is === constants.REPORT_LEVEL_DEFER) {
-    return false
-  }
-  // unreachable?
-  return false
+function isStricterPolicy(was: REPORT_LEVEL, next: REPORT_LEVEL): boolean {
+  return REPORT_POLICY_RANK[next] > REPORT_POLICY_RANK[was]
 }

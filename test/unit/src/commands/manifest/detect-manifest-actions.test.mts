@@ -25,6 +25,10 @@ function touch(dir: string, name: string): void {
   writeFileSync(path.join(dir, name), '')
 }
 
+it('finds no .NET entries when the directory is missing', () => {
+  expect(findDotnetEntries(path.join(cwd, 'missing'))).toEqual([])
+})
+
 it('runs only the generators for included ecosystems in a mixed workspace', async () => {
   for (const file of [
     'MODULE.bazel',

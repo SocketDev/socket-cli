@@ -19,6 +19,30 @@ describe('socket scan diff', async () => {
       'diff',
       'base',
       'head',
+      '--file=report.json',
+      '--json-file=report.json',
+      FLAG_DRY_RUN,
+      FLAG_ORG,
+      'test-org',
+      FLAG_CONFIG,
+      '{}',
+    ],
+    'rejects a report file shared by two output options',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stderr).toMatch(
+        /output.*(same|different)|(?:same|different).*output/iu,
+      )
+    },
+  )
+
+  cmdit(
+    [
+      'scan',
+      'diff',
+      'base',
+      'head',
       '--sarif-reachability',
       'reachable',
       FLAG_DRY_RUN,

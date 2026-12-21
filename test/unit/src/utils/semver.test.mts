@@ -10,6 +10,12 @@ describe('semantic version helpers', () => {
     expect(getMajor(Symbol('invalid'))).toBeUndefined()
   })
 
+  it('returns no major version when given an invalidated value', () => {
+    const { proxy, revoke } = Proxy.revocable({}, {})
+    revoke()
+    expect(getMajor(proxy)).toBeUndefined()
+  })
+
   it('returns the minimum version admitted by a range', () => {
     expect(getMinVersion('^2.5.0')).toMatchObject({
       major: 2,

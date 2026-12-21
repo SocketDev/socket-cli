@@ -138,6 +138,137 @@ describe('sbt POM conversion', () => {
     )
   })
 
+  it('atomically writes POMs into projects using the configured output name', async () => {
+    const projects = ['core', 'tools']
+    const poms = await Promise.all(
+      projects.map(async project => {
+        const file = path.join(cwd, project, 'target', 'generated.pom')
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        await fs.writeFile(file, `<project id="${project}" />`)
+        return file
+      }),
+    )
+    spawn.mockResolvedValue({
+      stdout: poms.map(file => `Wrote ${file}\n`).join(''),
+      stderr: '',
+    })
+
+    await expect(
+      convertSbtToMaven({
+        bin: 'sbt',
+        cwd,
+        out: 'pom.xml',
+        outSource: 'socket.json',
+        sbtOpts: [],
+        verbose: false,
+      }),
+    ).resolves.toBe(true)
+    const saved = await Promise.all(
+      projects.map(project =>
+        fs.readFile(path.join(cwd, project, 'pom.xml'), 'utf8'),
+      ),
+    )
+    expect(saved).toEqual(['<project id="core" />', '<project id="tools" />'])
+    expect(loggerSuccess).toHaveBeenCalledWith('Generated 2 pom files')
+  })
+
+  it.each(['before-mkdir', 'after-mkdir'])(
+    'rejects a newly redirected configured POM destination (%s)',
+    async phase => {
+      const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'sbt-outside-'))
+      const poms = await Promise.all(
+        ['first', 'second'].map(async project => {
+          const file = path.join(cwd, project, 'target', 'generated.pom')
+          await fs.mkdir(path.dirname(file), { recursive: true })
+          await fs.writeFile(file, '<project />')
+          return file
+        }),
+      )
+      spawn.mockResolvedValue({
+        stdout: poms.map(file => `Wrote ${file}\n`).join(''),
+        stderr: '',
+      })
+      const destDir = path.join(cwd, 'second')
+      const redirect = async () => {
+        await fs.rename(destDir, path.join(cwd, 'previous-second'))
+        await fs.symlink(outside, destDir, 'junction')
+      }
+      const copyFile = fs.copyFile
+      const mkdir = fs.mkdir
+      const copy = vi.spyOn(fs, 'copyFile')
+      const create = vi.spyOn(fs, 'mkdir')
+      if (phase === 'before-mkdir') {
+        copy.mockImplementationOnce(async (source, target, flags) => {
+          await copyFile(source, target, flags)
+          await redirect()
+        })
+      } else {
+        create.mockImplementation(
+          async (dir, options?: { recursive?: boolean }) => {
+            const result = await mkdir(dir, options)
+            if (dir === destDir) {
+              await redirect()
+            }
+            return result
+          },
+        )
+      }
+      try {
+        await expect(
+          convertSbtToMaven({
+            bin: 'sbt',
+            cwd,
+            out: 'pom.xml',
+            outSource: 'socket.json',
+            sbtOpts: [],
+            verbose: false,
+          }),
+        ).resolves.toBe(false)
+        expect(await fs.readdir(outside)).toEqual([])
+        expect(process.exitCode).toBe(1)
+      } finally {
+        copy.mockRestore()
+        create.mockRestore()
+        await fs.rm(outside, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it('reports a missing POM instead of printing a successful stdout conversion', async () => {
+    const missing = path.join(cwd, 'target', 'missing.pom')
+    spawn.mockResolvedValue({ stdout: `Wrote ${missing}\n`, stderr: '' })
+
+    await expect(
+      convertSbtToMaven({
+        bin: 'sbt',
+        cwd,
+        out: '-',
+        sbtOpts: [],
+        verbose: false,
+      }),
+    ).resolves.toBe(false)
+    expect(loggerFail).toHaveBeenCalledWith(
+      expect.stringContaining('Could not read generated POM'),
+    )
+    expect(loggerSuccess).not.toHaveBeenCalled()
+  })
+
+  it('reports how many generated POMs could be copied when the source disappears', async () => {
+    const missing = path.join(cwd, 'target', 'missing.pom')
+    spawn.mockResolvedValue({ stdout: `Wrote ${missing}\n`, stderr: '' })
+
+    await expect(
+      convertSbtToMaven({
+        bin: 'sbt',
+        cwd,
+        out: 'pom.xml',
+        sbtOpts: [],
+        verbose: false,
+      }),
+    ).resolves.toBe(false)
+    expect(loggerFail).toHaveBeenCalledWith('Copied 0 of 1 generated POMs')
+  })
+
   it('reports when sbt exits successfully without generating a POM', async () => {
     spawn.mockResolvedValue({ stdout: '', stderr: '' })
 

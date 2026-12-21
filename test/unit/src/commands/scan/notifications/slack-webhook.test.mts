@@ -4,6 +4,7 @@ import {
   formatSlackMessage,
   isSlackNotificationConfigured,
   isSlackWebhookConfigured,
+  safeSlackFilter,
   sendSlackWebhookNotifications,
 } from '../../../../../../src/commands/scan/notifications/slack-webhook.mts'
 import { apiFetch } from '../../../../../../src/utils/api.mts'
@@ -60,6 +61,10 @@ describe('Slack webhook notifications', () => {
   })
 
   it.each([
+    {
+      url: 'https://hooks.example.invalid/unused',
+      url_configs: { 'https://hooks.example.invalid/unused': null },
+    },
     { url: [null, {}] },
     { url: 'https://hooks.example.invalid/unused', url_configs: [] },
   ])(
@@ -97,7 +102,6 @@ describe('Slack webhook notifications', () => {
       ],
       url_configs: {
         'invalid-filter': { reachability_alerts_only: 'true' },
-        missing: [],
         http: {},
         'other-repo': { repos: ['other'] },
         good: {},
@@ -266,4 +270,8 @@ describe('Slack webhook notifications', () => {
     await expect(sendSlackWebhookNotifications(report)).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledOnce()
   })
+})
+
+it.each([undefined, [], 'text'])('rejects a non-object filter %j', value => {
+  expect(safeSlackFilter(value)).toBeUndefined()
 })

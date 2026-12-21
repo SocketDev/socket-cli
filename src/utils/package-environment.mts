@@ -541,12 +541,12 @@ export async function detectPackageEnvironment({
       node: pkgNodeRange ?? pkgMinNodeRange,
     },
     pkgSupports: {
-      // Does our minimum supported agent version meet the package's requirements?
-      agent: semver.satisfies(minSupportedAgentVersion, pkgMinAgentRange),
-      // Does our supported Node versions meet the package's requirements?
-      node: maintainedNodeVersions.some(v =>
-        semver.satisfies(v, pkgMinNodeRange),
-      ),
+      // Check the running tools against the project's declared range,
+      // including upper bounds and ranges above Socket's minimum.
+      agent:
+        !!agentVersion &&
+        semver.satisfies(agentVersion, pkgAgentRange ?? pkgMinAgentRange),
+      node: semver.satisfies(nodeVersion, pkgNodeRange ?? pkgMinNodeRange),
     },
   }
 }
@@ -618,6 +618,13 @@ export async function detectAndValidatePackageEnvironment(
       ),
     }
   }
+  if (details.pkgPath === undefined) {
+    return {
+      ok: false,
+      message: 'Missing package.json',
+      cause: cmdPrefixMessage(cmdName, `No ${PACKAGE_JSON} found`),
+    }
+  }
   const lockName = details.lockName ?? 'lockfile'
   if (details.lockName === undefined || details.lockSrc === undefined) {
     return {
@@ -631,13 +638,6 @@ export async function detectAndValidatePackageEnvironment(
       ok: false,
       message: 'Empty lockfile',
       cause: cmdPrefixMessage(cmdName, `${lockName} is empty`),
-    }
-  }
-  if (details.pkgPath === undefined) {
-    return {
-      ok: false,
-      message: 'Missing package.json',
-      cause: cmdPrefixMessage(cmdName, `No ${PACKAGE_JSON} found`),
     }
   }
   if (prod && (agent === BUN || agent === YARN_BERRY)) {

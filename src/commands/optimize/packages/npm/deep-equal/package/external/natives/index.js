@@ -115,7 +115,12 @@ function getSideChannel() {
   }
 }
 function isArguments(value) {
-  return $objToString(value) === '[object Arguments]'
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !(Symbol.toStringTag in value) &&
+    $objToString(value) === '[object Arguments]'
+  )
 }
 function isDate(value) {
   if (!value || typeof value !== 'object') {
@@ -165,34 +170,52 @@ function isSharedArrayBuffer(value) {
     return false
   }
 }
+const boxedValueOf = {
+  __proto__: null,
+  String: String.prototype.valueOf,
+  Number: Number.prototype.valueOf,
+  Boolean: Boolean.prototype.valueOf,
+  Symbol: Symbol.prototype.valueOf,
+  BigInt: BigInt.prototype.valueOf,
+}
+const boxedTypes = objectKeys(boxedValueOf)
+
+function hasBoxedValue(value, type) {
+  try {
+    boxedValueOf[type].call(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function whichBoxedPrimitive(value) {
   if (value === null || typeof value !== 'object') {
     return undefined
   }
-  const tag = $objToString(value)
-  if (tag === '[object String]') {
-    return 'String'
+  const tag = $objToString(value).slice(8, -1)
+  if (boxedValueOf[tag] && hasBoxedValue(value, tag)) {
+    return tag
   }
-  if (tag === '[object Number]') {
-    return 'Number'
+  if (
+    !(Symbol.toStringTag in value) ||
+    isArray(value) ||
+    ArrayBuffer.isView(value) ||
+    ((tag === 'Map' || tag === 'Set' || tag === 'WeakMap' || tag === 'WeakSet') &&
+      whichCollection(value))
+  ) {
+    return undefined
   }
-  if (tag === '[object Boolean]') {
-    return 'Boolean'
-  }
-  if (tag === '[object Symbol]') {
-    return 'Symbol'
-  }
-  if (tag === '[object BigInt]') {
-    return 'BigInt'
-  }
-  return undefined
+  return boxedTypes.find(type => type !== tag && hasBoxedValue(value, type))
 }
+
+const typedArrayBrandGetter = Object.getOwnPropertyDescriptor(
+  gPO(Uint8Array.prototype),
+  Symbol.toStringTag,
+).get
+
 function whichTypedArray(value) {
-  if (!ArrayBuffer.isView(value)) {
-    return false
-  }
-  const tag = $objToString(value)
-  return tag === '[object DataView]' ? false : tag
+  return typedArrayBrandGetter.call(value) ?? false
 }
 function whichCollection(value) {
   if (value === null || typeof value !== 'object') {

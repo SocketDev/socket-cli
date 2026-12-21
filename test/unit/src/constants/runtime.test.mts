@@ -6,6 +6,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import * as nodeModule from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -18,16 +19,25 @@ import {
 } from '../../../../src/constants/runtime.mts'
 
 let directory: string
+let systemNpm: string | undefined
 
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return {
     ...fs,
     // Keep installed copies in common system directories out of these tests.
-    statSync: (filename: string, options?: { throwIfNoEntry?: boolean }) =>
-      filename.startsWith(directory + path.sep)
-        ? fs.statSync(filename, options)
-        : undefined,
+    statSync: (filename: string, options?: { throwIfNoEntry?: boolean }) => {
+      const candidate =
+        filename === '/usr/local/bin/npm' && systemNpm ? systemNpm : filename
+      return candidate.startsWith(directory + path.sep)
+        ? fs.statSync(candidate, options)
+        : undefined
+    },
+    accessSync: (filename: string, mode?: number) =>
+      fs.accessSync(
+        filename === '/usr/local/bin/npm' && systemNpm ? systemNpm : filename,
+        mode,
+      ),
   }
 })
 
@@ -58,6 +68,20 @@ describe('pnpm executable discovery', () => {
     expect(runtimeConstantsAttribs.getters.npmExecPath()).toBe('npm')
     expect(runtimeConstantsAttribs.getters.pnpmExecPath()).toBe('pnpm')
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'uses system npm when the Node installation has no sibling npm',
+    () => {
+      systemNpm = addCandidate('system-bin', 0o755)
+      try {
+        expect(runtimeConstantsAttribs.getters.npmExecPath()).toBe(
+          '/usr/local/bin/npm',
+        )
+      } finally {
+        systemNpm = undefined
+      }
+    },
+  )
 
   it.skipIf(process.platform === 'win32')(
     'skips a pnpm file without execute permission',
@@ -154,3 +178,30 @@ describe('runtime constant initialization', () => {
     }
   })
 })
+
+it.skipIf(typeof nodeModule.registerHooks !== 'function')(
+  'reports an incomplete spinner bundle during startup',
+  () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'socket-spinner-'))
+    const fixture = path.join(root, 'spinner.cjs')
+    writeFileSync(fixture, 'module.exports = {}')
+    const hook = nodeModule.registerHooks({
+      resolve(specifier, context, nextResolve) {
+        return nextResolve(
+          specifier.endsWith(path.join('dist', 'spinner.js'))
+            ? fixture
+            : specifier,
+          context,
+        )
+      },
+    })
+    try {
+      expect(() => runtimeConstantsAttribs.getters.spinner()).toThrow(
+        'The built Socket CLI spinner export is missing',
+      )
+    } finally {
+      hook.deregister()
+      rmSync(root, { force: true, recursive: true })
+    }
+  },
+)

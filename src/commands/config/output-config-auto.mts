@@ -99,7 +99,7 @@ export async function outputConfigAuto(
       })
       if (proceed) {
         logger.log(`Setting enforcedOrgs key to "${proceed}"...`)
-        const updateResult = updateConfigValue('defaultOrg', proceed)
+        const updateResult = updateConfigValue('enforcedOrgs', [proceed])
         if (updateResult.ok) {
           logger.log(`OK. Updated enforcedOrgs to "${proceed}".`)
         } else {

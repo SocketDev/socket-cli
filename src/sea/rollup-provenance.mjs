@@ -527,16 +527,6 @@ function serializeInventory(records, { bundleId, lockfilePath }) {
   }
 }
 
-async function readLock(root, lockfilePath) {
-  const lock = await readPnpmLock(root, lockfilePath)
-  if (!lock || typeof lock.packages !== 'object' || !lock.packages) {
-    throw new Error(
-      `Lockfile does not contain a packages graph: ${lockfilePath}`,
-    )
-  }
-  return lock
-}
-
 async function stageRecords(
   records,
   { bundleId, lockfilePath, manifestName, outputRoot },
@@ -593,7 +583,7 @@ export function includedModulesInventoryPlugin({
           }
         }
       }
-      const lock = await readLock(resolvedRoot, lockfilePath)
+      const lock = await readPnpmLock(resolvedRoot, lockfilePath)
       const records = await collectPackageRecords(moduleIds, {
         root: resolvedRoot,
         lock,
@@ -649,7 +639,7 @@ export async function writeCopiedPackageInventory({
   root,
 }) {
   const resolvedRoot = path.resolve(root)
-  const lock = await readLock(resolvedRoot, lockfilePath)
+  const lock = await readPnpmLock(resolvedRoot, lockfilePath)
   const packageJsonPath = path.join(packageRoot, 'package.json')
   const metadata = JSON.parse(await fs.readFile(packageJsonPath, 'utf8'))
   const resolvedPackageRoot = await fs.realpath(packageRoot)

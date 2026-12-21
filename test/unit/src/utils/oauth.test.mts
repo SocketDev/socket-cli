@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { promises as fs } from 'node:fs'
 import {
   mkdir,
   mkdtemp,
@@ -8,12 +10,24 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
+import { Server } from 'node:http'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import nock from 'nock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const requestOverride = vi.hoisted(() => vi.fn())
+
+vi.mock(import('node:https'), async original => {
+  const https = await original()
+  return {
+    ...https,
+    request: (...args: unknown[]) =>
+      requestOverride(...args) ?? Reflect.apply(https.request, undefined, args),
+  }
+})
 
 vi.mock('open', () => ({
   default: vi.fn().mockRejectedValue(new Error('browser unavailable')),
@@ -57,27 +71,31 @@ function mockResourceMetadata(extra: Record<string, unknown> = {}) {
     })
 }
 
+function issuerMetadata(overrides: Record<string, unknown> = {}) {
+  return {
+    issuer: OAUTH_ISSUER,
+    authorization_endpoint: `${OAUTH_ISSUER}/v1/oauth2/authorize`,
+    token_endpoint: `${OAUTH_ISSUER}/v1/oauth2/token`,
+    registration_endpoint: `${OAUTH_ISSUER}/v1/oauth2/register`,
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['none'],
+    ...overrides,
+  }
+}
+
 function mockDiscoveryAndRegistration(
   registrationBody: Record<string, unknown> = {
     client_id: 'test-client',
     token_endpoint_auth_method: 'none',
   },
 ) {
-  mockResourceMetadata()
-  nock(OAUTH_ISSUER)
-    .get('/.well-known/oauth-authorization-server')
-    .reply(200, {
-      issuer: OAUTH_ISSUER,
-      authorization_endpoint: `${OAUTH_ISSUER}/v1/oauth2/authorize`,
-      token_endpoint: `${OAUTH_ISSUER}/v1/oauth2/token`,
-      registration_endpoint: `${OAUTH_ISSUER}/v1/oauth2/register`,
-      revocation_endpoint: `${OAUTH_ISSUER}/v1/oauth2/revoke`,
-      grant_types_supported: ['authorization_code', 'refresh_token'],
-      code_challenge_methods_supported: ['S256'],
-      token_endpoint_auth_methods_supported: ['none'],
-    })
+  mockDiscoveryWithIssuerMetadata({
+    revocation_endpoint: `${OAUTH_ISSUER}/v1/oauth2/revoke`,
+  })
   nock(OAUTH_ISSUER).post('/v1/oauth2/register').reply(201, registrationBody)
 }
+
 function mockDiscoveryWithIssuerMetadata(
   overrides: Record<string, unknown>,
   status = 200,
@@ -85,16 +103,7 @@ function mockDiscoveryWithIssuerMetadata(
   mockResourceMetadata()
   nock(OAUTH_ISSUER)
     .get('/.well-known/oauth-authorization-server')
-    .reply(status, {
-      issuer: OAUTH_ISSUER,
-      authorization_endpoint: `${OAUTH_ISSUER}/v1/oauth2/authorize`,
-      token_endpoint: `${OAUTH_ISSUER}/v1/oauth2/token`,
-      registration_endpoint: `${OAUTH_ISSUER}/v1/oauth2/register`,
-      grant_types_supported: ['authorization_code', 'refresh_token'],
-      code_challenge_methods_supported: ['S256'],
-      token_endpoint_auth_methods_supported: ['none'],
-      ...overrides,
-    })
+    .reply(status, issuerMetadata(overrides))
 }
 
 function beginLoginWithTokenResponse(
@@ -138,6 +147,7 @@ function sendMalformedCallback(redirectUri: string): Promise<number> {
 }
 let dir: string
 afterEach(async () => {
+  requestOverride.mockReset()
   nock.cleanAll()
   vi.restoreAllMocks()
   if (dir) {
@@ -326,6 +336,29 @@ describe('OAuth credential storage and rotation', () => {
     expect(onAuthorizationUrl).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['aborted', 'OAuth response ended unexpectedly.'],
+    ['error', 'OAuth response could not be read.'],
+  ])(
+    'reports an interrupted discovery response (%s)',
+    async (event, message) => {
+      const response = new EventEmitter()
+      requestOverride.mockImplementationOnce((_url, _options, receive) => {
+        return Object.assign(new EventEmitter(), {
+          end() {
+            receive(response)
+            response.emit(event, new Error('Interrupted response body'))
+          },
+        })
+      })
+      const onAuthorizationUrl = vi.fn()
+      await expect(
+        beginOAuthLogin({ openBrowser: false, onAuthorizationUrl }),
+      ).rejects.toThrow(message)
+      expect(onAuthorizationUrl).not.toHaveBeenCalled()
+    },
+  )
+
   it('cancels an in-flight discovery request before returning a browser URL', async () => {
     const controller = new AbortController()
     nock('https://mcp.socket.dev')
@@ -343,6 +376,41 @@ describe('OAuth credential storage and rotation', () => {
       }),
     ).rejects.toThrow(/cancelled/)
     expect(onAuthorizationUrl).not.toHaveBeenCalled()
+  })
+
+  it('does not bind a loopback listener if cancellation follows issuer discovery', async () => {
+    const controller = new AbortController()
+    const reason = new Error('cancelled after discovery')
+    const listen = vi.spyOn(Server.prototype, 'listen')
+    mockResourceMetadata()
+    requestOverride
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce((_url, _options, receive) => {
+        return Object.assign(new EventEmitter(), {
+          end() {
+            const response = Object.assign(new EventEmitter(), {
+              statusCode: 200,
+            })
+            receive(response)
+            response.emit('data', Buffer.from(JSON.stringify(issuerMetadata())))
+            response.emit('end')
+            queueMicrotask(() => controller.abort(reason))
+          },
+        })
+      })
+
+    try {
+      await expect(
+        beginOAuthLogin({
+          openBrowser: false,
+          onAuthorizationUrl: () => {},
+          signal: controller.signal,
+        }),
+      ).rejects.toBe(reason)
+      expect(listen).not.toHaveBeenCalled()
+    } finally {
+      listen.mockRestore()
+    }
   })
 
   it('uses the supplied Error cancellation reason and prefixes other reasons', () => {
@@ -518,6 +586,33 @@ describe('OAuth credential storage and rotation', () => {
       )
     },
   )
+
+  it('reports a loopback bind error before registering the OAuth client', async () => {
+    mockDiscoveryWithIssuerMetadata({})
+    vi.spyOn(Server.prototype, 'listen').mockImplementationOnce(function (
+      this: Server,
+    ) {
+      queueMicrotask(() => this.emit('error', new Error('cannot bind')))
+      return this
+    })
+    const onAuthorizationUrl = vi.fn()
+
+    await expect(
+      beginOAuthLogin({ openBrowser: false, onAuthorizationUrl }),
+    ).rejects.toThrow('Could not start the local callback listener.')
+    expect(onAuthorizationUrl).not.toHaveBeenCalled()
+  })
+
+  it('reports a loopback listener without an address before registration', async () => {
+    mockDiscoveryWithIssuerMetadata({})
+    vi.spyOn(Server.prototype, 'address').mockReturnValueOnce(null)
+    const onAuthorizationUrl = vi.fn()
+
+    await expect(
+      beginOAuthLogin({ openBrowser: false, onAuthorizationUrl }),
+    ).rejects.toThrow('Could not start the local callback listener.')
+    expect(onAuthorizationUrl).not.toHaveBeenCalled()
+  })
 
   it('rejects authorization denial and closes the loopback listener', async () => {
     mockDiscoveryAndRegistration()
@@ -747,6 +842,34 @@ describe('OAuth credential storage and rotation', () => {
     )
   })
 
+  it('releases an acquired refresh lock when cancellation arrives before use', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
+    await saveOAuthCredentials(dir, credentials(Date.now() - 1))
+    const controller = new AbortController()
+    const reason = new Error('cancelled just after acquiring lock')
+    const lock = path.join(dir, 'oauth.json.lock')
+    const makeDirectory = fs.mkdir.bind(fs)
+    const makeLock = vi
+      .spyOn(fs, 'mkdir')
+      .mockImplementationOnce((...args) => makeDirectory(...args))
+      .mockImplementationOnce(async (target, options) => {
+        expect(target).toBe(lock)
+        await makeDirectory(target, options)
+        controller.abort(reason)
+        return undefined
+      })
+
+    try {
+      await expect(
+        resolveOAuthAccessToken(dir, { signal: controller.signal }),
+      ).rejects.toBe(reason)
+      expect(readOAuthCredentials(dir)?.refreshToken).toBe('refresh-one')
+      await expect(stat(lock)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      makeLock.mockRestore()
+    }
+  })
+
   it('handles cancellation that arrives during a refresh-lock wait', async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
     await saveOAuthCredentials(dir, credentials(Date.now() - 1))
@@ -761,6 +884,27 @@ describe('OAuth credential storage and rotation', () => {
     expect((await stat(path.join(dir, 'oauth.json.lock'))).isDirectory()).toBe(
       true,
     )
+  })
+
+  it('rejects a storage error while acquiring the credential lock', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
+    await saveOAuthCredentials(dir, credentials(Date.now() - 1))
+    const original = await readFile(path.join(dir, 'oauth.json'), 'utf8')
+    const lock = path.join(dir, 'oauth.json.lock')
+    const createDirectory = vi.spyOn(fs, 'mkdir')
+    const error = Object.assign(new Error('Storage full'), { code: 'ENOSPC' })
+    createDirectory
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(error)
+    try {
+      await expect(resolveOAuthAccessToken(dir)).rejects.toBe(error)
+      expect(await readFile(path.join(dir, 'oauth.json'), 'utf8')).toBe(
+        original,
+      )
+      expect(createDirectory).toHaveBeenCalledWith(lock, { mode: 0o700 })
+    } finally {
+      createDirectory.mockRestore()
+    }
   })
 
   it('preserves credentials and the existing lock after logout lock timeout', async () => {
@@ -796,6 +940,18 @@ describe('OAuth credential storage and rotation', () => {
     await expect(readFile(path.join(dir, 'oauth.json'))).rejects.toMatchObject({
       code: 'ENOENT',
     })
+  })
+
+  it('removes local credentials when remote sign-out starts cancelled', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
+    await saveOAuthCredentials(dir, credentials())
+    const response = await logoutOAuth(dir, { signal: AbortSignal.abort() })
+    expect(response).toEqual({
+      revoked: false,
+      warning: 'Remote session revocation was not confirmed.',
+    })
+    expect(readOAuthCredentials(dir)).toBeUndefined()
+    expect(requestOverride).not.toHaveBeenCalled()
   })
 
   it('removes local credentials even when remote revocation fails', async () => {

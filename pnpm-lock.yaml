@@ -189,6 +189,7 @@ overrides:
   '@sigstore/core': 3.2.1
   aggregate-error: npm:@socketregistry/aggregate-error@^1.0.15
   ansi-regex: 6.1.0
+  strip-ansi@5.2.0>ansi-regex: 4.1.1
   ansi-term: 0.0.2
   baseline-browser-mapping: 2.11.38
   blessed: 0.1.81
@@ -256,6 +257,7 @@ patchedDependencies:
   '@cyclonedx/cdxgen@12.9.2': ea8b0d76a1f95182f5ca3612360ca194dd1d34acc7d11e9179f4a809c72868d6
   '@rollup/plugin-commonjs@28.0.6': 4d412c02fa3df1b1f5b29b135bd3f0997f85248ceb3a578d01e7f40fba27c21b
   '@termless/core@0.11.0': 38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400
+  '@vitest/coverage-v8@5.1.1': 84f4c5b74965d1775d466fb0c750630e3a5e3300b406e7077f52754af2206cae
   ansi-term@0.0.2: 06bb5127b7689d6ab2ea833f9617b2c3fbe9fe0048ce1c6b59b81f7e25ccbccb
   blessed-contrib@4.11.0: 2c9f0a87aa8ce9ed95ce201819ef3fcdb9a00f1cabe12815f586d2a3c0bff69e
   blessed@0.1.81: cab33a0881f68052e914af0948c3b5964e8dafe16980ba0027cbe6d9d216082d
@@ -486,7 +488,7 @@ importers:
         version: 7.0.0-dev.20250912.1
       '@vitest/coverage-v8':
         specifier: 5.1.1
-        version: 5.1.1(vitest@5.1.1)
+        version: 5.1.1(patch_hash=84f4c5b74965d1775d466fb0c750630e3a5e3300b406e7077f52754af2206cae)(vitest@5.1.1)
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -3443,6 +3445,10 @@ packages:
   ansi-escapes@7.1.1:
     resolution: {integrity: sha512-Zhl0ErHcSRUaVfGUeUdDuLgpkEo8KIFjB4Y9uAc46ScOpdDiU1Dbyplh7qWJeJ/ZHpbyMSM26+X3BySgnIz40Q==}
     engines: {node: '>=18'}
+
+  ansi-regex@4.1.1:
+    resolution: {integrity: sha512-ILlv4k/3f6vfQ4OoP2AGvirOktlQ98ZEL1k9FaQjxa3L1abBgbuTDAdPOpvbGncC0BTVQrl+OM8xZGK6tWXt7g==}
+    engines: {node: '>=6'}
 
   ansi-regex@6.1.0:
     resolution: {integrity: sha512-7HSX4QQb4CspciLpVFwyRe79O3xsIZDDLER21kERQ71oaPodF8jL725AgJMFAYbooIqolJoRLuM81SpeUkpkvA==}
@@ -9027,7 +9033,7 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.11.1':
     optional: true
 
-  '@vitest/coverage-v8@5.1.1(vitest@5.1.1)':
+  '@vitest/coverage-v8@5.1.1(patch_hash=84f4c5b74965d1775d466fb0c750630e3a5e3300b406e7077f52754af2206cae)(vitest@5.1.1)':
     dependencies:
       '@bcoe/v8-coverage': 1.0.2
       '@vitest/istanbul-lib-coverage': 2.1.0
@@ -9119,6 +9125,8 @@ snapshots:
   ansi-escapes@7.1.1:
     dependencies:
       environment: 1.1.0
+
+  ansi-regex@4.1.1: {}
 
   ansi-regex@6.1.0: {}
 
@@ -11812,7 +11820,7 @@ snapshots:
 
   strip-ansi@5.2.0:
     dependencies:
-      ansi-regex: 6.1.0
+      ansi-regex: 4.1.1
 
   strip-ansi@6.0.1:
     dependencies:
@@ -12185,7 +12193,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 24.3.1
-      '@vitest/coverage-v8': 5.1.1(vitest@5.1.1)
+      '@vitest/coverage-v8': 5.1.1(patch_hash=84f4c5b74965d1775d466fb0c750630e3a5e3300b406e7077f52754af2206cae)(vitest@5.1.1)
     transitivePeerDependencies:
       - msw
 

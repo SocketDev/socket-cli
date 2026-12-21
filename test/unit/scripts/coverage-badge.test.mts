@@ -89,6 +89,30 @@ describe('coverage badge generation', () => {
     ).toBe(false)
   })
 
+  it('renders n/a when both coverage reports have no instrumented lines', async () => {
+    temporaryDirectory = await mkdtemp(
+      path.join(os.tmpdir(), 'socket-coverage-empty-'),
+    )
+    const readmePath = path.join(temporaryDirectory, 'README.md')
+    const coveragePath = path.join(temporaryDirectory, 'empty.json')
+    await writeFile(
+      readmePath,
+      '<!-- coverage-badge:start --><!-- coverage-badge:end -->',
+    )
+    await writeFile(coveragePath, '{}')
+
+    await updateCoverageBadge({
+      e2eCoveragePath: coveragePath,
+      readmePath,
+      unitCoveragePath: coveragePath,
+    })
+    const svg = await readFile(
+      path.join(temporaryDirectory, 'assets/coverage.svg'),
+      'utf8',
+    )
+    expect(svg).toContain('>n/a</text>')
+  })
+
   it('replaces only the generated badge between README markers', async () => {
     temporaryDirectory = await mkdtemp(
       path.join(os.tmpdir(), 'socket-coverage-'),

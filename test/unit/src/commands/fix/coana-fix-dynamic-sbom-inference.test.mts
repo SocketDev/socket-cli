@@ -2,7 +2,9 @@ import { promises as fs } from 'node:fs'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { withFixCheckout } from '../../../../../src/commands/fix/checkout.mts'
 import { coanaFix } from '../../../../../src/commands/fix/coana-fix.mts'
+import { checkCiEnvVars } from '../../../../../src/commands/fix/env-helpers.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 import {
   BUILD_TIMEOUT,
@@ -36,10 +38,16 @@ vi.mock('../../../../../src/commands/fix/checkout.mts', () => ({
   pushFixBranch: mockPushFixBranch,
   readFixRemoteBranch: mockReadFixRemoteBranch,
   resetFixCheckout: vi.fn(),
-  withFixCheckout: async (
-    cwd: string,
-    run: (checkout: { cwd: string; revision: string; root: string }) => unknown,
-  ) => await run({ cwd, revision: 'revision', root: cwd }),
+  withFixCheckout: vi.fn(
+    async (
+      cwd: string,
+      run: (checkout: {
+        cwd: string
+        revision: string
+        root: string
+      }) => unknown,
+    ) => await run({ cwd, revision: 'revision', root: cwd }),
+  ),
 }))
 
 vi.mock('../../../../../src/utils/coana/release.mts', () => ({
@@ -166,6 +174,47 @@ describe('socket fix --dynamic-sbom-inference', () => {
     mockGitUnstagedModifiedFiles.mockResolvedValue({ ok: true, data: [] })
     mockGitCommit.mockResolvedValue(true)
     mockSpawnCoana.mockResolvedValue({ ok: true, data: '' })
+  })
+
+  it('finds newly generated facts without uploading unrelated build files again', async () => {
+    mockGenerateSocketFactsForFix.mockImplementationOnce(async options => {
+      mockGetPackageFilesForScan.mockResolvedValueOnce([
+        FACTS,
+        '/test/cwd/app/build.gradle',
+      ])
+      await expect(options.findFactsPaths()).resolves.toEqual([FACTS])
+      return generated
+    })
+
+    await expect(coanaFix(baseConfig)).resolves.toMatchObject({ ok: true })
+    expect(uploadManifestFiles).toHaveBeenCalledExactlyOnceWith(
+      'test-org',
+      ['/test/cwd/app/build.gradle', FACTS],
+      { pathsRelativeTo: '/test/cwd' },
+    )
+  })
+
+  it('names missing PR environment settings when fixes run locally', async () => {
+    vi.mocked(checkCiEnvVars).mockReturnValueOnce({
+      present: ['CI'],
+      missing: ['GITHUB_TOKEN'],
+    })
+    const info = vi.spyOn(logger, 'info').mockReturnValue(logger)
+    try {
+      await expect(
+        coanaFix({ ...baseConfig, silence: false }),
+      ).resolves.toMatchObject({
+        ok: true,
+      })
+      expect(info).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'Missing environment variables for PR creation: GITHUB_TOKEN',
+        ),
+      )
+      expect(openPr).not.toHaveBeenCalled()
+    } finally {
+      info.mockRestore()
+    }
   })
 
   it('uploads the generated facts, restricts Maven artifacts to them and removes them', async () => {
@@ -325,6 +374,18 @@ describe('socket fix --dynamic-sbom-inference', () => {
       })
       mockGetSocketFixPrs.mockResolvedValue([])
       mockFetchGhsaDetails.mockResolvedValue(new Map())
+    })
+
+    it('reports checkout preparation failures without starting the resolver', async () => {
+      vi.mocked(withFixCheckout).mockRejectedValueOnce(
+        new Error('checkout could not be created'),
+      )
+      await expect(coanaFix(baseConfig)).resolves.toEqual({
+        ok: false,
+        message: 'checkout could not be created',
+      })
+      expect(mockSpawnCoana).not.toHaveBeenCalled()
+      expect(openPr).not.toHaveBeenCalled()
     })
 
     it('restores the facts after resetting between fixes', async () => {

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { acquireBuildLock } from '../../../../../src/sea/build/lock.mts'
 
@@ -30,6 +30,28 @@ describe('SEA build lock lifecycle', () => {
     await release()
 
     await expect(fs.stat(lockPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('propagates filesystem errors when the lock directory cannot be created', async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'sea-build-lock-error-'),
+    )
+    directories.push(root)
+    const lockPath = path.join(root, 'build.lock')
+    const denied = Object.assign(new Error('Access denied'), { code: 'EACCES' })
+    const mkdir = fs.mkdir.bind(fs)
+    const spy = vi
+      .spyOn(fs, 'mkdir')
+      .mockImplementation((filename, options) =>
+        filename === lockPath
+          ? Promise.reject(denied)
+          : mkdir(filename, options),
+      )
+    try {
+      await expect(acquireBuildLock(lockPath)).rejects.toBe(denied)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('rejects an existing lock without removing it', async () => {

@@ -224,10 +224,7 @@ export function parseShowExtensionOutput(stdout: string): ShowExtensionRepo[] {
     if (!match || !match.groups) {
       continue
     }
-    const name = match.groups['name']
-    if (!name) {
-      continue
-    }
+    const name = match.groups['name']!
     const importers = importersByName.get(name) ?? new Set<string>()
     for (const importer of (match.groups['importers'] ?? '')
       .split(',')

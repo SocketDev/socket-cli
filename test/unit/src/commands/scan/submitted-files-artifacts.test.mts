@@ -30,6 +30,23 @@ afterEach(async () => {
   )
 })
 
+it('rejects generated files on a different volume before opening them', async () => {
+  const cwd = await makeDirectory()
+  const output = await makeDirectory()
+  const source = path.join(cwd, 'generated-facts.json')
+  const relative = path.relative
+  const root = path.parse(cwd).root
+  vi.spyOn(path, 'relative').mockImplementation((from, to) =>
+    to === source && (from === root || from === cwd)
+      ? source
+      : relative(from, to),
+  )
+
+  await expect(
+    stageSubmittedFiles([source], cwd, new Set([source]), output),
+  ).rejects.toThrow('A submitted file is on another volume.')
+})
+
 describe('writeSubmittedFilesList', () => {
   it('writes sorted, unique repository relative paths, including generated files', async () => {
     const cwd = await makeDirectory()

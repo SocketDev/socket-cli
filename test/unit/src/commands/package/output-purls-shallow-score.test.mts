@@ -80,6 +80,29 @@ describe('package score output', async () => {
     )
   })
 
+  it('reports an alert-free package explicitly in text and Markdown', () => {
+    const clean = { ...npmShallow.data[0]!, alerts: [] }
+    const { missing, rows } = preProcess([clean], ['pkg:npm/bowserify@10.2.1'])
+    expect(missing).toEqual([])
+    expect(generateMarkdownReport(rows, missing)).toContain('- Alerts: none!')
+    expect(generateTextReport(rows, missing)).toMatch(/Alerts:[^\n]*none/u)
+  })
+
+  it.each([generateMarkdownReport, generateTextReport])(
+    'prints identical score cards once in %s',
+    render => {
+      const { rows } = preProcess(npmShallow.data, [])
+      const first = rows.entries().next().value
+      if (!first) {
+        throw new Error('Missing package score fixture')
+      }
+      const [purl, artifact] = first
+      rows.set('normalized-response-alias', artifact)
+
+      expect(render(rows, []).split(purl)).toHaveLength(2)
+    },
+  )
+
   it('keeps the lowest nonzero scores when merging duplicate package artifacts', () => {
     const first = structuredClone(npmShallow.data[0]!)
     const duplicate = structuredClone(first)
@@ -463,4 +486,9 @@ describe('package score output', async () => {
       })
     })
   })
+})
+
+it('keeps package score details when the API omits the ecosystem', () => {
+  const { rows } = preProcess([{ ...npmShallow.data[0]!, type: '' }], [])
+  expect(generateTextReport(rows, [])).toContain('bowserify')
 })

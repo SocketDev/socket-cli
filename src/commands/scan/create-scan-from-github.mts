@@ -645,10 +645,6 @@ async function streamDownloadWithFetch(
       // Include cause if available (e.g., from network errors)
       detailedError += `\nCause: ${(e as { cause: string }).cause}`
     }
-    if (response && !response.ok) {
-      // If error was due to bad HTTP status
-      detailedError += ` (HTTP Status: ${response.status} ${response.statusText})`
-    }
     debugFn('error', detailedError)
     return { ok: false, message: 'Download Failed', cause: detailedError }
   } finally {

@@ -116,6 +116,26 @@ it.each([
   expect(result?.overrides).not.toHaveProperty('gopd')
 })
 
+it('writes npm and Yarn Classic overrides for a publishable package', async () => {
+  const cwd = await fixture({
+    name: 'fixture-library',
+    version: '1.0.0',
+    dependencies: { gopd: '1.0.1' },
+    resolutions: { 'existing-pin': '1.2.0' },
+  })
+
+  await optimize(cwd)
+
+  const manifest = await readPackageJson(cwd)
+  const optimized = 'npm:@socketregistry/gopd@^1'
+  expect(manifest?.dependencies).toMatchObject({ gopd: optimized })
+  expect(manifest?.overrides).toMatchObject({ gopd: '$gopd' })
+  expect(manifest?.resolutions).toMatchObject({
+    'existing-pin': '1.2.0',
+    gopd: optimized,
+  })
+})
+
 it('preserves an explicit npm override for a direct dependency', async () => {
   const manifest = {
     private: true,

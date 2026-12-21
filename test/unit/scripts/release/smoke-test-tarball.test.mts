@@ -100,6 +100,30 @@ describe('installed native package smoke test cleanup', () => {
     expect(retries).toBeLessThanOrEqual(10)
   })
 
+  it('requires release metadata before creating a test consumer', async () => {
+    vi.stubEnv('PKG', undefined)
+    await expect(smokeTest()).rejects.toThrow(
+      'PKG, VERSION, and RUNNER_TEMP are required.',
+    )
+    expect(mkdtempSync).not.toHaveBeenCalled()
+  })
+
+  it('cleans up if the installed package has no main executable', async () => {
+    vi.mocked(readFileSync).mockReturnValue(
+      JSON.stringify({ name: 'socket', version, bin: {} }),
+    )
+    await expect(smokeTest()).rejects.toThrow('lacks its main executable')
+    expect(rmSync).toHaveBeenCalledOnce()
+  })
+
+  it('cleans up if the installed main executable reports the wrong version', async () => {
+    vi.mocked(execFileSync).mockReturnValue('0.0.0\n')
+    await expect(smokeTest()).rejects.toThrow(
+      `socket reported 0.0.0; expected ${version}.`,
+    )
+    expect(rmSync).toHaveBeenCalledOnce()
+  })
+
   it('cleans up even when the installed CLI fails and preserves the original failure', async () => {
     const failure = new Error('installed CLI failed to start')
     vi.mocked(execFileSync)

@@ -169,3 +169,9 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     })
   })
 })
+
+it.skipIf(skip)('rejects a non-numeric depth without coercing it', () => {
+  expect(() => flattenLegacy.depth([[1]], '1')).toThrow(
+    'Expected the depth to be a number',
+  )
+})

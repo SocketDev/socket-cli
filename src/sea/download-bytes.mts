@@ -94,8 +94,7 @@ export async function downloadBytes(
     timeoutMs = 120_000,
   }: DownloadBytesOptions = {},
 ): Promise<Buffer> {
-  let lastError: unknown
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; ; attempt += 1) {
     signal?.throwIfAborted()
     let response: Response | undefined
     try {
@@ -165,12 +164,10 @@ export async function downloadBytes(
         await cancelBody(response)
       }
       signal?.throwIfAborted()
-      lastError = error
       if (!isRetryable(error) || attempt === MAX_ATTEMPTS) {
         throw failedDownload(url, attempt, error)
       }
     }
     await waitBeforeRetry(attempt, signal)
   }
-  throw failedDownload(url, MAX_ATTEMPTS, lastError)
 }

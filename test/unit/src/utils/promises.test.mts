@@ -35,6 +35,12 @@ describe('pEach', () => {
 })
 
 describe('pRetry', () => {
+  it('does not call the operation when no attempts are allowed', async () => {
+    const callback = vi.fn()
+    await expect(pRetry(callback, { retries: -1 })).resolves.toBeUndefined()
+    expect(callback).not.toHaveBeenCalled()
+  })
+
   it('forwards args and signal and retries with capped exponential backoff', async () => {
     const callback = vi
       .fn<(...args: any[]) => Promise<string>>()
@@ -116,6 +122,18 @@ describe('pRetry', () => {
         onRetryRethrow: true,
       }),
     ).rejects.toBe(hookError)
+  })
+
+  it('propagates a delay failure when the operation was not cancelled', async () => {
+    const error = new Error('retry timer unavailable')
+    vi.mocked(delay).mockRejectedValueOnce(error)
+    const callback = vi.fn().mockRejectedValueOnce(new Error('first attempt'))
+    const controller = new AbortController()
+
+    await expect(
+      pRetry(callback, { retries: 2, signal: controller.signal }),
+    ).rejects.toBe(error)
+    expect(callback).toHaveBeenCalledOnce()
   })
 
   it('returns undefined when waiting is aborted after a failed attempt', async () => {

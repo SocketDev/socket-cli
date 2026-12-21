@@ -29,9 +29,6 @@ function isPrimitive(value) {
 }
 
 function isSymbolValue(value) {
-  if (typeof value === 'symbol') {
-    return true
-  }
   try {
     symbolValueOf.call(value)
     return typeof value === 'object'
@@ -40,12 +37,6 @@ function isSymbolValue(value) {
 }
 
 function ordinaryToPrimitive(O, hint) {
-  if (O === undefined || O === null) {
-    throw new TypeError(`Cannot call method on ${O}`)
-  }
-  if (typeof hint !== 'string' || (hint !== 'number' && hint !== 'string')) {
-    throw new TypeError('hint must be "string" or "number"')
-  }
   const methodNames =
     hint === 'string' ? ['toString', 'valueOf'] : ['valueOf', 'toString']
   for (let i = 0; i < methodNames.length; i += 1) {

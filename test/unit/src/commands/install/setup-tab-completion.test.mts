@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,10 +7,18 @@ import path from 'node:path'
 import { expect, it, vi } from 'vitest'
 
 import { generateBashCompletion } from '../../../../../scripts/refresh/completion.mts'
+import { cmdInstallCompletion } from '../../../../../src/commands/install/cmd-install-completion.mts'
 import { refreshNativeCompletion } from '../../../../../src/commands/install/refresh-native-completion.mts'
 import { setupTabCompletion } from '../../../../../src/commands/install/setup-tab-completion.mts'
+import { cmdUninstallCompletion } from '../../../../../src/commands/uninstall/cmd-uninstall-completion.mts'
 import { teardownTabCompletion } from '../../../../../src/commands/uninstall/teardown-tab-completion.mts'
-import { getBashrcDetails } from '../../../../../src/utils/completion.mts'
+import { postinstallWrapper } from '../../../../../src/commands/wrapper/postinstall-wrapper.mts'
+import {
+  bashDropInPath,
+  getBashrcDetails,
+  installBashDropIn,
+} from '../../../../../src/utils/completion.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 
 const paths = vi.hoisted(() => ({
   homePath: '',
@@ -193,12 +202,23 @@ it.skipIf(process.platform === 'win32')(
     expect(await readFile(details.data.targetPath, 'utf8')).toBe(
       '# Updated completion\n',
     )
+    await writeFile(source, '# Refreshed completion\n')
+    await refreshNativeCompletion('refresh', executable)
+    await expect(readFile(details.data.targetPath, 'utf8')).resolves.toBe(
+      '# Refreshed completion\n',
+    )
+    expect(await readFile(rc, 'utf8')).toBe('# My shell profile\n')
+
     const first = await stat(details.data.targetPath)
     await refreshNativeCompletion('upgrade', executable)
     const second = await stat(details.data.targetPath)
     expect(second.ino).toBe(first.ino)
 
     await rm(source)
+    await refreshNativeCompletion('refresh', executable)
+    await expect(readFile(details.data.targetPath, 'utf8')).resolves.toBe(
+      '# Refreshed completion\n',
+    )
     expect(await teardownTabCompletion('socket')).toMatchObject({
       data: { action: 'removed' },
     })
@@ -324,3 +344,268 @@ it.skipIf(process.platform === 'win32')(
     expect(await readFile(rc, 'utf8')).toBe(profile)
   },
 )
+
+it('updates an installed completion script without modifying the shell profile', async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'socket-postinstall-'))
+  onTestFinished(async () => {
+    vi.restoreAllMocks()
+    await rm(home, { recursive: true, force: true })
+  })
+  paths.homePath = home
+  paths.socketAppDataPath = path.join(home, 'socket', 'settings')
+  paths.distPath = path.join(home, 'dist')
+  await mkdir(paths.distPath)
+  const script = path.join(paths.distPath, 'socket-completion.bash')
+  await writeFile(script, '# refreshed completion')
+  const rc = path.join(home, '.bashrc')
+  await writeFile(rc, '# keep existing shell profile')
+  const details = getBashrcDetails('socket')
+  if (!details.ok) {
+    throw new Error(details.message)
+  }
+  const info = vi.spyOn(logger, 'log').mockReturnValue(logger)
+  const success = vi.spyOn(logger, 'success').mockReturnValue(logger)
+  await postinstallWrapper()
+  expect(info).toHaveBeenCalledWith(
+    expect.stringContaining('socket install completion'),
+  )
+  await mkdir(path.dirname(details.data.targetPath), { recursive: true })
+  await writeFile(details.data.targetPath, '# old completion')
+  await postinstallWrapper()
+  expect(success).toHaveBeenCalledWith(
+    'Updated the installed Socket tab completion script',
+  )
+  expect(await readFile(details.data.targetPath, 'utf8')).toBe(
+    '# refreshed completion',
+  )
+  expect(await readFile(rc, 'utf8')).toBe('# keep existing shell profile')
+})
+
+it.skipIf(process.platform === 'win32')(
+  'installs and removes an alias through the completion commands',
+  async ({ onTestFinished }) => {
+    const home = await mkdtemp(
+      path.join(tmpdir(), 'socket-completion-command-'),
+    )
+    const exitCode = process.exitCode
+    onTestFinished(async () => {
+      process.exitCode = exitCode
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+      await rm(home, { force: true, recursive: true })
+    })
+    paths.homePath = home
+    paths.socketAppDataPath = path.join(home, 'socket', 'settings')
+    paths.distPath = path.join(home, 'dist')
+    vi.stubEnv('BASH_COMPLETION_USER_DIR', path.join(home, 'completions'))
+    vi.stubEnv('SOCKET_SEA_BUILD', 'false')
+    await mkdir(paths.distPath)
+    await writeFile(
+      path.join(paths.distPath, 'socket-completion.bash'),
+      '# Bash completion',
+    )
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+    const install = { parentName: 'socket install' }
+    const uninstall = { parentName: 'socket uninstall' }
+    const profile = path.join(home, '.bashrc')
+
+    await cmdInstallCompletion.run(['--dry-run'], import.meta, install)
+    await expect(readFile(profile)).rejects.toMatchObject({ code: 'ENOENT' })
+    const existing = getBashrcDetails('./sd')
+    if (!existing.ok) {
+      throw new Error(existing.message)
+    }
+    await writeFile(profile, existing.data.toAddToBashrc)
+    await cmdInstallCompletion.run(['./sd'], import.meta, install)
+    expect(await readFile(profile, 'utf8')).toContain(
+      'complete -o filenames -F _socket_completion ./sd',
+    )
+    expect(log).toHaveBeenCalledWith(
+      'Your ~/.bashrc loads Socket completion in new shells.',
+    )
+    await cmdUninstallCompletion.run(
+      ['./sd', '--dry-run'],
+      import.meta,
+      uninstall,
+    )
+    expect(await readFile(profile, 'utf8')).toContain('./sd')
+    await cmdUninstallCompletion.run(['./sd'], import.meta, uninstall)
+    expect(await readFile(profile, 'utf8')).not.toContain('./sd')
+    expect(log).toHaveBeenCalledWith('  complete -r ./sd')
+    await cmdInstallCompletion.run(['sd'], import.meta, install)
+    expect(log).toHaveBeenCalledWith(
+      'Bash Completion loads this file when you press Tab.',
+    )
+    await cmdInstallCompletion.run(['bad name'], import.meta, install)
+    expect(process.exitCode).toBe(1)
+    expect(fail).toHaveBeenCalledWith(
+      expect.stringContaining('Use a command name or path'),
+    )
+  },
+)
+
+it('reports a missing completion script before changing a shell profile', async ({
+  onTestFinished,
+}) => {
+  const previous = { ...paths }
+  const home = await mkdtemp(path.join(tmpdir(), 'socket-missing-completion-'))
+  onTestFinished(() => {
+    Object.assign(paths, previous)
+    return rm(home, { recursive: true, force: true })
+  })
+  paths.homePath = home
+  paths.distPath = path.join(home, 'dist')
+  paths.socketAppDataPath = path.join(home, 'settings')
+  expect(getBashrcDetails('socket')).toMatchObject({
+    ok: false,
+    message: 'Tab Completion script not found',
+    cause: expect.stringContaining('socket-completion.bash'),
+  })
+  await expect(readFile(path.join(home, '.bashrc'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+})
+
+it('uses the home data location when Bash completion has no absolute XDG directory', async ({
+  onTestFinished,
+}) => {
+  const previous = paths.homePath
+  const home = await mkdtemp(path.join(tmpdir(), 'socket-completion-path-'))
+  onTestFinished(() => {
+    paths.homePath = previous
+    vi.unstubAllEnvs()
+    return rm(home, { recursive: true, force: true })
+  })
+  vi.stubEnv('BASH_COMPLETION_USER_DIR', undefined)
+  vi.stubEnv('XDG_DATA_HOME', 'relative-data')
+  paths.homePath = ''
+  expect(bashDropInPath('socket')).toBeUndefined()
+  paths.homePath = home
+  expect(bashDropInPath('socket')).toBe(
+    path.join(
+      home,
+      '.local',
+      'share',
+      'bash-completion',
+      'completions',
+      'socket',
+    ),
+  )
+})
+
+it.skipIf(process.platform === 'win32')(
+  'leaves a directory at the completion script path untouched during refresh',
+  async ({ onTestFinished }) => {
+    const previous = { ...paths }
+    const home = await mkdtemp(
+      path.join(tmpdir(), 'socket-completion-directory-'),
+    )
+    onTestFinished(async () => {
+      Object.assign(paths, previous)
+      vi.unstubAllEnvs()
+      await rm(home, { recursive: true, force: true })
+    })
+    paths.homePath = home
+    paths.socketAppDataPath = path.join(home, 'settings')
+    paths.distPath = path.join(home, 'dist')
+    vi.stubEnv('SOCKET_SEA_BUILD', 'false')
+    vi.stubEnv('BASH_COMPLETION_USER_DIR', path.join(home, 'completions'))
+    await mkdir(paths.distPath)
+    await writeFile(
+      path.join(paths.distPath, 'socket-completion.bash'),
+      '# New completion',
+    )
+    const completion = getBashrcDetails('socket')
+    if (!completion.ok) {
+      throw new Error(completion.message)
+    }
+    await mkdir(completion.data.targetPath, { recursive: true })
+    const retained = path.join(completion.data.targetPath, 'keep')
+    await writeFile(retained, 'directory contents')
+
+    await refreshNativeCompletion('refresh')
+    await expect(readFile(retained, 'utf8')).resolves.toBe('directory contents')
+    await expect(readFile(path.join(home, '.bashrc'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  },
+)
+
+it('preserves a regular file that blocks completion installation', async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'socket-completion-write-'))
+  onTestFinished(() => rm(home, { recursive: true, force: true }))
+  const parent = path.join(home, 'existing-file')
+  await writeFile(parent, 'preserve')
+  const install = installBashDropIn(path.join(parent, 'socket'), {
+    sourcingCommand: 'source ./socket-completion.bash',
+    completionCommand: 'complete -F _socket_completion socket',
+  })
+  if (process.platform === 'win32') {
+    await expect(install).resolves.toBe(false)
+  } else {
+    await expect(install).rejects.toThrow()
+  }
+  await expect(readFile(parent, 'utf8')).resolves.toBe('preserve')
+})
+
+it('reports when no app data directory is available for completion', () => {
+  paths.socketAppDataPath = ''
+  expect(getBashrcDetails('socket', false)).toMatchObject({
+    ok: false,
+    message: 'Could not determine config directory',
+  })
+})
+
+it('reports a denied Bash drop-in publication and cleans up its temporary file', async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'socket-completion-denied-'))
+  onTestFinished(() => rm(home, { recursive: true, force: true }))
+  const dropIn = path.join(home, 'socket')
+  const denied = Object.assign(new Error('Access denied'), { code: 'EACCES' })
+  const link = vi.spyOn(fs, 'link').mockRejectedValueOnce(denied)
+  try {
+    await expect(
+      installBashDropIn(dropIn, {
+        completionCommand: 'complete -F _socket_completion socket',
+        sourcingCommand: 'source completion.bash',
+      }),
+    ).rejects.toBe(denied)
+    expect(await fs.readdir(home)).toEqual([])
+  } finally {
+    link.mockRestore()
+  }
+})
+
+it('keeps the install usable when an existing completion script cannot be replaced', async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(
+    path.join(tmpdir(), 'socket-postinstall-obstructed-'),
+  )
+  onTestFinished(() => rm(home, { recursive: true, force: true }))
+  paths.homePath = home
+  paths.socketAppDataPath = path.join(home, 'socket', 'settings')
+  paths.distPath = path.join(home, 'dist')
+  await mkdir(paths.distPath)
+  await writeFile(path.join(paths.distPath, 'socket-completion.bash'), '# new')
+  const details = getBashrcDetails('socket')
+  if (!details.ok) {
+    throw new Error(details.message)
+  }
+  await mkdir(details.data.targetPath, { recursive: true })
+  const info = vi.spyOn(logger, 'log').mockReturnValue(logger)
+  onTestFinished(() => {
+    info.mockRestore()
+  })
+  await expect(postinstallWrapper()).resolves.toBeUndefined()
+  expect(info).toHaveBeenCalledWith(
+    expect.stringContaining('socket install completion'),
+  )
+  expect((await stat(details.data.targetPath)).isDirectory()).toBe(true)
+})

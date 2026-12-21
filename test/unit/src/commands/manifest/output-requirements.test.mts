@@ -119,3 +119,25 @@ describe('outputting converted Conda requirements', () => {
     expect(logger.fail).toHaveBeenCalledWith('failed: conversion failed')
   })
 })
+
+it('refuses to replace a requirements file with another hard link when writing in place', async ({
+  onTestFinished,
+}) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'requirements-hard-link-'))
+  onTestFinished(() => fs.rmSync(temp, { recursive: true, force: true }))
+  const original = path.join(temp, 'original.txt')
+  const output = path.join(temp, 'requirements.txt')
+  fs.writeFileSync(original, 'preserve this content')
+  fs.linkSync(original, output)
+
+  await expect(
+    outputRequirements(
+      { ok: true, data: { content: '', pip: 'example' } },
+      'text',
+      output,
+      true,
+    ),
+  ).rejects.toThrow('Output file changed while opening')
+  expect(fs.readFileSync(original, 'utf8')).toBe('preserve this content')
+  expect(fs.readFileSync(output, 'utf8')).toBe('preserve this content')
+})

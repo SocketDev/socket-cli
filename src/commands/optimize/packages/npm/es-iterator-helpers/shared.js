@@ -2,7 +2,6 @@
 // max-file-lines: vendored — vendored es-iterator-helpers shared internals; single cohesive published module that must mirror upstream.
 
 const ArrayCtor = Array
-const ErrorCtor = Error
 const { trunc: MathTrunc } = Math
 const { isNaN: NumberIsNaN } = Number
 const {
@@ -289,7 +288,10 @@ function getOptionsObject(options) {
 }
 
 function getSlot(O, slot) {
-  const slots = resolveSlots(O, slot)
+  const slots = SLOT.get(O)
+  if (!slots) {
+    throw new TypeErrorCtor('Object is not properly initialized')
+  }
   return slots[slot]
 }
 
@@ -396,13 +398,7 @@ function iteratorZip(iters, mode, padding, finishResults = v => v) {
         const iter = openIters[i]
         // Step 3.b.iii.2: If iter is null, then.
         if (iter === null) {
-          // Step 3.b.iii.2.a: Assert: mode is "longest".
-          if (mode !== 'longest') {
-            throw new ErrorCtor(
-              'Invalid state: null iterator in non-longest mode',
-            )
-          }
-          // Step 3.b.iii.2.b: Let result be padding[i].
+          // Shortest and strict mode stop on the first exhausted iterator.
           results.push(padding[i])
           continue
         }
@@ -474,17 +470,6 @@ function iteratorZip(iters, mode, padding, finishResults = v => v) {
   setUnderlyingIterator(generator, openIters)
   // Step 6: Return the generator.
   return generator
-}
-
-function resolveSlots(O, slot) {
-  if (!SLOT.has(O)) {
-    throw new TypeErrorCtor('Object is not properly initialized')
-  }
-  const slots = SLOT.get(O)
-  if (!slots || !(slot in slots)) {
-    throw new TypeErrorCtor(`Missing slot: ${slot}`)
-  }
-  return slots
 }
 
 function setIterated(wrapper, record) {
@@ -562,6 +547,7 @@ module.exports = {
   WrapForValidIteratorPrototype,
   ifAbruptCloseIterator,
   iteratorClose,
+  iteratorCloseAll,
   iteratorZip,
   createIteratorFromClosure,
   ensureObject,

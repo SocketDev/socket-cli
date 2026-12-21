@@ -40,6 +40,8 @@ vi.mock('../../../../src/constants.mts', async importOriginal => {
   }
 })
 
+import { handleConfigSet } from '../../../../src/commands/config/handle-config-set.mts'
+import { applyLogin } from '../../../../src/commands/login/apply-login.mts'
 import constants from '../../../../src/constants.mts'
 import {
   findSocketYmlSync,
@@ -183,6 +185,34 @@ describe('utils/config', () => {
       ).toEqual({ defaultOrg: 'socket-team' })
     })
 
+    it('switches an OAuth session to a saved API token on Windows', async () => {
+      const directory = useIsolatedAppDataDirectory()
+      resetConfigForTesting()
+      const original = Object.getOwnPropertyDescriptor(process, 'platform')!
+      Object.defineProperty(process, 'platform', {
+        ...original,
+        value: 'win32',
+      })
+      try {
+        updateConfigValue('authType', 'oauth')
+        await handleConfigSet({
+          key: 'apiToken',
+          outputKind: 'json',
+          value: 'fixture-token',
+        })
+        await flushConfigWrites()
+        const stored = readFileSync(path.join(directory, 'config.json'), 'utf8')
+        expect(
+          JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
+        ).toMatchObject({
+          authType: 'api-token',
+          apiToken: 'fixture-token',
+        })
+      } finally {
+        Object.defineProperty(process, 'platform', original)
+      }
+    })
+
     it('keeps the current token and file formatting when removing a legacy key', async () => {
       const dir = useIsolatedAppDataDirectory()
       const configFile = path.join(dir, 'config.json')
@@ -217,6 +247,34 @@ describe('utils/config', () => {
         JSON.parse(Buffer.from(stored, 'base64').toString('utf8')),
       ).toEqual({ defaultOrg: 'socket-team', apiToken: 'legacy-token' })
     })
+  })
+
+  it('persists API-token login and clears stale endpoint overrides', async () => {
+    useIsolatedAppDataDirectory()
+    resetConfigForTesting()
+    applyLogin(
+      'first-test-token',
+      ['first-test-org'],
+      'https://api.example.test',
+      'https://proxy.example.test',
+    )
+    await flushConfigWrites()
+    resetConfigForTesting()
+
+    expect(getConfigValueOrUndef('apiToken')).toBe('first-test-token')
+    expect(getConfigValueOrUndef('authType')).toBe('api-token')
+    expect(getConfigValueOrUndef('enforcedOrgs')).toEqual(['first-test-org'])
+    expect(getConfigValueOrUndef('apiBaseUrl')).toBe('https://api.example.test')
+    expect(getConfigValueOrUndef('apiProxy')).toBe('https://proxy.example.test')
+
+    applyLogin('replacement-test-token', [], undefined, undefined)
+    await flushConfigWrites()
+    resetConfigForTesting()
+
+    expect(getConfigValueOrUndef('apiToken')).toBe('replacement-test-token')
+    expect(getConfigValueOrUndef('enforcedOrgs')).toEqual([])
+    expect(getConfigValueOrUndef('apiBaseUrl')).toBeUndefined()
+    expect(getConfigValueOrUndef('apiProxy')).toBeUndefined()
   })
 
   describe.skipIf(process.platform === 'win32')('file permissions', () => {
@@ -349,6 +407,13 @@ describe('utils/config', () => {
         message: 'Could not parse Config as JSON',
       })
       expect(isConfigFromFlag()).toBe(false)
+    })
+
+    it('accepts the legacy apiKey in an override without writing it to disk', () => {
+      const directory = useIsolatedAppDataDirectory()
+      expect(overrideCachedConfig('{"apiKey":"legacy-token"}').ok).toBe(true)
+      expect(getConfigValueOrUndef('apiToken')).toBe('legacy-token')
+      expect(readdirSync(directory)).toEqual([])
     })
 
     it('prefers apiToken over a legacy apiKey in a configuration override', () => {

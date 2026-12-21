@@ -63,10 +63,7 @@ export async function removeBazelTempdir(dir: string): Promise<boolean> {
 async function makeDirectoriesWritable(root: string): Promise<void> {
   const pending = [root]
   while (pending.length) {
-    const directory = pending.pop()
-    if (!directory) {
-      continue
-    }
+    const directory = pending.pop()!
     try {
       // Repository rules can unpack read-only directories. Keep links to user files untouched.
       // eslint-disable-next-line no-await-in-loop

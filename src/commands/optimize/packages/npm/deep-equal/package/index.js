@@ -225,10 +225,6 @@ function objEquiv(a, b, options, channel) {
     return binary
   }
 
-  if (typeof a !== typeof b) {
-    return false
-  }
-
   const ka = objectKeys(a)
   const kb = objectKeys(b)
   // having the same number of owned properties (keys incorporates hasOwnProperty)

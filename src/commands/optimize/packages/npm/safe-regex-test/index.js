@@ -13,7 +13,6 @@ function isRegex(v) {
   } catch (e) {
     return e === patternThrowsMarker
   }
-  return false
 }
 module.exports = function regexTester(regex) {
   if (!isRegex(regex)) {

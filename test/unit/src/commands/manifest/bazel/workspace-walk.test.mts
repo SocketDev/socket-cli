@@ -188,9 +188,15 @@ describe('workspace-walk', () => {
       for (const name of names) {
         touch(path.join(tmp, name, 'MODULE.bazel'))
       }
-      const found = findWorkspaceRoots({ cwd: tmp }).map(p =>
+      const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+      const found = findWorkspaceRoots({ cwd: tmp, verbose: true }).map(p =>
         path.relative(tmp, p),
       )
+      expect(log).toHaveBeenCalledWith(
+        '[VERBOSE] workspace walker: dropped roots:',
+        names.slice(16).map(name => path.join(tmp, name)),
+      )
+      log.mockRestore()
       expect(found).toHaveLength(16)
       expect(found).toEqual(names.slice(0, 16))
       expect(warnSpy).toHaveBeenCalled()

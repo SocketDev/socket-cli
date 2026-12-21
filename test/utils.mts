@@ -227,6 +227,14 @@ export function cmdit(
   )
 }
 
+export function socketCliInvocation(
+  entryPath: string,
+  args: string[],
+): [string, ...string[]] {
+  const binary = process.env['SOCKET_CLI_NATIVE_TEST_BINARY']
+  return binary ? [binary, ...args] : [constants.execPath, entryPath, ...args]
+}
+
 export async function spawnSocketCli(
   entryPath: string,
   args: string[],
@@ -305,16 +313,11 @@ export async function spawnSocketCli(
           )
         : undefined
     timeoutHandle?.unref()
-    let command = constants.execPath
-    let commandArgs = [entryPath, ...args]
+    const [command, ...commandArgs] = socketCliInvocation(entryPath, args)
     // Nock only intercepts requests in the process that loaded it.
     if (!nativeBinary && process.env['SOCKET_TEST_OFFLINE'] === '1') {
       const offline = new URL('./utils/offline.mts', import.meta.url)
       commandArgs.unshift('--import', offline.href)
-    }
-    if (nativeBinary) {
-      command = nativeBinary
-      commandArgs = args
     }
     const child = spawn(command, commandArgs, {
       ...spawnOptions,

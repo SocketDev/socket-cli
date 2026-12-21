@@ -61,6 +61,7 @@ import {
   createScanFromGithub,
   runGithubScanLoop,
 } from '../../../../../src/commands/scan/create-scan-from-github.mts'
+import { handleCreateGithubScan } from '../../../../../src/commands/scan/handle-create-github-scan.mts'
 import {
   GITHUB_ERR_AUTH_FAILED,
   GITHUB_ERR_RATE_LIMIT,
@@ -190,7 +191,8 @@ describe('GitHub repository scan selection', () => {
       cause: 'Socket API request failed',
     })
 
-    await expect(createScanFromGithub(baseGithubScanOptions)).resolves.toEqual({
+    await handleCreateGithubScan(baseGithubScanOptions)
+    expect(JSON.parse(String(mockLogger.log.mock.lastCall?.[0]))).toEqual({
       ok: false,
       message: 'repository listing unavailable',
       cause: 'Socket API request failed',
@@ -833,76 +835,89 @@ describe('GitHub repository scan selection', () => {
     }
   })
 
-  it('removes a partially written manifest after the response stream fails', async () => {
-    mockFetchSupportedScanFileNames.mockResolvedValue({
-      ok: true,
-      data: { npm: { packagejson: { pattern: 'package.json' } } },
-    })
-    mockGithubApiRequest
-      .mockResolvedValueOnce({
+  it.each([false, true])(
+    'reports a broken manifest transfer when unlink fails: %s',
+    async unlinkFails => {
+      mockFetchSupportedScanFileNames.mockResolvedValue({
         ok: true,
-        data: { bodyText: JSON.stringify({ default_branch: 'main' }) },
+        data: { npm: { packagejson: { pattern: 'package.json' } } },
       })
-      .mockResolvedValueOnce({
-        ok: true,
-        data: {
-          bodyText: JSON.stringify({
-            tree: [{ type: 'blob', path: 'nested/package.json' }],
-          }),
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        data: {
-          bodyText: JSON.stringify({
-            download_url: 'https://download.github.test/package.json',
-          }),
-        },
-      })
-    const partial = '{"partial":'
-    let interrupt!: () => void
-    mockApiFetch.mockResolvedValue(
-      new Response(
-        // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Simulate an interrupted download.
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode(partial))
-            interrupt = () =>
-              controller.error(new Error('connection interrupted'))
+      mockGithubApiRequest
+        .mockResolvedValueOnce({
+          ok: true,
+          data: { bodyText: JSON.stringify({ default_branch: 'main' }) },
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          data: {
+            bodyText: JSON.stringify({
+              tree: [{ type: 'blob', path: 'nested/package.json' }],
+            }),
           },
-        }),
-      ),
-    )
-    const tempRoot = mkdtempSync(
-      path.join(os.tmpdir(), 'socket-github-partial-download-test-'),
-    )
-    vi.spyOn(os, 'tmpdir').mockReturnValue(tempRoot)
-    try {
-      const scan = createScanFromGithub({
-        ...baseGithubScanOptions,
-        all: false,
-        repos: 'repo-a',
-      })
-      // On Windows, the stream may open well after the first chunk arrives.
-      const file = await vi.waitFor(async () => {
-        const dir = readdirSync(tempRoot).find(name =>
-          name.startsWith('repo-a'),
-        )
-        expect(dir).toBeDefined()
-        const file = path.join(tempRoot, dir!, 'nested', 'package.json')
-        expect(await fs.readFile(file, 'utf8')).toBe(partial)
-        return file
-      })
-      interrupt()
-      await expect(scan).resolves.toMatchObject({
-        ok: false,
-        message: 'All repos failed to scan',
-      })
-      expect(existsSync(file)).toBe(false)
-    } finally {
-      rmSync(tempRoot, { recursive: true, force: true })
-    }
-  })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          data: {
+            bodyText: JSON.stringify({
+              download_url: 'https://download.github.test/package.json',
+            }),
+          },
+        })
+      const partial = '{"partial":'
+      let interrupt!: () => void
+      mockApiFetch.mockResolvedValue(
+        new Response(
+          // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Simulate an interrupted download.
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(partial))
+              interrupt = () =>
+                controller.error(new Error('connection interrupted'))
+            },
+          }),
+        ),
+      )
+      const tempRoot = mkdtempSync(
+        path.join(os.tmpdir(), 'socket-github-partial-download-test-'),
+      )
+      vi.spyOn(os, 'tmpdir').mockReturnValue(tempRoot)
+      try {
+        const scan = createScanFromGithub({
+          ...baseGithubScanOptions,
+          all: false,
+          repos: 'repo-a',
+        })
+        // On Windows, the stream may open well after the first chunk arrives.
+        const file = await vi.waitFor(async () => {
+          const dir = readdirSync(tempRoot).find(name =>
+            name.startsWith('repo-a'),
+          )
+          expect(dir).toBeDefined()
+          const file = path.join(tempRoot, dir!, 'nested', 'package.json')
+          expect(await fs.readFile(file, 'utf8')).toBe(partial)
+          return file
+        })
+        const unlink = unlinkFails
+          ? vi.spyOn(fs, 'unlink').mockRejectedValueOnce(new Error('file busy'))
+          : undefined
+        interrupt()
+        await expect(scan).resolves.toMatchObject({
+          ok: false,
+          message: 'All repos failed to scan',
+        })
+        if (unlinkFails) {
+          expect(unlink).toHaveBeenCalledWith(file)
+          expect(mockLogger.fail).toHaveBeenCalledWith(
+            expect.stringContaining('Error deleting partial file'),
+          )
+        } else {
+          expect(existsSync(file)).toBe(false)
+        }
+      } finally {
+        rmSync(tempRoot, { recursive: true, force: true })
+      }
+    },
+  )
 
   it.for([
     {

@@ -1,5 +1,3 @@
-import { resolvePackageManager } from '../../../../../src/commands/optimize/package-managers/resolve.mts'
-import { renderPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,11 +6,15 @@ import crossSpawn from 'cross-spawn'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseAllDocuments } from 'yaml'
 
-import { readPnpmWorkspaceOverrides } from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
 import {
   readManifestOverrides,
   writeManifestOverrides,
 } from '../../../../../src/commands/optimize/manifest-overrides.mts'
+import {
+  readPnpmWorkspaceOverrides,
+  renderPnpmWorkspaceOverrides,
+} from '../../../../../src/commands/optimize/package-managers/pnpm/overrides.mts'
+import { resolvePackageManager } from '../../../../../src/commands/optimize/package-managers/resolve.mts'
 import {
   BUN,
   NPM,
@@ -91,6 +93,30 @@ describe('optimizer manifest persistence', () => {
     },
   )
 
+  it('inserts npm overrides after the last dependency section', async () => {
+    const { editable, filename } = await manifestFixture({
+      name: 'fixture',
+      optionalDependencies: { locale: '1.0.0' },
+      dependencies: { core: '1.0.0' },
+      devDependencies: { test: '1.0.0' },
+      engines: { node: '>=22' },
+    })
+    writeManifestOverrides(
+      editable,
+      resolvePackageManager(NPM).manifestField,
+      overrides,
+    )
+    expect(await editable.save()).toBe(true)
+    expect(Object.keys((await readPackageJson(filename))!)).toEqual([
+      'name',
+      'optionalDependencies',
+      'dependencies',
+      'devDependencies',
+      'overrides',
+      'engines',
+    ])
+  })
+
   it.each([
     { agent: NPM, initial: { overrides }, expected: {} },
     { agent: YARN_CLASSIC, initial: { resolutions: overrides }, expected: {} },
@@ -118,6 +144,21 @@ describe('optimizer manifest persistence', () => {
       })
     },
   )
+  it.each([NPM, PNPM, YARN_CLASSIC])(
+    'leaves a new manifest untouched when %s has no overrides to write',
+    async agent => {
+      const { editable, filename } = await manifestFixture(manifest)
+      const before = await readFile(filename, 'utf8')
+      writeManifestOverrides(
+        editable,
+        resolvePackageManager(agent).manifestField,
+        {},
+      )
+      await editable.save()
+      expect(await readFile(filename, 'utf8')).toBe(before)
+    },
+  )
+
   it.each([
     { name: 'only-name' },
     { name: 'has-entry', main: 'index.js' },

@@ -133,14 +133,9 @@ async function githubIgnoreComments(
 }
 
 async function gitLabIgnoreComments(
-  context: CiPullRequestContext,
+  projectId: string,
+  mergeRequestNumber: number,
 ): Promise<IgnoreComment[]> {
-  const projectId = (context.environment ?? process.env)[
-    'CI_MERGE_REQUEST_PROJECT_ID'
-  ]
-  if (context.provider !== 'gitlab' || !context.number || !projectId) {
-    return []
-  }
   const comments: IgnoreComment[] = []
   let page = '1'
   try {
@@ -153,7 +148,7 @@ async function gitLabIgnoreComments(
           author?: { id?: number; username?: string }
         }>
       >({
-        path: `projects/${encodeURIComponent(projectId)}/merge_requests/${context.number}/notes?per_page=100&page=${page}`,
+        path: `projects/${encodeURIComponent(projectId)}/merge_requests/${mergeRequestNumber}/notes?per_page=100&page=${page}`,
         readOnly: true,
       })
       for (const note of result.data) {
@@ -238,14 +233,8 @@ export async function authorizeGithubIgnore(
 }
 
 async function gitLabMemberAccess(
-  context: CiPullRequestContext,
+  projectId: string,
 ): Promise<Map<number, number> | undefined> {
-  const projectId = (context.environment ?? process.env)[
-    'CI_MERGE_REQUEST_PROJECT_ID'
-  ]
-  if (context.provider !== 'gitlab' || !projectId) {
-    return undefined
-  }
   const access = new Map<number, number>()
   try {
     for (let page = 1; page <= GITLAB_MEMBER_PAGE_LIMIT; page++) {
@@ -288,19 +277,23 @@ export async function readPrIgnoreCommands({
   if (disabled || !context.number) {
     return []
   }
+  const projectId =
+    context.provider === 'gitlab'
+      ? (context.environment ?? process.env)['CI_MERGE_REQUEST_PROJECT_ID']
+      : undefined
   const comments =
     context.provider === 'github'
       ? await githubIgnoreComments(context)
-      : context.provider === 'gitlab'
-        ? await gitLabIgnoreComments(context)
+      : projectId
+        ? await gitLabIgnoreComments(projectId, context.number)
         : []
   if (!comments.length) {
     return []
   }
 
   const access =
-    context.provider === 'gitlab' && authorization !== 'off'
-      ? await gitLabMemberAccess(context)
+    projectId && authorization !== 'off'
+      ? await gitLabMemberAccess(projectId)
       : undefined
   const commands: PrIgnoreCommand[] = []
   for (const comment of comments) {

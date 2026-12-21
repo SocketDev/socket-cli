@@ -191,6 +191,15 @@ describe('detectPackageEnvironment - Windows npm version detection', () => {
     expect(details.agentExecPath).toBe(nodeNpmCmd)
   })
 
+  it('uses an extensionless npm beside Node when no cmd shim is installed', async () => {
+    const nodeNpm = path.join(path.dirname(process.execPath), 'npm')
+    existsSyncMock.mockImplementation(file => file === nodeNpm)
+
+    const details = await detectPackageEnvironment({ cwd: process.cwd() })
+
+    expect(details.agentExecPath).toBe(nodeNpm)
+  })
+
   it('falls back to the npm command name when no executable path is found', async () => {
     whichBinMock.mockResolvedValue(undefined)
 

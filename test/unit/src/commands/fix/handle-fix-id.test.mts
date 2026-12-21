@@ -44,17 +44,29 @@ describe('Socket fix --id functionality', () => {
     vi.clearAllMocks()
   })
 
-  it('stops before applying fixes when an explicit ID cannot be resolved', async () => {
+  it.each([
+    { id: 'GHSA-invalid', resolved: false },
+    { id: 'GHSA-1234-5678-9abc', resolved: true },
+  ])('dispatches the fix only if $id resolves', async ({ id, resolved }) => {
+    const output = { ok: true, data: undefined }
+    mockCoanaFix.mockResolvedValue(output)
     await handleFix({
-      ghsas: ['GHSA-invalid'],
+      ghsas: [id],
       outputKind: 'json',
       silence: true,
     } as HandleFixConfig)
-    expect(mockCoanaFix).not.toHaveBeenCalled()
-    expect(mockOutputFixResult).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false }),
-      'json',
-    )
+    if (resolved) {
+      expect(mockCoanaFix).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ ghsas: [id] }),
+      )
+      expect(mockOutputFixResult).toHaveBeenCalledWith(output, 'json')
+    } else {
+      expect(mockCoanaFix).not.toHaveBeenCalled()
+      expect(mockOutputFixResult).toHaveBeenCalledWith(
+        expect.objectContaining({ ok: false }),
+        'json',
+      )
+    }
   })
 
   describe('GHSA ID validation', () => {

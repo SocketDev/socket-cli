@@ -306,17 +306,21 @@ describe('CI scan orchestration', () => {
     })
   })
 
-  it('uses the scan branch in Python JSON', async () => {
+  it('uses the explicit scan branch and commit in Python JSON', async () => {
     mocks.detectCiPullRequestContext.mockResolvedValue({
       number: 42,
       provider: 'github',
     })
     vi.stubEnv('GITHUB_HEAD_REF', 'side')
     vi.stubEnv('GITHUB_SHA', 'abc123')
-    await handleCi(true, true, false, { ref: { branch: 'refs/heads/release' } })
+    const commitSha = 'e'.repeat(40)
+    await handleCi(true, true, false, {
+      ref: { branch: 'refs/heads/release', commitSha },
+    })
     expect(mocks.handleCreateNewScan.mock.calls[0]![0]).toMatchObject({
       branchName: 'release',
-      pythonJsonContext: { branch: 'release' },
+      commitHash: commitSha,
+      pythonJsonContext: { branch: 'release', commitSha },
     })
   })
 
@@ -794,6 +798,32 @@ describe('CI scan orchestration', () => {
         expect.stringContaining('PR and checkout must match'),
       )
       expect(mocks.getGithubPullRequest).not.toHaveBeenCalled()
+    })
+
+    it('posts the report when the PR head matches the Buildkite checkout', async () => {
+      const repo = { full_name: 'example/project' }
+      mocks.getGithubPullRequest.mockResolvedValue({
+        data: {
+          state: 'open',
+          number: 42,
+          base: { repo },
+          head: { repo, sha: commit },
+        },
+      })
+
+      await reportDiff()
+
+      expect(mocks.publishPullRequestComments).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          buildkite: true,
+          diffScanId: 'diff-17',
+          disableIgnore: true,
+          owner: 'example',
+          pullRequest: 42,
+          repo: 'project',
+        }),
+      )
+      expect(stderr).not.toHaveBeenCalled()
     })
 
     it('reports a stale PR head without posting a comment', async () => {

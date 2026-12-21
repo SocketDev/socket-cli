@@ -218,12 +218,8 @@ export function preProcess(
   const rows: Map<string, DedupedArtifact> = new Map()
   for (const artifact of artifacts) {
     const purl = `pkg:${artifact.type}/${artifact.namespace ? `${artifact.namespace}/` : ''}${artifact.name}${artifact.version ? `@${artifact.version}` : ''}`
-    if (rows.has(purl)) {
-      const row = rows.get(purl)
-      if (!row) {
-        // Unreachable; Satisfy TS.
-        continue
-      }
+    const row = rows.get(purl)
+    if (row) {
       if ((artifact.score?.supplyChain || 100) < row.score.supplyChain) {
         row.score.supplyChain = artifact.score?.supplyChain || 100
       }

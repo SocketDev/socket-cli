@@ -100,6 +100,7 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
   const writes: string[] = []
   let reportExitCode: number | undefined
   let baselineAvailable = true
+  let symbolicBranch = 'feature-branch'
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json')
     const list = '/repos/example/project/issues/42/comments'
@@ -151,7 +152,7 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
       spawn: vi.fn(async (_command: string, args: string[]) => ({
         stdout:
           args?.[0] === 'symbolic-ref'
-            ? 'feature-branch'
+            ? symbolicBranch
             : 'git@github.com:example/project.git',
       })),
     }))
@@ -298,6 +299,7 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
     expect(fetchComments).toHaveBeenCalledTimes(4)
     expect(process.exitCode).toBe(3)
     reportExitCode = 2
+    symbolicBranch = ''
     await handleCi(false)
     expect(process.exitCode).toBe(2)
     process.exitCode = 0

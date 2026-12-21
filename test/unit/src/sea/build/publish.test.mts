@@ -141,6 +141,39 @@ describe('SEA artifact pair publication', () => {
     )
   })
 
+  it('leaves published artifacts usable when a backup cannot be removed', async () => {
+    const fixture = await createPublicationFixture()
+    await fs.writeFile(fixture.outputBinary, 'old executable')
+    await fs.writeFile(fixture.outputManifest, 'old manifest')
+    const backup = path.join(
+      fixture.transactionDirectory,
+      'socket.json.previous',
+    )
+
+    await publishArtifactPair({
+      ...fixture,
+      operations: {
+        rm: async (filename, options) => {
+          if (filename === backup) {
+            throw new Error('manifest backup is busy')
+          }
+          await fs.rm(filename, options)
+        },
+      },
+    })
+
+    await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+      'new executable',
+    )
+    await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+      'new manifest',
+    )
+    await expect(fs.readFile(backup, 'utf8')).resolves.toBe('old manifest')
+    await expect(
+      fs.stat(path.join(fixture.transactionDirectory, 'socket.previous')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('retains recoverable backups and reports incomplete rollback', async () => {
     const fixture = await createPublicationFixture()
     await fs.writeFile(fixture.outputBinary, 'old executable')
@@ -257,4 +290,79 @@ describe('SEA artifact pair publication', () => {
       ),
     ).resolves.toBe('old manifest')
   })
+})
+
+it('keeps the committed files when the executable backup remains busy', async () => {
+  const fixture = await createPublicationFixture()
+  await fs.writeFile(fixture.outputBinary, 'old executable')
+  await fs.writeFile(fixture.outputManifest, 'old manifest')
+  const backup = path.join(fixture.transactionDirectory, 'socket.previous')
+  await publishArtifactPair({
+    ...fixture,
+    operations: {
+      rm: async (filename, options) => {
+        if (filename === backup) {
+          throw new Error('executable backup is busy')
+        }
+        await fs.rm(filename, options)
+      },
+    },
+  })
+  await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+    'new executable',
+  )
+  await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+    'new manifest',
+  )
+  await expect(fs.readFile(backup, 'utf8')).resolves.toBe('old executable')
+  await expect(
+    fs.stat(path.join(fixture.transactionDirectory, 'socket.json.previous')),
+  ).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('rejects output paths whose parent is a regular file before publishing either artifact', async () => {
+  const fixture = await createPublicationFixture()
+  await fs.writeFile(fixture.outputBinary, 'old executable')
+  await fs.writeFile(fixture.outputManifest, 'old manifest')
+
+  await expect(
+    publishArtifactPair({
+      ...fixture,
+      outputManifest: path.join(fixture.outputManifest, 'invalid-child.json'),
+    }),
+  ).rejects.toThrow()
+
+  await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+    'old executable',
+  )
+  await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+    'old manifest',
+  )
+  await expect(fs.stat(fixture.transactionDirectory)).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
+})
+
+it('keeps the committed pair when removing an empty transaction directory fails', async () => {
+  const fixture = await createPublicationFixture()
+
+  await publishArtifactPair({
+    ...fixture,
+    operations: {
+      rm: async (filename, options) => {
+        if (filename === fixture.transactionDirectory) {
+          throw new Error('directory busy')
+        }
+        await fs.rm(filename, options)
+      },
+    },
+  })
+
+  await expect(fs.readdir(fixture.transactionDirectory)).resolves.toEqual([])
+  await expect(fs.readFile(fixture.outputBinary, 'utf8')).resolves.toBe(
+    'new executable',
+  )
+  await expect(fs.readFile(fixture.outputManifest, 'utf8')).resolves.toBe(
+    'new manifest',
+  )
 })

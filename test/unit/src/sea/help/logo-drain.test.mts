@@ -110,3 +110,61 @@ it.skipIf(!isBuiltin('node:ffi'))(
     }
   },
 )
+
+it.skipIf(!isBuiltin('node:ffi'))(
+  'skips hidden frames and stops before uploading if help closes during display detection',
+  async () => {
+    const { createTestRenderer } = await import('@opentui/core/testing')
+    const { BoxRenderable } = await import('@opentui/core')
+    const { addHelpLogo } = await import(
+      '../../../../../src/sea/help/header.mts'
+    )
+    const cadence = await import(
+      '../../../../../src/utils/terminal/header/cadence.mts'
+    )
+    const { getHelpLogo } = await import(
+      '../../../../../src/utils/terminal/header/render.mts'
+    )
+    const test = await createTestRenderer({ width: 90, height: 32 })
+    const { renderer } = test
+    const panel = new BoxRenderable(renderer.root.ctx, { height: '100%' })
+    renderer.root.add(panel)
+    const graphics = getHelpLogo()
+    const preview = vi.spyOn(graphics, 'preview').mockReturnValue('')
+    const upload = vi.spyOn(graphics, 'upload')
+    const setRate = vi.spyOn(graphics, 'setRate')
+    let finishProbe!: (rate: number) => void
+    const probe = vi.spyOn(cadence, 'detectTerminalFps').mockReturnValueOnce(
+      new Promise(resolve => {
+        finishProbe = resolve
+      }),
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      addHelpLogo(renderer, panel, 'CLI', 'socket', graphics, {
+        animate: true,
+        env: {},
+        localClipboard: false,
+      })
+      expect(probe).toHaveBeenCalledWith(true, {})
+      panel.visible = false
+      renderer.emit('frame')
+      expect(preview).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(33)
+      await test.dispose()
+      finishProbe(60)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(setRate).not.toHaveBeenCalled()
+      expect(upload).not.toHaveBeenCalled()
+    } finally {
+      probe.mockRestore()
+      finishProbe(60)
+      vi.useRealTimers()
+      if (!renderer.isDestroyed) {
+        await test.dispose()
+      }
+    }
+  },
+)

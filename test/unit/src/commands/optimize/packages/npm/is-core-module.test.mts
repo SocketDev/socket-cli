@@ -119,3 +119,36 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     })
   })
 })
+
+it.skipIf(skip)(
+  'uses property-key coercion for non-string module names',
+  () => {
+    const commonJsIsCore = require(path.join(pkgPath, 'index.cjs'))
+    expect(commonJsIsCore({ toString: () => 'fs' })).toBe(true)
+    expect(commonJsIsCore(Object(Symbol('fs')))).toBe(false)
+    const failure = new Error('could not read name')
+    expect(() =>
+      commonJsIsCore({
+        [Symbol.toPrimitive]() {
+          throw failure
+        },
+      }),
+    ).toThrow(failure)
+  },
+)
+
+it.skipIf(skip)(
+  'ships only lower-inclusive and upper-exclusive version ranges',
+  () => {
+    const core: Record<string, boolean | string | string[]> = require(
+      path.join(pkgPath, 'core.json'),
+    )
+    for (const range of Object.values(core).flat()) {
+      if (typeof range === 'string') {
+        expect(range).toMatch(
+          /^(?:(?:>=|<) \d+(?:\.\d+){0,2})(?: && (?:>=|<) \d+(?:\.\d+){0,2})*$/u,
+        )
+      }
+    }
+  },
+)

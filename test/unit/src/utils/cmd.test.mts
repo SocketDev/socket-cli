@@ -50,6 +50,7 @@ describe('Socket flag filtering', () => {
       outputDir: { type: 'string', shortFlag: 'o' },
       spinner: { type: 'boolean' },
       banner: { type: 'boolean' },
+      header: { type: 'boolean' },
     }
 
     expect(
@@ -65,6 +66,7 @@ describe('Socket flag filtering', () => {
           '--output-dir=other',
           '--no-spinner',
           '--no-banner',
+          '--no-header',
           '--third-party',
         ],
         flags,

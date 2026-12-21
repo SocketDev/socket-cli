@@ -12,6 +12,7 @@ const mockLogger = vi.hoisted(() => ({
   success: vi.fn(),
   warn: vi.fn(),
 }))
+const tokenOverride = vi.hoisted(() => ({ value: '' }))
 const mockProxyUrl = vi.hoisted(() => vi.fn(() => undefined))
 
 vi.mock('../../../../../src/constants.mts', async importOriginal => {
@@ -27,7 +28,7 @@ vi.mock('../../../../../src/constants.mts', async importOriginal => {
         if (key === 'ENV') {
           return {
             ...Reflect.get(target, key, receiver),
-            SOCKET_CLI_API_TOKEN: '',
+            SOCKET_CLI_API_TOKEN: tokenOverride.value,
           }
         }
         return Reflect.get(target, key, receiver)
@@ -52,6 +53,7 @@ afterEach(() => {
     appDataPath = undefined
   }
   mockAppDataPath.value = ''
+  tokenOverride.value = ''
   vi.clearAllMocks()
   nock.cleanAll()
 })
@@ -134,5 +136,15 @@ describe('attemptLogout filesystem integration', () => {
       }
       expect(mockLogger.fail).not.toHaveBeenCalled()
     },
+  )
+})
+
+it('tells the user an environment token stays active after local logout', async () => {
+  appDataPath = mkdtempSync(path.join(os.tmpdir(), 'socket-cli-logout-env-'))
+  mockAppDataPath.value = appDataPath
+  tokenOverride.value = 'synthetic-env-token'
+  await attemptLogout()
+  expect(mockLogger.warn).toHaveBeenCalledWith(
+    expect.stringContaining('SOCKET_CLI_API_TOKEN remains active'),
   )
 })

@@ -136,11 +136,7 @@ function componentPurl(component: Record<string, unknown>): string | undefined {
 
 function reachabilityState(
   value: unknown,
-  undeterminable: boolean,
 ): NonNullable<NotificationFinding['reachability']> {
-  if (undeterminable) {
-    return 'potentially reachable'
-  }
   if (typeof value !== 'string') {
     return 'unclassified'
   }
@@ -302,7 +298,7 @@ function applyReachabilityFacts(
       }
       const reachData = asRecord(vulnerability['reachabilityData'])
       const states = applicable.map(item => ({
-        state: reachabilityState(item?.['type'], false),
+        state: reachabilityState(item?.['type']),
         trace: reachabilityTrace(item?.['matches']),
       }))
       const reachable = states.find(item => item.state === 'reachable')

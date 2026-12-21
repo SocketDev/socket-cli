@@ -2,10 +2,11 @@
  * @file Tests for is-interactive NPM package override.
  */
 
-import { describe, expect, it } from 'vitest'
+import process from 'node:process'
+
+import { describe, expect, it, vi } from 'vitest'
 
 import { setupNpmPackageTest } from '../../../../../../utils/npm-package.mts'
-import process from 'node:process'
 
 const {
   eco,
@@ -32,4 +33,21 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     const result = isInteractive({ stream: nonTtyStream })
     expect(result).toBe(false)
   })
+
+  it.each([
+    { term: 'xterm', ci: undefined, interactive: true },
+    { term: 'dumb', ci: undefined, interactive: false },
+    { term: 'xterm', ci: '', interactive: false },
+  ])(
+    'returns $interactive for TTY streams with TERM=$term and CI=$ci',
+    ({ ci, interactive, term }) => {
+      vi.stubEnv('TERM', term)
+      vi.stubEnv('CI', ci)
+      try {
+        expect(isInteractive({ stream: { isTTY: true } })).toBe(interactive)
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    },
+  )
 })

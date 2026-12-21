@@ -22,7 +22,7 @@ export async function suggestOrgSlug(): Promise<string | void> {
         const name = o.name ?? o.slug
         return {
           name: `Yes [${name}]`,
-          value: name,
+          value: o.slug,
           description: `Use "${name}" as the organization`,
         }
       }),

@@ -203,14 +203,6 @@ export async function normalizeTreeTimestamps(
   await visit(directory)
 }
 
-function integrityMatches(bytes: Buffer, integrity: string): boolean {
-  const [algorithm, encoded] = integrity.split('-', 2)
-  if (algorithm !== 'sha512' || !encoded) {
-    return false
-  }
-  return createHash('sha512').update(bytes).digest('base64') === encoded
-}
-
 export function sha512IntegrityHex(integrity: string): string | undefined {
   const [algorithm, encoded, extra] = integrity.split('-')
   if (algorithm !== 'sha512' || !encoded || extra !== undefined) {
@@ -351,7 +343,7 @@ export async function stageSocketPatch(
         signal,
       }),
   )
-  if (!integrityMatches(tarball, integrity)) {
+  if (createHash('sha512').update(tarball).digest('hex') !== digest) {
     throw new Error(
       `${packageName}@${version} failed pnpm lockfile integrity verification`,
     )

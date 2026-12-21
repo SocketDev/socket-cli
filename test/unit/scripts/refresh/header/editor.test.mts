@@ -496,6 +496,9 @@ it('builds the standalone page with importable editor and brush mounts', async (
   expect(help).toContain('<title>Socket Help</title>')
   const header = await previewHeader()
   expect(header).toContain('aria-label="Copy socket --help"')
+  expect(header).toContain(
+    '<span class="unset">·</span> <span class="unset">no org</span> <span class="unset">·</span> token <span class="bad">disabled</span>',
+  )
   for (const page of [html, help]) {
     expect(page.includes(header)).toBe(true)
     expect(page.match(/id="theme-toggle"/g)).toHaveLength(1)
@@ -516,9 +519,6 @@ it('builds the standalone page with importable editor and brush mounts', async (
         `<link rel="icon" type="image/png" sizes="${size}" href="data:image/png;base64,iVBOR`,
       )
     }
-    expect(header.replace(/<[^>]+>/gu, '')).toContain(
-      '· no org · token disabled',
-    )
     expect(page).toContain('· cwd:')
     expect(page).not.toContain('SOCKET_CLI_NO_API_TOKEN')
   }

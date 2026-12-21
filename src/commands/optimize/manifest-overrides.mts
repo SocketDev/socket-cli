@@ -83,13 +83,11 @@ export function writeManifestOverrides(
             : { [field]: undefined }) as typeof editablePkgJson.content,
         )
       }
-    } else if (field === OVERRIDES || field === RESOLUTIONS) {
+    } else {
       // Properties with undefined values are deleted when saved as JSON.
       editablePkgJson.update({
         [field]: hasKeys(value) ? value : undefined,
       } as typeof editablePkgJson.content)
-    } else {
-      editablePkgJson.update({ [field]: value })
     }
     return
   }

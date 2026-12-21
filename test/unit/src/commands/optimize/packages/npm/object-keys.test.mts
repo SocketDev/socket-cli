@@ -147,7 +147,7 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
 
   describe('edge cases', () => {
     it('should throw for non-objects', () => {
-      expect(() => objectKeys(undefined)).toThrow(TypeError)
+      expect(() => objectKeys(null)).toThrow(TypeError)
       expect(() => objectKeys(undefined)).toThrow(TypeError)
     })
 
@@ -167,8 +167,16 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
   })
 
   describe('shim functionality', () => {
-    it('should have a shim method', () => {
-      expect(typeof objectKeys.shim).toBe('function')
+    it('restores the captured Object.keys implementation after a replacement', () => {
+      const original = Object.keys
+      try {
+        Object.keys = () => ['replacement']
+        expect(objectKeys.shim()).toBe(original)
+        expect(Object.keys({ present: 1 })).toEqual(['present'])
+        expect(objectKeys.shim()).toBe(original)
+      } finally {
+        Object.keys = original
+      }
     })
   })
 })

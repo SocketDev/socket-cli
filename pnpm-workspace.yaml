@@ -29,6 +29,7 @@ overrides:
   "@sigstore/core": "3.2.1"
   "aggregate-error": "npm:@socketregistry/aggregate-error@^1.0.15"
   "ansi-regex": "6.1.0"
+  "strip-ansi@5.2.0>ansi-regex": "4.1.1"
   "ansi-term": "0.0.2"
   "baseline-browser-mapping": "2.11.38"
   "blessed": "0.1.81"
@@ -108,3 +109,4 @@ patchedDependencies:
   "blessed-contrib@4.11.0": "patches/blessed-contrib@4.11.0.patch"
   "bresenham@0.0.3": "patches/bresenham@0.0.3.patch"
   "tiny-updater@3.5.3": "patches/tiny-updater@3.5.3.patch"
+  "@vitest/coverage-v8@5.1.1": patches/@vitest__coverage-v8@5.1.1.patch

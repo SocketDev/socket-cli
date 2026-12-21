@@ -21,7 +21,13 @@ vi.mock('node:timers/promises', () => ({
   setTimeout: vi.fn(async () => undefined),
 }))
 
-const sentry = { captureException: vi.fn(() => 'event-id') }
+const { sentry, sentryProvider } = vi.hoisted(() => {
+  const sentry = { captureException: vi.fn(() => 'event-id') }
+  return {
+    sentry,
+    sentryProvider: vi.fn<() => typeof sentry | undefined>(() => sentry),
+  }
+})
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../../../../src/constants.mts')>()
@@ -31,7 +37,7 @@ vi.mock('../../../../src/constants.mts', async importOriginal => {
     kInternalsSymbol: internalsKey,
   }
   Object.defineProperty(mockConstants, internalsKey, {
-    value: { getSentry: vi.fn(() => sentry) },
+    value: { getSentry: sentryProvider },
   })
   return { ...actual, default: mockConstants }
 })
@@ -67,6 +73,11 @@ describe('Error Classes', () => {
 })
 
 describe('Sentry exception capture', () => {
+  it('allows synchronous reporting with no Sentry client', () => {
+    sentryProvider.mockReturnValueOnce(undefined)
+    expect(captureExceptionSync(new Error('fixture'))).toBe('')
+  })
+
   it('captures synchronously and awaits the async wrapper delay', async () => {
     const exception = new Error('reported')
     const hint = { tags: { command: 'scan' } }

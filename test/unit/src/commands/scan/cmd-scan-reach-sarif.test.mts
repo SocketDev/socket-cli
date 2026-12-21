@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { cmdScanReachSarif } from '../../../../../src/commands/scan/cmd-scan-reach-sarif.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 
 function run(...argv: string[]) {
   return cmdScanReachSarif.run(argv, import.meta, {
@@ -34,6 +35,41 @@ describe('socket scan reach-sarif', () => {
     await expect(run(facts, '--file', facts)).rejects.toThrow()
     expect(await fs.readFile(facts, 'utf8')).toBe(data)
   })
+  it('propagates unexpected SARIF generation failures to the caller', async () => {
+    const failure = new Error('report generator unavailable')
+    const facts = path.join(dir, 'facts.json')
+    await fs.writeFile(facts, '{"components":[]}')
+    const sarif = await import(
+      '../../../../../src/commands/scan/reach-sarif.mts'
+    )
+    const generate = vi
+      .spyOn(sarif, 'createReachabilitySarif')
+      .mockImplementationOnce(() => {
+        throw failure
+      })
+    try {
+      await expect(run(facts)).rejects.toBe(failure)
+    } finally {
+      generate.mockRestore()
+    }
+  })
+
+  it('prints a valid SARIF document to standard output for --file=-', async () => {
+    const facts = path.join(dir, 'facts.json')
+    await fs.writeFile(facts, '{"components":[]}')
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    try {
+      await run(facts, '--file=-')
+      expect(log).toHaveBeenCalledOnce()
+      expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+        version: '2.1.0',
+        runs: [{ results: [] }],
+      })
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it.each([
     [['one.json', 'two.json'], 'at most one'],
     [['--sarif-grouping', 'package'], '--sarif-grouping must be'],

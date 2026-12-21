@@ -50,6 +50,40 @@ it('restores earlier writes when a later file has changed since planning', async
   expect(await fs.readFile(yaml.filename, 'utf8')).toBe('# user settings\n')
 })
 
+it('preserves a user edit made while staging a replacement', async () => {
+  const { manifest } = await fixture()
+  const write = fs.writeFile.bind(fs)
+  const userEdit = '{"description":"User edit"}\n'
+  const stagedWrite = vi
+    .spyOn(fs, 'writeFile')
+    .mockImplementationOnce(async (...args) => {
+      await write(...args)
+      await write(manifest.filename, userEdit)
+    })
+  try {
+    const result = await applyOptimizationFiles([manifest])
+    expect(result).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('Changed since planning'),
+    })
+    expect(await fs.readFile(manifest.filename, 'utf8')).toBe(userEdit)
+  } finally {
+    stagedWrite.mockRestore()
+  }
+})
+
+it('does not treat unreadable workspace data as a missing file', async () => {
+  const { manifest, yaml } = await fixture()
+  await fs.mkdir(yaml.filename)
+  const result = await applyOptimizationFiles([manifest, yaml])
+  expect(result).toMatchObject({
+    ok: false,
+    cause: expect.stringContaining('EISDIR'),
+  })
+  expect(await fs.readFile(manifest.filename, 'utf8')).toBe(manifest.before)
+  expect((await fs.stat(yaml.filename)).isDirectory()).toBe(true)
+})
+
 it('removes new YAML and restores a manifest after an install failure', async () => {
   const { lock, manifest, yaml } = await fixture()
   const result = await applyOptimizationFiles([manifest, yaml], {

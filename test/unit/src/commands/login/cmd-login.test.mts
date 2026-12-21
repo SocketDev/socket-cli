@@ -1,11 +1,27 @@
-import { describe, expect } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { attemptLogin } from '../../../../../src/commands/login/attempt-login.mts'
+import { cmdLogin } from '../../../../../src/commands/login/cmd-login.mts'
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
   FLAG_HELP,
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
+
+vi.mock('@socketregistry/is-interactive/index.cjs', () => ({
+  default: () => true,
+}))
+vi.mock(
+  import('../../../../../src/utils/terminal/session.mts'),
+  async original => ({
+    ...(await original()),
+    nonInteractive: false,
+  }),
+)
+vi.mock('../../../../../src/commands/login/attempt-login.mts', () => ({
+  attemptLogin: vi.fn(),
+}))
 
 describe('socket login', async () => {
   const { binCliPath } = constants
@@ -76,4 +92,21 @@ describe('socket login', async () => {
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
     },
   )
+})
+
+it.each([
+  [[], ['', '', false]],
+  [
+    [
+      '--api-token',
+      '--api-base-url=https://api.example.test',
+      '--api-proxy=http://proxy.example.test:8080',
+    ],
+    ['https://api.example.test', 'http://proxy.example.test:8080', true],
+  ],
+] as const)('forwards interactive login options %j', async (args, expected) => {
+  vi.mocked(attemptLogin).mockClear()
+  await cmdLogin.run(args, import.meta, { parentName: 'socket' })
+
+  expect(attemptLogin).toHaveBeenCalledExactlyOnceWith(...expected)
 })

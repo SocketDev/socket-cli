@@ -31,6 +31,10 @@ describe.each([
 ])(`${eco} > ${sockRegPkgName} > %s`, { skip }, (variant, groupBy) => {
   const expectedTypeError =
     variant === 'fallback' ? loadFallback.errors.TypeError : TypeError
+  it.each([null, undefined])('rejects the source %s', source => {
+    expect(() => groupBy(source, () => 'group')).toThrow(expectedTypeError)
+  })
+
   describe('callback function', () => {
     it('throws for non-function callbacks', () => {
       const nonFunctions = [
@@ -126,3 +130,32 @@ describe.each([
     })
   })
 })
+
+it.skipIf(skip)(
+  'closes the input upon reaching the grouping index limit',
+  () => {
+    const load = createNpmFallbackLoader({
+      disabledPaths: ['Object.groupBy'],
+      setupScript:
+        'Number = class extends Number { static MAX_SAFE_INTEGER = 2 }',
+    })
+    const groupBy = load(path.join(pkgPath, 'implementation.js'))
+    const indexes: number[] = []
+    let closed = false
+    function* items() {
+      try {
+        yield* ['one', 'two', 'three']
+      } finally {
+        closed = true
+      }
+    }
+    expect(() =>
+      groupBy(items(), (_value: string, index: number) => {
+        indexes.push(index)
+        return 'group'
+      }),
+    ).toThrow(load.errors.TypeError)
+    expect(indexes).toEqual([0, 1])
+    expect(closed).toBe(true)
+  },
+)

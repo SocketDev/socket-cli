@@ -288,33 +288,39 @@ describe('GitLab commit status publication', () => {
     })
   })
 
-  it('reports a completed report-only full scan as non-blocking', async () => {
-    vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
-    vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
-    vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
+  it.each([
+    [true, 'success', 'Policy findings detected; this scan is non-blocking'],
+    [false, 'failed', 'Blocking findings detected'],
+  ])(
+    'publishes a full scan with blocking findings as %s (%s)',
+    async (reportOnly, state, description) => {
+      vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_COMMIT_STATUS', 'true')
+      vi.stubEnv('CI_PROJECT_ID', 'pipeline-project')
+      vi.stubEnv('CI_COMMIT_SHA', 'pipeline-sha')
 
-    await withGitLabCommitStatus(
-      { number: 42, provider: 'gitlab' },
-      async setOutcome => {
-        setOutcome({
-          status: 'complete',
-          blocking: true,
-          reportOnly: true,
-          reportUrl: 'https://dashboard.test/sbom/1',
-        })
-      },
-    )
+      await withGitLabCommitStatus(
+        { number: 42, provider: 'gitlab' },
+        async setOutcome => {
+          setOutcome({
+            status: 'complete',
+            blocking: true,
+            reportOnly,
+            reportUrl: 'https://dashboard.test/sbom/1',
+          })
+        },
+      )
 
-    expect(gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
-      path: 'projects/pipeline-project/statuses/pipeline-sha',
-      method: 'POST',
-      body: expect.objectContaining({
-        state: 'success',
-        description: 'Policy findings detected; this scan is non-blocking',
-        target_url: 'https://dashboard.test/sbom/1',
-      }),
-    })
-  })
+      expect(gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
+        path: 'projects/pipeline-project/statuses/pipeline-sha',
+        method: 'POST',
+        body: expect.objectContaining({
+          state,
+          description,
+          target_url: 'https://dashboard.test/sbom/1',
+        }),
+      })
+    },
+  )
 
   it('changes the target project setting only with its separate opt-in', async () => {
     vi.stubEnv('SOCKET_CLI_ENABLE_GITLAB_MERGE_PIPELINE_CHECK', 'true')

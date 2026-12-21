@@ -282,8 +282,8 @@ jobs:
         run: bash scripts/setup/release-tools.sh --keep-node
 
       - name: Install uv
-        if: matrix.suite == 'e2e'
-        run: pnpm run ci:setup-uv
+        if: matrix.suite == 'mid' || matrix.suite == 'e2e'
+        run: node scripts/setup/uv.mts
 
       - &test-socket-firewall
         name: Set up Socket Firewall
@@ -444,6 +444,21 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm exec vitest run --config .config/vitest.e2e.config.mts test/e2e/src/commands/manifest/bazel/bazel-native.e2e.test.mts
 
+      - name: Verify Bazel Maven manifests with the SEA executable
+        shell: pwsh
+        env:
+          SOCKET_BAZEL_E2E: '1'
+          SFW_CUSTOM_REGISTRIES: 'bypass:bcr.bazel.build,bypass:release-assets.githubusercontent.com,bypass:repo.maven.apache.org,bypass:repo1.maven.org,bypass:releases.bazel.build'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bazel = Join-Path $env:RUNNER_TEMP 'bazel-tools/bin/bazel.exe'
+          Invoke-WebRequest -Uri 'https://releases.bazel.build/7.4.1/release/bazel-7.4.1-windows-x86_64.exe' -OutFile $bazel
+          if ((Get-FileHash $bazel -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4a76eddf6c5115e1d93355fd11db5ac2fc20e58f197f5d65d3f21da92aa0925b') {
+            throw 'Checksum mismatch for native Bazel'
+          }
+          $env:SOCKET_BAZEL_TEST_BIN = $bazel
+          pnpm run test:sea test/e2e/src/commands/manifest/bazel/bazel-native.e2e.test.mts -t 'runs the packaged CLI'
+
       - *cancel_workflow_on_failure
 
   native-cli-pr:
@@ -561,7 +576,7 @@ jobs:
           path: ~/.cache/socket-sea/downloads/v1/blobs
           key: sea-downloads-v1-${{ matrix.target }}-${{ hashFiles('pnpm-lock.yaml', 'src/sea/stage/uv-pins.json', 'src/sea/build-sea.mts') }}${{ inputs.refresh-native-cache && format('-refresh-{0}-{1}', github.run_id, github.run_attempt) || '' }}
 
-      - name: Run native package and screenshot tests
+      - name: Run shared CLI integration, end-to-end, and native tests
         shell: bash
         env:
           SFW_CUSTOM_REGISTRIES: *fixture_registries

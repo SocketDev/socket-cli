@@ -1058,13 +1058,10 @@ function addReportRows(
   )
   setProp(detail, 'flexShrink', 1)
   setProp(detail, 'overflow', 'hidden')
-  function drawImages(model: ImageTable) {
-    if (!images) {
-      return
-    }
-    const source = images.table.order[list.getSelectedIndex()]
+  function drawImages(state: NonNullable<typeof images>, model: ImageTable) {
+    const source = state.table.order[list.getSelectedIndex()]
     const selected = source === undefined ? 0 : model.order.indexOf(source)
-    images.table = model
+    state.table = model
     reasonDialog?.refresh()
     const columns = model.columns(compact)
     list.options = rowOptions(
@@ -1093,7 +1090,10 @@ function addReportRows(
           return
         }
         panel.title = ' ' + screenTitles.images + ' · ' + next.summary + ' '
-        drawImages(images.table.sort ? next.sorted(images.table.sort) : next)
+        drawImages(
+          images,
+          images.table.sort ? next.sorted(images.table.sort) : next,
+        )
         const selected = list.getSelectedIndex()
         // Saving a copy leaves the preview intact. Re-read only after a
         // recheck or a failed save, when the source itself may have changed.
@@ -1124,6 +1124,7 @@ function addReportRows(
       () => compact,
       column =>
         drawImages(
+          images,
           images.table.sorted(nextImageSort(images.table.sort, column)),
         ),
     )
@@ -1144,28 +1145,28 @@ function addReportRows(
   let expanded = false
   const groups = () =>
     reportLegend(expanded ? 'details' : kind, isMac, selectedAction)
-  function showDetails(open: boolean) {
-    if (!full || !fullDetail) {
-      return
-    }
-    expanded = open
-    tablePane.visible = !open
-    layout(renderer.width)
-    setProp(detail, 'visible', !open)
-    setProp(full, 'visible', open)
-    if (open) {
-      setProp(
-        fullDetail,
-        'content',
-        stripVTControlCharacters(detailAt(list.getSelectedIndex())),
-      )
-      full.scrollTo(0)
-      full.focus()
-    } else {
-      list.focus()
-    }
-    legend.refresh(groups())
-  }
+  const showDetails =
+    full &&
+    fullDetail &&
+    ((open: boolean) => {
+      expanded = open
+      tablePane.visible = !open
+      layout(renderer.width)
+      setProp(detail, 'visible', !open)
+      setProp(full, 'visible', open)
+      if (open) {
+        setProp(
+          fullDetail,
+          'content',
+          stripVTControlCharacters(detailAt(list.getSelectedIndex())),
+        )
+        full.scrollTo(0)
+        full.focus()
+      } else {
+        list.focus()
+      }
+      legend.refresh(groups())
+    })
   function layout(width: number) {
     const { compactImages, hasDate, sideBySide, sideWidth, tableWidth } =
       reportLayout(width)
@@ -1179,40 +1180,39 @@ function addReportRows(
     if (preview && images) {
       if (compact !== compactImages) {
         compact = compactImages
-        drawImages(images.table)
+        drawImages(images, images.table)
       }
       pane.height = wide ? '100%' : `${reportPaneHeight.images}%`
       pane.marginLeft = wide ? 1 : 0
       return
     }
-    if (!table || !view) {
-      return
+    if (table && view) {
+      pane.flexGrow = expanded ? 1 : 0
+      pane.maxHeight = wide || expanded ? '100%' : `${reportPaneHeight.table}%`
+      pane.marginTop = wide || expanded ? 0 : 1
+      tablePane.paddingRight = wide ? 1 : 0
+      if (expanded) {
+        return
+      }
+      const availableCells = tableWidth - (sideBySide ? 5 : 4)
+      const dateWidth = hasDate ? 10 : 0
+      const nameWidth = Math.max(
+        8,
+        Math.floor((availableCells - dateWidth) * reportNameShare),
+      )
+      const typeWidth = Math.max(
+        4,
+        availableCells - nameWidth - dateWidth - (hasDate ? 4 : 2),
+      )
+      const format = (cells: readonly string[]) =>
+        [
+          fitReportCell(cells[0] ?? '', nameWidth),
+          fitReportCell(cells[1] ?? '', typeWidth),
+          ...(hasDate ? [fitReportCell(cells[2] ?? '', dateWidth)] : []),
+        ].join('  ')
+      setProp(headings, 'content', '   ' + format(view.headers))
+      list.options = rowOptions(table.rows.map(format))
     }
-    pane.flexGrow = expanded ? 1 : 0
-    pane.maxHeight = wide || expanded ? '100%' : `${reportPaneHeight.table}%`
-    pane.marginTop = wide || expanded ? 0 : 1
-    tablePane.paddingRight = wide ? 1 : 0
-    if (expanded) {
-      return
-    }
-    const availableCells = tableWidth - (sideBySide ? 5 : 4)
-    const dateWidth = hasDate ? 10 : 0
-    const nameWidth = Math.max(
-      8,
-      Math.floor((availableCells - dateWidth) * reportNameShare),
-    )
-    const typeWidth = Math.max(
-      4,
-      availableCells - nameWidth - dateWidth - (hasDate ? 4 : 2),
-    )
-    const format = (cells: readonly string[]) =>
-      [
-        fitReportCell(cells[0] ?? '', nameWidth),
-        fitReportCell(cells[1] ?? '', typeWidth),
-        ...(hasDate ? [fitReportCell(cells[2] ?? '', dateWidth)] : []),
-      ].join('  ')
-    setProp(headings, 'content', '   ' + format(view.headers))
-    list.options = rowOptions(table.rows.map(format))
   }
   if (table || images) {
     layout(renderer.width)
@@ -1231,7 +1231,7 @@ function addReportRows(
     )
     preview?.select(images?.table.file(index))
   })
-  if (full) {
+  if (showDetails) {
     list.on(SelectRenderableEvents.ITEM_SELECTED, () => showDetails(true))
   }
   const legend = mountReportFooter(renderer, panel, csv, {
@@ -1247,7 +1247,7 @@ function addReportRows(
       if (!expanded) {
         return false
       }
-      showDetails(false)
+      showDetails?.(false)
       return true
     },
   })

@@ -103,6 +103,18 @@ describe('selectRepoHeadBaselineScan', () => {
     })
   })
 
+  it('preserves the failure when the default branch scan listing is unavailable', async () => {
+    const failure = {
+      ok: false,
+      code: 503,
+      message: 'Scan listing unavailable',
+    } as const
+    vi.mocked(fetchOrgFullScanList).mockResolvedValue(failure)
+
+    await expect(selectRepoHeadBaselineScan(config)).resolves.toEqual(failure)
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
   it('preserves API permission errors', async () => {
     const failure = {
       ok: false,

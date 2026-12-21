@@ -31,6 +31,12 @@ describe.each([
 ])(`${eco} > ${sockRegPkgName} > %s`, { skip }, (variant, toReversed) => {
   const expectedRangeError =
     variant === 'fallback' ? loadFallback.errors.RangeError : RangeError
+  it.each([null, undefined])('rejects the receiver %s', receiver => {
+    const expected =
+      variant === 'fallback' ? loadFallback.errors.TypeError : TypeError
+    expect(() => toReversed(receiver)).toThrow(expected)
+  })
+
   it('reverses an array', () => {
     const three = [1, 2, 3]
     const result = toReversed(three)
@@ -164,4 +170,10 @@ describe.each([
     const poo = halfPoo + endPoo
     expect(toReversed('a' + poo + 'c')).toEqual(['c', endPoo, halfPoo, 'a'])
   })
+})
+
+it.skipIf(skip)('does not construct the fallback Array method', () => {
+  expect(() => Reflect.construct(implementation, [])).toThrow(
+    loadFallback.errors.TypeError,
+  )
 })

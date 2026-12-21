@@ -95,6 +95,19 @@ function craftLockfile(options: CraftLockfileOptions): Uint8Array {
   return bytes
 }
 
+function resolution(
+  tag: number,
+  fields: ReadonlyArray<readonly [number, string]>,
+) {
+  const bytes = new Uint8Array(64)
+  bytes[0] = tag
+  for (let i = 0, { length } = fields; i < length; i += 1) {
+    const field = fields[i]!
+    bytes.set(new TextEncoder().encode(field[1]), field[0])
+  }
+  return bytes
+}
+
 // @hyrious/bun.lockb has no unit tests.
 // https://github.com/hyrious/bun.lockb/tree/v0.0.4
 // Test case from https://github.com/daggerok/bun-examples/tree/master/hello-bun.
@@ -136,12 +149,92 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     }
   }, 15_000)
 
+  it('rejects a damaged header before decoding the package table', () => {
+    const bytes = craftLockfile({ listLen: 0 })
+    bytes[0] = 0
+    expect(() => hyriousBunLockbIndex.parse(bytes)).toThrow('invalid lockfile')
+  })
+
   it('parses bun.lockb into yarn.lock contents', () => {
     const lockbPath = path.join(testNpmFixturePath, 'bun.lockb')
     const yarnLockPath = path.join(testNpmFixturePath, 'yarn.lock')
     const lockb = readFileSync(lockbPath)
     const yarnLock = readFileSync(yarnLockPath, UTF8)
     expect(hyriousBunLockbIndex.parse(lockb)).toBe(yarnLock)
+  })
+
+  it('formats npm integrity algorithms and dependency groups from a complete buffer', () => {
+    const packageCount = 6
+    const dependencies = [
+      { name: 'normal', behavior: 2, request: '^2', target: 2 },
+      { name: 'optional', behavior: 4, request: '^3', target: 3 },
+      { name: 'dev-tool', behavior: 8, request: '~4', target: 4 },
+      { name: 'peer', behavior: 16, request: '^4', target: 0 },
+      { name: 'normal', behavior: 2, request: '~2', target: 2 },
+      { name: 'local', behavior: 2, request: '^5', target: 5 },
+    ]
+    const headerSize = LOCKB_HEADER.length + 4 + 32 + 8 * 6
+    const descriptors = headerSize + PACKAGE_STRIDE * packageCount
+    const resolutionStart = descriptors + 48
+    const resolutionSize = dependencies.length * 4
+    const dependencyStart = resolutionStart + resolutionSize + 16
+    const dependencyEnd = dependencyStart + dependencies.length * 26
+    const lock = new Uint8Array(dependencyEnd + 32)
+    lock.set(
+      craftLockfile({
+        listLen: packageCount,
+        packageBytes: PACKAGE_STRIDE * packageCount,
+      }).subarray(0, descriptors),
+    )
+    const view = new DataView(lock.buffer)
+    view.setUint32(LOCKB_HEADER.length + 4 + 32, lock.length, true)
+    const writeDescriptor = (at: number, from: number, to = from) => {
+      view.setUint32(at, from, true)
+      view.setUint32(at + 8, to, true)
+    }
+    writeDescriptor(descriptors, descriptors + 16)
+    writeDescriptor(descriptors + 16, descriptors + 32)
+    writeDescriptor(
+      resolutionStart - 16,
+      resolutionStart,
+      resolutionStart + resolutionSize,
+    )
+    writeDescriptor(dependencyStart - 16, dependencyStart, dependencyEnd)
+    writeDescriptor(dependencyEnd, dependencyEnd + 16)
+    writeDescriptor(dependencyEnd + 16, dependencyEnd + 32)
+    const names = ['main', 'normal', 'optional', 'dev-tool', 'local']
+    for (const [index, name] of names.entries()) {
+      const slot = index + 1
+      lock.set(new TextEncoder().encode(name), headerSize + slot * 8)
+      const resolution = headerSize + 16 * packageCount + slot * 64
+      lock[resolution] = 2
+      view.setUint32(resolution + 16, slot, true)
+      const metadata = headerSize + 96 * packageCount + slot * 88
+      lock[metadata + 20] = slot
+      lock[metadata + 21] = slot
+    }
+    const mainDependencies = headerSize + 80 * packageCount + 8
+    view.setUint32(mainDependencies + 4, dependencies.length, true)
+    for (const [
+      index,
+      { behavior, name, request, target },
+    ] of dependencies.entries()) {
+      view.setUint32(resolutionStart + index * 4, target, true)
+      const edge = dependencyStart + index * 26
+      lock.set(new TextEncoder().encode(name), edge)
+      lock[edge + 16] = behavior
+      lock.set(new TextEncoder().encode(request), edge + 18)
+    }
+    const text: string = hyriousBunLockbIndex.parse(lock)
+    for (const algorithm of ['sha1', 'sha256', 'sha384', 'sha512']) {
+      expect(text).toContain(`integrity ${algorithm}-`)
+    }
+    expect(text).toContain('  dependencies:\n    normal "^2"')
+    expect(text).toContain('  optionalDependencies:\n    optional "^3"')
+    expect(text).toContain('  devDependencies:\n    dev-tool "~4"')
+    expect(text).not.toContain('    peer "^4"')
+    expect(text).toContain('normal@^2, normal@~2:')
+    expect(text).toContain('\nlocal@^5:\n  version "5.0.0"\n  resolved ""\n\n')
   })
 
   describe('resolution encodings', () => {
@@ -152,19 +245,6 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
       ? undefined
       : require(path.join(pkgPath, 'binary.cjs'))
     const buffers = { string_bytes: new Uint8Array() }
-
-    function resolution(
-      tag: number,
-      fields: ReadonlyArray<readonly [number, string]>,
-    ) {
-      const bytes = new Uint8Array(64)
-      bytes[0] = tag
-      for (let i = 0, { length } = fields; i < length; i += 1) {
-        const field = fields[i]!
-        bytes.set(new TextEncoder().encode(field[1]), field[0])
-      }
-      return bytes
-    }
 
     it.each([
       { tag: 4, expected: 'folder' },
@@ -201,6 +281,29 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
         )
       },
     )
+
+    it.each([
+      ['repo', 'git+repo'],
+      ['host:x', 'git+ssh://host:x'],
+      ['u@host:x', 'git+ssh://u@host:x'],
+      ['u@host/x', 'git+ssh://u@host/x'],
+      ['host://', 'git+host://'],
+      ['r', 'git+r'],
+    ])('formats an ownerless Git reference %s', (repo, expected) => {
+      const bytes = resolution(32, [[16, repo]])
+      expect(resolutionModule.fmt_resolution(bytes, buffers)).toBe(expected)
+    })
+
+    it('rejects short resolution records and ignores unknown resolution tags', () => {
+      const short = new Uint8Array(63)
+      expect(() => resolutionModule.fmt_resolution(short, buffers)).toThrow(
+        'resolution too short',
+      )
+      expect(() => resolutionModule.fmt_url(short, buffers)).toThrow(
+        'resolution too short',
+      )
+      expect(resolutionModule.fmt_url(resolution(255, []), buffers)).toBe('')
+    })
 
     it('retains npm prerelease and build fields independently from its URL', () => {
       const bytes = resolution(2, [
@@ -291,6 +394,14 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
           }),
         ),
       ).toThrow(/invalid buffer range/)
+    })
+
+    it('rejects a truncated end offset after reading the complete fixed header', () => {
+      const full = craftLockfile({ listLen: 0 })
+      const headerSize = LOCKB_HEADER.length + 4 + 32
+      expect(() =>
+        hyriousBunLockbIndex.parse(full.subarray(0, headerSize + 4)),
+      ).toThrow('too short')
     })
 
     it('rejects truncated buffers at every stage', () => {

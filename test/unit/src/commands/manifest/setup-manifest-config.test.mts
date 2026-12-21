@@ -13,6 +13,7 @@ vi.mock('../../../../../src/utils/prompts.mts', () => ({
   select: vi.fn(async ({ default: def }: { default?: string }) => def ?? ''),
 }))
 
+import { handleManifestSetup } from '../../../../../src/commands/manifest/handle-manifest-setup.mts'
 import {
   setupDotnet,
   setupGradle,
@@ -129,7 +130,9 @@ describe('manifest setup selection', () => {
         .mockResolvedValueOnce('')
         .mockResolvedValueOnce(true)
 
-      expect(await setupManifestConfig(cwd)).toMatchObject({ ok: true })
+      const success = vi.spyOn(logger, 'success').mockReturnValue(logger)
+      await handleManifestSetup(cwd, false)
+      expect(success).toHaveBeenCalledWith('Setup complete')
       const savedConfig = JSON.parse(
         await fs.readFile(path.join(cwd, 'socket.json'), 'utf8'),
       ) as { defaults?: { manifest?: { maven?: { bin?: string } } } }
@@ -414,6 +417,12 @@ describe('setup wizards', () => {
     [setupGradle, 'What JDK'],
     [setupMaven, 'What JDK'],
     [setupSbt, 'What JDK'],
+    [setupGradle, '(--facts / --pom)'],
+    [setupSbt, '(--facts / --pom)'],
+    ...FACTS_SETUPS.flatMap(([, setup]) => [
+      [setup, '(--exclude-configs)'] as const,
+      [setup, '(--ignore-unresolved)'] as const,
+    ]),
   ] as const)(
     '%s stops when the %s prompt is canceled',
     async ({ 0: setup, 1: question }) => {

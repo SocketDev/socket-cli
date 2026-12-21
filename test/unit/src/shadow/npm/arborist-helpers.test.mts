@@ -58,6 +58,15 @@ describe('npm Arborist diff package selection', () => {
     expect(getDetailsFromDiff(null)).toEqual([])
   })
 
+  it('rejects a cyclic diff instead of walking it indefinitely', () => {
+    const children: Diff[] = []
+    const cyclic = diff({ children })
+    children.push(cyclic)
+    expect(() => getDetailsFromDiff(cyclic)).toThrow(
+      'Detected infinite loop while walking Arborist diff.',
+    )
+  })
+
   it('selects additions and version changes while attaching the existing node', () => {
     const added = node('added', '1.0.0')
     const old = node('changed', '1.0.0')
