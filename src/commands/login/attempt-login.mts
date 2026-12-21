@@ -41,9 +41,10 @@ export async function attemptLogin(
   apiBaseUrl: string | undefined,
   apiProxy: string | undefined,
   apiTokenMode = false,
+  interactive = true,
 ) {
   if (!apiTokenMode) {
-    return await attemptOAuthLogin(apiBaseUrl, apiProxy)
+    return await attemptOAuthLogin(apiBaseUrl, apiProxy, interactive)
   }
 
   return await attemptApiTokenLogin(apiBaseUrl, apiProxy)
@@ -204,6 +205,7 @@ async function attemptApiTokenLogin(
 async function attemptOAuthLogin(
   apiBaseUrl: string | undefined,
   apiProxy: string | undefined,
+  interactive: boolean,
 ) {
   if (isConfigFromFlag()) {
     throw new Error(
@@ -227,7 +229,8 @@ async function attemptOAuthLogin(
 
   const existingToken = getConfigValueOrUndef(CONFIG_KEY_API_TOKEN)
   const activeAuthType = getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE)
-  if (existingToken && activeAuthType !== 'oauth') {
+  const replacingToken = !!existingToken && activeAuthType !== 'oauth'
+  if (interactive && replacingToken) {
     const choice = await select({
       message:
         'An API token is already saved. Keep using it or switch to read-only browser sign-in?',
@@ -252,9 +255,18 @@ async function attemptOAuthLogin(
   apiProxy ||= getDefaultProxyUrl()
   const result = await beginOAuthLogin({
     apiProxy,
-    openBrowser: true,
+    openBrowser: interactive,
     onAuthorizationUrl(url) {
-      logger.log('Open this URL in your browser to sign in:')
+      if (!interactive && replacingToken) {
+        logger.warn(
+          'Completing sign-in will replace your saved API token with read-only access.',
+        )
+      }
+      logger.log(
+        interactive
+          ? 'Open this URL in your browser to sign in:'
+          : 'Open this URL in a browser on this computer. Keep this command running:',
+      )
       logger.log(url)
     },
   })

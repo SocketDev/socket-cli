@@ -9,8 +9,10 @@ import constants, {
 } from '../../../../../src/constants.mts'
 import { cmdit, spawnSocketCli } from '../../../../utils.mts'
 
+const interactive = vi.hoisted(() => vi.fn(() => true))
+
 vi.mock('@socketregistry/is-interactive/index.cjs', () => ({
-  default: () => true,
+  default: interactive,
 }))
 vi.mock(
   import('../../../../../src/utils/terminal/session.mts'),
@@ -42,8 +44,9 @@ describe('socket login', async () => {
             - Quota: 1 unit
 
           By default, opens a browser for read-only package, alert, and threat-feed
-          access. Use --api-token for scans and write operations. A sign-in URL is
-          printed so you can open it manually if the browser does not launch.
+          access. In a non-interactive session, open the printed URL in a browser
+          on the same computer. Keep the command running until sign-in finishes.
+          Use --api-token for scans and write operations.
 
           Options
             --api-base-url      API server for API-token login
@@ -95,18 +98,36 @@ describe('socket login', async () => {
 })
 
 it.each([
-  [[], ['', '', false]],
+  [[], ['', '', false, true]],
   [
     [
       '--api-token',
       '--api-base-url=https://api.example.test',
       '--api-proxy=http://proxy.example.test:8080',
     ],
-    ['https://api.example.test', 'http://proxy.example.test:8080', true],
+    ['https://api.example.test', 'http://proxy.example.test:8080', true, true],
   ],
 ] as const)('forwards interactive login options %j', async (args, expected) => {
   vi.mocked(attemptLogin).mockClear()
   await cmdLogin.run(args, import.meta, { parentName: 'socket' })
 
   expect(attemptLogin).toHaveBeenCalledExactlyOnceWith(...expected)
+})
+
+it('starts manual browser login without an interactive terminal', async () => {
+  vi.mocked(attemptLogin).mockClear()
+  interactive.mockReturnValueOnce(false)
+  await cmdLogin.run([], import.meta, { parentName: 'socket' })
+
+  expect(attemptLogin).toHaveBeenCalledExactlyOnceWith('', '', false, false)
+})
+
+it('still rejects the masked API token prompt without an interactive terminal', async () => {
+  vi.mocked(attemptLogin).mockClear()
+  interactive.mockReturnValueOnce(false)
+  await expect(
+    cmdLogin.run(['--api-token'], import.meta, { parentName: 'socket' }),
+  ).rejects.toThrow('API-token login requires an interactive terminal.')
+
+  expect(attemptLogin).not.toHaveBeenCalled()
 })

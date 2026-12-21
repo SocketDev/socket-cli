@@ -64,8 +64,9 @@ async function run(
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
     By default, opens a browser for read-only package, alert, and threat-feed
-    access. Use --api-token for scans and write operations. A sign-in URL is
-    printed so you can open it manually if the browser does not launch.
+    access. In a non-interactive session, open the printed URL in a browser
+    on the same computer. Keep the command running until sign-in finishes.
+    Use --api-token for scans and write operations.
 
     Options
       ${getFlagListOutput(config.flags)}
@@ -92,9 +93,10 @@ async function run(
   }
 
   const apiTokenMode = !!cli.flags['apiToken']
-  if (nonInteractive || !isInteractive()) {
+  const interactive = !nonInteractive && isInteractive()
+  if (apiTokenMode && !interactive) {
     throw new InputError(
-      'Login requires an interactive terminal. Set SOCKET_CLI_API_TOKEN for automation.',
+      'API-token login requires an interactive terminal. Set SOCKET_CLI_API_TOKEN for automation.',
     )
   }
 
@@ -103,5 +105,5 @@ async function run(
     apiProxy?: string | undefined
   }
 
-  await attemptLogin(apiBaseUrl, apiProxy, apiTokenMode)
+  await attemptLogin(apiBaseUrl, apiProxy, apiTokenMode, interactive)
 }
