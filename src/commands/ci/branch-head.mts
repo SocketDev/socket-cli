@@ -17,6 +17,51 @@ async function git(cwd: string, ...args: string[]) {
   }
 }
 
+const COMMIT_HASH_PATTERN = /^[a-f\d]{4,64}$/iu
+const MAX_COMMIT_FIELD_LENGTH = 200
+
+function limitCommitField(value: string, suffix = ''): string {
+  if (value.length <= MAX_COMMIT_FIELD_LENGTH) {
+    return value
+  }
+  let end = MAX_COMMIT_FIELD_LENGTH - suffix.length
+  // Keep a non-BMP character intact when it straddles the limit.
+  if (/[\uD800-\uDBFF]/u.test(value.charAt(end - 1))) {
+    end -= 1
+  }
+  return value.slice(0, end) + suffix
+}
+
+export async function readCiCommitDetails(cwd: string, commitHash: string) {
+  if (!COMMIT_HASH_PATTERN.test(commitHash)) {
+    return undefined
+  }
+  const details = await git(
+    cwd,
+    // Local replacement refs can make Git show a different commit for this SHA.
+    '--no-replace-objects',
+    'log',
+    '-1',
+    '--no-notes',
+    '--no-show-signature',
+    '--encoding=UTF-8',
+    '--format=%an%x00%B',
+    '--end-of-options',
+    commitHash,
+    '--',
+  )
+  if (!details) {
+    return undefined
+  }
+  const [author = '', message = ''] = details.split('\0', 2)
+  // The upload uses query parameters. Match the Python CLI's message cap
+  // and the API's limit on each name. Git supplies the author name only.
+  return {
+    commitMessage: limitCommitField(message.trim(), '...'),
+    committers: limitCommitField(author.trim()),
+  }
+}
+
 async function defaultBranchName(cwd: string, env: NodeJS.ProcessEnv) {
   const name =
     env['CI_DEFAULT_BRANCH'] || env['BUILDKITE_PIPELINE_DEFAULT_BRANCH']
@@ -186,7 +231,7 @@ export async function resolveBranchHead(
     (await resolveCommit(cwd, 'refs/heads/' + name))
   if (
     !tip ||
-    !/^[a-f\d]{4,64}$/iu.test(commitHash) ||
+    !COMMIT_HASH_PATTERN.test(commitHash) ||
     (commitHash !== tip &&
       (await git(cwd, 'merge-base', '--is-ancestor', commitHash, tip)) ===
         undefined)

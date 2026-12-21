@@ -1,6 +1,7 @@
 import {
   type CiRef,
   isPullRequest,
+  readCiCommitDetails,
   resolveBranchHead,
   resolveScanBranchName,
 } from './branch-head.mts'
@@ -669,13 +670,14 @@ async function runCiScan({
         : { status: 'complete', blocking, reportUrl },
     )
   }
+  const commit = await readCiCommitDetails(cwd, commitHash)
   await handleCreateNewScan({
     autoManifest,
     manifestDiscovery,
     branchName,
-    commitMessage: '',
+    commitMessage: commit?.commitMessage ?? '',
     commitHash,
-    committers: '',
+    committers: commit?.committers ?? '',
     cwd,
     defaultBranch,
     interactive: false,
