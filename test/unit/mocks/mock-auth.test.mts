@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  MOCK_API_TOKEN,
+  MOCK_ORG_ID,
+  MOCK_ORG_NAME,
+  mockInteractiveLogin as createInteractiveLoginMock,
+  mockAuthenticatedApiClient,
+  mockConfigStorage,
+  mockOAuthPoller,
+  setupLoginMocks,
+} from '../../../src/test/mocks/socket-auth.mts'
+import {
   mockApiTokenAuth,
   mockGenerateApiKey,
   mockGitHubAuth,
@@ -187,6 +197,64 @@ describe('mock-auth', () => {
         expect(result.data.valid).toBe(false)
         expect(result.data.expiresAt).toBeUndefined()
       }
+    })
+  })
+})
+
+describe('login fixtures', () => {
+  it('keeps configuration changes local to each fixture', () => {
+    const config = mockConfigStorage()
+    expect(config.set('key', 'value')).toBe(true)
+    expect(config.get('key')).toBe('value')
+    expect(mockConfigStorage().has('key')).toBe(false)
+    expect(config.unset('key')).toBe(true)
+    expect(config.has('key')).toBe(false)
+    config.set('key', 'another value')
+    config.clear()
+    expect(config.storage.size).toBe(0)
+  })
+
+  it.each([false, true])(
+    'provides consistent API identity when authenticated=%s',
+    async isAuthenticated => {
+      const client = mockAuthenticatedApiClient({ isAuthenticated })
+      expect(client.isAuthenticated()).toBe(isAuthenticated)
+      expect(client.getToken()).toBe(isAuthenticated ? MOCK_API_TOKEN : null)
+      await expect(client.validateToken()).resolves.toBe(isAuthenticated)
+      await expect(client.getOrganizations()).resolves.toEqual(
+        isAuthenticated ? [{ id: MOCK_ORG_ID, name: MOCK_ORG_NAME }] : [],
+      )
+    },
+  )
+
+  it('can simulate either an interactive rejection or a complete login and logout', async () => {
+    await expect(
+      createInteractiveLoginMock({ shouldSucceed: false })(),
+    ).rejects.toThrow('Authentication failed')
+
+    const fixture = setupLoginMocks({ authenticated: true })
+    expect(fixture.config.get('defaultOrg')).toBe(MOCK_ORG_NAME)
+    expect(fixture.apiClient.getToken()).toBe(MOCK_API_TOKEN)
+    fixture.expectLoginSuccess()
+    await expect(fixture.browserOpener()).resolves.toBeUndefined()
+    await expect(fixture.authFlow()).resolves.toEqual({
+      success: true,
+      token: MOCK_API_TOKEN,
+      org: { id: MOCK_ORG_ID, name: MOCK_ORG_NAME },
+    })
+    fixture.config.unset('apiToken')
+    fixture.expectLogoutSuccess()
+    expect(fixture.config.get('apiToken')).toBeUndefined()
+  })
+
+  it('polls independently and supports a terminal timeout', async () => {
+    const authorized = mockOAuthPoller({ pollCount: 2 })
+    const timedOut = mockOAuthPoller({ pollCount: 1, shouldSucceed: false })
+    await expect(authorized()).resolves.toEqual({ pending: true })
+    await expect(timedOut()).rejects.toThrow('OAuth timeout')
+    await expect(authorized()).resolves.toEqual({
+      pending: false,
+      token: MOCK_API_TOKEN,
     })
   })
 })

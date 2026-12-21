@@ -116,9 +116,6 @@ export async function planSettings(env: EnvDetails, plan: Selection) {
     ? await readPnpmWorkspaceOverrides(env.pkgPath, { rootOnly: true })
     : undefined
   const editor = await readPackageJson(env.pkgPath, { editable: true })
-  if (!editor) {
-    throw new Error('Missing package.json')
-  }
   const field = pnpm ? 'pnpm.overrides' : 'resolutions'
   const saved =
     workspace?.originalOverrides ?? readManifestOverrides(editor.content, field)

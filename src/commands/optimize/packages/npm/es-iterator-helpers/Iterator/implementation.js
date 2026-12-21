@@ -10,7 +10,7 @@ module.exports =
         function Iterator() {
           // Step 1: If NewTarget is either undefined or the active function object,
           // throw a TypeError exception.
-          if (!new.target || this.constructor === Iterator) {
+          if (!new.target || new.target === Iterator) {
             throw new TypeErrorCtor(
               '`Iterator` cannot be called or constructed directly',
             )

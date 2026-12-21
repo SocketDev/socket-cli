@@ -143,6 +143,21 @@ describe('Bazel query processes', () => {
     expect(log).toHaveBeenCalledWith('[VERBOSE] bazel stdout excerpt:', 'café')
   })
 
+  it('marks oversized multibyte stderr excerpts as truncated', async () => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    writeFileSync(
+      bin,
+      'process.stderr.write("é".repeat(5000)); process.exitCode = 2',
+    )
+    await expect(
+      runBazelQuery('deps(//:app)', { ...opts, verbose: true }),
+    ).resolves.toMatchObject({ code: 2 })
+    expect(log).toHaveBeenCalledWith(
+      '[VERBOSE] bazel stderr tail:',
+      expect.stringMatching(/\[truncated\]$/u),
+    )
+  })
+
   it('reports the error tail and exit code when verbose module discovery fails', async () => {
     const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
     writeFileSync(

@@ -17,6 +17,7 @@
  */
 
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -222,6 +223,47 @@ describe('coana facts-file utils', () => {
         rmSync(wrapDir, { recursive: true, force: true })
       }
     })
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'removes a partial sidecar when the source cannot be read',
+      async () => {
+        const root = mkdtempSync(path.join(tmpDir, 'unreadable-facts-'))
+        const source = path.join(root, '.socket.facts.json')
+        writeFileSync(source, '{}')
+        chmodSync(source, 0o200)
+        try {
+          await expect(
+            compressSocketFactsForUpload([source]),
+          ).rejects.toMatchObject({
+            code: 'EACCES',
+          })
+          expect(existsSync(`${source}.br`)).toBe(false)
+        } finally {
+          chmodSync(source, 0o600)
+        }
+        expect(readFileSync(source, 'utf8')).toBe('{}')
+      },
+    )
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'preserves the source when its directory cannot accept a sidecar',
+      async () => {
+        const root = mkdtempSync(path.join(tmpDir, 'read-only-facts-'))
+        const source = path.join(root, '.socket.facts.json')
+        writeFileSync(source, '{}')
+        chmodSync(root, 0o500)
+        try {
+          await expect(
+            compressSocketFactsForUpload([source]),
+          ).rejects.toMatchObject({
+            code: 'EACCES',
+          })
+          expect(readFileSync(source, 'utf8')).toBe('{}')
+        } finally {
+          chmodSync(root, 0o700)
+        }
+      },
+    )
 
     it('keeps the relative upload name for a compressed file', async () => {
       const wrapDir = mkdtempSync(path.join(tmpdir(), 'socket-coana-wrap-'))

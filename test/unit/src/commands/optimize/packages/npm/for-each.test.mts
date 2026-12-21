@@ -41,10 +41,26 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     expect(context).toBe(thisValue)
   })
 
+  it.each([
+    { input: { a: 'v' }, key: 'a' },
+    { input: 'v', key: 0 },
+  ])('passes the provided context for $input', ({ input, key }) => {
+    const records: unknown[][] = []
+    const context = { records }
+    forEach(
+      input,
+      function (this: typeof context, ...args: unknown[]) {
+        this.records.push(args)
+      },
+      context,
+    )
+    expect(context.records).toEqual([['v', key, input]])
+  })
+
   describe('second argument: iterator', () => {
     it('throws for non-function iterators', () => {
       const arr: unknown[] = []
-      expect(() => forEach(arr, undefined as never)).toThrow(TypeError)
+      expect(() => forEach(arr, null as never)).toThrow(TypeError)
       expect(() => forEach(arr, undefined as never)).toThrow(TypeError)
       expect(() => forEach(arr, '' as never)).toThrow(TypeError)
       expect(() => forEach(arr, /a/ as never)).toThrow(TypeError)

@@ -208,7 +208,7 @@ function parseJson(content: string): Record<string, unknown> {
  */
 async function readFile(filepath: string): Promise<string> {
   const maxRetries = process.platform === 'win32' ? 5 : 1
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  for (let attempt = 0; ; attempt += 1) {
     try {
       // eslint-disable-next-line no-await-in-loop
       return await fs.readFile(filepath, 'utf8')
@@ -224,7 +224,6 @@ async function readFile(filepath: string): Promise<string> {
       await setTimeout(delay)
     }
   }
-  throw new Error('Unreachable code')
 }
 
 /**

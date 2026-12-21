@@ -528,7 +528,7 @@ describe('glob utilities', () => {
     it('reads npm workspaces and returns no workspace files when none are configured', async () => {
       mockTestFs({
         [`${mockFixturePath}/package.json`]: JSON.stringify({
-          workspaces: ['packages/', 'services/**'],
+          workspaces: ['', 'packages/', 'services/**'],
         }),
         [`${mockFixturePath}/packages/alpha/package.json`]: '{}',
         [`${mockFixturePath}/services/nested/beta/package.json`]: '{}',

@@ -5,7 +5,10 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, it } from 'vitest'
 
-import { checkCiManifestChanges } from '../../../../../src/commands/ci/skip-unchanged-manifests.mts'
+import {
+  checkCiManifestChanges,
+  hasTrackedManifestInputs,
+} from '../../../../../src/commands/ci/skip-unchanged-manifests.mts'
 import { getPackageFilesForScan } from '../../../../../src/utils/path-resolve.mts'
 
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
@@ -72,6 +75,10 @@ it.each([
       supportedFiles,
     }),
   ).toMatchObject({ decision })
+})
+
+it('does not treat an empty scan file set as tracked manifest input', async () => {
+  await expect(hasTrackedManifestInputs(cwd, [])).resolves.toBe(false)
 })
 
 it('still detects configuration changes outside the scan root', async () => {

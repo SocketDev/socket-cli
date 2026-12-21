@@ -13,6 +13,9 @@ vi.mock('../../../../../src/commands/manifest/bazel/bin-detect.mts', () => ({
   resolveBazelBinary: vi.fn(),
 }))
 import { resolveBazelBinary } from '../../../../../src/commands/manifest/bazel/bin-detect.mts'
+import { cmdManifestGradle } from '../../../../../src/commands/manifest/cmd-manifest-gradle.mts'
+import { cmdManifestKotlin } from '../../../../../src/commands/manifest/cmd-manifest-kotlin.mts'
+import { cmdManifestMaven } from '../../../../../src/commands/manifest/cmd-manifest-maven.mts'
 import {
   CONTINUE_ON_RESOLUTION_ERRORS_MIN_COANA_VERSION,
   generateManifestFacts,
@@ -629,6 +632,20 @@ describe('listDotnetSolutionMembers', () => {
     })
   })
 
+  it('uses the requested .NET executable when listing solution members', async () => {
+    coanaAnswers({ members: [], status: 'members' })
+    await expect(
+      listDotnetSolutionMembers({
+        bin: 'custom-dotnet',
+        buildOpts: [],
+        cwd,
+        entryFile: 'App.sln',
+      }),
+    ).resolves.toEqual([])
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.request.config.bin).toBe('custom-dotnet')
+  })
+
   it('cannot tell when the SDK cannot read the solution', async () => {
     coanaAnswers({ members: null, status: 'members' })
     expect(
@@ -786,6 +803,20 @@ describe('listBuildProjects', () => {
         projects: [{ ...mavenProject('/repo', '.'), modules: 'unknown' }],
         reason: 'Non-parseable POM',
       },
+    },
+    {
+      name: 'Coana returns a failed project as a string',
+      arrange: () =>
+        coanaAnswers(
+          {
+            blame: 'customer',
+            projects: ['pom.xml'],
+            reason: 'Invalid build output',
+            status: 'failed',
+          },
+          false,
+        ),
+      failure: { blame: 'other', reason: 'Invalid build output' },
     },
     {
       name: 'Coana fails to list them',
@@ -980,3 +1011,45 @@ describe('build timeout', () => {
     expect(spawnCoana).toHaveBeenCalledTimes(listings)
   })
 })
+
+it.each([
+  ['maven', cmdManifestMaven, 'compile,runtime'],
+  ['gradle', cmdManifestGradle, '*CompileClasspath'],
+  ['kotlin', cmdManifestKotlin, '*CompileClasspath'],
+] as const)(
+  'reads configured %s dependency scopes and honors an explicit flag',
+  async (language, command, scopes) => {
+    await fs.writeFile(
+      path.join(cwd, 'socket.json'),
+      JSON.stringify({
+        defaults: {
+          manifest: {
+            [language === 'maven' ? 'maven' : 'gradle']: {
+              includeConfigs: scopes,
+            },
+          },
+        },
+      }),
+    )
+    const info = vi.spyOn(logger, 'info').mockReturnValue(logger)
+    const context = { parentName: 'socket manifest' }
+
+    await command.run([cwd, '--dry-run'], import.meta, context)
+    expect(info).toHaveBeenCalledWith(
+      'Using default --include-configs from socket.json:',
+      scopes,
+    )
+
+    info.mockClear()
+    await command.run(
+      [cwd, '--dry-run', '--include-configs=custom'],
+      import.meta,
+      context,
+    )
+    expect(info).not.toHaveBeenCalledWith(
+      'Using default --include-configs from socket.json:',
+      scopes,
+    )
+    expect(spawnCoana).not.toHaveBeenCalled()
+  },
+)

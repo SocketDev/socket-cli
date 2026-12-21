@@ -11,6 +11,16 @@ describe('socket manifest dotnet', async () => {
   const { binCliPath } = constants
 
   cmdit(
+    ['manifest', 'dotnet', 'first', 'second', FLAG_DRY_RUN, FLAG_CONFIG, '{}'],
+    'rejects multiple positional targets',
+    async cmd => {
+      const { code, stderr } = await spawnSocketCli(binCliPath, cmd)
+      expect(code).toBe(2)
+      expect(stderr).toContain('Can only accept one DIR or FILE')
+    },
+  )
+
+  cmdit(
     ['manifest', 'dotnet', FLAG_HELP, FLAG_CONFIG, '{}'],
     `should support ${FLAG_HELP}`,
     async cmd => {

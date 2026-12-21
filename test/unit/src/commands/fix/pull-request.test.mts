@@ -93,7 +93,10 @@ function createRequestError(
 
 function graphqlPage(
   nodes: unknown[],
-  pageInfo = { hasNextPage: false, endCursor: null },
+  pageInfo: { hasNextPage: boolean; endCursor: string | null } = {
+    hasNextPage: false,
+    endCursor: null,
+  },
 ) {
   return { repository: { pullRequests: { nodes, pageInfo } } }
 }
@@ -290,6 +293,39 @@ describe('Socket fix pull request lookup and cleanup', () => {
       'message',
       'Could not read the repository pull requests.',
     )
+  })
+
+  it.each([
+    { cursor: null, requests: 1 },
+    { cursor: 'same-cursor', requests: 2 },
+  ])(
+    'rejects an incomplete live listing after $requests requests when the cursor is $cursor',
+    async ({ cursor, requests }) => {
+      mockGraphql.mockResolvedValue(
+        graphqlPage([matchingPr], { hasNextPage: true, endCursor: cursor }),
+      )
+
+      await expect(
+        getSocketFixPrs('SocketDev', 'socket-cli', { fresh: true }),
+      ).rejects.toThrow(
+        'Could not finish reading the repository pull requests.',
+      )
+      expect(mockGraphql).toHaveBeenCalledTimes(requests)
+    },
+  )
+
+  it('rejects a live listing that reaches the pagination limit', async () => {
+    let page = 0
+    mockGraphql.mockImplementation(async () =>
+      graphqlPage([], { hasNextPage: true, endCursor: String(++page) }),
+    )
+
+    await expect(
+      getSocketFixPrs('SocketDev', 'socket-cli', { fresh: true }),
+    ).rejects.toThrow(
+      'Reached the limit while reading the repository pull requests.',
+    )
+    expect(mockGraphql).toHaveBeenCalledTimes(100)
   })
 
   it('stops pagination at the safety limit when every GraphQL page has more results', async () => {

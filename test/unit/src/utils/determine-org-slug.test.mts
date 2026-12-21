@@ -82,6 +82,53 @@ describe('scan organization selection', () => {
     expect(updateConfigValue).toHaveBeenCalledWith('defaultOrg', 'example')
   })
 
+  it('honors a saved preference to skip the persistence prompt', async () => {
+    vi.mocked(fetchOrganization).mockResolvedValue({
+      ok: true,
+      data: {
+        organizations: [
+          { id: 'fixture', name: 'Example', plan: 'free', slug: 'example' },
+        ],
+      },
+    })
+    vi.mocked(getConfigValue).mockReturnValue({ ok: true, data: true })
+    vi.mocked(select).mockResolvedValueOnce('example')
+
+    await expect(determineOrgSlug('', true, false)).resolves.toEqual([
+      'example',
+      undefined,
+    ])
+    expect(select).toHaveBeenCalledOnce()
+    expect(updateConfigValue).not.toHaveBeenCalled()
+  })
+
+  it('continues with the selected organization when saving the prompt preference fails', async () => {
+    vi.mocked(fetchOrganization).mockResolvedValue({
+      ok: true,
+      data: {
+        organizations: [
+          { id: 'fixture', name: 'Example', plan: 'free', slug: 'example' },
+        ],
+      },
+    })
+    vi.mocked(select)
+      .mockResolvedValueOnce('example')
+      .mockResolvedValueOnce('sush')
+    vi.mocked(updateConfigValue).mockReturnValue({
+      ok: false,
+      message: 'Cannot save preference',
+    })
+
+    await expect(determineOrgSlug('', true, false)).resolves.toEqual([
+      'example',
+      undefined,
+    ])
+    expect(updateConfigValue).toHaveBeenCalledWith(
+      'skipAskToPersistDefaultOrg',
+      true,
+    )
+  })
+
   it.each([
     { answer: 'yes', key: 'defaultOrg', value: 'example' },
     { answer: 'sush', key: 'skipAskToPersistDefaultOrg', value: true },

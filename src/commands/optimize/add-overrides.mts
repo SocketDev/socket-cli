@@ -1,32 +1,32 @@
-import { resolvePackageManager } from './package-managers/resolve.mts'
-import {
-  readPnpmWorkspaceOverrides,
-  renderPnpmWorkspaceOverrides,
-} from './package-managers/pnpm/overrides.mts'
-import { usesPnpmWorkspaceOverrides } from './package-managers/pnpm/versions.mts'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import semver from 'semver'
 
 import { getDependencyEntries } from './get-dependency-entries.mts'
-import { CMD_NAME } from './shared.mts'
 import {
   readManifestOverrides,
   writeManifestOverrides,
 } from './manifest-overrides.mts'
 import { npm } from './package-managers/npm.mts'
-import { yarnClassic } from './package-managers/yarn/classic.mts'
 import {
   NPM,
   PACKAGE_JSON,
   PNPM,
   PNPM_WORKSPACE_YAML,
 } from '../../constants.mts'
+import {
+  readPnpmWorkspaceOverrides,
+  renderPnpmWorkspaceOverrides,
+} from './package-managers/pnpm/overrides.mts'
+import { usesPnpmWorkspaceOverrides } from './package-managers/pnpm/versions.mts'
+import { resolvePackageManager } from './package-managers/resolve.mts'
+import { yarnClassic } from './package-managers/yarn/classic.mts'
+import { CMD_NAME } from './shared.mts'
 import { cmdPrefixMessage } from '../../utils/cmd.mts'
 import { globWorkspace } from '../../utils/glob.mts'
 import { safeNpa } from '../../utils/npm-package-arg.mts'
-import { hasOwn, toSortedObject } from '../../utils/objects.mts'
+import { hasOwn, isRecord, toSortedObject } from '../../utils/objects.mts'
 import { getManifestData, readPackageJson } from '../../utils/packages.mts'
 import { normalizePath } from '../../utils/path.mts'
 import { pEach } from '../../utils/promises.mts'
@@ -34,15 +34,14 @@ import { getMajor } from '../../utils/semver.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { Spinner } from '../../utils/spinner.mts'
 
-import type { PackageManager } from './package-managers/types.mts'
-import type { Overrides } from './types.mts'
 import type {
   OptimizationChange,
   OptimizationFile,
 } from './optimization-transaction.mts'
 import type { OverrideRecord } from './override-ledger.mts'
+import type { PackageManager } from './package-managers/types.mts'
+import type { Overrides } from './types.mts'
 import type { Logger } from '../../utils/logger.mts'
-import type { AliasResult } from '../../utils/npm-package-arg.mts'
 import type { EnvDetails } from '../../utils/package-environment.mts'
 import type { EditablePackageJson, PackageJson } from '../../utils/packages.mts'
 
@@ -68,23 +67,11 @@ const manifestNpmOverrides = getManifestData(NPM)
  * without importing the registry package's Pacote-backed helper.
  */
 async function fetchPackageVersion(
-  spec: string,
+  packageName: string,
+  packageSpec: string,
   npmExecPath: string,
   cwd: string,
 ): Promise<string | undefined> {
-  const parsed = safeNpa(spec)
-  if (!parsed) {
-    return undefined
-  }
-  const npmSpec = parsed as AliasResult
-  const packageName =
-    npmSpec.type === 'alias' ? npmSpec.subSpec.name : npmSpec.name
-  const packageSpec =
-    npmSpec.type === 'alias' ? npmSpec.subSpec.rawSpec : npmSpec.rawSpec
-  if (!packageName || !packageSpec) {
-    return undefined
-  }
-
   try {
     const { stdout } = await spawn(
       npmExecPath,
@@ -239,9 +226,6 @@ export async function addOverrides(
     memberDirs,
     async dir => {
       const editor = await readPackageJson(dir, { editable: true })
-      if (!editor) {
-        throw new Error(`Cannot read workspace manifest in ${dir}`)
-      }
       projects.push(project(dir, editor))
     },
     { concurrency: 3 },
@@ -378,35 +362,31 @@ export async function addOverrides(
               // of with a $.
               // https://docs.npmjs.com/cli/v8/configuring-npm/package-json#overrides
               newSpec = `$${origPkgName}`
-            } else if (typeof oldSpec === 'string') {
-              const thisSpec = oldSpec.startsWith('$')
-                ? origDepAlias || newSpec
-                : oldSpec || newSpec
-              if (thisSpec.startsWith(sockOverridePrefix)) {
-                if (
-                  pin &&
-                  getMajor(
-                    // Check the validity of the spec by parsing it with npm-package-arg
-                    // and seeing if it will coerce to a version. semver.coerce
-                    // will strip leading v's, carets (^), comparators (<,<=,>,>=,=),
-                    // and tildes (~). If not coerced to a valid version then
-                    // default to the manifest entry version.
-                    semver.coerce(
-                      (safeNpa(thisSpec) as AliasResult).subSpec.rawSpec,
-                    )?.version ?? version,
-                  ) !== major
-                ) {
-                  const otherVersion = await fetchPackageVersion(
-                    thisSpec,
-                    npmExecPath,
-                    pkgPath,
-                  )
-                  if (otherVersion && otherVersion !== version) {
-                    newSpec = `${sockOverridePrefix}${pin ? otherVersion : `^${getMajor(otherVersion)!}`}`
-                  }
+            } else if (pin && typeof oldSpec === 'string') {
+              const thisSpec = oldSpec.startsWith('$') ? origDepAlias : oldSpec
+              const parsed = thisSpec
+                ? safeNpa(`${origPkgName}@${thisSpec}`)
+                : undefined
+              const subSpec =
+                parsed?.type === 'alias' && 'subSpec' in parsed
+                  ? parsed.subSpec
+                  : undefined
+              const requested = isRecord(subSpec)
+                ? subSpec['rawSpec']
+                : undefined
+              if (
+                typeof requested === 'string' &&
+                (getMajor(requested) ?? major) !== major
+              ) {
+                const otherVersion = await fetchPackageVersion(
+                  sockRegPkgName,
+                  requested,
+                  npmExecPath,
+                  pkgPath,
+                )
+                if (otherVersion) {
+                  newSpec = sockOverridePrefix + otherVersion
                 }
-              } else {
-                newSpec = oldSpec
               }
             }
             if (newSpec !== oldSpec) {

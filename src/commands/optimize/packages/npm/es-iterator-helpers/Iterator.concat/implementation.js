@@ -99,21 +99,6 @@ module.exports =
             // oxlint-disable-next-line socket/returned-object-null-proto -- IteratorResult requires an ordinary object.
             return { value: undefined, done: true }
           },
-
-          throw(error) {
-            // Handle iterator throw if it exists.
-            if (innerIteratorRecord) {
-              const { iterator } = innerIteratorRecord
-              innerIteratorRecord = undefined
-              const throwMethod = getMethod(iterator, 'throw')
-              if (typeof throwMethod === 'function') {
-                return ReflectApply(throwMethod, iterator, [error])
-              }
-            }
-            // Skip remaining iterables and propagate the error.
-            iterablesIndex = length
-            throw error
-          },
         }
 
         // Step 4: Let gen be CreateIteratorFromClosure(closure, "Iterator Helper", %IteratorHelperPrototype%, « [[UnderlyingIterators]] »).

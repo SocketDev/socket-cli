@@ -121,6 +121,49 @@ describe('generateAutoManifest — bazel branch', () => {
     expect(runManifestFacts).not.toHaveBeenCalled()
   })
 
+  it('stops when the configured sbt POM generator fails', async () => {
+    vi.mocked(readOrDefaultSocketJson).mockReturnValue({
+      ...readOrDefaultSocketJson('/repo'),
+      defaults: { manifest: { sbt: { facts: false } } },
+    })
+    vi.mocked(convertSbtToMaven).mockResolvedValueOnce(false)
+
+    await expect(
+      generateAutoManifest({
+        cwd: '/repo',
+        detected: { ...baseDetected, sbt: true, count: 1 },
+        outputKind: 'text',
+        verbose: false,
+      }),
+    ).rejects.toThrow('Auto-manifest generation failed for the sbt project')
+  })
+
+  it('fails when the Gradle generator sets a failing exit status', async () => {
+    const previousExitCode = process.exitCode
+    process.exitCode = 0
+    vi.mocked(readOrDefaultSocketJson).mockReturnValue({
+      ...readOrDefaultSocketJson('/repo'),
+      defaults: { manifest: { gradle: { facts: false } } },
+    })
+    vi.mocked(convertGradleToMaven).mockImplementationOnce(async () => {
+      process.exitCode = 1
+    })
+    try {
+      await expect(
+        generateAutoManifest({
+          cwd: '/repo',
+          detected: { ...baseDetected, gradle: true, count: 1 },
+          outputKind: 'text',
+          verbose: false,
+        }),
+      ).rejects.toThrow(
+        'Auto-manifest generation failed for the gradle project',
+      )
+    } finally {
+      process.exitCode = previousExitCode
+    }
+  })
+
   it('calls extractBazelToMaven with outLayout: "flat" and out===cwd when bazel detected and not disabled', async () => {
     await generateAutoManifest({
       cwd: '/tmp/repo',

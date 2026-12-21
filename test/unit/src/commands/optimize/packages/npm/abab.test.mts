@@ -52,3 +52,24 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     expect(result.length).toBeGreaterThan(0)
   })
 })
+
+it.skipIf(skip)(
+  'keeps the legacy undefined result for malformed base64 and non-Latin-1 text',
+  () => {
+    expect(abab.atob('not!base64')).toBeUndefined()
+    expect(abab.btoa('\u0100')).toBeUndefined()
+  },
+)
+
+it.skipIf(skip).each(['atob', 'btoa'])(
+  'propagates conversion errors from %s',
+  method => {
+    const failure = new TypeError('string conversion failed')
+    const value = {
+      toString() {
+        throw failure
+      },
+    }
+    expect(() => abab[method](value)).toThrow(failure)
+  },
+)

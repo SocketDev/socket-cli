@@ -19,6 +19,13 @@ vi.mock('../../../../src/sea/runtime.mts', () => ({
 }))
 vi.mock('../../../../src/utils/meow-with-subcommands.mts', () => ({
   getLastSeenCommand: () => 'socket scan setup',
+  getReportHeaderDetails: vi.fn(
+    command =>
+      command && {
+        animate: false,
+        details: [command, 'cwd: fixture'],
+      },
+  ),
 }))
 
 afterEach(() => {
@@ -61,8 +68,11 @@ it('cleans up a failed native import, then reuses the initialized UI', async () 
   await writeFile(
     entrypoint,
     `export let report
-export function openNativePromptLibrary(path, command) {
-  report = { path, command: command(), env: process.env.OPENTUI_LIB_PATH }
+export function openNativePromptLibrary(path, command, getHeader) {
+  report = {
+    path, command: command(), env: process.env.OPENTUI_LIB_PATH,
+    header: getHeader(command()), absentHeader: getHeader(''),
+  }
 }
 export function closeNativePromptLibrary() {
   report.closed = true
@@ -72,7 +82,13 @@ export function closeNativePromptLibrary() {
   const previousExitListeners = process.listeners('exit')
   const use = async (ui: unknown) => {
     expect(ui).toMatchObject({
-      report: { path: library, command: 'socket scan setup', env: library },
+      report: {
+        path: library,
+        command: 'socket scan setup',
+        env: library,
+        header: { details: 'socket scan setup\ncwd: fixture', animate: false },
+        absentHeader: undefined,
+      },
     })
     return ui
   }

@@ -23,69 +23,6 @@
 
 'use strict'
 
-function _typeof(o) {
-  '@babel/helpers - typeof'
-  return (
-    (_typeof =
-      'function' == typeof Symbol && 'symbol' == typeof Symbol.iterator
-        ? function (o) {
-            return typeof o
-          }
-        : function (o) {
-            return o &&
-              'function' == typeof Symbol &&
-              o.constructor === Symbol &&
-              o !== Symbol.prototype
-              ? 'symbol'
-              : typeof o
-          }),
-    _typeof(o)
-  )
-}
-function _defineProperties(target, props) {
-  for (let i = 0; i < props.length; i++) {
-    const descriptor = props[i]
-    descriptor.enumerable = descriptor.enumerable || false
-    descriptor.configurable = true
-    if ('value' in descriptor) {
-      descriptor.writable = true
-    }
-    Object.defineProperty(target, _toPropertyKey(descriptor.key), descriptor)
-  }
-}
-function _createClass(Constructor, protoProps, staticProps) {
-  if (protoProps) {
-    _defineProperties(Constructor.prototype, protoProps)
-  }
-  if (staticProps) {
-    _defineProperties(Constructor, staticProps)
-  }
-  Object.defineProperty(Constructor, 'prototype', { writable: false })
-  return Constructor
-}
-function _toPropertyKey(arg) {
-  const key = _toPrimitive(arg, 'string')
-  return _typeof(key) === 'symbol' ? key : String(key)
-}
-function _toPrimitive(input, hint) {
-  if (_typeof(input) !== 'object' || input === null) {
-    return input
-  }
-  const prim = input[Symbol.toPrimitive]
-  if (prim !== undefined) {
-    const res = prim.call(input, hint || 'default')
-    if (_typeof(res) !== 'object') {
-      return res
-    }
-    throw new TypeError('@@toPrimitive must return a primitive value.')
-  }
-  return (hint === 'string' ? String : Number)(input)
-}
-function _classCallCheck(instance, Constructor) {
-  if (!(instance instanceof Constructor)) {
-    throw new TypeError('Cannot call a class as a function')
-  }
-}
 const RegExpPrototypeTest = require('../external/call-bind')(
   'RegExp.prototype.test',
 )
@@ -180,7 +117,7 @@ function fail(actual, expected, message, operator, stackStartFn) {
   } else {
     if (warned === false) {
       warned = true
-      const warn = process.emitWarning
+      const warn = typeof process !== 'undefined' && process.emitWarning
         ? process.emitWarning
         : console.warn.bind(console)
       warn(
@@ -389,26 +326,23 @@ assert.notStrictEqual = function notStrictEqual(actual, expected, message) {
     })
   }
 }
-const Comparison = /*@__PURE__*/ _createClass(
-  function Comparison(obj, keys, actual) {
-    const _this = this
-    _classCallCheck(this, Comparison)
-    keys.forEach(function (key) {
-      if (key in obj) {
-        if (
-          actual !== undefined &&
-          typeof actual[key] === 'string' &&
-          isRegExp(obj[key]) &&
-          RegExpPrototypeTest(obj[key], actual[key])
-        ) {
-          _this[key] = actual[key]
-        } else {
-          _this[key] = obj[key]
-        }
+function Comparison(obj, keys, actual) {
+  for (const key of keys) {
+    if (key in obj) {
+      if (
+        actual !== undefined &&
+        typeof actual[key] === 'string' &&
+        isRegExp(obj[key]) &&
+        RegExpPrototypeTest(obj[key], actual[key])
+      ) {
+        this[key] = actual[key]
+      } else {
+        this[key] = obj[key]
       }
-    })
-  },
-)
+    }
+  }
+}
+Object.defineProperty(Comparison, 'prototype', { writable: false })
 function compareExceptionKey(actual, expected, key, message, keys, fn) {
   if (!(key in actual) || !isDeepStrictEqual(actual[key], expected[key])) {
     if (!message) {
@@ -450,7 +384,7 @@ function expectedException(actual, expected, msg, fn) {
     }
 
     // Handle primitives properly.
-    if (_typeof(actual) !== 'object' || actual === null) {
+    if ((typeof actual) !== 'object' || actual === null) {
       const err = new AssertionError({
         actual: actual,
         expected: expected,
@@ -516,7 +450,7 @@ function checkIsPromise(obj) {
   return (
     isPromise(obj) ||
     (obj !== null &&
-      _typeof(obj) === 'object' &&
+      (typeof obj) === 'object' &&
       typeof obj.then === 'function' &&
       typeof obj.catch === 'function')
   )
@@ -565,7 +499,7 @@ function expectsError(stackStartFn, actual, error, message) {
         error,
       )
     }
-    if (_typeof(actual) === 'object' && actual !== null) {
+    if ((typeof actual) === 'object' && actual !== null) {
       if (actual.message === error) {
         throw new ERR_AMBIGUOUS_ARGUMENT(
           'error/message',
@@ -585,7 +519,7 @@ function expectsError(stackStartFn, actual, error, message) {
     error = undefined
   } else if (
     error != null &&
-    _typeof(error) !== 'object' &&
+    (typeof error) !== 'object' &&
     typeof error !== 'function'
   ) {
     throw new ERR_INVALID_ARG_TYPE(
@@ -692,7 +626,7 @@ assert.doesNotReject = function doesNotReject(fn) {
 assert.ifError = function ifError(err) {
   if (err !== null && err !== undefined) {
     let message = 'ifError got unwanted exception: '
-    if (_typeof(err) === 'object' && typeof err.message === 'string') {
+    if ((typeof err) === 'object' && typeof err.message === 'string') {
       if (err.message.length === 0 && err.constructor) {
         message += err.constructor.name
       } else {
@@ -755,7 +689,7 @@ function internalMatch(string, regexp, message, fn, fnName) {
       message ||
       (typeof string !== 'string'
         ? 'The "string" argument must be of type string. Received type ' +
-          ''.concat(_typeof(string), ' (').concat(inspect(string), ')')
+          ''.concat((typeof string), ' (').concat(inspect(string), ')')
         : (match
             ? 'The input did not match the regular expression '
             : 'The input was expected to not match the regular expression ') +

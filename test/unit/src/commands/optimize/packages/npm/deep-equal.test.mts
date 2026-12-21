@@ -7,6 +7,8 @@
  *   https://github.com/inspect-js/node-deep-equal/blob/48d3bb5b7fe3e65fd564b737c69a9411eb40bc65/test/cmp.js.
  */
 
+import { runInNewContext } from 'node:vm'
+
 import { describe, expect, it } from 'vitest'
 
 import { expectValidPackageStructure } from '../../../../../../utils/assertions.mts'
@@ -59,6 +61,66 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
       expect(deepEqual('-000', false)).toBe(true)
       expect(deepEqual('-000', false, { strict: true })).toBe(false)
     })
+  })
+
+  it('distinguishes an arguments object from a plain object with its tag', () => {
+    const actual: unknown = runInNewContext(
+      '(function () { return arguments })(7)',
+    )
+    const tagged = { 0: 7, [Symbol.toStringTag]: 'Arguments' }
+    expect(deepEqual(actual, tagged)).toBe(false)
+    expect(deepEqual(tagged, actual)).toBe(false)
+  })
+
+  it('does not compare a function and a plain object as equal', () => {
+    function fixture() {
+      return 'fixture'
+    }
+    expect(deepEqual(fixture, {})).toBe(false)
+    expect(deepEqual({}, fixture)).toBe(false)
+  })
+
+  it('rejects arrays from different typed array classes with matching values', () => {
+    const left = new Uint8Array([1])
+    const right = new Uint8ClampedArray([1])
+    expect(deepEqual(left, right)).toBe(false)
+  })
+
+  it('checks typed array identity even when the display tags match', () => {
+    const left = new Uint8Array([1])
+    const right = new Uint8ClampedArray([1])
+    Object.defineProperty(right, Symbol.toStringTag, { value: 'Uint8Array' })
+    expect(deepEqual(left, right)).toBe(false)
+  })
+
+  it('distinguishes a Map from a plain object with the same display tag', () => {
+    const map = new Map()
+    Object.defineProperty(map, Symbol.toStringTag, { value: 'Object' })
+    expect(deepEqual(map, {})).toBe(false)
+  })
+
+  it('compares array-like objects with nonnumeric entries as objects', () => {
+    const copy = () => {}
+    const slice = () => {}
+    const bufferLike = { 0: 'entry', length: 1, copy, slice }
+    expect(deepEqual(bufferLike, { ...bufferLike })).toBe(true)
+    expect(deepEqual(bufferLike, { ...bufferLike, 0: 'different' })).toBe(false)
+  })
+
+  it('does not coerce distinct symbols used as collection keys', () => {
+    const key = Symbol('key')
+    const different = Symbol('key')
+    expect(deepEqual(new Map([[key, 1]]), new Map([[different, 1]]))).toBe(
+      false,
+    )
+    expect(deepEqual(new Set([key]), new Set([different]))).toBe(false)
+  })
+
+  it('distinguishes an absent map key from a key with undefined value', () => {
+    const actual = new Map([[undefined, undefined]])
+    const unrelated = new Map([['unrelated', undefined]])
+    expect(deepEqual(actual, unrelated)).toBe(false)
+    expect(deepEqual(unrelated, actual)).toBe(false)
   })
 
   describe('Maps', () => {

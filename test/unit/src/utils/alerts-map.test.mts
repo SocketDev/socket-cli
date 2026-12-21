@@ -180,6 +180,15 @@ describe('Alerts Map', () => {
       expect(spinner.stop).toHaveBeenCalled()
     })
 
+    it('reports a server failure without a status or message', async () => {
+      mockBatchPackageStream.mockImplementation(async function* () {
+        yield { success: false }
+      })
+      await expect(
+        getAlertsMapFromPurls(['pkg:npm/lodash@4.17.21']),
+      ).rejects.toThrow('Socket API server error (unknown): No status message')
+    })
+
     it('returns partial results and logs permanent batch errors in nothrow mode', async () => {
       const spinner = { start: vi.fn(), stop: vi.fn() }
       const fail = vi.spyOn(logger, 'fail').mockImplementation(() => {})

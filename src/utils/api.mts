@@ -339,12 +339,8 @@ export type CommandRequirements = {
  * Get command requirements from requirements.json based on command path.
  */
 function getCommandRequirements(
-  cmdPath?: string | undefined,
+  cmdPath: string,
 ): CommandRequirements | undefined {
-  if (!cmdPath) {
-    return undefined
-  }
-
   const requirements = getRequirements()
   const key = getRequirementsKey(cmdPath)
   return (requirements.api as any)[key] || undefined
@@ -354,7 +350,7 @@ function getCommandRequirements(
  * Log required permissions for a command when encountering 403 errors.
  */
 function logPermissionsFor403(
-  cmdPath?: string | undefined,
+  cmdPath: string,
   apiError?: string | undefined,
 ): void {
   if (isOAuthLoginActive()) {

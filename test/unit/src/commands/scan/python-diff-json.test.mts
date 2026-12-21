@@ -433,6 +433,36 @@ describe('mapDiffScanToPythonJson', () => {
     ])
   })
 
+  it('retains the blocking copy of a finding when strict mode merges reports', () => {
+    const finding = { type: 'criticalCVE', props: { cveId: 'CVE-2030-0001' } }
+    const result = mapDiffScanToPythonJson(
+      {
+        ok: true,
+        data: diffData({
+          added: [
+            artifact({
+              alerts: [{ ...finding, key: 'warning', action: 'warn' }],
+            }),
+          ],
+          updated: [],
+          removed: [],
+          replaced: [],
+          unchanged: [
+            artifact({
+              alerts: [{ ...finding, key: 'blocking', action: 'error' }],
+            }),
+          ],
+        }),
+      },
+      { strictBlocking: true },
+    )
+
+    expect(result.decision).toBe('fail')
+    expect(result.new_alerts).toEqual([
+      expect.objectContaining({ key: 'blocking', error: true }),
+    ])
+  })
+
   it('marks omitted unchanged artifacts as incomplete instead of passing', () => {
     const data = diffData({
       added: [],

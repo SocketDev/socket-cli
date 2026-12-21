@@ -558,3 +558,54 @@ it('keeps subfolders and refuses links and existing copies', async () => {
   )
   expect(await readdir(path.join(dir, 'outside'))).toEqual([])
 })
+
+it('formats huge image sizes and gives no thumbnail file for a directory diagnostic', async () => {
+  const { imageSize } = await import(
+    '../../../../../src/utils/terminal/image-report.mts'
+  )
+  expect(imageSize(1_200_000_000)).toBe('1.20 GB')
+  const table = imageTable(
+    [
+      {
+        file: '/tmp/folder',
+        before: 0,
+        after: 0,
+        status: 'error',
+        message: 'Read failed',
+      },
+    ],
+    false,
+    dir,
+    'interactive',
+  )
+  expect(table.action(0)).toBeUndefined()
+  expect(table.action(99)).toBeUndefined()
+})
+
+it('disables image actions while a picker is busy and reports a failed write', async () => {
+  const { imageControls } = await import(
+    '../../../../../src/utils/terminal/image-report.mts'
+  )
+  const display = vi.fn()
+  let reject!: (reason: Error) => void
+  const pending = new Promise<void>((_, fail) => {
+    reject = fail
+  })
+  const update = vi.fn(() => pending)
+  const controls = imageControls(
+    i => (i === 0 ? 'save' : undefined),
+    () => 1,
+    update,
+    display,
+  )
+  controls.select(0)
+  const first = controls.activate()
+  await controls.saveAll()
+  expect(update).toHaveBeenCalledExactlyOnceWith(0, 'save')
+  reject(new Error('Disk full'))
+  await first
+  expect(display).toHaveBeenLastCalledWith('Disk full', 'save', true)
+  controls.select(1)
+  await controls.activate()
+  expect(update).toHaveBeenCalledOnce()
+})

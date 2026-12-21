@@ -175,6 +175,11 @@ describe('findBuildToolCandidates', () => {
       tools: ['dotnet', 'gradle', 'sbt'],
     },
     {
+      name: 'an ecosystem with no manifest generator',
+      purlTypes: ['npm'],
+      tools: [],
+    },
+    {
       name: 'purl types other than maven',
       purlTypes: ['maven'],
       tools: ['gradle', 'maven', 'sbt'],

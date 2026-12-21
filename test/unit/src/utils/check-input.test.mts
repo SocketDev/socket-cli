@@ -30,3 +30,43 @@ it('reports failed input as JSON with multiline guidance and skips silent succes
     log.mockRestore()
   }
 })
+
+it('accepts valid input without changing the exit code or logging an error', () => {
+  const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+  const previous = process.exitCode
+  try {
+    expect(
+      checkCommandInput('text', {
+        test: true,
+        message: 'Valid file',
+        fail: '',
+      }),
+    ).toBe(true)
+    expect(process.exitCode).toBe(previous)
+    expect(fail).not.toHaveBeenCalled()
+  } finally {
+    process.exitCode = previous
+    fail.mockRestore()
+  }
+})
+
+it('prints failed requirements in text mode and sets the usage exit code', () => {
+  const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+  const previous = process.exitCode
+  try {
+    expect(
+      checkCommandInput('text', {
+        test: false,
+        message: 'Invalid file',
+        fail: 'Pass a readable file',
+      }),
+    ).toBe(false)
+    expect(process.exitCode).toBe(2)
+    expect(fail).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Invalid file'),
+    )
+  } finally {
+    process.exitCode = previous
+    fail.mockRestore()
+  }
+})

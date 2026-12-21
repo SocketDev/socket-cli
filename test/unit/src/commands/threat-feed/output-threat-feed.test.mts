@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { outputThreatFeed } from '../../../../../src/commands/threat-feed/output-threat-feed.mts'
@@ -73,6 +77,16 @@ it('renders threat details inline and stays quiet on close', async () => {
 
   await outputThreatFeed(result, 'text')
   const details = table.mock.calls[0]![2](1)
+  const exportDir = await mkdtemp(path.join(tmpdir(), 'socket-report-export-'))
+  const csv = path.join(exportDir, 'report.csv')
+  try {
+    const [, , detailAt, save] = table.mock.calls[0]!
+    await expect(save(csv)).resolves.toBe(csv)
+    expect(await readFile(csv, 'utf8')).toContain('second')
+    expect(detailAt(50)).toBe('')
+  } finally {
+    await rm(exportDir, { recursive: true, force: true })
+  }
   expect(details).toContain('Name:         second')
   expect(details).toContain('Description:  Threat in second')
   expect(log).not.toHaveBeenCalled()
@@ -89,6 +103,27 @@ it('prints every threat when SEA stdout is redirected', async () => {
   expect(log.mock.calls[0]?.[0]).toMatch(
     /Threat in first\n\n[\s\S]+Threat in second$/u,
   )
+})
+
+it('shows the age of recent threats in hours and days', async () => {
+  vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+  vi.spyOn(process, 'stdout', 'get').mockReturnValue(
+    Object.create(process.stdout, { isTTY: { value: false } }),
+  )
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-03T02:00:00Z'))
+  const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
+  const recent = results.map((result, index) => ({
+    ...result,
+    createdAt: index === 0 ? '2026-01-03T00:00:00Z' : '2026-01-01T02:00:00Z',
+  }))
+
+  await outputThreatFeed(
+    { ok: true, data: { nextPage: '', results: recent } },
+    'text',
+  )
+
+  expect(log.mock.calls[0]?.[0]).toContain('Detected at:  2 hr. ago')
+  expect(log.mock.calls[0]?.[0]).toContain('Detected at:  2 days ago')
 })
 
 it('reports an empty threat feed without opening a table', async () => {

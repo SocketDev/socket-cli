@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { coanaFix } from '../../../../../src/commands/fix/coana-fix.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 
 import type { FixConfig } from '../../../../../src/commands/fix/types.mts'
 
@@ -190,11 +191,19 @@ describe('socket fix PR mode commits', () => {
       true,
     )
 
-    const result = await coanaFix(baseConfig)
+    const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+    try {
+      const result = await coanaFix({ ...baseConfig, silence: false })
 
-    expect(result.ok).toBe(true)
-    expect(result.data?.fixedAll).toBe(false)
-    expect(mockOpenSocketFixPr).toHaveBeenCalledOnce()
+      expect(result.ok).toBe(true)
+      expect(result.data?.fixedAll).toBe(false)
+      expect(mockOpenSocketFixPr).toHaveBeenCalledOnce()
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Some computed fixes were not applied'),
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it.each(['package-lock.json', 'pnpm-lock.yaml'])(
@@ -340,6 +349,84 @@ describe('socket fix PR mode commits', () => {
     expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
   })
 
+  it('stops before inspecting branches when CI does not allow preview mode', async () => {
+    expect(await coanaFix({ ...baseConfig, applyFixes: false })).toMatchObject({
+      ok: false,
+      message: '--no-apply-fixes is only available in local mode.',
+    })
+    expect(mockReadFixRemoteBranch).not.toHaveBeenCalled()
+    expect(mockSpawnCoana).not.toHaveBeenCalled()
+  })
+
+  it('reports an invalid CI configuration before any GitHub request', async () => {
+    mockGetFixEnv.mockRejectedValueOnce(
+      new Error('Could not determine the default branch'),
+    )
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      message: 'Could not determine the default branch',
+    })
+    expect(mockGetSocketFixPrs).not.toHaveBeenCalled()
+  })
+
+  it('returns an empty result without creating pull requests when there are no advisories to fix', async () => {
+    mockSpawnCoana.mockImplementationOnce(async (args: string[]) => {
+      expect(args[0]).toBe('find-vulnerabilities')
+      await fs.writeFile(
+        args[args.indexOf('--output-file') + 1]!,
+        JSON.stringify({ ghsaIds: [], artifactCount: 1 }),
+      )
+      return { ok: true, data: '' }
+    })
+
+    expect(await coanaFix({ ...baseConfig, all: true, ghsas: [] })).toEqual({
+      ok: true,
+      data: { fixedAll: false, ghsaDetails: [] },
+    })
+    expect(mockFetchGhsaDetails).not.toHaveBeenCalled()
+    expect(mockGitCommit).not.toHaveBeenCalled()
+    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
+  })
+
+  it('stops before applying fixes when Git cannot list the checkout changes', async () => {
+    mockGitUnstagedModifiedFiles.mockResolvedValueOnce({ ok: false })
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('Could not read the changes'),
+    })
+    expect(mockSpawnCoana).not.toHaveBeenCalled()
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+  })
+
+  it('does not push an uncommitted fix when the local commit fails', async () => {
+    applyFix({ modified: ['package-lock.json'], untracked: [] }, [
+      'package-lock.json',
+    ])
+    mockGitCommit.mockResolvedValueOnce(false)
+    expect(await coanaFix(baseConfig)).toMatchObject({
+      ok: false,
+      cause: expect.stringContaining('Could not commit the changes'),
+    })
+    expect(mockPushFixBranch).not.toHaveBeenCalled()
+    expect(mockOpenSocketFixPr).not.toHaveBeenCalled()
+  })
+
+  it('accepts a concurrent PR without attempting to create another', async () => {
+    applyFix({ modified: ['package-lock.json'], untracked: [] }, [
+      'package-lock.json',
+    ])
+    mockOpenSocketFixPr.mockResolvedValueOnce({
+      ok: false,
+      reason: 'already_exists',
+    })
+    expect(await coanaFix({ ...baseConfig, silence: false })).toMatchObject({
+      ok: true,
+      data: { fixedAll: false, ghsaDetails: [] },
+    })
+    expect(mockOpenSocketFixPr).toHaveBeenCalledOnce()
+    expect(mockEnablePrAutoMerge).not.toHaveBeenCalled()
+  })
+
   it('returns a failure when pushing the fix fails', async () => {
     applyFix({ modified: ['app/build.gradle'], untracked: [] }, [
       'app/build.gradle',
@@ -387,7 +474,17 @@ describe('socket fix PR mode commits', () => {
       'app/build.gradle',
     ])
 
-    expect(await coanaFix(baseConfig)).toMatchObject({ ok: true })
+    const info = vi.spyOn(logger, 'info').mockReturnValue(logger)
+    try {
+      expect(await coanaFix({ ...baseConfig, silence: false })).toMatchObject({
+        ok: true,
+      })
+      expect(info).toHaveBeenCalledWith(
+        expect.stringContaining('PR #21 already exists'),
+      )
+    } finally {
+      info.mockRestore()
+    }
     expect(mockGitCommit).toHaveBeenCalledOnce()
     expect(mockPushFixBranch).not.toHaveBeenCalled()
     expect(mockOpenSocketFixPr).not.toHaveBeenCalled()

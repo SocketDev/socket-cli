@@ -117,6 +117,44 @@ describe('fetchDiffScan', () => {
     },
   )
 
+  it('returns an incomplete creation result without polling the comparison', async () => {
+    const incomplete = { diff_scan: { id: 'diff-1', incomplete: true } }
+    const scope = nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids')
+      .query(true)
+      .reply(201, incomplete)
+
+    await expect(
+      fetchDiffScan({ id1: 'before', id2: 'after', orgSlug: 'test-org' }),
+    ).resolves.toEqual({ ok: true, data: incomplete })
+    expect(scope.isDone()).toBe(true)
+  })
+
+  it.each([
+    [401, '', { data: { code: 401 } }],
+    [200, 'invalid JSON', { message: 'Server returned invalid JSON' }],
+  ] as const)(
+    'preserves an error from the legacy comparison (status %s)',
+    async (status, body, expected) => {
+      const scope = nock(BASE_HOST)
+        .post('/v0/orgs/test-org/diff-scans/from-ids')
+        .query(true)
+        .reply(404)
+        .get('/v0/orgs/test-org/full-scans/diff')
+        .query({
+          before: 'after',
+          after: 'before',
+          include_license_details: 'false',
+        })
+        .reply(status, body)
+
+      await expect(
+        fetchDiffScan({ id1: 'before', id2: 'after', orgSlug: 'test-org' }),
+      ).resolves.toMatchObject({ ok: false, ...expected })
+      expect(scope.isDone()).toBe(true)
+    },
+  )
+
   it.each([
     { incomplete: true },
     { diff_scan: { ...DIFF_SCAN.diff_scan, incomplete: true } },

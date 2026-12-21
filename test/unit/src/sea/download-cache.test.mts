@@ -577,6 +577,28 @@ describe('cachedDownload', () => {
     }
   })
 
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'uses verified download bytes when the cache directory cannot be created',
+    async () => {
+      const root = await makeRoot()
+      await fs.chmod(root, 0o500)
+      try {
+        const fetch = vi.fn(async () => bytes)
+        await expect(
+          cachedDownload(
+            'https://example.test/read-only-cache',
+            options(root),
+            fetch,
+          ),
+        ).resolves.toEqual(bytes)
+        expect(fetch).toHaveBeenCalledOnce()
+        expect(existsSync(blobPath(root))).toBe(false)
+      } finally {
+        await fs.chmod(root, 0o700)
+      }
+    },
+  )
+
   it('uses verified bytes when a cached entry is a directory', async () => {
     const parent = await fs.mkdtemp(
       path.join(os.tmpdir(), 'download-cache-entry-'),

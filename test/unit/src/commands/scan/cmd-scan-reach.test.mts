@@ -1,12 +1,14 @@
 import path from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { cmdScanReach } from '../../../../../src/commands/scan/cmd-scan-reach.mts'
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
   FLAG_HELP,
 } from '../../../../../src/constants.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 import { useInvalidTokenApi } from '../../../../utils/invalid-token.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
 
@@ -15,6 +17,23 @@ const fixtureBaseDir = path.join(testPath, 'fixtures/commands/scan/simple-npm')
 describe('socket scan reach', async () => {
   const { binCliPath } = constants
   const runWithInvalidToken = useInvalidTokenApi(binCliPath)
+
+  it('defaults the scan target to the configured working directory', async () => {
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    const previousExitCode = process.exitCode
+    try {
+      await cmdScanReach.run(
+        ['--cwd', fixtureBaseDir, '--org', 'fixture', FLAG_DRY_RUN],
+        import.meta,
+        { parentName: 'socket scan' },
+      )
+      expect(log).toHaveBeenCalledWith(constants.DRY_RUN_BAILING_NOW)
+      expect(process.exitCode).toBe(0)
+    } finally {
+      process.exitCode = previousExitCode
+      log.mockRestore()
+    }
+  })
 
   cmdit(
     ['scan', 'reach', '--reach-min-severity', 'unknown', FLAG_CONFIG, '{}'],

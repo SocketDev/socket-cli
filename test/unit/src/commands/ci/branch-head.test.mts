@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -234,5 +234,42 @@ it('expands a short hash even on a PR', async () => {
     commitHash: side,
     defaultBranch: false,
     pendingHead: false,
+  })
+})
+
+it.each([
+  ['{"repository":{"default_branch":"trunk"}}', true],
+  ['{"repository":{"default_branch":false}}', false],
+  ['{', false],
+] as const)(
+  'uses the GitHub event default branch only when it is a valid string (%s)',
+  async (payload, expected) => {
+    const eventFile = path.join(cwd, 'default-branch-event.json')
+    writeFileSync(eventFile, payload)
+    expect(
+      await resolveBranchHead(
+        cwd,
+        { GITHUB_EVENT_PATH: eventFile, GITHUB_SHA: tip },
+        'trunk',
+        0,
+        {},
+      ),
+    ).toMatchObject({ defaultBranch: expected, pendingHead: true })
+  },
+)
+
+it('keeps a GitHub tag job out of default branch reporting', async () => {
+  expect(
+    await resolveBranchHead(
+      cwd,
+      { GITHUB_REF: 'refs/tags/trunk', GITHUB_SHA: tip },
+      'trunk',
+      0,
+      {},
+    ),
+  ).toMatchObject({
+    branchName: 'trunk',
+    defaultBranch: false,
+    pendingHead: true,
   })
 })

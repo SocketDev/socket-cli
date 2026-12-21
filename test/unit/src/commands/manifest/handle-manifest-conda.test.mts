@@ -1,6 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { convertCondaToRequirements } from '../../../../../src/commands/manifest/convert-conda-to-requirements.mts'
 import { handleManifestConda } from '../../../../../src/commands/manifest/handle-manifest-conda.mts'
@@ -83,4 +85,62 @@ describe('writing a converted Conda manifest', () => {
       false,
     )
   })
+})
+
+it.each([
+  ['environment.yml', '../output.txt', 'outfile'],
+  ['../environment.yml', 'requirements.txt', 'infile'],
+] as const)(
+  'rejects an external path selected by Conda project configuration (%s, %s)',
+  async (filename, out, setting) => {
+    vi.clearAllMocks()
+    const cwd = await mkdtemp(path.join(tmpdir(), 'socket-conda-path-'))
+    onTestFinished(() => rm(cwd, { recursive: true, force: true }))
+    await expect(
+      handleManifestConda({
+        cwd,
+        filename,
+        filenameSource: 'socket.json',
+        out,
+        outSource: 'socket.json',
+        outputKind: 'json',
+        verbose: false,
+      }),
+    ).resolves.toBe(false)
+    expect(convertCondaToRequirements).not.toHaveBeenCalled()
+    expect(outputRequirements).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        ok: false,
+        message: 'Refused a file path chosen by socket.json',
+        cause: expect.stringContaining(`defaults.manifest.conda.${setting}`),
+      }),
+      'json',
+      '-',
+    )
+  },
+)
+
+it('returns a failed manifest result when the requested output cannot be written', async () => {
+  const error = new Error('could not write the requested file')
+  vi.mocked(convertCondaToRequirements).mockResolvedValueOnce({
+    ok: true,
+    data: { pip: 'requests==2.0', content: '' },
+  })
+  vi.mocked(outputRequirements).mockRejectedValueOnce(error)
+  await expect(
+    handleManifestConda({
+      cwd: '/project',
+      filename: 'environment.yml',
+      filenameSource: 'cli',
+      out: 'requirements.txt',
+      outSource: 'cli',
+      outputKind: 'json',
+      verbose: false,
+    }),
+  ).resolves.toBe(false)
+  expect(outputRequirements).toHaveBeenLastCalledWith(
+    { ok: false, message: 'Manifest Generation Failed', cause: error.message },
+    'json',
+    '-',
+  )
 })

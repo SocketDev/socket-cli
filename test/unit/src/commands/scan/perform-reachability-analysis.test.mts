@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { performReachabilityAnalysis } from '../../../../../src/commands/scan/perform-reachability-analysis.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
+import { Spinner } from '../../../../../src/utils/spinner.mts'
 import {
   makeDynamicSbomInference,
   makeReachabilityOptions,
@@ -248,6 +249,35 @@ describe('performReachabilityAnalysis manifests tar hash', () => {
     expect(result.ok).toBe(false)
     expect(mockSpawnCoana).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { ok: false, message: 'upload failed' },
+    { ok: true, data: {} },
+  ])(
+    'restores an active spinner after an unusable upload response (%#)',
+    async upload => {
+      const spinner = new Spinner()
+      vi.spyOn(spinner, 'isSpinning', 'get').mockReturnValue(true)
+      const start = vi.spyOn(spinner, 'start').mockReturnValue(spinner)
+      const stop = vi.spyOn(spinner, 'stop').mockReturnValue(spinner)
+      mockHandleApiCall.mockResolvedValueOnce(upload)
+
+      await expect(
+        performReachabilityAnalysis({
+          cwd: scanCwd,
+          orgSlug: TEST_ORG_SLUG,
+          packagePaths: TEST_PACKAGE_PATHS,
+          reachabilityOptions: makeReachabilityOptions(),
+          spinner,
+          target: scanCwd,
+        }),
+      ).resolves.toMatchObject({ ok: false })
+
+      expect(stop).toHaveBeenCalled()
+      expect(start).toHaveBeenLastCalledWith()
+      expect(mockSpawnCoana).not.toHaveBeenCalled()
+    },
+  )
 
   it('returns an authentication error when organization lookup is unauthorized', async () => {
     mockFetchOrganization.mockResolvedValueOnce({

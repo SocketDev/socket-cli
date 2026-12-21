@@ -449,6 +449,21 @@ describe('repository branch management', () => {
     })
   })
 
+  it('tolerates missing identity settings and failed writes outside a repository', async ({
+    onTestFinished,
+  }) => {
+    const outside = mkdtempSync(path.join(tmpdir(), 'socket-git-identity-'))
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+    vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(outside, 'absent-global-config'))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+      rmSync(outside, { recursive: true, force: true })
+    })
+    await expect(
+      gitEnsureIdentity('Fixture', 'fixture@example.invalid', outside),
+    ).resolves.toBeUndefined()
+  })
+
   it('ensures identity, commits selected files, and cleans untracked files', async () => {
     writeFileSync(path.join(repoPath, 'README.md'), '# committed\n')
     await gitEnsureIdentity('Another User', 'another@socket.dev', repoPath)

@@ -25,9 +25,6 @@ function getDefaultNodeVersion() {
 
 function matchesRange(nodeVersion, range) {
   const specifiers = range.split(/ ?&& ?/)
-  if (specifiers.length === 0) {
-    return false
-  }
   for (let i = 0, { length } = specifiers; i < length; i += 1) {
     if (!specifierIncluded(nodeVersion, specifiers[i])) {
       return false
@@ -38,11 +35,8 @@ function matchesRange(nodeVersion, range) {
 
 function specifierIncluded(nodeVersion, specifier) {
   const nodeVerParts = nodeVersion.split('.')
-  const specParts = specifier.split(' ')
-  const specVerParts = (
-    specParts.length > 1 ? specParts[1] : specParts[0]
-  ).split('.')
-  const op = specParts.length > 1 ? specParts[0] : '='
+  const [op, version = ''] = specifier.split(' ')
+  const specVerParts = version.split('.')
 
   for (let i = 0; i < 3; i += 1) {
     const cur = Number.parseInt(nodeVerParts[i] || 0, 10)
@@ -50,13 +44,7 @@ function specifierIncluded(nodeVersion, specifier) {
     if (cur === ver) {
       continue
     }
-    if (op === '<') {
-      return cur < ver
-    }
-    if (op === '>=') {
-      return cur >= ver
-    }
-    return false
+    return op === '<' ? cur < ver : op === '>=' && cur > ver
   }
   return op === '>='
 }
@@ -87,11 +75,7 @@ module.exports = function isCore(moduleName, maybeNodeVersion) {
   ) {
     nodeVersion = getDefaultNodeVersion()
   } else {
-    throw new TypeError(
-      nodeVersion === undefined
-        ? 'Unable to determine current node version'
-        : 'If provided, a valid node version is required',
-    )
+    throw new TypeError('Unable to determine current node version')
   }
   const data = getData()
   return (

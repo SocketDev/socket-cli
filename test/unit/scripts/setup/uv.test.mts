@@ -22,14 +22,14 @@ import pins from '../../../../src/sea/stage/uv-pins.json' with { type: 'json' }
 
 const directories: string[] = []
 
-async function uvFixture(arch = 'x64') {
+async function uvFixture(platform = 'linux', arch = 'x64') {
   const runnerTemp = await mkdtemp(path.join(os.tmpdir(), 'setup-uv-test-'))
   directories.push(runnerTemp)
   const githubPath = path.join(runnerTemp, 'github-path')
   await writeFile(githubPath, 'existing-bin\n')
   const bytes = Buffer.from('fixture uv archive bytes')
   const release = {
-    ...uvSetupRelease('linux', arch),
+    ...uvSetupRelease(platform, arch),
     digest: createHash('sha256').update(bytes).digest('hex'),
   }
   const fetcher = vi.fn<typeof fetch>(async () => new Response(bytes))
@@ -38,7 +38,7 @@ async function uvFixture(arch = 'x64') {
     expect(await readFile(githubPath, 'utf8')).toBe('existing-bin\n')
     const bin = path.join(destination, release.archiveRoot)
     await mkdir(bin, { recursive: true })
-    const executable = path.join(bin, 'uv')
+    const executable = path.join(bin, release.executable)
     await writeFile(
       executable,
       `#!/bin/sh\nprintf "uv ${release.version}\\n"\n`,
@@ -51,7 +51,7 @@ async function uvFixture(arch = 'x64') {
   })
   return {
     dependencies: { extract, fetcher, probe, release },
-    options: { arch, githubPath, platform: 'linux', runnerTemp },
+    options: { arch, githubPath, platform, runnerTemp },
     release,
   }
 }
@@ -66,30 +66,35 @@ afterEach(async () => {
 
 describe('verified uv installation', () => {
   it.each([
-    ['x64', 'x86_64'],
-    ['arm64', 'aarch64'],
+    ['linux', 'x64', 'uv-x86_64-unknown-linux-gnu', '.tar.gz', 'uv'],
+    ['linux', 'arm64', 'uv-aarch64-unknown-linux-gnu', '.tar.gz', 'uv'],
+    ['win32', 'x64', 'uv-x86_64-pc-windows-msvc', '.zip', 'uv.exe'],
+    ['win32', 'arm64', 'uv-aarch64-pc-windows-msvc', '.zip', 'uv.exe'],
   ])(
-    'installs verified %s bytes before exporting PATH',
-    async (arch, target) => {
-      const fixture = await uvFixture(arch)
+    'installs verified %s %s bytes before exporting PATH',
+    async (platform, arch, target, extension, executable) => {
+      const fixture = await uvFixture(platform, arch)
       const result = await installUvForCi(fixture.options, fixture.dependencies)
       const installation = fixture.dependencies.extract.mock.calls[0]![1]
       expect(result).toEqual({
-        bin: path.join(installation, 'uv-' + target + '-unknown-linux-gnu'),
+        bin:
+          extension === '.zip' ? installation : path.join(installation, target),
         version: pins.version,
       })
       expect(await readFile(fixture.options.githubPath, 'utf8')).toBe(
         'existing-bin\n' + result.bin + '\n',
       )
       expect(fixture.dependencies.fetcher).toHaveBeenCalledExactlyOnceWith(
-        `https://github.com/astral-sh/uv/releases/download/${pins.version}/uv-${target}-unknown-linux-gnu.tar.gz`,
+        `https://github.com/astral-sh/uv/releases/download/${pins.version}/${target}${extension}`,
         { redirect: 'follow', signal: expect.any(AbortSignal) },
       )
       expect(fixture.dependencies.extract).toHaveBeenCalledTimes(1)
       expect(fixture.dependencies.probe).toHaveBeenCalledExactlyOnceWith(
-        path.join(result.bin, 'uv'),
+        path.join(result.bin, executable),
       )
-      expect(await readdir(installation)).toEqual([fixture.release.archiveRoot])
+      expect(await readdir(installation)).toEqual([
+        extension === '.zip' ? executable : target,
+      ])
     },
   )
 
@@ -136,7 +141,7 @@ describe('verified uv installation', () => {
 
   it.each([
     ['darwin', 'x64'],
-    ['win32', 'arm64'],
+    ['win32', 'ia32'],
     ['linux', 'ia32'],
   ])('rejects %s %s before downloading', async (platform, arch) => {
     const fixture = await uvFixture()
@@ -254,7 +259,7 @@ describe('verified uv installation', () => {
 it.each([
   ['ci.yml', 'test'],
   ['e2e-tests.yml', 'e2e-tests'],
-])('installs uv after Node and before SFW in %s', async (filename, job) => {
+])('installs uv with Node before SFW in %s', async (filename, job) => {
   const workflow = parse(
     await readFile(
       new URL(`../../../../.github/workflows/${filename}`, import.meta.url),
@@ -270,7 +275,7 @@ it.each([
   expect(node).toBeGreaterThanOrEqual(0)
   expect(uv).toBeGreaterThan(node)
   expect(shims).toBeGreaterThan(uv)
-  expect(steps[uv]?.run).toBe('pnpm run ci:setup-uv')
+  expect(steps[uv]?.run).toBe('node scripts/setup/uv.mts')
   const manifest = JSON.parse(
     await readFile(
       new URL('../../../../package.json', import.meta.url),

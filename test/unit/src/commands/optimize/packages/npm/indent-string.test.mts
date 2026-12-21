@@ -97,3 +97,14 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     },
   )
 })
+
+it.skipIf(skip).each([
+  ['v2', ['>', 2]],
+  ['v3', [2, '>']],
+] as const)(
+  'preserves the %s argument order in the CommonJS entry',
+  (_version, args) => {
+    const indentEntry = require(path.join(pkgPath, 'index.cjs'))
+    expect(indentEntry('first\n\nlast', ...args)).toBe('>>first\n\n>>last')
+  },
+)

@@ -53,7 +53,7 @@ describe('generate-report', () => {
     expect(leaf).toMatchObject({ policy: 'error', type: 'envVars' })
   })
 
-  it('keeps the first non-error policy for duplicate package alerts', () => {
+  it('keeps the strictest policy for duplicate package alerts regardless of order', () => {
     const artifact = getScanWithEnvVars()[0]!
     const alert = artifact.alerts![0]!
     const cases = [
@@ -61,8 +61,8 @@ describe('generate-report', () => {
       { first: 'warn', second: 'monitor', expected: 'warn' },
       { first: 'monitor', second: 'ignore', expected: 'monitor' },
       { first: 'ignore', second: 'defer', expected: 'ignore' },
-      { first: 'ignore', second: 'warn', expected: 'ignore' },
-      { first: 'ignore', second: 'monitor', expected: 'ignore' },
+      { first: 'ignore', second: 'warn', expected: 'warn' },
+      { first: 'ignore', second: 'monitor', expected: 'monitor' },
       { first: 'ignore', second: 'ignore', expected: 'ignore' },
     ] as const
 

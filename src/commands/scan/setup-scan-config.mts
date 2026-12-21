@@ -305,7 +305,7 @@ async function configureGithub(
     delete config.all
   }
 
-  if (!all) {
+  if (!config.all) {
     const defaultRepos = await input({
       message:
         '(--repos) Please enter the default repos to run this on, leave empty (backspace) to fetch from GitHub and ask interactive',

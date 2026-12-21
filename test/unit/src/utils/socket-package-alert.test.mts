@@ -417,3 +417,35 @@ it('names the severity when one alert is hidden', async () => {
   ])
   expect(text).toContain('+1 Hidden low risk alert')
 })
+
+it('preserves existing entries when all new alerts are disabled', async () => {
+  const existing = new Map([['pkg:npm/kept@1.2.3', [makePackageAlert()]]])
+  const artifact = makeArtifact([makeAlert({ action: 'ignore' })])
+
+  await expect(addArtifactToAlertsMap(artifact, existing)).resolves.toBe(
+    existing,
+  )
+  expect([...existing.keys()]).toEqual(['pkg:npm/kept@1.2.3'])
+})
+
+it('prints titling for a visible package after the above-the-fold list fills', async () => {
+  const packages: Array<[string, SocketPackageAlert[]]> = [
+    'first',
+    'second',
+    'third',
+    'moderate-risk',
+  ].map((name, index) => [
+    `pkg:npm/${name}@1.2.3`,
+    [
+      makePackageAlert({
+        name,
+        raw: makeAlert({ severity: index === 3 ? 'middle' : 'critical' }),
+      }),
+    ],
+  ])
+
+  const text = await captureAlerts(packages, { hideAt: 'low' })
+  expect(text).toContain('moderate-risk')
+  expect(text).toContain('moderate')
+  expect(text.indexOf('moderate-risk')).toBeGreaterThan(text.indexOf('third'))
+})

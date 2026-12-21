@@ -3,240 +3,6 @@
 
 'use strict'
 
-function ownKeys(e, r) {
-  const t = Object.keys(e)
-  if (Object.getOwnPropertySymbols) {
-    let o = Object.getOwnPropertySymbols(e)
-    ;(r &&
-      (o = o.filter(function (r) {
-        return Object.getOwnPropertyDescriptor(e, r).enumerable
-      })),
-      t.push.apply(t, o))
-  }
-  return t
-}
-function _objectSpread(e) {
-  for (let r = 1; r < arguments.length; r++) {
-    const t = null != arguments[r] ? arguments[r] : {}
-    r % 2
-      ? ownKeys(Object(t), !0).forEach(function (r) {
-          _defineProperty(e, r, t[r])
-        })
-      : Object.getOwnPropertyDescriptors
-        ? Object.defineProperties(e, Object.getOwnPropertyDescriptors(t))
-        : ownKeys(Object(t)).forEach(function (r) {
-            Object.defineProperty(e, r, Object.getOwnPropertyDescriptor(t, r))
-          })
-  }
-  return e
-}
-function _defineProperty(obj, key, value) {
-  key = _toPropertyKey(key)
-  if (key in obj) {
-    Object.defineProperty(obj, key, {
-      value: value,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    })
-  } else {
-    obj[key] = value
-  }
-  return obj
-}
-function _classCallCheck(instance, Constructor) {
-  if (!(instance instanceof Constructor)) {
-    throw new TypeError('Cannot call a class as a function')
-  }
-}
-function _defineProperties(target, props) {
-  for (let i = 0; i < props.length; i++) {
-    const descriptor = props[i]
-    descriptor.enumerable = descriptor.enumerable || false
-    descriptor.configurable = true
-    if ('value' in descriptor) {
-      descriptor.writable = true
-    }
-    Object.defineProperty(target, _toPropertyKey(descriptor.key), descriptor)
-  }
-}
-function _createClass(Constructor, protoProps, staticProps) {
-  if (protoProps) {
-    _defineProperties(Constructor.prototype, protoProps)
-  }
-  if (staticProps) {
-    _defineProperties(Constructor, staticProps)
-  }
-  Object.defineProperty(Constructor, 'prototype', { writable: false })
-  return Constructor
-}
-function _toPropertyKey(arg) {
-  const key = _toPrimitive(arg, 'string')
-  return _typeof(key) === 'symbol' ? key : String(key)
-}
-function _toPrimitive(input, hint) {
-  if (_typeof(input) !== 'object' || input === null) {
-    return input
-  }
-  const prim = input[Symbol.toPrimitive]
-  if (prim !== undefined) {
-    const res = prim.call(input, hint || 'default')
-    if (_typeof(res) !== 'object') {
-      return res
-    }
-    throw new TypeError('@@toPrimitive must return a primitive value.')
-  }
-  return (hint === 'string' ? String : Number)(input)
-}
-function _inherits(subClass, superClass) {
-  if (typeof superClass !== 'function' && superClass !== null) {
-    throw new TypeError('Super expression must either be null or a function')
-  }
-  subClass.prototype = Object.create(superClass && superClass.prototype, {
-    constructor: { value: subClass, writable: true, configurable: true },
-  })
-  Object.defineProperty(subClass, 'prototype', { writable: false })
-  if (superClass) {
-    _setPrototypeOf(subClass, superClass)
-  }
-}
-function _createSuper(Derived) {
-  const hasNativeReflectConstruct = _isNativeReflectConstruct()
-  return function _createSuperInternal() {
-    let Super = _getPrototypeOf(Derived),
-      result
-    if (hasNativeReflectConstruct) {
-      const NewTarget = _getPrototypeOf(this).constructor
-      result = Reflect.construct(Super, arguments, NewTarget)
-    } else {
-      result = Super.apply(this, arguments)
-    }
-    return _possibleConstructorReturn(this, result)
-  }
-}
-function _possibleConstructorReturn(self, call) {
-  if (call && (_typeof(call) === 'object' || typeof call === 'function')) {
-    return call
-  } else if (call !== void 0) {
-    throw new TypeError(
-      'Derived constructors may only return object or undefined',
-    )
-  }
-  return _assertThisInitialized(self)
-}
-function _assertThisInitialized(self) {
-  if (self === void 0) {
-    throw new ReferenceError(
-      "this hasn't been initialised - super() hasn't been called",
-    )
-  }
-  return self
-}
-function _wrapNativeSuper(Class) {
-  const _cache = typeof Map === 'function' ? new Map() : undefined
-  _wrapNativeSuper = function _wrapNativeSuper(Class) {
-    if (Class === null || !_isNativeFunction(Class)) {
-      return Class
-    }
-    if (typeof Class !== 'function') {
-      throw new TypeError('Super expression must either be null or a function')
-    }
-    if (typeof _cache !== 'undefined') {
-      if (_cache.has(Class)) {
-        return _cache.get(Class)
-      }
-      _cache.set(Class, Wrapper)
-    }
-    function Wrapper() {
-      return _construct(Class, arguments, _getPrototypeOf(this).constructor)
-    }
-    Wrapper.prototype = Object.create(Class.prototype, {
-      constructor: {
-        value: Wrapper,
-        enumerable: false,
-        writable: true,
-        configurable: true,
-      },
-    })
-    return _setPrototypeOf(Wrapper, Class)
-  }
-  return _wrapNativeSuper(Class)
-}
-function _construct(Parent, args, Class) {
-  if (_isNativeReflectConstruct()) {
-    _construct = Reflect.construct.bind()
-  } else {
-    _construct = function _construct(Parent, args, Class) {
-      const a = [null]
-      a.push.apply(a, args)
-      const Constructor = Function.bind.apply(Parent, a)
-      const instance = new Constructor()
-      if (Class) {
-        _setPrototypeOf(instance, Class.prototype)
-      }
-      return instance
-    }
-  }
-  return _construct.apply(null, arguments)
-}
-function _isNativeReflectConstruct() {
-  if (typeof Reflect === 'undefined' || !Reflect.construct) {
-    return false
-  }
-  if (Reflect.construct.sham) {
-    return false
-  }
-  if (typeof Proxy === 'function') {
-    return true
-  }
-  try {
-    Boolean.prototype.valueOf.call(
-      Reflect.construct(Boolean, [], function () {}),
-    )
-    return true
-  } catch (e) {
-    return false
-  }
-}
-function _isNativeFunction(fn) {
-  return Function.toString.call(fn).indexOf('[native code]') !== -1
-}
-function _setPrototypeOf(o, p) {
-  _setPrototypeOf = Object.setPrototypeOf
-    ? Object.setPrototypeOf.bind()
-    : function _setPrototypeOf(o, p) {
-        o.__proto__ = p
-        return o
-      }
-  return _setPrototypeOf(o, p)
-}
-function _getPrototypeOf(o) {
-  _getPrototypeOf = Object.setPrototypeOf
-    ? Object.getPrototypeOf.bind()
-    : function _getPrototypeOf(o) {
-        return o.__proto__ || Object.getPrototypeOf(o)
-      }
-  return _getPrototypeOf(o)
-}
-function _typeof(o) {
-  '@babel/helpers - typeof'
-  return (
-    (_typeof =
-      'function' == typeof Symbol && 'symbol' == typeof Symbol.iterator
-        ? function (o) {
-            return typeof o
-          }
-        : function (o) {
-            return o &&
-              'function' == typeof Symbol &&
-              o.constructor === Symbol &&
-              o !== Symbol.prototype
-              ? 'symbol'
-              : typeof o
-          }),
-    _typeof(o)
-  )
-}
 const _require = require('../../../external/node-util'),
   inspect = _require.inspect
 
@@ -251,21 +17,6 @@ function endsWith(str, search, this_len) {
   return str.substring(this_len - search.length, this_len) === search
 }
 
-// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/repeat
-function repeat(str, count) {
-  count = Math.floor(count)
-  if (str.length == 0 || count == 0) {
-    return ''
-  }
-  const maxCount = str.length * count
-  count = Math.floor(Math.log(count) / Math.log(2))
-  while (count) {
-    str += str
-    count--
-  }
-  str += str.substring(0, maxCount - str.length)
-  return str
-}
 let blue = ''
 let green = ''
 let red = ''
@@ -335,8 +86,8 @@ function createErrDiff(actual, expected, operator) {
   // for the `strictEqual` operator.
   if (
     operator === 'strictEqual' &&
-    _typeof(actual) === 'object' &&
-    _typeof(expected) === 'object' &&
+    typeof actual === 'object' &&
+    typeof expected === 'object' &&
     actual !== null &&
     expected !== null
   ) {
@@ -356,8 +107,8 @@ function createErrDiff(actual, expected, operator) {
     // not `zero`, use the strict equal comparison to visualize the output.
     if (inputLength <= kMaxShortLength) {
       if (
-        (_typeof(actual) !== 'object' || actual === null) &&
-        (_typeof(expected) !== 'object' || expected === null) &&
+        (typeof actual !== 'object' || actual === null) &&
+        (typeof expected !== 'object' || expected === null) &&
         (actual !== 0 || expected !== 0)
       ) {
         // -0 === +0
@@ -371,7 +122,9 @@ function createErrDiff(actual, expected, operator) {
       // columns per line, add a mismatch indicator below the output. If it is
       // not a tty, use a default value of 80 characters.
       const maxLength =
-        process.stderr && process.stderr.isTTY ? process.stderr.columns : 80
+        typeof process !== 'undefined' && process.stderr?.isTTY
+          ? process.stderr.columns
+          : 80
       if (inputLength < maxLength) {
         while (actualLines[0][i] === expectedLines[0][i]) {
           i++
@@ -380,7 +133,7 @@ function createErrDiff(actual, expected, operator) {
         if (i > 2) {
           // Add position indicator for the first mismatch in case it is a
           // single line and the input length is less than the column length.
-          indicator = '\n  '.concat(repeat(' ', i), '^')
+          indicator = '\n  '.concat(' '.repeat(i), '^')
           i = 0
         }
       }
@@ -568,13 +321,9 @@ function createErrDiff(actual, expected, operator) {
     .concat(end)
     .concat(indicator)
 }
-const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
-  _inherits(AssertionError, _Error)
-  const _super = _createSuper(AssertionError)
-  function AssertionError(options) {
-    let _this
-    _classCallCheck(this, AssertionError)
-    if (_typeof(options) !== 'object' || options === null) {
+class AssertionError extends Error {
+  constructor(options) {
+    if (typeof options !== 'object' || options === null) {
       throw new ERR_INVALID_ARG_TYPE('options', 'Object', options)
     }
     const message = options.message,
@@ -595,9 +344,9 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
       Error.stackTraceLimit = 0
     }
     if (message != null) {
-      _this = _super.call(this, String(message))
+      super(String(message))
     } else {
-      if (process.stderr && process.stderr.isTTY) {
+      if (typeof process !== 'undefined' && process.stderr?.isTTY) {
         // Reset on each call to make sure we handle dynamically set environment
         // variables correct.
         if (
@@ -620,9 +369,9 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
       // in a very close way to the original in case both sides are actually
       // instances of Error.
       if (
-        _typeof(actual) === 'object' &&
+        typeof actual === 'object' &&
         actual !== null &&
-        _typeof(expected) === 'object' &&
+        typeof expected === 'object' &&
         expected !== null &&
         'stack' in actual &&
         actual instanceof Error &&
@@ -633,7 +382,7 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
         expected = copyError(expected)
       }
       if (operator === 'deepStrictEqual' || operator === 'strictEqual') {
-        _this = _super.call(this, createErrDiff(actual, expected, operator))
+        super(createErrDiff(actual, expected, operator))
       } else if (
         operator === 'notDeepStrictEqual' ||
         operator === 'notStrictEqual'
@@ -646,7 +395,7 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
         // In case "actual" is an object, it should not be reference equal.
         if (
           operator === 'notStrictEqual' &&
-          _typeof(actual) === 'object' &&
+          typeof actual === 'object' &&
           actual !== null
         ) {
           base = kReadableOperator.notStrictEqualObject
@@ -662,12 +411,9 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
 
         // Only print a single input.
         if (res.length === 1) {
-          _this = _super.call(this, ''.concat(base, ' ').concat(res[0]))
+          super(''.concat(base, ' ').concat(res[0]))
         } else {
-          _this = _super.call(
-            this,
-            ''.concat(base, '\n\n').concat(res.join('\n'), '\n'),
-          )
+          super(''.concat(base, '\n\n').concat(res.join('\n'), '\n'))
         }
       } else {
         let _res = inspectValue(actual)
@@ -694,64 +440,42 @@ const AssertionError = /*@__PURE__*/ (function (_Error, _inspect$custom) {
             other = ' '.concat(operator, ' ').concat(other)
           }
         }
-        _this = _super.call(this, ''.concat(_res).concat(other))
+        super(''.concat(_res).concat(other))
       }
     }
     if (stackTraceLimitWritable) {
       Error.stackTraceLimit = limit
     }
-    _this.generatedMessage = !message
-    Object.defineProperty(_assertThisInitialized(_this), 'name', {
+    this.generatedMessage = !message
+    Object.defineProperty(this, 'name', {
       value: 'AssertionError [ERR_ASSERTION]',
       enumerable: false,
       writable: true,
       configurable: true,
     })
-    _this.code = 'ERR_ASSERTION'
-    _this.actual = actual
-    _this.expected = expected
-    _this.operator = operator
+    this.code = 'ERR_ASSERTION'
+    this.actual = actual
+    this.expected = expected
+    this.operator = operator
     if (Error.captureStackTrace) {
-      Error.captureStackTrace(_assertThisInitialized(_this), stackStartFn)
+      Error.captureStackTrace(this, stackStartFn)
     }
     // Create error message including the error code in the name.
-    _this.stack
+    this.stack
     // Reset the name.
-    _this.name = 'AssertionError'
-    return _possibleConstructorReturn(_this)
+    this.name = 'AssertionError'
   }
-  _createClass(AssertionError, [
-    {
-      key: 'toString',
-      // eslint-disable-next-line unicorn/consistent-function-scoping
-      value: function toString() {
-        return ''
-          .concat(this.name, ' [')
-          .concat(this.code, ']: ')
-          .concat(this.message)
-      },
-    },
-    {
-      key: _inspect$custom,
-      value: function value(recurseTimes, ctx) {
-        // This limits the `actual` and `expected` property default inspection to
-        // the minimum depth. Otherwise those values would be too verbose compared
-        // to the actual error message which contains a combined view of these two
-        // input values.
-        return inspect(
-          this,
-          _objectSpread(
-            _objectSpread({}, ctx),
-            {},
-            {
-              customInspect: false,
-              depth: 0,
-            },
-          ),
-        )
-      },
-    },
-  ])
-  return AssertionError
-})(/*@__PURE__*/ _wrapNativeSuper(Error), inspect.custom)
+
+  toString() {
+    return ''
+      .concat(this.name, ' [')
+      .concat(this.code, ']: ')
+      .concat(this.message)
+  }
+
+  [inspect.custom](_depth, options, inspectValue = inspect) {
+    return inspectValue(this, { ...options, customInspect: false, depth: 0 })
+  }
+}
+
 module.exports = AssertionError

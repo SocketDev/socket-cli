@@ -23,11 +23,12 @@ import { extractBazelToMaven } from '../../../../../../src/commands/manifest/baz
 import { ensureJavaOnPath } from '../../../../../../src/commands/manifest/bazel/java-shim.mts'
 import {
   BazelTimeoutError,
+  findBazelExecutable,
   getBazelEnvironment,
   spawnBazel,
 } from '../../../../../../src/commands/manifest/bazel/process.mts'
 import { provisionPythonShim } from '../../../../../../src/commands/manifest/bazel/python-shim.mts'
-import { spawn } from '../../../../../../src/utils/spawn.mts'
+import { spawnSocketCli } from '../../../../../utils.mts'
 
 const FIXTURES = path.resolve(
   path.resolve(
@@ -58,6 +59,7 @@ describe.skipIf(process.env['SOCKET_BAZEL_E2E'] !== '1')(
     let scratch: string
     let outputParent: string
     let bin: string
+    let pythonBin: string | undefined
 
     beforeAll(async () => {
       const env = getBazelEnvironment()
@@ -68,18 +70,30 @@ describe.skipIf(process.env['SOCKET_BAZEL_E2E'] !== '1')(
         cwd,
       )
       ensureJavaOnPath(env, cwd)
+      if (process.env['SOCKET_CLI_NATIVE_TEST_BINARY']) {
+        pythonBin = await findBazelExecutable(
+          process.platform === 'win32' ? 'python' : 'python3',
+          env,
+          cwd,
+        )
+        expect(
+          pythonBin,
+          'Expected an installed Python 3 executable',
+        ).toBeDefined()
+      }
       const python = await provisionPythonShim(env, cwd)
       if (python.shimDir) {
         rmSync(python.shimDir, { recursive: true, force: true })
       }
-      expect(existsSync(CLI)).toBe(true)
+      const executable = process.env['SOCKET_CLI_NATIVE_TEST_BINARY'] ?? CLI
+      expect(existsSync(executable)).toBe(true)
       const version = await spawnBazel(bin, ['--version'], {
         cwd: path.join(FIXTURES, 'bzlmod'),
       })
       console.log({
         bazel: version.stdout.trim(),
         bin,
-        cli: CLI,
+        cli: executable,
         node: process.version,
         platform: process.platform,
         arch: process.arch,
@@ -156,18 +170,19 @@ describe.skipIf(process.env['SOCKET_BAZEL_E2E'] !== '1')(
         const workspace = path.join(scratch, 'packaged project')
         cpSync(path.join(FIXTURES, mode), workspace, { recursive: true })
         const out = path.join(scratch, 'packaged output')
-        const result = await spawn(
-          process.execPath,
-          [CLI, 'manifest', 'bazel', '--bazel', bin, '--out', out, workspace],
+        const result = await spawnSocketCli(
+          CLI,
+          ['manifest', 'bazel', '--bazel', bin, '--out', out, workspace],
           {
             cwd: scratch,
             env: getBazelEnvironment({
               SOCKET_BAZEL_OUTPUT_ROOT: outputParent,
+              ...(pythonBin ? { SOCKET_CLI_PYTHON_PATH: pythonBin } : {}),
             }),
             timeout: 600_000,
           },
         )
-        expect(result.code).toBe(0)
+        expect(result.code, result.stderr).toBe(0)
         expect(
           JSON.parse(readFileSync(path.join(out, manifestName), 'utf8')),
         ).toMatchObject(EXPECTED)

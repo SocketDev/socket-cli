@@ -40,3 +40,7 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     expect(getName(function after() {})).toBe('after')
   })
 })
+
+it.skipIf(skip)('rejects reading a function name from a plain object', () => {
+  expect(() => getName({ name: 'fixture' })).toThrow(TypeError)
+})

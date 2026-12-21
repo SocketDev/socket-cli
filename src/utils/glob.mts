@@ -172,9 +172,6 @@ export function stripTrailingSlash(pattern: string): string {
 
 function workspacePatternToGlobPattern(workspace: string): string {
   const { length } = workspace
-  if (!length) {
-    return ''
-  }
   // If the workspace ends with "/"
   if (workspace.charCodeAt(length - 1) === 47 /*'/'*/) {
     return `${workspace}/*/package.json`

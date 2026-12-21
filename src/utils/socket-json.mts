@@ -220,11 +220,7 @@ export type SocketJsonBuildEntry = {
 export type SocketJsonInDir = { dir: string; sockJson: SocketJson }
 
 export function readOrDefaultSocketJson(cwd: string): SocketJson {
-  const jsonCResult = readSocketJsonSync(cwd, true)
-  return jsonCResult.ok
-    ? jsonCResult.data
-    : // This should be unreachable but it makes TS happy.
-      getDefaultSocketJson()
+  return readSocketJsonSync(cwd, true).data
 }
 
 export async function findSocketJsonUp(
@@ -239,8 +235,7 @@ export async function readOrDefaultSocketJsonUp(
   const socketJsonPath = await findSocketJsonUp(cwd)
   if (socketJsonPath) {
     const socketJsonDir = path.dirname(socketJsonPath)
-    const jsonCResult = readSocketJsonSync(socketJsonDir, true)
-    return jsonCResult.ok ? jsonCResult.data : getDefaultSocketJson()
+    return readSocketJsonSync(socketJsonDir, true).data
   }
   return getDefaultSocketJson()
 }
@@ -318,10 +313,10 @@ export function readSocketJsonChain(
   let current = path.resolve(dir)
   for (;;) {
     if (existsSync(path.join(current, SOCKET_JSON))) {
-      const jsonCResult = readSocketJsonSync(current, true)
-      if (jsonCResult.ok) {
-        chain.unshift({ dir: current, sockJson: jsonCResult.data })
-      }
+      chain.unshift({
+        dir: current,
+        sockJson: readSocketJsonSync(current, true).data,
+      })
     }
     const parent = path.dirname(current)
     if (current === stop || parent === current) {
@@ -404,6 +399,14 @@ export async function readSocketJson(
   return { ok: true, data: obj }
 }
 
+export function readSocketJsonSync(
+  cwd: string,
+  defaultOnError: true,
+): Extract<CResult<SocketJson>, { ok: true }>
+export function readSocketJsonSync(
+  cwd: string,
+  defaultOnError?: boolean,
+): CResult<SocketJson>
 export function readSocketJsonSync(
   cwd: string,
   defaultOnError = false,

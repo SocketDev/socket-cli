@@ -19,6 +19,7 @@ const systemTmpDir = tmpdir()
 function getTestEnv(apiToken: string): Record<string, string | undefined> {
   return {
     SOCKET_CLI_API_TOKEN: apiToken,
+    SOCKET_CLI_API_BASE_URL: process.env['SOCKET_CLI_API_BASE_URL'],
     // Vitest sets HTTP_PROXY/HTTPS_PROXY for internal use, but we need to unset them
     // for E2E tests to hit the real Socket API directly.
     HTTP_PROXY: undefined,

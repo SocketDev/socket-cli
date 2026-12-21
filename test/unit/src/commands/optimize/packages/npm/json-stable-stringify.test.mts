@@ -339,3 +339,63 @@ describe(
     })
   },
 )
+
+it.skipIf(skip)(
+  'handles deeply nested raw values and detects cycles past the recursion cutoff',
+  () => {
+    const stringify: (value: unknown, options?: unknown) => string = require(
+      `${pkgPath}/index.js`,
+    )
+    const root: { child?: unknown } = {}
+    let node: typeof root = root
+    for (let i = 0; i < 2000; i++) {
+      node = node.child = {}
+    }
+    node.child = root
+    expect(() => stringify(root)).toThrow('Converting circular structure')
+    if (typeof JSON.rawJSON === 'function') {
+      node.child = JSON.rawJSON('9007199254740993')
+      expect(stringify(root)).toContain('9007199254740993')
+    }
+  },
+)
+
+it.skipIf(skip)(
+  'supports direct comparators and rejects invalid formatting settings',
+  () => {
+    const stringify: (value: unknown, options?: unknown) => string = require(
+      `${pkgPath}/index.js`,
+    )
+    const descending = (a: { key: string }, b: { key: string }) =>
+      b.key.localeCompare(a.key)
+    expect(stringify({ a: 1, b: 2 }, descending)).toBe('{"b":2,"a":1}')
+    expect(() => stringify({}, { collapseEmpty: 'yes' })).toThrow(
+      'collapseEmpty',
+    )
+  },
+)
+
+it.skipIf(skip).each([true, false])(
+  'detects a circular reference with a replacer and pretty printing (cycles=%s)',
+  cycles => {
+    const stringify: (value: unknown, options: object) => string = require(
+      `${pkgPath}/index.js`,
+    )
+    const data: { loop?: unknown } = {}
+    data.loop = data
+    const options = {
+      cycles,
+      replacer(_key: string, value: unknown) {
+        return value
+      },
+      space: 2,
+    }
+    if (cycles) {
+      expect(stringify(data, options)).toBe('{\n  "loop": "__cycle__"\n}')
+    } else {
+      expect(() => stringify(data, options)).toThrow(
+        'Converting circular structure',
+      )
+    }
+  },
+)

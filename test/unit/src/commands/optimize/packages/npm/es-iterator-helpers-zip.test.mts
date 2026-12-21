@@ -29,6 +29,69 @@ describe.each(['entry', 'fallback'])(
           Array.from(loadSub('Iterator.concat')([], [1, 2], [], [3])),
         ).toEqual([1, 2, 3])
       })
+      it('closes a concatenated iterator when its active source has no return method', () => {
+        const events: string[] = []
+        const source = {
+          [Symbol.iterator]() {
+            events.push('opened')
+            return [1, 2].values()
+          },
+        }
+        const untouched = {
+          [Symbol.iterator]() {
+            events.push('opened later')
+            return [3].values()
+          },
+        }
+        const iter = loadSub('Iterator.concat')(source, untouched)
+        expect(iter.next()).toEqual({ done: false, value: 1 })
+        expect(iter.return()).toEqual({ done: true, value: undefined })
+        expect(iter.next()).toEqual({ done: true, value: undefined })
+        expect(events).toEqual(['opened'])
+      })
+
+      it('rejects non-iterable sources and padding and non-object zip options', () => {
+        const zip = loadSub('Iterator.zip')
+        const zipKeyed = loadSub('Iterator.zipKeyed')
+        expect(() => zip({}, {})).toThrow()
+        expect(() => zip([], 1)).toThrow()
+        expect(() => zipKeyed({}, 1)).toThrow()
+        expect(() => zip([[1]], { mode: 'longest', padding: {} })).toThrow()
+      })
+
+      it('rejects a primitive return value while closing the other sources', () => {
+        const closed: string[] = []
+        const first = {
+          [Symbol.iterator]() {
+            return this
+          },
+          next() {
+            return { value: 1, done: false }
+          },
+          return() {
+            closed.push('first')
+            return { value: undefined, done: true }
+          },
+        }
+        const second = {
+          [Symbol.iterator]() {
+            return this
+          },
+          next() {
+            return { value: 2, done: false }
+          },
+          return() {
+            closed.push('second')
+            return false
+          },
+        }
+        const zipped = loadSub('Iterator.zip')([first, second])
+        expect(zipped.next()).toEqual({ value: [1, 2], done: false })
+        expect(() => zipped.return()).toThrow()
+        expect(zipped.next().done).toBe(true)
+        expect(closed).toEqual(['second', 'first'])
+      })
+
       it('zips to the shortest source by default', () => {
         expect(
           Array.from(loadSub('Iterator.zip')([[1, 2], ['first']])),
@@ -238,6 +301,85 @@ describe.each(['entry', 'fallback'])(
         expect(() => Array.from(zip([[], [2]], { mode: 'strict' }))).toThrow()
       })
 
+      it('defaults missing keyed padding to undefined', () => {
+        const zip = loadSub('Iterator.zipKeyed')
+        expect(
+          Array.from(
+            zip({ count: [1, 2], word: ['first'] }, { mode: 'longest' }),
+          ),
+        ).toEqual([
+          { count: 1, word: 'first' },
+          { count: 2, word: undefined },
+        ])
+      })
+
+      it('closes opened keyed sources when a later source cannot be iterated', () => {
+        const closed: string[] = []
+        const throwOnOpen = new Error('source unavailable')
+        const first = {
+          next: () => ({ done: false, value: 1 }),
+          return() {
+            closed.push('first')
+            return { done: true }
+          },
+        }
+        const later = {
+          [Symbol.iterator]() {
+            throw throwOnOpen
+          },
+        }
+        const zip = loadSub('Iterator.zipKeyed')
+        expect(() => zip({ first, later })).toThrow(throwOnOpen)
+        expect(closed).toEqual(['first'])
+      })
+
+      it('closes keyed sources in reverse order when reading padding fails', () => {
+        const closed: string[] = []
+        const readError = new Error('padding unavailable')
+        function source(name: string) {
+          return {
+            next: () => ({ done: false, value: name }),
+            return() {
+              closed.push(name)
+              if (name === 'second') {
+                throw new Error('cleanup failed')
+              }
+              return { done: true }
+            },
+          }
+        }
+        const zip = loadSub('Iterator.zipKeyed')
+        expect(() =>
+          zip(
+            { first: source('first'), second: source('second') },
+            {
+              mode: 'longest',
+              padding: {
+                get first() {
+                  throw readError
+                },
+              },
+            },
+          ),
+        ).toThrow(readError)
+        expect(closed).toEqual(['second', 'first'])
+      })
+
+      it('rejects an invalid keyed mode before opening sources', () => {
+        const zip = loadSub('Iterator.zipKeyed')
+        const sources = {
+          get entry() {
+            throw new Error('source should never be read')
+          },
+        }
+        expect(() => zip(sources, { mode: 'unknown' })).toThrow(
+          expect.objectContaining({ name: 'TypeError' }),
+        )
+        expect(() => Reflect.construct(zip, [sources])).toThrow(
+          expect.objectContaining({ name: 'TypeError' }),
+        )
+      })
+
       it('zips keyed sources with padding while ignoring undefined sources', () => {
         const zip = loadSub('Iterator.zipKeyed')
         expect(
@@ -253,5 +395,36 @@ describe.each(['entry', 'fallback'])(
         ])
       })
     })
+  },
+)
+
+it.skipIf(skip).each(['concat', 'from', 'zip', 'zipKeyed'])(
+  'installs Iterator.%s when its static method is absent',
+  name => {
+    const constructor: object = require(
+      path.join(pkgPath, 'Iterator', 'implementation.js'),
+    )
+    const shim: () => unknown = require(
+      path.join(pkgPath, `Iterator.${name}`, 'shim.js'),
+    )
+    const descriptor = Object.getOwnPropertyDescriptor(constructor, name)
+    try {
+      expect(Reflect.deleteProperty(constructor, name)).toBe(true)
+      const installed = shim()
+      expect(Object.getOwnPropertyDescriptor(constructor, name)).toEqual({
+        configurable: true,
+        enumerable: false,
+        value: expect.any(Function),
+        writable: true,
+      })
+      expect(Reflect.get(constructor, name)).toBe(installed)
+      expect(shim()).toBe(installed)
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(constructor, name, descriptor)
+      } else {
+        Reflect.deleteProperty(constructor, name)
+      }
+    }
   },
 )

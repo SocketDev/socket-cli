@@ -197,23 +197,29 @@ describe('spawnCoana local executable', () => {
     })
   })
 
-  it('asks for a report when a silent exit left no log', async () => {
-    await withIsolatedTmpDir(async () => {
-      spawn.mockRejectedValue(
-        Object.assign(new Error('command failed'), {
-          code: null,
-          signal: 'SIGKILL',
-          stderr: '',
-          stdout: '',
-        }),
-      )
+  it.each([false, true])(
+    'asks for a report when a silent exit left no log (temporary directory missing: %s)',
+    async missingDirectory => {
+      await withIsolatedTmpDir(async tmpDir => {
+        if (missingDirectory) {
+          await fs.rmdir(tmpDir)
+        }
+        spawn.mockRejectedValue(
+          Object.assign(new Error('command failed'), {
+            code: null,
+            signal: 'SIGKILL',
+            stderr: '',
+            stdout: '',
+          }),
+        )
 
-      await expect(spawnCoana(['run'], 'socket-org')).resolves.toMatchObject({
-        ok: false,
-        message: `${exitMessage('signal SIGKILL')}.`,
+        await expect(spawnCoana(['run'], 'socket-org')).resolves.toMatchObject({
+          ok: false,
+          message: `${exitMessage('signal SIGKILL')}.`,
+        })
       })
-    })
-  })
+    },
+  )
 
   it('preserves the bundled Node error when Coana could not start', async () => {
     const error = new Error('Embedded node payload failed SHA-256 verification')
@@ -308,6 +314,7 @@ describe('spawnCoana local executable', () => {
         body: Readable.from([archive]),
       }))
 
+      const exitListeners = new Set(process.listeners('exit'))
       await expect(
         spawnCoana(['scan'], 'socket-org', {
           coanaVersion: '^20.0.0',
@@ -336,6 +343,14 @@ describe('spawnCoana local executable', () => {
       await expect(
         fs.readFile(path.join(path.dirname(wrapper), 'cli.js'), 'utf8'),
       ).resolves.toBe('coana package entrypoint')
+      if (!silence) {
+        const cleanup = process
+          .listeners('exit')
+          .find(listener => !exitListeners.has(listener))
+        expect(cleanup).toBeTypeOf('function')
+        cleanup?.(0)
+        await expect(fs.stat(wrapper)).rejects.toMatchObject({ code: 'ENOENT' })
+      }
     },
   )
 

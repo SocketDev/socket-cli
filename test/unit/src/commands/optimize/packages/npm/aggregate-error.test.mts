@@ -49,3 +49,9 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     expect(spread).toEqual(err.errors)
   })
 })
+
+it.skipIf(skip)('recognizes native aggregate errors via instanceof', () => {
+  const native = new globalThis.AggregateError([new Error('one')], 'multiple')
+  expect(native instanceof AggregateError).toBe(true)
+  expect(new Error('one') instanceof AggregateError).toBe(false)
+})

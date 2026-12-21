@@ -2,7 +2,10 @@ import { stripVTControlCharacters } from 'node:util'
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+const animateHelpHeader = vi.hoisted(() => vi.fn(async () => false))
 const mockMeow = vi.hoisted(() => vi.fn())
+const mockBrowseHelp = vi.hoisted(() => vi.fn())
+const mockWithNativeUi = vi.hoisted(() => vi.fn())
 const mockLogger = vi.hoisted(() => ({
   error: vi.fn(),
   fail: vi.fn(),
@@ -15,7 +18,16 @@ const mockOverrideCachedConfig = vi.hoisted(() => vi.fn(() => ({ ok: true })))
 const mockOverrideConfigApiToken = vi.hoisted(() => vi.fn())
 const mockGetVisibleTokenPrefix = vi.hoisted(() => vi.fn(() => 'sk-test'))
 
+vi.mock('../../../../src/utils/terminal/header/render.mts', async original => ({
+  ...(await original<
+    typeof import('../../../../src/utils/terminal/header/render.mts')
+  >()),
+  animateHelpHeader,
+}))
 vi.mock('meow', () => ({ default: mockMeow }))
+vi.mock('../../../../src/sea/native-ui.mts', () => ({
+  withNativeUi: mockWithNativeUi,
+}))
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../../../../src/constants.mts')>()
@@ -45,10 +57,12 @@ import constants from '../../../../src/constants.mts'
 import {
   getHeaderStyle,
   getLastSeenCommand,
+  getReportHeaderDetails,
   meowOrExit,
   meowWithSubcommands,
 } from '../../../../src/utils/meow-with-subcommands.mts'
 import { headerRows } from '../../../../src/utils/terminal/header/block-logo.mts'
+import { configureInteraction } from '../../../../src/utils/terminal/session.mts'
 
 const importMeta = { url: 'file:///socket-cli-test.mts' } as ImportMeta
 
@@ -405,11 +419,30 @@ describe('subcommand dispatch', () => {
     expect(showHelp).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])(
-    'masks the token in the compact header (native=%s)',
-    async native => {
+  it.each([
+    [false, false],
+    [true, false],
+    [true, true],
+  ])(
+    'masks the token in the compact header (native=%s, color=%s)',
+    async (native, color) => {
       vi.stubEnv('SOCKET_SEA_BUILD', String(native))
-      onTestFinished(() => vi.unstubAllEnvs())
+      vi.stubEnv('CI', undefined)
+      configureInteraction({})
+      vi.stubEnv('TERM', 'xterm-256color')
+      vi.stubEnv('COLORTERM', 'truecolor')
+      vi.stubEnv('NO_COLOR', undefined)
+      const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+        Object.create(process.stderr, {
+          hasColors: { value: () => color },
+          isTTY: { value: color },
+        }),
+      )
+      onTestFinished(() => {
+        stderr.mockRestore()
+        vi.unstubAllEnvs()
+        configureInteraction({})
+      })
       constants.ENV.VITEST = false
       constants.ENV.SOCKET_CLI_API_TOKEN = 'environment-token'
       mockGetConfigValueOrUndef.mockImplementation(key =>
@@ -423,11 +456,13 @@ describe('subcommand dispatch', () => {
         subcommands: {},
       })
       const version = 'v' + constants.ENV.INLINED_SOCKET_CLI_VERSION
-      expect(mockLogger.error).toHaveBeenCalledWith(
+      const header = String(mockLogger.error.mock.calls[0]?.[0])
+      expect(stripVTControlCharacters(header)).toBe(
         native
           ? `socket scan · ${version} · org: configured-org · token sk-test*** (env)`
           : `CLI: ${version} | cmd: socket scan | org: configured-org | token: sk-test*** (env)`,
       )
+      expect(header.includes('\x1b[38;2;115;215;250m')).toBe(color)
     },
   )
 
@@ -520,6 +555,31 @@ describe('subcommand dispatch', () => {
       'Help lists a missing or hidden command:',
       'analytics',
     )
+  })
+
+  it('disables an explicitly interactive subcommand in a noninteractive standalone session', () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    configureInteraction({ interactive: false })
+    setParsedFlags({ interactive: true, spinner: false })
+    try {
+      meowOrExit({
+        argv: ['--interactive'],
+        config: {
+          commandName: 'list',
+          description: 'list items',
+          hidden: false,
+          flags: { interactive: { type: 'boolean' } },
+          help: () => 'List help',
+        },
+        parentName: 'socket items',
+        importMeta,
+      })
+
+      expect(mockMeow.mock.results.at(-1)?.value.flags.interactive).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+      configureInteraction({})
+    }
   })
 
   it('shows help for a parsed subcommand and records its diagnostic name', () => {
@@ -843,5 +903,142 @@ describe('native header style', () => {
 
   it('explains how to fix an invalid style', () => {
     expect(() => getHeaderStyle({ header: 'large' })).toThrow('--header=full')
+  })
+})
+
+it('labels forced configuration and disabled API tokens in the terminal banner', async ({
+  onTestFinished,
+}) => {
+  constants.ENV.VITEST = false
+  constants.ENV.SOCKET_CLI_CONFIG = '{"defaultOrg":"fixture"}'
+  constants.ENV.SOCKET_CLI_NO_API_TOKEN = '1'
+  mockGetVisibleTokenPrefix.mockReturnValueOnce('')
+  const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+    Object.create(process.stderr, {
+      hasColors: { value: () => true },
+      isTTY: { value: true },
+    }),
+  )
+  onTestFinished(() => {
+    stderr.mockRestore()
+    vi.unstubAllEnvs()
+  })
+  vi.stubEnv('TERM', 'xterm-256color')
+  vi.stubEnv('NO_COLOR', undefined)
+  vi.stubEnv('SOCKET_SEA_BUILD', 'false')
+  await meowWithSubcommands({
+    argv: [],
+    importMeta,
+    name: 'socket',
+    subcommands: {},
+  })
+  const header = stripVTControlCharacters(
+    String(mockLogger.error.mock.calls[0]?.[0]),
+  )
+  expect(header).toContain('SOCKET_CLI_CONFIG')
+  expect(header).toContain('SOCKET_CLI_NO_API_TOKEN')
+  expect(header).toContain('token: disabled')
+  expect(getHeaderStyle({ banner: false })).toBe('none')
+  vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+  expect(getHeaderStyle({ header: 'none' })).toBe('none')
+})
+
+it.each([
+  [true, false],
+  [false, false],
+  [false, true],
+])(
+  'uses native terminal help and falls back to text or animation (shown=%s, animation=%s)',
+  async (shown, animation) => {
+    const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
+      Object.create(process.stderr, {
+        columns: { value: 96 },
+        isTTY: { value: true },
+      }),
+    )
+    const stdout = vi.spyOn(process, 'stdout', 'get').mockReturnValue(
+      Object.create(process.stdout, {
+        columns: { value: 96 },
+        isTTY: { value: true },
+      }),
+    )
+    const stdin = vi
+      .spyOn(process, 'stdin', 'get')
+      .mockReturnValue(Object.create(process.stdin, { isTTY: { value: true } }))
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('NO_COLOR', undefined)
+    vi.stubEnv('NO_MOTION', animation ? undefined : '1')
+    constants.ENV.VITEST = !animation
+    setParsedFlags({ help: true, spinner: animation })
+    animateHelpHeader.mockResolvedValue(animation)
+    mockWithNativeUi.mockImplementationOnce(async use => {
+      if (!shown) {
+        throw new Error('native library unavailable')
+      }
+      return await use({ browseHelp: mockBrowseHelp })
+    })
+    mockBrowseHelp.mockResolvedValueOnce(true)
+    try {
+      await meowWithSubcommands({
+        argv: ['--help'],
+        importMeta,
+        name: 'socket',
+        subcommands: publicCommands(true),
+      })
+      expect(mockWithNativeUi).toHaveBeenCalledOnce()
+      expect(
+        mockMeow.mock.results.at(-1)?.value.showHelp,
+      ).toHaveBeenCalledTimes(shown || animation ? 0 : 1)
+      if (animation) {
+        expect(animateHelpHeader).toHaveBeenCalledOnce()
+      }
+      if (shown) {
+        expect(mockBrowseHelp).toHaveBeenCalledWith(
+          expect.any(Array),
+          expect.any(String),
+          undefined,
+          false,
+          'socket --help',
+          expect.any(Object),
+          expect.objectContaining({ color: expect.any(Boolean) }),
+        )
+        expect(process.exitCode).toBe(0)
+      }
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+      stdin.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  },
+)
+
+it('supplies the current native report header to the renderer', () => {
+  vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+  vi.stubEnv('CI', undefined)
+  onTestFinished(() => vi.unstubAllEnvs())
+  const stderr = vi
+    .spyOn(process, 'stderr', 'get')
+    .mockReturnValue(Object.create(process.stderr, { isTTY: { value: true } }))
+  onTestFinished(() => stderr.mockRestore())
+  setParsedFlags({ header: 'full' })
+  meowOrExit({
+    argv: [],
+    importMeta,
+    parentName: 'socket',
+    config: {
+      commandName: 'audit-log',
+      description: 'Audit log',
+      hidden: false,
+      flags: {},
+      help: () => '',
+    },
+  })
+  expect(getReportHeaderDetails('socket audit-log')).toMatchObject({
+    details: expect.arrayContaining([
+      expect.stringContaining('socket audit-log'),
+    ]),
   })
 })

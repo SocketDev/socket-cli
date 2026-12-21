@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import {
   afterEach,
   beforeAll,
@@ -8,11 +10,17 @@ import {
   onTestFinished,
   vi,
 } from 'vitest'
+import which from 'which'
 
 import {
   firewallWrapperError,
   splitFirewallArgs,
 } from '../../../../src/sea/firewall.mts'
+import {
+  cleanupBundledTool,
+  getBundledTool,
+  isSea,
+} from '../../../../src/sea/runtime.mts'
 import { InputError } from '../../../../src/utils/errors.mts'
 import { logger } from '../../../../src/utils/logger.mts'
 import { socketCommandArgs } from '../../../../src/utils/meow-with-subcommands.mts'
@@ -32,6 +40,13 @@ vi.mock(
     trackSubprocessExit: async () => {},
   }),
 )
+
+vi.mock(import('../../../../src/sea/runtime.mts'), async original => ({
+  ...(await original()),
+  cleanupBundledTool: vi.fn(),
+  getBundledTool: vi.fn(),
+  isSea: vi.fn(() => false),
+}))
 
 const shared = ['npm', 'npx', 'pnpm', 'yarn']
 const nativeOnly = ['pip', 'uv', 'cargo', 'gem', 'bundle', 'bundler', 'nuget']
@@ -276,4 +291,22 @@ it('keeps native-only commands out of the npm build', async () => {
   } finally {
     vi.unstubAllEnvs()
   }
+})
+
+it('cleans up the bundled Firewall when no installed copy exists', async () => {
+  vi.mocked(isSea).mockReturnValueOnce(true)
+  const bundled = path.join('fixture', 'sfw')
+  vi.mocked(getBundledTool).mockResolvedValueOnce(bundled)
+  vi.spyOn(which, 'sync').mockReturnValueOnce(null)
+  mockChild(3)
+
+  await run('npm', ['install'])
+
+  expect(spawn).toHaveBeenCalledWith(
+    bundled,
+    ['npm', 'install'],
+    expect.any(Object),
+  )
+  expect(cleanupBundledTool).toHaveBeenCalledExactlyOnceWith(bundled)
+  expect(process.exitCode).toBe(3)
 })

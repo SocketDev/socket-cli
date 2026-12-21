@@ -1,4 +1,5 @@
-import { inflateSync } from 'node:zlib'
+import { closeSync, readSync } from 'node:fs'
+import { brotliCompressSync, inflateSync } from 'node:zlib'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -19,6 +20,8 @@ import {
   detectTerminalFps,
   terminalFps,
 } from '../../../../../../src/utils/terminal/header/cadence.mts'
+import { lightBounds } from '../../../../../../src/utils/terminal/header/light.mts'
+import { overrideLabel } from '../../../../../../src/utils/terminal/header/metadata.mts'
 import {
   animateHelpHeader,
   clearTerminalHeaderImage,
@@ -34,6 +37,10 @@ import { readHighlights } from '../../../../../../src/utils/terminal/header/shee
 import sprites from '../../../../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
 }
+import {
+  particleTint,
+  projectTextMotion,
+} from '../../../../../../src/utils/terminal/header/text-motion.mts'
 import { helpPalette } from '../../../../../../src/utils/terminal/help/palette.mts'
 
 // The fake clock must not drive real macOS subprocesses.
@@ -44,6 +51,11 @@ vi.mock(
     detectTerminalFps: vi.fn(async () => 60),
   }),
 )
+
+vi.mock(import('node:fs'), async original => {
+  const fs = await original()
+  return { ...fs, closeSync: vi.fn(fs.closeSync), readSync: vi.fn(fs.readSync) }
+})
 
 const shareImage = vi.hoisted(() => vi.fn())
 vi.mock('../../../../../../src/utils/terminal/kitty/memory.mts', () => ({
@@ -115,6 +127,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.useRealTimers()
+})
+
+it('omits the override label when no settings were overridden', () => {
+  expect(overrideLabel(0)).toBe('')
+})
+
+it('lights only the word cell crossed by a word particle', () => {
+  const unlit = { phase: undefined, tracks: [] }
+  const frame = projectTextMotion(0.5, 1, 0.5, 0.5, unlit, {
+    phase: 0.5,
+    tracks: [
+      {
+        cells: [3, 3],
+        delay: 0,
+        fade: 0.2,
+        from: { x: -1, y: 0 },
+        radius: 0.1,
+        to: { x: 1, y: 0 },
+      },
+    ],
+  })
+  expect(frame.wordLights.get(3)?.level).toBeGreaterThan(0)
+  expect(frame.wordLights.has(4)).toBe(false)
+  expect(frame.lights.size).toBe(0)
 })
 
 it.each([
@@ -342,6 +378,8 @@ it('falls back when the requested rate, file or digest is missing', () => {
     readHighlights(entry, new URL('./missing.bin', import.meta.url)),
   ).toBeUndefined()
   expect(readHighlights({ ...entry, digest: 'old' })).toBeUndefined()
+  vi.mocked(readSync).mockReturnValueOnce(0)
+  expect(readHighlights(entry)).toBeUndefined()
   expect(getHelpLogo(75).prepareLights()).toBe('')
 })
 
@@ -445,6 +483,80 @@ it('switches between cached and live strips without leaving an old light behind'
   expect(logo.hide()).toContain(`a=d,d=i,i=${id},`)
   expect(paint(30)).toContain(`a=p,i=${id},p=1,`)
   expect(releaseInlineImages()).toContain(`a=d,d=I,i=${id},`)
+})
+
+it('releases opening highlights when the particle and sweep clocks run independently', async () => {
+  stubTerminal('iTerm.app')
+  vi.resetModules()
+  vi.doMock(
+    '../../../../../../src/utils/terminal/header/sprites.generated.json',
+    () => ({
+      default: { ...sprites, periods: { ...sprites.periods, shield: 10_000 } },
+    }),
+  )
+  try {
+    const { getHelpLogo: getIndependentLogo } = await import(
+      '../../../../../../src/utils/terminal/header/render.mts'
+    )
+    const logo = getIndependentLogo(60)
+    try {
+      const id = /,i=(\d+),/u.exec(logo.prepareLights())![1]
+      const next = logo.place(logo.loopFrame, -1, 0, 0, true, logo.sweepMs)
+      expect(next).toContain(`a=d,d=I,i=${id},`)
+    } finally {
+      logo.clear()
+    }
+  } finally {
+    vi.doUnmock(
+      '../../../../../../src/utils/terminal/header/sprites.generated.json',
+    )
+    vi.resetModules()
+  }
+})
+
+it('uploads a highlight over the lettering when the sprite has a word light mask', async () => {
+  stubTerminal('iTerm.app')
+  const { width } = lightBounds('word', sprites.width)
+  const size = width * sprites.height
+  const mask = Buffer.alloc(size + Math.ceil(size / 8))
+  mask.fill(127, 0, size)
+  const overlay = sprites.firstGleam
+  const positions = [...sprites.light.positions]
+  positions[overlay] = 20
+  vi.resetModules()
+  vi.doMock(
+    '../../../../../../src/utils/terminal/header/sprites.generated.json',
+    () => ({
+      default: {
+        ...sprites,
+        light: { ...sprites.light, positions, shield: false, word: true },
+        masks: {
+          frameCount: 1,
+          framesPerBlock: 1,
+          shield: [],
+          word: [brotliCompressSync(mask).toString('base64')],
+        },
+      },
+    }),
+  )
+  try {
+    const { getHelpLogo: getWordLogo } = await import(
+      '../../../../../../src/utils/terminal/header/render.mts'
+    )
+    const logo = getWordLogo()
+    try {
+      const frame = logo.place(logo.loopFrame, overlay, 0, 0, true, 0)
+      expect(frame).toContain(`a=T,f=32,o=z,t=d,i=${logo.sheetId + 2},`)
+      expect(frame).not.toContain(`a=T,f=32,o=z,t=d,i=${logo.sheetId + 1},`)
+    } finally {
+      logo.clear()
+    }
+  } finally {
+    vi.doUnmock(
+      '../../../../../../src/utils/terminal/header/sprites.generated.json',
+    )
+    vi.resetModules()
+  }
 })
 
 it('releases an unread opening image and retries with live strips', () => {
@@ -941,6 +1053,17 @@ it.each(['iTerm.app', 'xterm'])(
   },
 )
 
+it.each([
+  ['a first line as wide as the terminal', 'x'.repeat(120) + '\nUsage'],
+  ['a blank prefix before Unicode help', '\nCommand ✓\nUsage'],
+])('leaves %s to the regular help printer', async (_name, help) => {
+  const { helpWrites, writes } = stubTerminal('xterm')
+  const banner = renderTerminalHeader(details, 'help')
+  await expect(animateHelpHeader(banner, help)).resolves.toBe(false)
+  expect(writes).toEqual([])
+  expect(helpWrites).toEqual([])
+})
+
 it('skips help animation when motion is disabled', async () => {
   const { helpWrites, writes } = stubTerminal('xterm')
   vi.stubEnv('NO_MOTION', '1')
@@ -981,6 +1104,16 @@ it('limits interactive and inline playback by iTerm settings, displays and power
     terminalFps(screen + screen.replace('120.00', '59.94'), '', {}, true, true),
   ).toBe(60)
   expect(terminalFps('', '', {}, true, true)).toBe(60)
+})
+
+it('closes the sprite file and reports an incomplete image after an early EOF', () => {
+  const read = vi.mocked(readSync).mockReturnValueOnce(0)
+  const closed = vi.mocked(closeSync)
+  closed.mockClear()
+  expect(() => sheetForRate(10)).toThrow('Incomplete header image')
+  const fd = read.mock.lastCall?.[0]
+  expect(fd).toEqual(expect.any(Number))
+  expect(closed).toHaveBeenCalledWith(fd)
 })
 
 it.each([
@@ -1082,4 +1215,37 @@ it('keeps the gleam on the selected particle frame across mask blocks and loop w
     expect(reference).toContain('a=T,f=32,o=z,')
     expect(actual).toBe(reference)
   }
+})
+
+it('leaves trailing untouched cells out of a partial repaint', () => {
+  const fragment = encodeBlockCells(
+    [
+      ['█', 0xff0000],
+      ['▚', 0xff0000],
+      [' ', 0],
+    ],
+    0,
+    3,
+    Uint8Array.of(1, 0, 0),
+  )
+  expect(fragment).toBe('\x1b[38;2;255;0;0m█\x1b[39m')
+})
+
+it('uses the last gradient stop when a particle extends beyond it', () => {
+  const shield = [{ b: 30, g: 20, offset: 0.5, opacity: 1, r: 10 }]
+  const particles = [
+    { b: 90, g: 80, offset: 0, opacity: 0.2, r: 70 },
+    { b: 30, g: 20, offset: 0.75, opacity: 0.8, r: 10 },
+  ]
+  expect(
+    particleTint(1, 'shield', {
+      shield,
+      particles,
+      bolt: [],
+      originalParticles: [],
+      spill: [],
+      word: [],
+      wordParticles: [],
+    }),
+  ).toEqual({ color: [10, 20, 30], opacity: 0.8 * 0.31 })
 })

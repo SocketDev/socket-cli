@@ -9,8 +9,10 @@ module.exports = !isRegExpProtoFlagsOrderBuggy(flagsGetter)
   : {
       get flags() {
         if (new.target || this === null || typeof this !== 'object') {
-          // Defer to builtin flags getter for the error case.
-          return flagsGetter.call(this)
+          if (flagsGetter) {
+            return flagsGetter.call(this)
+          }
+          throw new TypeError('RegExp.prototype.flags getter requires an object')
         }
         // Flag check order defined as hasIndices, global, ignoreCase, multiline,
         // dotAll, unicode, unicodeSets, and sticky.

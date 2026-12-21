@@ -97,10 +97,31 @@ it.each([
   })
 })
 it('requires a named set of safe folders', () => {
+  expect(() =>
+    convertPythonScanConfig(
+      'sub_paths=["web"]\nworkspace_name="site/web"',
+      'a.toml',
+    ),
+  ).toThrow('Expected a name without slashes')
   expect(() => convertPythonScanConfig('sub_paths=["web"]', 'a.toml')).toThrow(
     'together',
   )
   expect(() =>
     convertPythonScanConfig('sub_paths=["../web"]', 'a.toml'),
   ).toThrow('relative')
+})
+
+it('reports filesystem failures while reading or writing settings', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-config-'))
+  onTestFinished(() => fs.rm(cwd, { recursive: true, force: true }))
+  const input = path.join(cwd, 'settings.toml')
+  await fs.writeFile(input, 'repo = "example"')
+
+  await expect(migratePythonScanConfig(cwd, cwd)).rejects.toMatchObject({
+    code: 'EISDIR',
+  })
+  await expect(
+    migratePythonScanConfig(input, path.join(input, 'nested')),
+  ).rejects.toMatchObject({ code: 'ENOTDIR' })
+  await expect(fs.readFile(input, 'utf8')).resolves.toBe('repo = "example"')
 })

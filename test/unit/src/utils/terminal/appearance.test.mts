@@ -92,3 +92,25 @@ it('reports only live theme changes and stops reading after help closes', async 
     vi.useRealTimers()
   }
 })
+
+it('drops an in-flight appearance result when help closes', async () => {
+  vi.useFakeTimers()
+  try {
+    let finish!: (appearance: 'dark') => void
+    const promise = new Promise<'dark'>(resolve => {
+      finish = resolve
+    })
+    const read = vi.fn(() => promise)
+    const change = vi.fn()
+    const stop = watchSystemAppearance('light', change, read)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(read).toHaveBeenCalledOnce()
+    stop()
+    finish('dark')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(change).not.toHaveBeenCalled()
+    expect(read).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
+})

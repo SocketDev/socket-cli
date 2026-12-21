@@ -54,6 +54,12 @@ const getTestArr = () => {
 }
 
 describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
+  it('rejects being used as a constructor', () => {
+    expect(() => Reflect.construct(forEach, [[], identity])).toThrow(
+      /not a constructor/u,
+    )
+  })
+
   it('does not change the array it is called on', () => {
     const arr = getTestArr()
     const copy = getTestArr()

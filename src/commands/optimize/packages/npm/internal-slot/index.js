@@ -20,10 +20,6 @@ function has(O, slot) {
 
 module.exports = Object.freeze({
   assert(O, slot) {
-    check(O, slot)
-    if (channel.has(O) === undefined) {
-      throw new TypeError('Side channel does not contain the given key')
-    }
     if (!has(O, slot)) {
       throw new TypeError(`"${slot}" is not present on "O"`)
     }

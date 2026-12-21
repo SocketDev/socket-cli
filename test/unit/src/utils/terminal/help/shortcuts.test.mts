@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 
+import { commandDetails } from '../../../../../../src/utils/terminal/help/commands.mts'
 import {
   helpLegend,
   helpShortcuts,
@@ -93,4 +94,10 @@ it('extends a held key and only paints changes to the active shortcut', () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('reports the command name when generated help is missing', () => {
+  expect(() => commandDetails('missing-command')).toThrow(
+    'Missing help for socket missing-command',
+  )
 })

@@ -81,10 +81,7 @@ export function findWorkspaceRoots(opts: FindWorkspaceRootsOptions): string[] {
       budgetHit = true
       break
     }
-    const dir = stack.pop()
-    if (dir === undefined) {
-      break
-    }
+    const dir = stack.pop()!
     dirsVisited += 1
     let entries
     try {

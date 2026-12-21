@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
+import * as nodeModule from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
@@ -21,7 +22,15 @@ vi.mock('node:module', async importOriginal => {
   }
 })
 
+import { nativeCompletionRefreshArg } from '../../../../src/paths/completion.mts'
+import { hasEmbeddedCoana } from '../../../../src/sea/coana.mts'
+import { smokeTestEmbeddedArchive } from '../../../../src/sea/embedded-smoke-test.mts'
 import { SEA_CAPABILITIES_PATH } from '../../../../src/sea/paths/archive.mts'
+import {
+  COANA_CORE_FILES,
+  SEA_COANA_DIRECTORY,
+  SEA_COANA_ENTRYPOINT,
+} from '../../../../src/sea/paths/coana.mts'
 import { seaNativeToolPaths } from '../../../../src/sea/paths/native-tools.mts'
 import {
   assertEmbeddedToolAvailable,
@@ -31,6 +40,7 @@ import {
   isSea,
   runEmbeddedJsTool,
 } from '../../../../src/sea/runtime.mts'
+import { digestVfs } from '../../../../src/sea/vfs-digest.mts'
 
 const echoWorker = `let input = ''
 process.stdin.setEncoding('utf8')
@@ -95,6 +105,12 @@ describe('standalone SEA runtime adapters', () => {
     await expect(runtime.getBundledTool('node')).rejects.toThrow(
       'only in the standalone Socket build',
     )
+  })
+
+  it('detects the bundled Coana entrypoint when present in the archive', async () => {
+    expect(hasEmbeddedCoana()).toBe(false)
+    await writeFixture(SEA_COANA_ENTRYPOINT, 'export {}')
+    expect(hasEmbeddedCoana()).toBe(true)
   })
 
   it('requires an available standalone VFS root and confines resolved paths to it', () => {
@@ -164,6 +180,71 @@ describe('standalone SEA runtime adapters', () => {
     await fs.writeFile(file, 'bad')
     expect(await getBundledTool('sfw')).toBe(file)
     expect(await fs.readFile(file, 'utf8')).toBe(bytes)
+  })
+
+  it.skipIf(process.platform === 'win32').each(['directory', 'file'])(
+    'uses a private executable when the Firewall cache %s permissions are too broad',
+    async target => {
+      vi.spyOn(os, 'homedir').mockReturnValue(root)
+      const paths = seaNativeToolPaths('sfw', process.platform)
+      const bytes = 'verified firewall fixture'
+      const digest = createHash('sha256').update(bytes).digest('hex')
+      await writeFixture(paths.binary, bytes)
+      await writeFixture(paths.digest, digest)
+      const directory = path.join(root, '.socket-sfw-cache')
+      const file = path.join(
+        directory,
+        digest + '-' + path.basename(paths.binary),
+      )
+      await fs.mkdir(directory, { mode: 0o700 })
+      await fs.writeFile(file, 'unexpected cache contents', { mode: 0o600 })
+      if (target === 'directory') {
+        await fs.chmod(directory, 0o755)
+      }
+
+      const executable = await getBundledTool('sfw')
+      try {
+        expect(path.dirname(executable)).not.toBe(directory)
+        await expect(fs.readFile(executable, 'utf8')).resolves.toBe(bytes)
+        await expect(fs.readFile(file, 'utf8')).resolves.toBe(
+          'unexpected cache contents',
+        )
+      } finally {
+        await cleanupBundledTool(executable)
+      }
+    },
+  )
+
+  it('extracts verified Firewall bytes when the cache path is a file', async () => {
+    vi.spyOn(os, 'homedir').mockReturnValue(root)
+    const paths = seaNativeToolPaths('sfw', process.platform)
+    const payload = 'firewall fixture'
+    await writeFixture(paths.binary, payload)
+    await writeFixture(
+      paths.digest,
+      createHash('sha256').update(payload).digest('hex'),
+    )
+    await writeFixture('.socket-sfw-cache', 'cache path is occupied')
+
+    const executable = await getBundledTool('sfw')
+    try {
+      expect(await fs.readFile(executable, 'utf8')).toBe(payload)
+      expect(
+        await fs.readFile(path.join(root, '.socket-sfw-cache'), 'utf8'),
+      ).toBe('cache path is occupied')
+    } finally {
+      await cleanupBundledTool(executable)
+    }
+  })
+
+  it('rejects a Firewall payload when its digest differs from the archive digest', async () => {
+    vi.spyOn(os, 'homedir').mockReturnValue(root)
+    const paths = seaNativeToolPaths('sfw', process.platform)
+    await writeFixture(paths.binary, 'unexpected bytes')
+    await writeFixture(paths.digest, 'a'.repeat(64))
+    await expect(getBundledTool('sfw')).rejects.toThrow(
+      'Embedded sfw payload failed SHA-256 verification',
+    )
   })
 
   it('materializes only a digest-verified native tool and removes it on cleanup', async () => {
@@ -292,5 +373,214 @@ describe('standalone SEA runtime adapters', () => {
     await expect(
       runEmbeddedJsTool('synp', [], { signal: controller.signal }),
     ).resolves.toEqual({ code: null, signal: 'SIGTERM', cancelled: true })
+  })
+  function prepareBootstrap(args: string[]) {
+    const argv = process.argv
+    const exitCode = process.exitCode
+    process.argv = [process.execPath, path.join(root, 'bootstrap.mts'), ...args]
+    process.exitCode = undefined
+    vi.resetModules()
+    return () => {
+      process.argv = argv
+      process.exitCode = exitCode
+      vi.unstubAllEnvs()
+    }
+  }
+
+  it.skipIf(process.platform === 'win32')(
+    'checks the embedded archive and compares the staged tool versions',
+    async () => {
+      const archive = root
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-sea-home-'))
+      vi.stubEnv('HOME', home)
+      vi.stubEnv('TMPDIR', home)
+      const written: string[] = []
+      vi.spyOn(process.stdout, 'write').mockImplementation(chunk => {
+        written.push(String(chunk))
+        return true
+      })
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        await Promise.all(
+          (
+            [
+              [
+                'node',
+                'if [ "$1" = "--version" ]; then echo v27.0.0; else echo 7.0.0; fi',
+              ],
+              ['sfw', 'echo socket-firewall 4.0.0'],
+              ['sfw-free', 'echo socket-firewall-free 4.0.0'],
+              ['uv', 'echo uv 0.9.0'],
+            ] as const
+          ).map(async ([id, command]) => {
+            const { binary, digest } = seaNativeToolPaths(id, process.platform)
+            const text = '#!/bin/sh\n' + command + '\n'
+            await writeFixture(binary, text)
+            await writeFixture(
+              digest,
+              createHash('sha256').update(text).digest('hex'),
+            )
+          }),
+        )
+        await writeFixture(
+          path.join(SEA_COANA_DIRECTORY, COANA_CORE_FILES[0]),
+          '',
+        )
+        await writeFixture(
+          path.join(SEA_COANA_DIRECTORY, COANA_CORE_FILES[1]),
+          '',
+        )
+        const entrypoint = path.join(archive, 'main.cjs')
+        await fs.writeFile(entrypoint, '// SEA bootstrap')
+        await smokeTestEmbeddedArchive(archive, entrypoint, {
+          coanaVersion: '7.0.0',
+          digest: digestVfs(archive, ['tools']),
+          nodeVersion: '27.0.0',
+          sfwVersion: '4.0.0',
+          uvVersion: '0.9.0',
+        })
+        expect(log).toHaveBeenCalledWith('VFS smoke test passed')
+        expect(written).toEqual(['uv 0.9.0\n', 'v27.0.0\n'])
+        expect(await fs.readdir(home)).toEqual(['.socket-sfw-cache'])
+      } finally {
+        vi.unstubAllEnvs()
+        await fs.rm(home, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it('fails the bootstrap smoke test when the archive digest differs', async () => {
+    const restore = prepareBootstrap(['sea', 'smoke-test'])
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('INLINED_SEA_SMOKE_TEST', { digest: 'different' })
+    try {
+      await import('../../../../src/sea/bootstrap.mts')
+      await vi.waitFor(() =>
+        expect(error).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining(
+              'Embedded VFS differs from build inputs',
+            ),
+          }),
+        ),
+      )
+      expect(process.exitCode).toBe(1)
+    } finally {
+      restore()
+    }
+  })
+
+  it.skipIf(typeof nodeModule.registerHooks !== 'function')(
+    'loads the built CLI for an ordinary standalone invocation',
+    async () => {
+      const marker = path.join(root, 'cli-loaded')
+      await writeFixture(
+        'dist/cli.cjs',
+        `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'loaded')`,
+      )
+      const fixture = path.join(root, 'dist/cli.cjs')
+      const restore = prepareBootstrap(['--help'])
+      const hook = nodeModule.registerHooks({
+        resolve(specifier, context, nextResolve) {
+          return nextResolve(
+            specifier === './dist/cli.js' ? fixture : specifier,
+            context,
+          )
+        },
+      })
+      try {
+        await import('../../../../src/sea/bootstrap.mts')
+        await expect(fs.readFile(marker, 'utf8')).resolves.toBe('loaded')
+      } finally {
+        hook.deregister()
+        restore()
+      }
+    },
+  )
+
+  it.each([
+    {
+      file: '.node-version',
+      value: '  ',
+      module: 'node-version',
+      message: 'SEA Node version file is empty',
+    },
+    {
+      file: 'package.json',
+      value: '{}',
+      module: 'version',
+      message: 'Root package.json must define a version',
+    },
+  ])(
+    'rejects incomplete SEA metadata in $file',
+    async ({ file, message, module, value }) => {
+      vi.resetModules()
+      vi.doMock('node:fs', async () => {
+        const original =
+          await vi.importActual<typeof import('node:fs')>('node:fs')
+        return {
+          ...original,
+          readFileSync: (filename: string | URL, encoding: 'utf8') =>
+            String(filename).endsWith('/' + file) ||
+            String(filename).endsWith('\\' + file)
+              ? value
+              : original.readFileSync(filename, encoding),
+        }
+      })
+      try {
+        const load =
+          module === 'version'
+            ? import('../../../../src/sea/version.mts')
+            : import('../../../../src/sea/node-version.mts')
+        await expect(load).rejects.toThrow(message)
+      } finally {
+        vi.doUnmock('node:fs')
+        vi.resetModules()
+      }
+    },
+  )
+
+  it.each(['/tmp/report.csv', undefined])(
+    'writes only the save dialog result (%s) from the bootstrap',
+    async result => {
+      const restore = prepareBootstrap(['sea', 'save-dialog', 'report.csv'])
+      const runSaveDialog = vi.fn(() => result)
+      vi.doMock('../../../../src/sea/dialog/index.mts', () => ({
+        runSaveDialog,
+      }))
+      const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+      try {
+        await import('../../../../src/sea/bootstrap.mts')
+        expect(runSaveDialog).toHaveBeenCalledExactlyOnceWith('report.csv')
+        expect(write).toHaveBeenCalledWith(result ?? '')
+      } finally {
+        write.mockRestore()
+        vi.doUnmock('../../../../src/sea/dialog/index.mts')
+        restore()
+      }
+    },
+  )
+
+  it('exits with an error for an invalid save dialog name', async () => {
+    const restore = prepareBootstrap(['sea', 'save-dialog', '../report.csv'])
+    try {
+      await import('../../../../src/sea/bootstrap.mts')
+      expect(process.exitCode).toBe(1)
+    } finally {
+      restore()
+    }
+  })
+
+  it('rejects an invalid internal completion mode in the bootstrap', async () => {
+    const restore = prepareBootstrap([
+      nativeCompletionRefreshArg,
+      'invalid-mode',
+    ])
+    try {
+      await import('../../../../src/sea/bootstrap.mts')
+      expect(process.exitCode).toBe(2)
+    } finally {
+      restore()
+    }
   })
 })

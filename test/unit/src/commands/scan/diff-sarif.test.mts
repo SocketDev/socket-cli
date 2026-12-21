@@ -64,6 +64,17 @@ describe('createDiffScanSarif', () => {
     )
   })
 
+  it('includes every advisory ID in the rule identity', () => {
+    const diff = makeDiff()
+    const alert = diff.artifacts.added[0]!.alerts![0]!
+    Object.assign(alert, {
+      props: { cveId: ['CVE-2030-0001', 'CVE-2030-0002'] },
+    })
+
+    const { results } = createDiffScanSarif(diff, false).runs[0]!
+    expect(results[0]?.ruleId).toContain('CVE-2030-0001:CVE-2030-0002')
+  })
+
   it('includes changed alerts and adds unchanged blocking alerts only in strict mode', () => {
     const ordinary = createDiffScanSarif(makeDiff(), false)
     const strict = createDiffScanSarif(makeDiff(), true)

@@ -42,14 +42,10 @@ function submittedFileEntries(
     }
     entries.set(member, source)
   }
-  return [...entries]
-    .map(([member, source]) => ({ member, source }))
-    .sort((a, b) => {
-      if (a.member === b.member) {
-        return 0
-      }
-      return a.member < b.member ? -1 : 1
-    })
+  return [...entries.keys()].sort().map(member => ({
+    member,
+    source: entries.get(member)!,
+  }))
 }
 
 /** Write the exact submitted path set, sorted and without local absolute paths. */

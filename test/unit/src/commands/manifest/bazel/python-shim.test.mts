@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -8,6 +8,11 @@ const mockExecFileSync = vi.hoisted(() => vi.fn())
 const mockFindBazelExecutable = vi.hoisted(() => vi.fn())
 const mockIsSea = vi.hoisted(() => vi.fn())
 const nativeProcess = globalThis.process
+
+vi.mock('node:fs', async original => {
+  const actual = await original<typeof import('node:fs')>()
+  return { ...actual, symlinkSync: vi.fn(actual.symlinkSync) }
+})
 
 vi.mock('node:child_process', () => ({ execFileSync: mockExecFileSync }))
 vi.mock('../../../../../../src/commands/manifest/bazel/process.mts', () => ({
@@ -161,6 +166,26 @@ describe('Bazel Python interpreter setup', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('removes the shim directory if creating an interpreter alias fails', async () => {
+    mockIsSea.mockReturnValue(true)
+    const failure = new Error('Could not create symlink')
+    vi.mocked(symlinkSync).mockImplementationOnce(() => {
+      throw failure
+    })
+
+    await expect(
+      provisionPythonShim(
+        { SOCKET_CLI_PYTHON_PATH: nativeProcess.execPath },
+        cwd,
+      ),
+    ).rejects.toBe(failure)
+    const alias = vi.mocked(symlinkSync).mock.calls[0]?.[1]
+    expect(typeof alias).toBe('string')
+    await expect(fs.stat(path.dirname(String(alias)))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
   })
 
   it('explains when the configured interpreter fails to start within the timeout', async () => {

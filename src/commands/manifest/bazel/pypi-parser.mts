@@ -77,7 +77,7 @@ export function resolveRequirementsLockPath(
   //   //:requirements_lock.txt
   //   //subdir:requirements_lock.txt
   //   :requirements_lock.txt
-  let filePart: string
+  let resolved: string
   if (label.startsWith('//')) {
     const colon = label.indexOf(':')
     if (colon < 0) {
@@ -88,33 +88,20 @@ export function resolveRequirementsLockPath(
     if (!filePart) {
       return undefined
     }
-    const resolved = path.join(cwd, pkgPath, filePart)
-    if (!isWithinWorkspace(resolved, cwd)) {
-      return undefined
-    }
-    return resolved
-  }
-  if (label.startsWith(':')) {
-    filePart = label.slice(1)
+    resolved = path.join(cwd, pkgPath, filePart)
+  } else if (label.startsWith(':')) {
+    const filePart = label.slice(1)
     if (!filePart) {
       return undefined
     }
-    const resolved = path.join(cwd, filePart)
-    if (!isWithinWorkspace(resolved, cwd)) {
+    resolved = path.join(cwd, filePart)
+  } else {
+    if (path.isAbsolute(label)) {
       return undefined
     }
-    return resolved
+    resolved = path.join(cwd, label)
   }
-  // Reject absolute paths (only for non-label inputs).
-  if (path.isAbsolute(label)) {
-    return undefined
-  }
-  // Bare workspace-relative path (no leading // or :).
-  const resolved = path.join(cwd, label)
-  if (!isWithinWorkspace(resolved, cwd)) {
-    return undefined
-  }
-  return resolved
+  return isWithinWorkspace(resolved, cwd) ? resolved : undefined
 }
 
 // Parses a single pinned `name==version` lockfile line.
@@ -162,10 +149,7 @@ export function parseRequirementsLock(
   const out = new Map<string, ExtractedPypiPackage>()
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i]
-    if (rawLine === undefined) {
-      continue
-    }
+    const rawLine = lines[i]!
     if (shouldSkipLine(rawLine)) {
       continue
     }
@@ -173,19 +157,14 @@ export function parseRequirementsLock(
     let line = rawLine.trimEnd()
     while (line.endsWith('\\') && i + 1 < lines.length) {
       i++
-      const next = lines[i]
-      if (next !== undefined) {
-        line = line.slice(0, -1).trimEnd() + ' ' + next.trimStart()
-      }
+      line = line.slice(0, -1).trimEnd() + ' ' + lines[i]!.trimStart()
     }
     const m = REQUIREMENT_LINE_RE.exec(line)
     if (!m) {
       continue
     }
-    const [, rawName, version] = m
-    if (!rawName || !version) {
-      continue
-    }
+    const rawName = m[1]!
+    const version = m[2]!
     const bazelName = rawName.replace(/-/g, '_')
     const normalized = normalizePypiName(rawName)
     const existing = out.get(normalized)
@@ -247,11 +226,8 @@ export function parsePypiTagsFromBuildOutput(
   if (!nameM || !versionM) {
     return null
   }
-  const rawName = nameM[1]
-  const version = versionM[1]
-  if (!rawName || !version) {
-    return null
-  }
+  const rawName = nameM[1]!
+  const version = versionM[1]!
   return {
     name: rawName,
     version,
@@ -284,11 +260,7 @@ export function filterReachedPypiPackages(
   )
   let m: RegExpExecArray | null
   while ((m = labelRe.exec(queryOutput)) !== null) {
-    const pkgPart = m[1]
-    if (!pkgPart) {
-      continue
-    }
-    const bazelName = pkgPart
+    const bazelName = m[1]!
     const normalized = normalizePypiName(bazelNameToPypiName(bazelName))
     const apparentLabel = `${prefix}${bazelName}:pkg`
     out.push({
@@ -302,9 +274,7 @@ export function filterReachedPypiPackages(
   return out
 }
 
-// Collect name==version pairs for the reached closure, resolving versions
-// from the lockfile fast path or spoke-tag fallback. Enforces version
-// conflict detection and deterministic output.
+// Resolve each normalized package once, preferring the lockfile to spoke tags.
 export function collectPypiPackages(
   reached: ReachedPypiLabel[],
   lockfile: Map<string, ExtractedPypiPackage> | undefined,
@@ -316,50 +286,24 @@ export function collectPypiPackages(
   >()
   for (const r of reached) {
     const normalized = r.normalizedName
-    // Lockfile fast path.
+    if (collected.has(normalized)) {
+      continue
+    }
     const lockEntry = lockfile?.get(normalized)
-    if (lockEntry) {
-      const existing = collected.get(normalized)
-      if (existing && existing.version !== lockEntry.version) {
-        throw new Error(
-          `Conflicting versions for ${normalized}: ${existing.label} has ${existing.version}, ${r.originalLabel} has ${lockEntry.version} (lockfile).`,
-        )
-      }
-      if (!existing) {
-        collected.set(normalized, {
-          name: lockEntry.name,
-          version: lockEntry.version,
-          source: 'lockfile',
-          label: r.originalLabel,
-        })
-      }
-      continue
+    const entry = lockEntry ?? spokeTagLookup?.get(normalized)
+    if (!entry) {
+      throw new Error(
+        `No version found for ${r.originalLabel}. ` +
+          'Check that the package is present in the requirements_lock.txt ' +
+          'or reachable via a spoke target with pypi_name and pypi_version tags.',
+      )
     }
-    // Spoke-tag fallback.
-    const spokeEntry = spokeTagLookup?.get(normalized)
-    if (spokeEntry) {
-      const existing = collected.get(normalized)
-      if (existing && existing.version !== spokeEntry.version) {
-        throw new Error(
-          `Conflicting versions for ${normalized}: ${existing.label} has ${existing.version}, ${r.originalLabel} has ${spokeEntry.version} (spoke tag).`,
-        )
-      }
-      if (!existing) {
-        collected.set(normalized, {
-          name: spokeEntry.name,
-          version: spokeEntry.version,
-          source: 'spoke-tag',
-          label: r.originalLabel,
-        })
-      }
-      continue
-    }
-    // Unresolvable package — fail rather than emit an unpinned entry.
-    throw new Error(
-      `No version found for ${r.originalLabel}. ` +
-        'Check that the package is present in the requirements_lock.txt ' +
-        'or reachable via a spoke target with pypi_name and pypi_version tags.',
-    )
+    collected.set(normalized, {
+      name: entry.name,
+      version: entry.version,
+      source: lockEntry ? 'lockfile' : 'spoke-tag',
+      label: r.originalLabel,
+    })
   }
   return Array.from(collected.values())
 }

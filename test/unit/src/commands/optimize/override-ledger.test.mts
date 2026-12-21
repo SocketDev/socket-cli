@@ -110,3 +110,14 @@ it('rejects a directory in place of the ownership ledger', async () => {
     'Expected a regular file',
   )
 })
+
+it('does not track package.json overrides in the pnpm workspace ledger', async () => {
+  const { ledger } = await fixture()
+  expect(
+    planLedgerUpdate(
+      ledger,
+      [{ ...owned, path: 'package.json', after: owned.value }],
+      {},
+    ),
+  ).toBeUndefined()
+})

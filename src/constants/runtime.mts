@@ -223,15 +223,8 @@ function createConstantsObject<
 const capturedEnv = process.env
 const envString = (value: unknown): string =>
   typeof value === 'string' ? value : ''
-const envBoolean = (value: unknown): boolean => {
-  if (typeof value === 'boolean') {
-    return value
-  }
-  if (typeof value !== 'string') {
-    return false
-  }
-  return /^(?:1|true|yes|on)$/i.test(value)
-}
+const envBoolean = (value: string | undefined): boolean =>
+  value !== undefined && /^(?:1|true|yes|on)$/i.test(value)
 const home = envString(capturedEnv['HOME'])
 const win32 = process.platform === 'win32'
 const baseEnv = Object.freeze(

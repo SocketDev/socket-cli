@@ -26,13 +26,15 @@ export async function streamScan(
   }
   const sockSdk = sockSdkCResult.data
 
-  logger.info('Requesting data from API...')
+  if (file && file !== '-') {
+    logger.info('Requesting data from API...')
+  }
 
   // Note: this will write to stdout or target file. It's not a noop
   return await handleApiCall(
     sockSdk.streamFullScan(orgSlug, scanId, {
-      output: file === '-' ? undefined : file,
+      output: file && file !== '-' ? file : true,
     }),
-    { description: 'a scan' },
+    { description: 'a scan', silence: !file || file === '-' },
   )
 }

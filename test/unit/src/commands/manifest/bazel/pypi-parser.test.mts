@@ -18,12 +18,9 @@ import {
 } from '../../../../../../src/commands/manifest/bazel/pypi-parser.mts'
 
 describe('requirements lockfile discovery', () => {
-  it.each(['//subdir', '//subdir:', ':'])(
-    'ignores the incomplete lockfile label %s',
-    label => {
-      expect(resolveRequirementsLockPath(label, process.cwd())).toBeUndefined()
-    },
-  )
+  it('returns no parsed lockfile when discovery supplies no path', () => {
+    expect(readRequirementsLockFile(undefined)).toBeUndefined()
+  })
 
   it('ignores oversized and unreadable candidates while accepting a pinned file', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bazel-pypi-'))
@@ -294,6 +291,17 @@ describe('resolveRequirementsLockPath', () => {
     expect(
       resolveRequirementsLockPath('//foo/../etc:pass', cwd),
     ).toBeUndefined()
+  })
+
+  it.each([
+    '//../outside:requirements.txt',
+    '//subdir',
+    '//subdir:',
+    ':../requirements.txt',
+    '../requirements.txt',
+    ':',
+  ])('rejects unsafe or incomplete requirements lock label %s', label => {
+    expect(resolveRequirementsLockPath(label, cwd)).toBeUndefined()
   })
 
   it('rejects absolute paths', () => {

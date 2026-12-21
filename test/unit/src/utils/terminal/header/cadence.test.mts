@@ -46,3 +46,27 @@ it('never signals a display probe that failed to spawn', async () => {
     execFile.mockReset()
   }
 })
+
+it('falls back when display probes throw or time out', async () => {
+  const killed = vi.fn()
+  execFile.mockImplementationOnce(() => {
+    throw new Error('could not start display probe')
+  })
+  execFile.mockImplementation((_file, _args, _options, callback) => {
+    const kill = () => {
+      killed()
+      callback(new Error('timed out'), '')
+    }
+    return { pid: 123, kill, unref: vi.fn() }
+  })
+  vi.useFakeTimers()
+  try {
+    const result = detectTerminalFps(false, { TERM_PROGRAM: 'iTerm.app' })
+    await vi.advanceTimersByTimeAsync(700)
+    await expect(result).resolves.toBe(60)
+    expect(killed).toHaveBeenCalledTimes(6)
+  } finally {
+    vi.useRealTimers()
+    execFile.mockReset()
+  }
+})

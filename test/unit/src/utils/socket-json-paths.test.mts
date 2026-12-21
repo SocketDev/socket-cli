@@ -1,13 +1,18 @@
-import fs from 'node:fs'
+import fs, { lstatSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   checkSocketJsonPathInside,
   isPathInsideDir,
 } from '../../../../src/utils/socket-json-paths.mts'
+
+vi.mock(import('node:fs'), async original => {
+  const fs = await original()
+  return { ...fs, lstatSync: vi.fn(fs.lstatSync) }
+})
 
 describe('keeping socket.json paths inside the project', () => {
   let root = ''
@@ -45,6 +50,27 @@ describe('keeping socket.json paths inside the project', () => {
     expect(isPathInsideDir(project, path.join(root, 'project-sibling'))).toBe(
       false,
     )
+  })
+
+  it('refuses a target when its filesystem root is missing', () => {
+    const volume = path.parse(root).root
+    const probe = vi.mocked(lstatSync)
+    const real = probe.getMockImplementation()!
+    probe.mockImplementation((file, options) =>
+      file === volume ? undefined : real(file, options),
+    )
+    try {
+      expect(
+        isPathInsideDir(
+          project,
+          path.join(volume, 'absent-volume', 'report.json'),
+        ),
+      ).toBe(false)
+      expect(probe).toHaveBeenCalledWith(volume, { throwIfNoEntry: false })
+    } finally {
+      probe.mockClear()
+      probe.mockImplementation(real)
+    }
   })
 
   it('rejects a path that leaves through a linked parent dir', () => {
@@ -85,12 +111,20 @@ describe('keeping socket.json paths inside the project', () => {
   it('refuses paths that cannot be resolved against the filesystem', () => {
     const file = path.join(project, 'file.txt')
     fs.writeFileSync(file, '')
+    const probe = vi.mocked(lstatSync)
+    const real = probe.getMockImplementation()!
+    probe.mockImplementation((filePath, options) =>
+      filePath === path.join(file, 'child.txt')
+        ? undefined
+        : real(filePath, options),
+    )
     const missingProject = path.join(root, 'missing-project')
 
     expect(isPathInsideDir(project, path.join(file, 'child.txt'))).toBe(false)
     expect(
       isPathInsideDir(missingProject, path.join(missingProject, 'child.txt')),
     ).toBe(false)
+    probe.mockImplementation(real)
   })
 
   it('names the setting and the command-line override when refusing', () => {

@@ -1539,6 +1539,18 @@ describe('Socket SDK result handling', () => {
     })
   })
 
+  it('reports a forbidden SDK response without a command permission lookup', async () => {
+    const { handleApiCall } = await import('../../../../src/utils/api.mts')
+    const reads = mockGetRequirements.mock.calls.length
+
+    await expect(
+      handleApiCall(
+        Promise.resolve({ success: false, status: 403, error: 'forbidden' }),
+      ),
+    ).resolves.toMatchObject({ ok: false, data: { code: 403 } })
+    expect(mockGetRequirements).toHaveBeenCalledTimes(reads)
+  })
+
   it('logs permissions for command-specific 403 errors and handles rejected SDK calls', async () => {
     mockGetRequirements.mockReturnValue({
       api: { 'scan create': { permissions: ['scan:write', 'package:read'] } },

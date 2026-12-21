@@ -35,6 +35,14 @@ async function createFixture() {
   return { cwd, manifest, root }
 }
 
+it('rejects hard-linked files in the vendored npm archive', async () => {
+  const { cwd, root } = await createFixture()
+  await fs.link(path.join(cwd, 'cli.js'), path.join(cwd, 'linked.js'))
+  execFileSync('git', ['add', 'linked.js'], { cwd })
+
+  expect(() => stageOverrides(root, root)).toThrow('Expected a regular file')
+})
+
 it('packs only tracked package files and preserves the executable bit', async () => {
   const { cwd, manifest, root } = await createFixture()
   await fs.writeFile(path.join(cwd, '.env'), 'local only')
@@ -116,3 +124,39 @@ it.each(['package directory', 'nested directory'])(
     )
   },
 )
+
+it('rejects an override package with no tracked files', async () => {
+  const { cwd, root } = await createFixture()
+  execFileSync('git', ['read-tree', '--empty'], { cwd })
+  expect(() => stageOverrides(root, root)).toThrow('No tracked npm overrides')
+  await expect(fs.readdir(path.join(root, SEA_OVERRIDES))).resolves.toEqual([])
+})
+
+it('requires a tracked license even if an untracked license exists on disk', async () => {
+  const { cwd, root } = await createFixture()
+  execFileSync('git', ['rm', '--cached', 'LICENSE'], { cwd })
+  expect(() => stageOverrides(root, root)).toThrow(
+    'Expected package.json and LICENSE',
+  )
+  await expect(fs.readdir(path.join(root, SEA_OVERRIDES))).resolves.toEqual([])
+})
+
+it('rejects a tracked file outside any override package', async () => {
+  const { cwd, root } = await createFixture()
+  const parent = path.dirname(cwd)
+  await fs.writeFile(path.join(parent, 'notes.txt'), 'not a package file')
+  execFileSync('git', ['add', '-f', 'notes.txt'], { cwd: parent })
+
+  expect(() => stageOverrides(root, root)).toThrow('Invalid override file')
+})
+
+it('rejects a tracked file replaced with a directory', async () => {
+  const { cwd, root } = await createFixture()
+  const license = path.join(cwd, 'LICENSE')
+  await fs.rename(license, path.join(root, 'LICENSE.previous'))
+  await fs.mkdir(license)
+
+  expect(() => stageOverrides(root, root)).toThrow(
+    `Expected a regular file: ${license}`,
+  )
+})

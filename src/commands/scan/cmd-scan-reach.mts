@@ -12,7 +12,6 @@ import {
   reachabilityFlags,
 } from './reachability-flags.mts'
 import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
-import { suggestTarget } from './suggest_target.mts'
 import { validateReachabilityTarget } from './validate-reachability-target.mts'
 import constants from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
@@ -216,12 +215,7 @@ async function run(
       : processCwd
 
   // Accept zero or more paths. Default to cwd() if none given.
-  let targets = cli.input.length ? cli.input : [cwd]
-
-  // Use suggestTarget if no targets specified and in interactive mode
-  if (!targets.length && !dryRun && interactive) {
-    targets = await suggestTarget()
-  }
+  const targets = cli.input.length ? cli.input : [cwd]
 
   const { 0: orgSlug } = await determineOrgSlug(orgFlag, interactive, dryRun)
 

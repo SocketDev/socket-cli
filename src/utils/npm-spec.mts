@@ -67,11 +67,9 @@ export function safeNpa(
  * - Version ranges: lodash@^4.0.0
  * - Git URLs, file paths, etc.
  *
- * Returns undefined if parsing fails.
+ * Uses the package string directly if npm-package-arg cannot parse it.
  */
-export function safeParseNpmSpec(
-  pkgSpec: string,
-): ParsedPackageSpec | undefined {
+export function safeParseNpmSpec(pkgSpec: string): ParsedPackageSpec {
   // Use npm-package-arg for proper spec parsing.
   const parsed = safeNpa(pkgSpec)
 
@@ -116,12 +114,6 @@ export function safeParseNpmSpec(
     // Don't include '*' as a version - it means "any version".
     if (spec.fetchSpec && spec.fetchSpec !== '*') {
       version = spec.fetchSpec
-    } else if (
-      spec.rawSpec &&
-      spec.rawSpec !== '*' &&
-      spec.rawSpec !== spec.name
-    ) {
-      version = spec.rawSpec
     }
   } else if (
     spec.type === 'git' ||
@@ -145,15 +137,10 @@ export function safeParseNpmSpec(
 /**
  * Convert npm package spec to PURL string.
  * Handles various npm spec formats and converts them to standardized PURLs.
- * Returns undefined if conversion fails.
+ * Preserves the parsed name and version when PURL formatting is unavailable.
  */
-export function safeNpmSpecToPurl(pkgSpec: string): string | undefined {
-  const parsed = safeParseNpmSpec(pkgSpec)
-  if (!parsed) {
-    return undefined
-  }
-
-  const { name, version } = parsed
+export function safeNpmSpecToPurl(pkgSpec: string): string {
+  const { name, version } = safeParseNpmSpec(pkgSpec)
 
   // Create PURL object to ensure proper formatting.
   const purlObj = createPurlObject({
@@ -171,12 +158,7 @@ export function safeNpmSpecToPurl(pkgSpec: string): string | undefined {
 /**
  * Convert npm package spec to PURL string.
  * Handles various npm spec formats and converts them to standardized PURLs.
- * Throws if conversion fails.
  */
 export function npmSpecToPurl(pkgSpec: string): string {
-  const purl = safeNpmSpecToPurl(pkgSpec)
-  if (!purl) {
-    throw new Error(`Failed to convert ${NPM} spec to PURL: ${pkgSpec}`)
-  }
-  return purl
+  return safeNpmSpecToPurl(pkgSpec)
 }

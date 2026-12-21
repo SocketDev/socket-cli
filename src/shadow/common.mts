@@ -239,10 +239,6 @@ export async function scanPackagesAndLogAlerts(
     }
   } catch (e) {
     spinner?.stop()
-    // Re-throw process.exit errors from tests.
-    if (e instanceof Error && e.message === 'process.exit called') {
-      throw e
-    }
     debugScan('error', undefined, e)
     // Continue with installation if scanning fails.
   }

@@ -12,6 +12,7 @@ import path from 'node:path'
 import { extract } from 'tar'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { parseCiReportFlags } from '../../../../../src/commands/ci/report-files.mts'
 import { detectManifestActions } from '../../../../../src/commands/manifest/detect-manifest-actions.mts'
 import { finalizeTier1Scan } from '../../../../../src/commands/scan/finalize-tier1-scan.mts'
 import { handleCreateNewScan } from '../../../../../src/commands/scan/handle-create-new-scan.mts'
@@ -227,6 +228,63 @@ describe('handleCreateNewScan excludePaths', () => {
     },
   )
 
+  it('emits an incomplete comparison report when no input files qualify', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-no-scan-input-'))
+    const jsonFile = path.join(cwd, 'comparison.json')
+    const previousCode = process.exitCode
+    mockGetPackageFilesForScan.mockResolvedValueOnce([])
+    try {
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          targets: [cwd],
+          outputKind: 'json',
+          reportFiles: parseCiReportFlags({ jsonFile }),
+        }),
+      )
+
+      expect(JSON.parse(readFileSync(jsonFile, 'utf8'))).toMatchObject({
+        comparison_status: 'incomplete',
+        error: { message: 'Input error' },
+      })
+      expect(process.exitCode).toBe(2)
+      expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+    } finally {
+      process.exitCode = previousCode
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('marks a comparison without a baseline as incomplete and explains strict blocking', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'socket-no-scan-baseline-'))
+    const jsonFile = path.join(cwd, 'comparison.json')
+    const warn = vi.spyOn(logger, 'warn').mockReturnValue(logger)
+    try {
+      writeFileSync(path.join(cwd, 'package.json'), '{}')
+      await handleCreateNewScan(
+        createConfig({
+          cwd,
+          targets: [cwd],
+          report: true,
+          reportOnlyFullScan: true,
+          strictBlocking: true,
+          reportFiles: parseCiReportFlags({ jsonFile }),
+        }),
+      )
+
+      expect(JSON.parse(readFileSync(jsonFile, 'utf8'))).toMatchObject({
+        comparison_status: 'incomplete',
+        error: { cause: 'No reliable PR baseline was available.' },
+      })
+      expect(warn).toHaveBeenCalledWith(
+        '--strict-blocking applies only when comparing two scans.',
+      )
+    } finally {
+      warn.mockRestore()
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('reports output file failures after a successful upload and preserves existing files', async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'socket-scan-output-'))
     const manifest = path.join(cwd, 'package.json')
@@ -302,6 +360,57 @@ describe('handleCreateNewScan excludePaths', () => {
       rmSync(cwd, { force: true, recursive: true })
     }
   })
+
+  it.each([true, false])(
+    'reports a missing requested facts file and preserves the upload state (staging=%s)',
+    async staging => {
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-missing-ci-facts-'))
+      const output = path.join(cwd, 'export.json')
+      const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+      const previousExitCode = process.exitCode
+      try {
+        writeFileSync(path.join(cwd, 'package.json'), '{}')
+        mockPerformReachabilityAnalysis.mockResolvedValueOnce({
+          ok: true,
+          data: {
+            reachabilityReport: staging
+              ? path.join(cwd, 'missing.facts.json')
+              : undefined,
+            tier1ReachabilityScanId: 'tier1-id',
+          },
+        })
+        await handleCreateNewScan(
+          createConfig({
+            cwd,
+            reportFiles: parseCiReportFlags({
+              reach: true,
+              reachOutputFile: output,
+            }),
+            reach: {
+              ...makeReachabilityOptions(),
+              runReachabilityAnalysis: true,
+              reachRetainFactsFile: false,
+            },
+          }),
+        )
+        expect(fail).toHaveBeenCalledWith(
+          expect.stringContaining(
+            staging
+              ? 'Could not stage reach facts for upload'
+              : 'No reach facts to save',
+          ),
+        )
+        expect(mockFetchCreateOrgFullScan).toHaveBeenCalledTimes(
+          staging ? 0 : 1,
+        )
+        expect(existsSync(output)).toBe(false)
+      } finally {
+        process.exitCode = previousExitCode
+        fail.mockRestore()
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    },
+  )
 
   it.each([true, false])(
     'reads reachability facts before cleanup for Slack reports (valid=%s)',

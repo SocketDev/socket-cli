@@ -23,6 +23,7 @@ export interface UvRelease {
   archiveRoot: string
   asset: string
   digest: string
+  executable: string
   url: string
   version: string
 }
@@ -52,7 +53,7 @@ export class UvSetupError extends Error {
         '.\n' +
         '  Saw: ' +
         observed +
-        '; wanted a verified Linux uv release.\n' +
+        '; wanted a verified uv release.\n' +
         '  Fix: check runner paths and GitHub availability, then retry.',
     )
     this.code = code
@@ -60,18 +61,22 @@ export class UvSetupError extends Error {
 }
 
 export function uvSetupRelease(platform: string, arch: string): UvRelease {
-  if (platform !== 'linux' || (arch !== 'x64' && arch !== 'arm64')) {
+  if (
+    (platform !== 'linux' && platform !== 'win32') ||
+    (arch !== 'x64' && arch !== 'arm64')
+  ) {
     throw new UvSetupError(
       'UNSUPPORTED_PLATFORM',
       'the runner',
-      'a platform outside Linux x64 or arm64',
+      'a platform outside Linux or Windows on x64 or arm64',
     )
   }
-  const pin = pins.targets[`linux-${arch}`]
+  const pin = pins.targets[`${platform}-${arch}`]
   return {
     archiveRoot: path.posix.dirname(pin.executable),
     asset: pin.archive,
     digest: pin.sha256,
+    executable: path.posix.basename(pin.executable),
     url: uvReleaseUrl(pin.archive),
     version: pins.version,
   }
@@ -89,6 +94,27 @@ function uvSetupPath(value: string | undefined, name: string): string {
 }
 
 async function extractUvArchive(archive: string, destination: string) {
+  if (archive.endsWith('.zip')) {
+    await execFile(
+      'pwsh',
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Expand-Archive -LiteralPath $env:SOCKET_RELEASE_ZIP -DestinationPath $env:SOCKET_RELEASE_DEST -ErrorAction Stop',
+      ],
+      {
+        env: {
+          ...process.env,
+          SOCKET_RELEASE_ZIP: archive,
+          SOCKET_RELEASE_DEST: destination,
+        },
+        timeout: 120_000,
+      },
+    )
+    return
+  }
   await execFile(
     'tar',
     [
@@ -152,7 +178,7 @@ export async function installUvForCi(
   try {
     const archive = path.join(directory, release.asset)
     const bin = path.join(directory, release.archiveRoot)
-    const executable = path.join(bin, 'uv')
+    const executable = path.join(bin, release.executable)
     await writeFile(archive, bytes)
     await extract(archive, directory)
     if (!(await lstat(executable)).isFile()) {
@@ -205,7 +231,7 @@ if (isMainModule(import.meta.url)) {
       )
     },
     {
-      describe: 'Install pinned, SHA-512 verified uv for Linux CI',
+      describe: 'Install pinned, SHA-256 verified uv for Linux and Windows CI',
       help: 'Usage: pnpm run ci:setup-uv [--json]',
     },
   )

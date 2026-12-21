@@ -49,6 +49,10 @@ function packageJsonPath(filepath: string): string {
 
 export function readPackageJson(
   filepath: string,
+  options: { editable: true; throws?: true | undefined },
+): Promise<EditablePackageJson>
+export function readPackageJson(
+  filepath: string,
   options: ReadOptions & { editable: true },
 ): Promise<EditablePackageJson | undefined>
 export function readPackageJson(

@@ -1,8 +1,9 @@
+import { statSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   findUp,
@@ -18,6 +19,11 @@ import {
   withTmpDir,
   writeJson,
 } from '../../../../src/utils/fs.mts'
+
+vi.mock(import('node:fs'), async original => {
+  const fs = await original()
+  return { ...fs, statSync: vi.fn(fs.statSync) }
+})
 
 let root = ''
 
@@ -178,4 +184,15 @@ describe('filesystem reads and path discovery', () => {
       }),
     ).rejects.toThrow('callback failed')
   })
+})
+
+it('treats a directory that vanished between filesystem checks as missing', async () => {
+  const directory = await createFixture()
+  const vanished = Object.assign(new Error('Directory removed'), {
+    code: 'ENOENT',
+  })
+  vi.mocked(statSync).mockImplementationOnce(() => {
+    throw vanished
+  })
+  expect(isDirSync(directory)).toBe(false)
 })

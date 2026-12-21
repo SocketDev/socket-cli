@@ -1,6 +1,6 @@
 import { select } from '../../utils/prompts.mts'
 
-export async function suggestTarget(): Promise<string[]> {
+export async function suggestTarget(): Promise<string[] | undefined> {
   // We could prefill this with sub-dirs of the current
   // dir ... but is that going to be useful?
   const proceed = await select<boolean>({
@@ -19,5 +19,8 @@ export async function suggestTarget(): Promise<string[]> {
       },
     ],
   })
+  if (proceed === undefined) {
+    return undefined
+  }
   return proceed ? ['.'] : []
 }

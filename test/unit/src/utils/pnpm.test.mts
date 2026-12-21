@@ -36,3 +36,9 @@ it('reads lockfile versions from disk and omits missing package references', asy
     'pkg:npm/widget@1.2.3',
   ])
 })
+
+it('returns no lockfile version when given an invalidated value', () => {
+  const { proxy, revoke } = Proxy.revocable({}, {})
+  revoke()
+  expect(parsePnpmLockfileVersion(proxy)).toBeUndefined()
+})

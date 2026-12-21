@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Portable assertions report the required argument names without listing an extra undefined argument.
+- The portable iterator override rejects direct construction of the abstract `Iterator` class while allowing subclasses.
+- Interactive scans send the selected organization slug while showing the display name in the prompt.
+- Folded scan reports display the strictest policy when multiple alerts share a report entry.
+- `socket scan create` exits without uploading when you decline to scan the current directory.
+- `socket scan github` uses the selected Socket organization as the default GitHub organization when no GitHub organization is configured.
+- `socket scan setup` asks which repositories to scan when you decline to scan all repositories.
+
 ## [1.25.1](https://github.com/SocketDev/socket-cli/releases/tag/v1.25.1) - 2026-12-21
 
 ### Changed

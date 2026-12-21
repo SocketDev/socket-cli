@@ -233,7 +233,9 @@ export async function spawnBazel(
       pending.process.stdout?.destroy()
       pending.process.stderr?.destroy()
     }, PIPE_RELEASE_GRACE_MS)
-    return killProcessTree(pending.process)
+    return killProcessTree(pending.process).catch(error => {
+      controller.abort(signal.aborted ? signal.reason : error)
+    })
   }
   const onAbort = () => {
     // taskkill finds descendants through the launcher, so the launcher must outlive the tree kill.

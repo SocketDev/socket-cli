@@ -3,9 +3,9 @@ import { promises as fs } from 'node:fs'
 import { addOverrides } from './add-overrides.mts'
 import { applyOptimizationFiles } from './optimization-transaction.mts'
 import { planLedgerUpdate, readOverrideLedger } from './override-ledger.mts'
+import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { CMD_NAME } from './shared.mts'
 import { updateLockfile } from './update-lockfile.mts'
-import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import constants from '../../constants.mts'
 import { logger } from '../../utils/logger.mts'
 import { decodeBunLockfile } from '../../utils/package-environment.mts'
@@ -48,9 +48,6 @@ export async function planOptimization(
   const editablePkgJson = await readPackageJson(pkgEnvDetails.pkgPath, {
     editable: true,
   })
-  if (!editablePkgJson) {
-    throw new Error(`Cannot read package.json in ${pkgEnvDetails.pkgPath}`)
-  }
   const ledger = tracksPnpmOverrides(pkgEnvDetails)
     ? await readOverrideLedger(pkgEnvDetails.pkgPath)
     : undefined

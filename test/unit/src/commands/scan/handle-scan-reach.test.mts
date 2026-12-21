@@ -128,6 +128,29 @@ describe('handleScanReach', () => {
     mockRunDynamicSbomInference.mockResolvedValue({ factsPaths: [] })
   })
 
+  it('reports manifest discovery failures before starting reachability analysis', async () => {
+    const failure = { ok: false, message: 'Manifest list unavailable' } as const
+    mockFetchSupportedScanFileNames.mockResolvedValueOnce(failure)
+
+    await handleScanReach({
+      cwd: '/repo',
+      interactive: false,
+      orgSlug: 'fixture-org',
+      outputKind: 'json',
+      outputPath: '',
+      reachabilityOptions: makeReachabilityOptions(),
+      targets: ['.'],
+    })
+
+    expect(mockOutputScanReach).toHaveBeenCalledWith(failure, {
+      cwd: '/repo',
+      outputKind: 'json',
+      outputPath: '',
+    })
+    expect(mockGetPackageFilesForScan).not.toHaveBeenCalled()
+    expect(mockPerformReachabilityAnalysis).not.toHaveBeenCalled()
+  })
+
   it('applies excludePaths to manifest discovery and reachability analysis', async () => {
     const reachabilityOptions = {
       ...makeReachabilityOptions(),

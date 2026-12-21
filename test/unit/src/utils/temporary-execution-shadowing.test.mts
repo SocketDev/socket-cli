@@ -34,6 +34,10 @@ describe('temporary package execution shadowing', () => {
     runtimeEnv.npm_config_cache = `${process.cwd()}/src`
 
     expect(isRunningInTemporaryExecutor()).toBe(true)
+    expect(
+      shouldSkipShadow('', { cwd: `${runtimeEnv.npm_config_cache}/tool` }),
+    ).toBe(true)
+    expect(shouldSkipShadow('', { cwd: '/repo/project' })).toBe(false)
   })
 
   it('detects pnpm dlx and Yarn virtual-package working directories', () => {

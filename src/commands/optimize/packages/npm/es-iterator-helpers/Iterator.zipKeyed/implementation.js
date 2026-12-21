@@ -7,7 +7,7 @@ const {
   ensureObject,
   getIteratorFlattenable,
   getOptionsObject,
-  ifAbruptCloseIterator,
+  iteratorCloseAll,
   iteratorZip,
 } = require('../shared')
 
@@ -54,38 +54,24 @@ module.exports = function zipKeyed(iterables, options) {
   const allKeys = ReflectOwnKeys(iterables)
   // Step 11: Let keys be a new empty List.
   const keys = []
-  // Step 12: For each element key of allKeys, do
-  for (const key of allKeys) {
-    // Step 12.a: Let desc be Completion(iterables.[[GetOwnProperty]](key)).
-    const desc = ObjectGetOwnPropertyDescriptor(iterables, key)
-    // Step 12.b: IfAbruptCloseIterators(desc, iters).
-    // (Managed implicitly by exception handling.)
-    // Step 12.c: If desc is not undefined and desc.[[Enumerable]] is true, then
-    if (desc?.enumerable) {
-      const value = getKeyedZipValue(desc, iterables)
-
-      // Step 12.c.iv: If value is not undefined, then
-      if (value !== undefined) {
-        // Step 12.c.iv.1: Append key to keys.
-        keys[keys.length] = key
-        // Step 12.c.iv.2: Let iter be Completion(GetIteratorFlattenable(value, reject-strings)).
-        let iter
-        try {
-          iter = getIteratorFlattenable(value)
-        } catch (e) {
-          // Step 12.c.iv.3: IfAbruptCloseIterators(iter, iters).
-          ifAbruptCloseIterator(iters, e)
+  try {
+    for (const key of allKeys) {
+      const descriptor = ObjectGetOwnPropertyDescriptor(iterables, key)
+      if (descriptor?.enumerable) {
+        const value = getKeyedZipValue(descriptor, iterables)
+        if (value !== undefined) {
+          keys.push(key)
+          iters.push(getIteratorFlattenable(value))
         }
-        // Step 12.c.iv.4: Append iter to iters.
-        iters[iters.length] = iter
       }
     }
+
+    collectKeyedZipPadding(mode, paddingOption, iters.length, padding, keys)
+  } catch (error) {
+    iteratorCloseAll(iters, error)
   }
 
-  // Step 13: Let iterCount be the number of elements in iters.
   const { length: iterCount } = iters
-
-  collectKeyedZipPadding(mode, paddingOption, iterCount, padding, keys)
 
   // Step 16: Return IteratorZip(iters, mode, padding, finishResults).
   return iteratorZip(

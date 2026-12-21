@@ -71,6 +71,18 @@ afterEach(async () => {
 })
 
 describe('stageSynp', () => {
+  it('bundles the installed worker with the default Rollup command', async () => {
+    const { stageRoot } = await createFixture()
+    const metadata: { version: string } = JSON.parse(
+      await fs.readFile('node_modules/synp/package.json', 'utf8'),
+    )
+    const result = await stageSynp(stageRoot, metadata.version)
+    expect(result.packageName).toBe('synp')
+    expect(result.noticePackageCount).toBeGreaterThan(0)
+    const worker = await fs.stat(path.join(stageRoot, 'tools/synp/bin/synp.js'))
+    expect(worker.size).toBeGreaterThan(0)
+  }, 30_000)
+
   it('stages the worker, license metadata, and sorted notice documents', async () => {
     const fixture = await createFixture()
     const runRollup = runRollupWithInventory([

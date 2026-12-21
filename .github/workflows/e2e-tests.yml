@@ -57,7 +57,7 @@ jobs:
         run: bash scripts/setup/release-tools.sh --keep-node
 
       - name: Install uv
-        run: pnpm run ci:setup-uv
+        run: node scripts/setup/uv.mts
 
       - name: Set up Socket Firewall
         shell: bash

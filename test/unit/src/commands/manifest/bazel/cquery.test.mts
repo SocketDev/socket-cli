@@ -238,6 +238,65 @@ describe('parseCqueryJsonproto', () => {
     })
   })
 
+  it('ignores non-rules, unnamed rules and attributes without a usable value', () => {
+    const attrs = [
+      { name: 'maven_coordinates', type: 'STRING' },
+      {
+        name: 'tags',
+        type: 'STRING_LIST',
+        stringListValue: ['maven_coordinates=g:app:1'],
+      },
+      {
+        name: 'deps',
+        type: 'STRING_LIST',
+        stringListValue: ['@maven//:omitted'],
+      },
+      { name: 'exports', type: 'LABEL_LIST' },
+    ]
+    const input = JSON.stringify({
+      results: [
+        {
+          target: {
+            type: 'SOURCE_FILE',
+            rule: { name: '@maven//:source', attribute: attrs },
+          },
+        },
+        { target: { type: 'RULE', rule: { attribute: attrs } } },
+        {
+          target: {
+            type: 'RULE',
+            rule: { name: '@maven//:app', attribute: attrs },
+          },
+        },
+        {
+          target: {
+            type: 'RULE',
+            rule: {
+              name: '@maven//:bad',
+              attribute: [
+                {
+                  name: 'maven_coordinates',
+                  type: 'LABEL',
+                  stringValue: 'g:bad:1',
+                },
+                {
+                  name: 'tags',
+                  type: 'LABEL_LIST',
+                  stringListValue: ['maven_coordinates=g:bad:1'],
+                },
+                { name: 'tags', type: 'STRING_LIST' },
+              ],
+            },
+          },
+        },
+      ],
+    })
+    expect(parseCqueryJsonproto(input, 'maven', '')).toMatchObject({
+      artifacts: [{ mavenCoordinates: 'g:app:1', deps: [] }],
+      unresolvedLabels: [],
+    })
+  })
+
   it('reads snake-case protobuf attributes and resolves dependency labels', () => {
     const target = '@maven//:dep'
     const { artifacts } = parseCqueryJsonproto(
@@ -465,6 +524,26 @@ describe('parseCqueryJsonproto', () => {
       ])
       const { artifacts } = parseCqueryJsonproto(stdout, 'maven', '')
       expect(artifacts.find(a => a.ruleName === 'a')!.deps).toEqual(['g:b'])
+    })
+
+    it('resolves local Maven rules without treating missing local deps as hub failures', () => {
+      const stdout = ruleEnvelope([
+        {
+          name: '//project:a',
+          coord: 'g:a:1',
+          deps: ['@local', '//project:b', '//project:unresolved'],
+        },
+        { name: '//project:b', coord: 'g:b:1' },
+        { name: '@local', coord: 'g:local:1' },
+      ])
+      const { artifacts, unresolvedLabels } = parseCqueryJsonproto(
+        stdout,
+        'maven',
+        '',
+      )
+      const deps = artifacts.find(a => a.ruleName === 'a')?.deps ?? []
+      expect([...deps].sort()).toEqual(['g:b', 'g:local'])
+      expect(unresolvedLabels).toEqual([])
     })
 
     it('drops a dep label to a non-maven target without counting it', () => {

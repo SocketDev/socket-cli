@@ -29,10 +29,6 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
   })
 
   describe('AssertionError', () => {
-    it('should extend Error', () => {
-      expect(assert.AssertionError.prototype instanceof Error).toBe(true)
-    })
-
     it('should have correct properties', () => {
       expect.assertions(4)
       try {

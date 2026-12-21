@@ -225,6 +225,12 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
       expect(ES5(valueOfOnlyObject)).toBe(valueOfOnlyObject.valueOf())
     })
 
+    it('rejects an unsupported conversion hint for an object', () => {
+      expect(() => ES5(coercibleObject, Boolean)).toThrow(
+        'invalid [[DefaultValue]] hint supplied',
+      )
+    })
+
     it('throws for uncoercible objects', () => {
       expect(() => ES5(uncoercibleObject)).toThrow(TypeError)
       expect(() => ES5(uncoercibleObject, String)).toThrow(TypeError)
@@ -233,3 +239,16 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
     })
   })
 })
+
+it.skipIf(skip)(
+  'uses the string hint for dates and boxed symbols without an exotic method',
+  () => {
+    const date = new Date(0)
+    const boxed = Object(Symbol('fixture'))
+    Object.defineProperty(date, Symbol.toPrimitive, { value: undefined })
+    Object.defineProperty(boxed, Symbol.toPrimitive, { value: undefined })
+    expect(ES2015(date)).toBe(date.toString())
+    expect(ES2015(date, Number)).toBe(0)
+    expect(ES2015(boxed)).toBe('Symbol(fixture)')
+  },
+)

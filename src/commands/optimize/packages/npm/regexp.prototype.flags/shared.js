@@ -1,6 +1,9 @@
 'use strict'
 
 function isRegExpProtoFlagsOrderBuggy(flagsGetter) {
+  if (typeof flagsGetter !== 'function') {
+    return true
+  }
   let calls = ''
   flagsGetter.call({
     // eslint-disable-next-line getter-return

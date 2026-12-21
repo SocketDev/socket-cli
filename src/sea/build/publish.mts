@@ -41,7 +41,6 @@ export async function publishArtifactPair({
   let backedUpBinary = false
   let backedUpManifest = false
   let installedBinary = false
-  let installedManifest = false
   let committed = false
   let retainedBackups = false
   await fs.mkdir(transactionDirectory)
@@ -73,20 +72,12 @@ export async function publishArtifactPair({
     await rename(nextBinary, outputBinary)
     installedBinary = true
     await rename(nextManifest, outputManifest)
-    installedManifest = true
     committed = true
   } catch (error) {
     const rollbackErrors: unknown[] = []
     if (installedBinary) {
       try {
         await remove(outputBinary, { force: true })
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-    }
-    if (installedManifest) {
-      try {
-        await remove(outputManifest, { force: true })
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError)
       }

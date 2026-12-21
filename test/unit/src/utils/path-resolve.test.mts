@@ -8,15 +8,16 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { parseManifestDiscoveryFlags } from '../../../../src/commands/scan/manifest-discovery-flags.mts'
-import {
+import constants, {
   PACKAGE_JSON,
   PACKAGE_LOCK_JSON,
   PNPM_LOCK_YAML,
   YARN_LOCK,
 } from '../../../../src/constants.mjs'
+import * as bin from '../../../../src/utils/bin.mts'
 import {
   findBinPathDetailsSync,
   findNpmDirPathSync,
@@ -581,6 +582,24 @@ describe('Path Resolve', () => {
         shadowed: false,
       })
       expect(path.isAbsolute(result.path!)).toBe(true)
+    })
+
+    it('skips an executable in the Socket shadow directory', () => {
+      const lookup = vi
+        .spyOn(bin, 'whichBinSync')
+        .mockReturnValueOnce([
+          path.join(constants.shadowBinPath, 'node'),
+          process.execPath,
+        ])
+      try {
+        expect(findBinPathDetailsSync('node')).toEqual({
+          name: 'node',
+          path: bin.resolveBinPathSync(process.execPath),
+          shadowed: true,
+        })
+      } finally {
+        lookup.mockRestore()
+      }
     })
 
     it('returns no path when the requested executable is absent from PATH', () => {

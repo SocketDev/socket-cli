@@ -30,46 +30,23 @@ describe('convert-conda-to-requirements', () => {
     ).toThrow('Expected a list of requirements')
   })
 
-  it('should convert a simple example', () => {
-    const output = convertCondaToRequirementsFromInput(`
-name: myenv
-channels:
-  - defaults
-dependencies:
-  - python=3.8
-  - pip
-  - pip:
-    - pandas
-    - numpy==1.21.0
-    - requests>=2.26.0
-`)
+  it.each([4, 12])('extracts pip requirements indented %i spaces', indent => {
+    const requirements = ['pandas', 'numpy==1.21.0', 'requests>=2.26.0']
+    const pip = requirements.map(
+      requirement => `${' '.repeat(indent)}- ${requirement}`,
+    )
+    const output = convertCondaToRequirementsFromInput(
+      [
+        'name: myenv',
+        'dependencies:',
+        '  - python=3.8',
+        '  - pip',
+        '  - pip:',
+        ...pip,
+      ].join('\n'),
+    )
 
-    expect(output).toMatchInlineSnapshot(`
-      "pandas
-      numpy==1.21.0
-      requests>=2.26.0"
-    `)
-  })
-
-  it('should support arbitrary indent block', () => {
-    const output = convertCondaToRequirementsFromInput(`
-name: myenv
-channels:
-  - defaults
-dependencies:
-  - python=3.8
-  - pip
-  - pip:
-            - pandas
-            - numpy==1.21.0
-            - requests>=2.26.0
-`)
-
-    expect(output).toMatchInlineSnapshot(`
-      "pandas
-      numpy==1.21.0
-      requests>=2.26.0"
-    `)
+    expect(output).toBe(requirements.join('\n'))
   })
 
   it('should support comment and empty lines inside pip block', () => {
@@ -308,6 +285,25 @@ describe('Conda requirements input sources', () => {
       })
     } finally {
       await rm(directory, { force: true, recursive: true })
+    }
+  })
+
+  it('reports malformed input from a manifest without returning partial requirements', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'socket-conda-invalid-'))
+    try {
+      await writeFile(
+        join(directory, 'environment.yml'),
+        'dependencies: [{ pip: requests }]\n',
+      )
+      await expect(
+        convertCondaToRequirements('environment.yml', directory, false),
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Manifest Generation Failed',
+        cause: expect.stringContaining('Expected a list of requirements'),
+      })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
     }
   })
 

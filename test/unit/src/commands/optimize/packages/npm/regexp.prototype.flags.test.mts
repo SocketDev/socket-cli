@@ -85,9 +85,7 @@ describe.each([
   })
 
   it('sorting', () => {
-    expect(flags(/a/gim)).toBe('gim')
-    expect(flags(/a/gim)).toBe('gim')
-    expect(flags(/a/gim)).toBe('gim')
+    expect(flags(getRegexLiteral('/a/mig'))).toBe('gim')
     if (hasOwn(RegExp.prototype, 'sticky')) {
       expect(flags(getRegexLiteral('/a/gyim'))).toBe('gimy')
     }
@@ -149,3 +147,18 @@ describe.each([
     expect(calls).toBe('dgimsuy')
   })
 })
+
+it.skipIf(skip)(
+  'provides a getter when no native RegExp flags getter exists at load time',
+  () => {
+    const load = createNpmFallbackLoader({
+      disabledPaths: ['RegExp.prototype.flags'],
+    })
+    const flags: (receiver: unknown) => string = load(
+      path.join(pkgPath, 'index.js'),
+    )
+    expect(flags({ hasIndices: true, global: true, sticky: true })).toBe('dgy')
+    expect(flags({ unicodeSets: true, sticky: true })).toBe('vy')
+    expect(() => flags(undefined)).toThrow(load.errors.TypeError)
+  },
+)

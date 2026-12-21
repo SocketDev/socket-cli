@@ -11,39 +11,16 @@ import { cmdManifestScala } from './cmd-manifest-scala.mts'
 import { cmdManifestSetup } from './cmd-manifest-setup.mts'
 import { commonFlags } from '../../flags.mts'
 import { meowWithSubcommands } from '../../utils/meow-with-subcommands.mts'
-import { getFlagListOutput } from '../../utils/output-formatting.mts'
 
-import type {
-  CliCommandConfig,
-  CliCommandContext,
-} from '../../utils/meow-with-subcommands.mts'
+import type { CliCommandContext } from '../../utils/meow-with-subcommands.mts'
 
-const config: CliCommandConfig = {
+const config = {
   commandName: 'manifest',
   description: 'Generate a dependency manifest for certain ecosystems',
   hidden: false,
   flags: {
     ...commonFlags,
   },
-  help: (command, config) => `
-    Usage
-      $ ${command} [options] <LANGUAGE> <TARGET>
-
-    Options
-      ${getFlagListOutput(config.flags)}
-
-    Build a list of dependencies for Socket to scan.
-    Supports Bazel, .NET, Gradle, Kotlin via Gradle, Maven and Scala (beta).
-    Run socket manifest <language> --help for options.
-
-    Examples
-
-      $ ${command} scala .
-
-    To have it auto-detect and attempt to run:
-
-      $ ${command} auto
-  `,
 }
 
 export const cmdManifest = {

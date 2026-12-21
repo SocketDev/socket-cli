@@ -181,6 +181,12 @@ describe('evaluateEcosystemOutcomes (auto-detect mode)', () => {
     )
   })
 
+  it('accepts a workspace covered entirely by a committed Maven lockfile', () => {
+    expect(() =>
+      auto([{ ...COMPLETE_MAVEN, manifestPaths: [] }, NO_PYPI]),
+    ).not.toThrow()
+  })
+
   it('supports Maven-only default auto mode', () => {
     expect(() => auto([COMPLETE_MAVEN])).not.toThrow()
   })
@@ -257,6 +263,23 @@ describe('perRepoTimeout flag wiring', () => {
 
   beforeEach(() => {
     vi.mocked(extractBazelToMaven).mockClear()
+  })
+
+  it('rejects a second project directory before invoking Bazel', async () => {
+    const originalExitCode = process.exitCode
+    try {
+      await cmdManifestBazel.run(
+        [FLAG_CONFIG, '{}', 'one', 'two'],
+        importMeta,
+        {
+          parentName: 'manifest',
+        },
+      )
+      expect(process.exitCode).toBe(2)
+      expect(extractBazelToMaven).not.toHaveBeenCalled()
+    } finally {
+      process.exitCode = originalExitCode
+    }
   })
 
   it('defaults the explicit command to a 120s per-repo timeout', async () => {

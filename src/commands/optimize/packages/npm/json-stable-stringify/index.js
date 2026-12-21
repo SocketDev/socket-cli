@@ -138,10 +138,6 @@ function stringifyScalar(val) {
   if (valType === 'function' || valType === 'symbol') {
     return undefined
   }
-
-  if (valType !== 'object') {
-    return JSONStringify(val)
-  }
 }
 
 /**

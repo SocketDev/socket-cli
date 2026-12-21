@@ -1,5 +1,6 @@
-import { describe, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
+import { teardownTabCompletion } from '../../../../../src/commands/uninstall/teardown-tab-completion.mts'
 import constants, {
   FLAG_CONFIG,
   FLAG_DRY_RUN,
@@ -72,4 +73,11 @@ describe('socket uninstall completion', async () => {
       expect(code, 'dry-run should exit with code 0 if input ok').toBe(0)
     },
   )
+})
+
+it('reports an invalid completion command before changing shell files', async () => {
+  await expect(teardownTabCompletion('two words')).resolves.toEqual({
+    ok: false,
+    message: 'Use a command name or path like socket or ./sd.',
+  })
 })

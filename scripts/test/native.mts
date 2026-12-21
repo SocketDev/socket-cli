@@ -5,8 +5,6 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 
-import fastGlob from 'fast-glob'
-
 import { fingerprintSeaBuildInputs } from '../../src/sea/build/input-fingerprint.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
@@ -17,7 +15,6 @@ import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import {
   NATIVE_SNAPSHOT_TEST_FILES,
-  NATIVE_TEST_GLOB,
   nativeTestArtifactsRoot,
 } from '../paths/terminal-tests.mts'
 import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
@@ -164,25 +161,25 @@ async function main(): Promise<number> {
   // The 1.x line builds its native CLI as the configured 2.1 prerelease.
   const nativeApp: PackageMetadata = { name, version: SEA_VERSION }
   const userArgs = process.argv.slice(2)
-  const vitestArgs = userArgs.filter(arg => arg !== '--require-apple-signature')
-  if (vitestArgs.length === 0) {
-    const nativeTests = await fastGlob(NATIVE_TEST_GLOB, { cwd: ROOT })
-    vitestArgs.push(...nativeTests.sort())
-    if (vitestArgs.length === 0) {
-      throw new Error(`No native integration tests matched ${NATIVE_TEST_GLOB}`)
-    }
+  const withApi = userArgs.includes('--with-api')
+  const apiToken = process.env['SOCKET_CLI_API_TOKEN']
+  if (withApi && !apiToken) {
+    throw new Error('--with-api requires SOCKET_CLI_API_TOKEN')
   }
+  const vitestArgs = userArgs.filter(
+    arg => arg !== '--require-apple-signature' && arg !== '--with-api',
+  )
   const updatesSnapshots = vitestArgs.some(
     arg => arg === '-u' || arg === '--update',
   )
   if (
     !updatesSnapshots &&
-    vitestArgs.some(
-      arg =>
-        NATIVE_SNAPSHOT_TEST_FILES.includes(
-          arg as (typeof NATIVE_SNAPSHOT_TEST_FILES)[number],
-        ) || arg.endsWith('cli.native.test.mts'),
-    )
+    (vitestArgs.length === 0 ||
+      vitestArgs.some(
+        arg =>
+          NATIVE_SNAPSHOT_TEST_FILES.some(file => file === arg) ||
+          arg.endsWith('cli.native.test.mts'),
+      ))
   ) {
     await assertSnapshotDependenciesCurrent()
   }
@@ -363,6 +360,23 @@ async function main(): Promise<number> {
       `Native capabilities: ${manifest.capabilities.available.join(', ')}`,
     )
     childEnv['SOCKET_CLI_NATIVE_TEST_SIGNING_RECEIPT'] = JSON.stringify(receipt)
+    // These settings are consumed by the test runner, not by artifact preparation.
+    for (const key of [
+      'SOCKET_BAZEL_E2E',
+      'SOCKET_BAZEL_TEST_BIN',
+      'SOCKET_BAZEL_OUTPUT_ROOT',
+    ]) {
+      const value = process.env[key]
+      if (value !== undefined) {
+        childEnv[key] = value
+      }
+    }
+    if (withApi) {
+      childEnv['SOCKET_CLI_API_TOKEN'] = apiToken
+      childEnv['SOCKET_CLI_API_BASE_URL'] =
+        process.env['SOCKET_CLI_API_BASE_URL']
+      childEnv['SOCKET_ORG'] = process.env['SOCKET_ORG']
+    }
     runPnpm(
       [
         'exec',
@@ -409,15 +423,18 @@ function sanitizeNativeEnvironment(
 }
 
 const SCRIPT_META: ScriptMeta = {
-  describe: 'runs integration tests against the host-native Socket SEA binary',
+  describe:
+    'runs integration and end-to-end tests against the host-native Socket SEA binary',
   help: `Usage: pnpm run test:sea [vitest options]
 
   Builds the host SEA when its executable is missing or build inputs change.
   Reuses a current executable and verifies it against its manifest.
   Native test package-manager caches are isolated and test files run serially.
 
-  With no arguments, run all native integration test files. Pass Vitest
-  arguments to run a specific file or filter tests.`,
+  With no arguments, run native tests and the shared CLI integration and
+  end-to-end suites. Pass Vitest options to filter the run.
+  Use --with-api to opt in to live API suites with SOCKET_CLI_API_TOKEN
+  and, optionally, SOCKET_ORG and SOCKET_CLI_API_BASE_URL.`,
 }
 
 if (isMainModule(import.meta.url)) {

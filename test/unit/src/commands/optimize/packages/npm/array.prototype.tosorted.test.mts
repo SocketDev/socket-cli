@@ -187,3 +187,19 @@ describe.each([
     })
   })
 })
+
+it.skipIf(skip)(
+  'rejects an invalid comparator, receiver, or constructor call in the fallback',
+  () => {
+    const { TypeError: FallbackTypeError } = loadFallback.errors
+    expect(() => Reflect.apply(implementation, [1], [null])).toThrow(
+      FallbackTypeError,
+    )
+    expect(() => Reflect.apply(implementation, null, [])).toThrow(
+      FallbackTypeError,
+    )
+    expect(() => Reflect.construct(implementation, [])).toThrow(
+      FallbackTypeError,
+    )
+  },
+)

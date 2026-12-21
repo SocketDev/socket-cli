@@ -594,17 +594,14 @@ export async function listDotnetSolutionMembers({
 }: Omit<SocketFactsRequestOptions, 'ecosystem'> & {
   context?: SocketFactsContext | undefined
 }): Promise<string[] | undefined> {
-  const request = toSocketFactsRequest(
-    { ...options, ecosystem: 'dotnet' },
+  const bin = resolveBuildToolBin('dotnet', options.cwd, options.bin)
+  const request = socketFactsRequest(
+    { ...options, bin, tool: 'dotnet' },
     context,
   )
-  if (!request.ok) {
-    // Left for the build itself to report.
-    return []
-  }
   const { buildTime } = options
   // Different Coana releases can list the same solution differently.
-  const key = JSON.stringify([context.coanaVersion, request.data])
+  const key = JSON.stringify([context.coanaVersion, request])
   if (buildTime && timedOutByBuildTime.get(buildTime)?.has(key)) {
     return []
   }
@@ -615,7 +612,7 @@ export async function listDotnetSolutionMembers({
   }
   const listing = (async (): Promise<MemberListing> => {
     const { result } = await runGenerateSocketFacts<SolutionMembers>(
-      request.data,
+      request,
       ['--list-members'],
       context,
       buildTime,

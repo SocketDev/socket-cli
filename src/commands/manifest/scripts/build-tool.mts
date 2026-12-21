@@ -186,6 +186,9 @@ export function resolveBuildToolBin(
   bin?: string | undefined,
   standalone = false,
 ): string {
+  if (tool === 'dotnet') {
+    return bin || DEFAULT_BUILD_TOOL_BIN.dotnet
+  }
   if (standalone) {
     return validatedEnvBuildToolPath(tool, projectDir)
   }

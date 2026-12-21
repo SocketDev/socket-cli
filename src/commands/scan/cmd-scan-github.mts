@@ -65,7 +65,6 @@ async function run(
       },
       githubApiUrl: {
         type: 'string',
-        default: DEFAULT_GITHUB_URL,
         description: `Base URL of the GitHub API (default: ${DEFAULT_GITHUB_URL})`,
       },
       interactive: {
@@ -176,14 +175,6 @@ async function run(
       githubApiUrl = DEFAULT_GITHUB_URL
     }
   }
-  if (!orgGithub) {
-    if (sockJson.defaults?.scan?.github?.orgGithub !== undefined) {
-      orgGithub = sockJson.defaults.scan.github.orgGithub
-    } else {
-      // Default to Socket org slug. Often that's fine. Vanity and all that.
-      orgGithub = orgSlug
-    }
-  }
   if (!all && !repos) {
     if (sockJson.defaults?.scan?.github?.repos !== undefined) {
       repos = sockJson.defaults.scan.github.repos
@@ -222,6 +213,15 @@ async function run(
       if (suggestion) {
         orgSlug = suggestion
       }
+    }
+  }
+
+  if (!orgGithub) {
+    if (sockJson.defaults?.scan?.github?.orgGithub !== undefined) {
+      orgGithub = sockJson.defaults.scan.github.orgGithub
+    } else {
+      // Default to Socket org slug. Often that's fine. Vanity and all that.
+      orgGithub = orgSlug
     }
   }
 

@@ -342,6 +342,8 @@ it('only lets a trusted Buildkite job post for its own GitHub head', async () =>
       ).resolves.toBeUndefined()
     }),
   )
+  spawn.mockRejectedValueOnce(new Error('missing origin'))
+  await expect(buildkiteCommentTarget(env, 42, commit)).resolves.toBeUndefined()
   spawn
     .mockResolvedValueOnce({ stdout: env.BUILDKITE_REPO })
     .mockResolvedValueOnce({ stdout: commit })
@@ -368,4 +370,25 @@ it('only lets a trusted Buildkite job post for its own GitHub head', async () =>
   expect(matchesOpenPullRequest(pr, 'team_org/shop', 42, 'b'.repeat(40))).toBe(
     false,
   )
+})
+
+it.each([
+  {
+    remote: 'https://gitlab.com/group/project.git',
+    url: 'https://gitlab.com/group/project/-/merge_requests/8',
+  },
+  {
+    remote: 'https://bitbucket.org/group/project.git',
+    url: 'https://bitbucket.org/group/project/pull-requests/8',
+  },
+  { remote: 'ssh://git:secret@example.invalid/group/project', url: undefined },
+  { remote: 'ssh://[invalid', url: undefined },
+  { remote: 'https://example.invalid/group/project.git', url: undefined },
+])('derives the Buildkite PR link for $remote', async ({ remote, url }) => {
+  await expect(
+    detectCiPullRequestContext({
+      BUILDKITE_PULL_REQUEST: '8',
+      BUILDKITE_REPO: remote,
+    }),
+  ).resolves.toMatchObject({ number: 8, provider: 'buildkite', url })
 })
