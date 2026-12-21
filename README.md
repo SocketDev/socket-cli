@@ -129,12 +129,14 @@ socket patch apply
 
 Free patches work without authentication. For paid patches, set `SOCKET_CLI_API_TOKEN` and `SOCKET_CLI_ORG_SLUG`.
 
-`socket login` uses browser OAuth for read-only package, alert, and threat-feed
-access. In a non-interactive session, open the printed URL in a browser on the
-same computer and keep the command running. Keep the sign-in URL out of shared
-logs.
-Use `socket login --api-token` or `SOCKET_CLI_API_TOKEN` for scans and write
-commands.
+`socket login` opens your browser. Choose your org and approve scan access.
+You can then run `socket scan create` or `socket ci` for a repo you can scan
+in Socket. Run `socket login --read-only` for package, alert, and threat-feed
+queries only.
+
+If the CLI prints a sign-in link, open it on the same computer. Keep the
+command running until sign-in ends. For CI jobs with no browser, set
+`SOCKET_CLI_API_TOKEN`.
 
 ### Aliases
 

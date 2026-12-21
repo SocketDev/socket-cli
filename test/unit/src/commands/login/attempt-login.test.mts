@@ -149,7 +149,7 @@ describe('attemptLogin', () => {
     await attemptLogin(undefined, '')
 
     expect(mocks.beginOAuthLogin).toHaveBeenCalledWith(
-      expect.objectContaining({ openBrowser: true }),
+      expect.objectContaining({ openBrowser: true, scanAccess: true }),
     )
     expect(mocks.setupSdk).toHaveBeenCalledWith({
       apiBaseUrl: 'https://api.socket.dev/v0/',
@@ -167,6 +167,17 @@ describe('attemptLogin', () => {
     expect(mocks.updateConfigValue).toHaveBeenCalledWith('apiToken', null)
     expect(mocks.updateConfigValue).toHaveBeenCalledWith('authType', 'oauth')
     expect(mocks.applyLogin).not.toHaveBeenCalled()
+  })
+
+  it('omits scan access when read-only sign-in is requested', async () => {
+    await attemptLogin(undefined, undefined, false, true, true)
+
+    expect(mocks.beginOAuthLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ scanAccess: false }),
+    )
+    expect(mocks.logger.log).toHaveBeenCalledWith(
+      'You signed in with read-only access.',
+    )
   })
 
   it('prints the manual sign-in URL without opening the browser or prompting for a saved token', async () => {

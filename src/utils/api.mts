@@ -395,7 +395,7 @@ export function getOAuth403Guidance(
     return 'This organization does not grant the capability required for this command. Ask an organization admin to enable it.'
   }
   if (/missing[_ -]scope/i.test(apiError ?? '')) {
-    return 'Browser sign-in is read-only. Use `socket login --api-token` or SOCKET_CLI_API_TOKEN for scans and write operations.'
+    return 'This sign-in lacks API permissions. For scans, run `socket login` and approve scan access.'
   }
   return undefined
 }
@@ -416,7 +416,7 @@ export async function getErrorMessageForHttpStatusCode(
       if (guidance) {
         return guidance
       }
-      return 'Browser sign-in is read-only and does not support this operation. Use `socket login --api-token` or SOCKET_CLI_API_TOKEN'
+      return 'This sign-in does not have access to this operation. Check your org and repo permissions.'
     }
     return 'Your Socket API token may not have the required permissions for this command or you might be trying to access (data from) an organization that is not linked to the API token you are logged in with'
   }

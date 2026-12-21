@@ -43,7 +43,12 @@ async function run(
       apiToken: {
         type: 'boolean',
         default: false,
-        description: 'Use masked API-token login for scans and write commands',
+        description: 'Sign in with an API token',
+      },
+      readOnly: {
+        type: 'boolean',
+        default: false,
+        description: 'Sign in without scan access',
       },
       apiBaseUrl: {
         type: 'string',
@@ -63,10 +68,9 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    By default, opens a browser for read-only package, alert, and threat-feed
-    access. In a non-interactive session, open the printed URL in a browser
-    on the same computer. Keep the command running until sign-in finishes.
-    Use --api-token for scans and write operations.
+    Sign in with your browser to run scans. Socket checks your repo access.
+    If you see a link, open it on this computer and keep this command running.
+    For CI jobs with no browser, set SOCKET_CLI_API_TOKEN.
 
     Options
       ${getFlagListOutput(config.flags)}
@@ -93,6 +97,10 @@ async function run(
   }
 
   const apiTokenMode = !!cli.flags['apiToken']
+  const readOnly = !!cli.flags['readOnly']
+  if (apiTokenMode && readOnly) {
+    throw new InputError('Use either --api-token or --read-only.')
+  }
   const interactive = !nonInteractive && isInteractive()
   if (apiTokenMode && !interactive) {
     throw new InputError(
@@ -105,5 +113,5 @@ async function run(
     apiProxy?: string | undefined
   }
 
-  await attemptLogin(apiBaseUrl, apiProxy, apiTokenMode, interactive)
+  await attemptLogin(apiBaseUrl, apiProxy, apiTokenMode, interactive, readOnly)
 }

@@ -42,9 +42,10 @@ export async function attemptLogin(
   apiProxy: string | undefined,
   apiTokenMode = false,
   interactive = true,
+  readOnly = false,
 ) {
   if (!apiTokenMode) {
-    return await attemptOAuthLogin(apiBaseUrl, apiProxy, interactive)
+    return await attemptOAuthLogin(apiBaseUrl, apiProxy, interactive, readOnly)
   }
 
   return await attemptApiTokenLogin(apiBaseUrl, apiProxy)
@@ -206,6 +207,7 @@ async function attemptOAuthLogin(
   apiBaseUrl: string | undefined,
   apiProxy: string | undefined,
   interactive: boolean,
+  readOnly: boolean,
 ) {
   if (isConfigFromFlag()) {
     throw new Error(
@@ -232,12 +234,11 @@ async function attemptOAuthLogin(
   const replacingToken = !!existingToken && activeAuthType !== 'oauth'
   if (interactive && replacingToken) {
     const choice = await select({
-      message:
-        'An API token is already saved. Keep using it or switch to read-only browser sign-in?',
+      message: 'Keep your saved API token or switch to browser sign-in?',
       choices: [
         { name: 'Keep the saved API token', value: 'keep' },
         {
-          name: 'Switch to browser sign-in (read-only)',
+          name: 'Switch to browser sign-in',
           value: 'oauth',
         },
       ],
@@ -256,11 +257,10 @@ async function attemptOAuthLogin(
   const result = await beginOAuthLogin({
     apiProxy,
     openBrowser: interactive,
+    scanAccess: !readOnly,
     onAuthorizationUrl(url) {
       if (!interactive && replacingToken) {
-        logger.warn(
-          'Completing sign-in will replace your saved API token with read-only access.',
-        )
+        logger.warn('Signing in will replace your saved API token.')
       }
       logger.log(
         interactive
@@ -306,9 +306,9 @@ async function attemptOAuthLogin(
   updateConfigValue(CONFIG_KEY_API_PROXY, apiProxy)
   updateConfigValue(CONFIG_KEY_AUTH_TYPE, 'oauth')
   logger.success(`Browser sign-in saved for ${joinAnd(orgSlugs)}`)
-  logger.warn(
-    'This sign-in is read-only and supports package, alert, and threat-feed queries. Write and scan commands require API-token credentials; use `socket login --api-token` or SOCKET_CLI_API_TOKEN.',
-  )
+  if (readOnly) {
+    logger.log('You signed in with read-only access.')
+  }
   if (constants.ENV.SOCKET_CLI_API_TOKEN) {
     logger.warn(
       'SOCKET_CLI_API_TOKEN remains active and takes precedence over browser sign-in for this session.',
