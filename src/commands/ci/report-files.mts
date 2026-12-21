@@ -11,6 +11,7 @@ import {
   writeArtifactFiles,
   writeCompanionArtifacts,
 } from '../scan/companion-artifacts.mts'
+import { createReachabilityFilter } from '../scan/diff-sarif-reachability.mts'
 import { createDiffScanSarif } from '../scan/diff-sarif.mts'
 import { fetchScanData } from '../scan/fetch-report-data.mts'
 import { createGitLabDependencyReport } from '../scan/gitlab-dependency-report.mts'
@@ -51,6 +52,16 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   const support: { path: string; scanId?: string } | undefined =
     typeof supportFile === 'string' ? { path: supportFile } : undefined
   const sarifFile = flags['sarifFile'] as string | undefined
+  const filter = flags['sarifReachability']
+  if (filter !== undefined && filter !== 'all' && filter !== 'reachable') {
+    throw new InputError('--sarif-reachability must be all or reachable.')
+  }
+  const reachableOnly = filter === 'reachable'
+  if (reachableOnly && (!sarifFile || !flags['reach'])) {
+    throw new InputError(
+      '--sarif-reachability reachable needs --reach and --sarif-file.',
+    )
+  }
   const gitlabSecurityFile =
     flags['enableGitlabSecurity'] || flags['gitlabSecurityFile']
       ? String(flags['gitlabSecurityFile'] || DEFAULT_GITLAB_SECURITY_FILE)
@@ -79,6 +90,7 @@ export function parseCiReportFlags(flags: Record<string, unknown>) {
   }
   return {
     support,
+    reachableOnly,
     companionPaths,
     licensesFile,
     fossa,
@@ -178,6 +190,7 @@ export async function writeCiReports(
   diff?: DiffScanData['diff_scan'],
   strictBlocking = false,
   ignoreCommands: PrIgnoreCommand[] = [],
+  reachFacts?: unknown,
 ): Promise<void> {
   if (!paths) {
     return
@@ -199,7 +212,20 @@ export async function writeCiReports(
   if (sarifFile) {
     writes.push(
       saveCiReport(() => {
-        const sarif = createDiffScanSarif(diff, strictBlocking)
+        if (paths.reachableOnly && !reachFacts) {
+          throw new InputError(
+            'No reach facts for this scan. Check the reach step and try again.',
+          )
+        }
+        const include = paths.reachableOnly
+          ? createReachabilityFilter(reachFacts)
+          : undefined
+        const sarif = createDiffScanSarif(
+          diff,
+          strictBlocking,
+          undefined,
+          include,
+        )
         return writeArtifactFiles([
           { path: sarifFile, content: `${JSON.stringify(sarif, null, 2)}\n` },
         ])
