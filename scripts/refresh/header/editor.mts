@@ -36,6 +36,7 @@ import {
   renderDesignerPreview,
 } from './help-preview.mts'
 import { buildImagePreview } from './image-preview.mts'
+import { buildLoginPreview } from './login-preview.mts'
 import {
   headerMotionFingerprint,
   headerMotionProfile,
@@ -227,6 +228,7 @@ if (isMainModule(import.meta.url)) {
   )
   const directory = path.dirname(help)
   const images = reportPage(directory, 'optimize', '--images')
+  const login = reportPage(directory, 'login')
   if (values['images-output']) {
     images.file = path.resolve(values['images-output'])
   }
@@ -238,8 +240,9 @@ if (isMainModule(import.meta.url)) {
     writePage(file, buildLogoEditor),
     writePage(help, buildStandaloneHelp),
     writePage(images.file, buildImagePreview),
+    writePage(login.file, buildLoginPreview),
   ])
-  const reports = [images]
+  const reports = [images, login]
   if (isBuiltin('node:ffi')) {
     const { buildReportPreviews } = await import('./report-preview.mjs')
     const previews = await buildReportPreviews()

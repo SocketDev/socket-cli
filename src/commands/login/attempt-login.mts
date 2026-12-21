@@ -1,4 +1,5 @@
 import { applyLogin } from './apply-login.mts'
+import { isSeaBuild } from '../../build-target.mts'
 import constants, {
   CONFIG_KEY_API_BASE_URL,
   CONFIG_KEY_API_PROXY,
@@ -6,6 +7,8 @@ import constants, {
   CONFIG_KEY_AUTH_TYPE,
   CONFIG_KEY_DEFAULT_ORG,
 } from '../../constants.mts'
+import { withNativeUi } from '../../sea/native-ui.mts'
+import { isSea } from '../../sea/runtime.mts'
 import { joinAnd } from '../../utils/arrays.mts'
 import {
   getConfigValueOrUndef,
@@ -21,18 +24,30 @@ import {
   saveOAuthCredentials,
 } from '../../utils/oauth.mts'
 import { getEnterpriseOrgs, getOrgSlugs } from '../../utils/organization.mts'
-import { confirm, password, select } from '../../utils/prompts.mts'
+import {
+  confirm,
+  password,
+  promptSignal,
+  select,
+} from '../../utils/prompts.mts'
 import {
   getDefaultApiBaseUrl,
   getDefaultProxyUrl,
   setupSdk,
 } from '../../utils/sdk.mts'
+import {
+  loginChoices,
+  loginHint,
+  loginLabels,
+} from '../../utils/terminal/login.mts'
+import { canUseNativeUi } from '../../utils/terminal/session.mts'
 import { socketDocsLink } from '../../utils/terminal-link.mts'
 import { outputInstallCompletion } from '../install/output-install-completion.mts'
 import { setupTabCompletion } from '../install/setup-tab-completion.mts'
 import { fetchOrganization } from '../organization/fetch-organization-list.mts'
 
 import type { Choice, Separator } from '../../utils/prompts.mts'
+import type { LoginAccess } from '../../utils/terminal/login.mts'
 
 type OrgChoice = Choice<string>
 type OrgChoices = Array<Separator | OrgChoice>
@@ -232,12 +247,11 @@ async function attemptOAuthLogin(
   const replacingToken = !!existingToken && activeAuthType !== 'oauth'
   if (interactive && replacingToken) {
     const choice = await select({
-      message:
-        'An API token is already saved. Keep using it or switch to read-only browser sign-in?',
+      message: 'Keep your API token or sign in with your browser?',
       choices: [
-        { name: 'Keep the saved API token', value: 'keep' },
+        { name: 'Keep API token', value: 'keep' },
         {
-          name: 'Switch to browser sign-in (read-only)',
+          name: 'Sign in with browser',
           value: 'oauth',
         },
       ],
@@ -252,24 +266,84 @@ async function attemptOAuthLogin(
     }
   }
 
-  apiProxy ||= getDefaultProxyUrl()
-  const result = await beginOAuthLogin({
-    apiProxy,
-    openBrowser: interactive,
-    onAuthorizationUrl(url) {
+  const proxy = apiProxy || getDefaultProxyUrl()
+  const native = interactive && isSeaBuild() && isSea() && canUseNativeUi()
+  const signIn = async (
+    access: LoginAccess,
+    signal: AbortSignal,
+    onAuthorizationUrl: (url: string) => void,
+  ) => {
+    const result = await beginOAuthLogin({
+      apiProxy: proxy,
+      openBrowser: interactive,
+      scanAccess: access === 'scan',
+      signal,
+      onAuthorizationUrl,
+    })
+    signal.throwIfAborted()
+    return await saveLogin(result, proxy, signal)
+  }
+
+  if (native) {
+    const outcome = await withNativeUi(ui => ui.showLogin(signIn, promptSignal))
+    if (!outcome) {
+      logger.log(loginLabels.canceled)
+      return
+    }
+    if ('error' in outcome) {
+      process.exitCode = 1
+      logger.fail(outcome.error)
+      return
+    }
+  } else {
+    // An unattended link must never request write access by default.
+    const access = interactive
+      ? await select<LoginAccess>({
+          message: loginLabels.question,
+          choices: loginChoices.map(({ commands, label, value }) => ({
+            value,
+            name: label,
+            description: commands.join(', '),
+          })),
+        })
+      : 'read'
+    if (!access) {
+      logger.log(loginLabels.canceled)
+      return
+    }
+    const outcome = await signIn(access, promptSignal, url => {
       if (!interactive && replacingToken) {
-        logger.warn(
-          'Completing sign-in will replace your saved API token with read-only access.',
-        )
+        logger.warn('Signing in will replace your saved API token.')
       }
       logger.log(
         interactive
-          ? 'Open this URL in your browser to sign in:'
-          : 'Open this URL in a browser on this computer. Keep this command running:',
+          ? 'Open this link to sign in:'
+          : 'Open this link on this computer. Keep this command running:',
       )
       logger.log(url)
-    },
-  })
+    })
+    if ('error' in outcome) {
+      process.exitCode = 1
+      logger.fail(outcome.error)
+      return
+    }
+    logger.success(
+      loginLabels.success +
+        outcome.org +
+        (access === 'read' ? loginLabels.read : '.'),
+    )
+    logger.log(loginHint(access).join(''))
+  }
+  if (constants.ENV.SOCKET_CLI_API_TOKEN) {
+    logger.warn('This session still uses SOCKET_CLI_API_TOKEN.')
+  }
+}
+
+async function saveLogin(
+  result: Awaited<ReturnType<typeof beginOAuthLogin>>,
+  apiProxy: string | undefined,
+  signal: AbortSignal,
+) {
   const baseUrl = new URL('/v0/', result.apiOrigin).href
   const sdkResult = await setupSdk({
     apiBaseUrl: baseUrl,
@@ -277,41 +351,30 @@ async function attemptOAuthLogin(
     apiToken: result.accessToken,
   })
   if (!sdkResult.ok) {
-    process.exitCode = 1
-    logger.fail(failMsgWithBadge(sdkResult.message, sdkResult.cause))
-    return
+    return { error: failMsgWithBadge(sdkResult.message, sdkResult.cause) }
   }
   const orgsResult = await fetchOrganization({
     description: 'browser sign-in validation',
+    silence: true,
     sdk: sdkResult.data,
   })
   if (!orgsResult.ok) {
-    process.exitCode = 1
-    logger.fail(failMsgWithBadge(orgsResult.message, orgsResult.cause))
-    return
+    return { error: failMsgWithBadge(orgsResult.message, orgsResult.cause) }
   }
   const orgSlugs = getOrgSlugs(orgsResult.data.organizations)
   if (orgSlugs.length === 0) {
-    process.exitCode = 1
-    logger.fail(
-      'Browser sign-in succeeded, but no accessible organization was returned. Check your organization membership and try again; existing credentials were kept.',
-    )
-    return
+    return {
+      error:
+        'Browser sign-in succeeded, but no accessible organization was returned. Check your organization membership and try again. Existing credentials were kept.',
+    }
   }
 
+  signal.throwIfAborted()
   await saveOAuthCredentials(constants.socketAppDataPath!, result)
   updateConfigValue(CONFIG_KEY_API_TOKEN, null)
   updateConfigValue(CONFIG_KEY_DEFAULT_ORG, orgSlugs[0])
   updateConfigValue(CONFIG_KEY_API_BASE_URL, null)
   updateConfigValue(CONFIG_KEY_API_PROXY, apiProxy)
   updateConfigValue(CONFIG_KEY_AUTH_TYPE, 'oauth')
-  logger.success(`Browser sign-in saved for ${joinAnd(orgSlugs)}`)
-  logger.warn(
-    'This sign-in is read-only and supports package, alert, and threat-feed queries. Write and scan commands require API-token credentials; use `socket login --api-token` or SOCKET_CLI_API_TOKEN.',
-  )
-  if (constants.ENV.SOCKET_CLI_API_TOKEN) {
-    logger.warn(
-      'SOCKET_CLI_API_TOKEN remains active and takes precedence over browser sign-in for this session.',
-    )
-  }
+  return { org: joinAnd(orgSlugs) }
 }

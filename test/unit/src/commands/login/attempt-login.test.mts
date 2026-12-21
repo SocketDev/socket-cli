@@ -5,6 +5,8 @@ const { mocks } = vi.hoisted(() => {
   return {
     mocks: {
       config,
+      native: vi.fn(() => false),
+      showLogin: vi.fn(),
       beginOAuthLogin: vi.fn(),
       confirm: vi.fn(),
       fetchOrganization: vi.fn(),
@@ -36,12 +38,24 @@ const { mocks } = vi.hoisted(() => {
   }
 })
 
+vi.mock('../../../../../src/build-target.mts', () => ({
+  isSeaBuild: mocks.native,
+}))
+vi.mock('../../../../../src/sea/runtime.mts', () => ({ isSea: mocks.native }))
+vi.mock('../../../../../src/utils/terminal/session.mts', () => ({
+  canUseNativeUi: mocks.native,
+}))
+vi.mock('../../../../../src/sea/native-ui.mts', () => ({
+  withNativeUi: (use: (ui: { showLogin: typeof mocks.showLogin }) => unknown) =>
+    use({ showLogin: mocks.showLogin }),
+}))
 vi.mock('../../../../../src/utils/arrays.mts', () => ({
   joinAnd: (values: string[]) => values.join(', '),
 }))
 vi.mock('../../../../../src/utils/logger.mts', () => ({ logger: mocks.logger }))
 vi.mock('../../../../../src/utils/prompts.mts', () => ({
   confirm: mocks.confirm,
+  promptSignal: new AbortController().signal,
   password: mocks.password,
   select: mocks.select,
 }))
@@ -129,7 +143,9 @@ describe('attemptLogin', () => {
       ok: true,
       data: { organizations: [{ slug: 'acme', plan: 'free' }] },
     })
-    mocks.select.mockResolvedValue(false)
+    mocks.select.mockImplementation(({ message }) =>
+      message === 'Access level?' ? 'read' : false,
+    )
     mocks.password.mockResolvedValue('legacy-api-token')
     mocks.setupTabCompletion.mockResolvedValue({ ok: true })
     mocks.confirm.mockResolvedValue(false)
@@ -145,11 +161,27 @@ describe('attemptLogin', () => {
     )
   })
 
-  it('uses browser OAuth by default and saves only after organization validation', async () => {
+  it('requests scans only when explicitly chosen and saves after organization validation', async () => {
+    mocks.select.mockResolvedValueOnce('scan')
     await attemptLogin(undefined, '')
+    expect(mocks.select).toHaveBeenCalledWith({
+      message: 'Access level?',
+      choices: [
+        {
+          name: 'Read alerts, packages, and threats',
+          value: 'read',
+          description: 'socket package score, socket threat-feed',
+        },
+        {
+          name: 'Upload and compare scans',
+          value: 'scan',
+          description: 'socket scan create, socket scan diff, socket ci',
+        },
+      ],
+    })
 
     expect(mocks.beginOAuthLogin).toHaveBeenCalledWith(
-      expect.objectContaining({ openBrowser: true }),
+      expect.objectContaining({ openBrowser: true, scanAccess: true }),
     )
     expect(mocks.setupSdk).toHaveBeenCalledWith({
       apiBaseUrl: 'https://api.socket.dev/v0/',
@@ -166,29 +198,104 @@ describe('attemptLogin', () => {
     )
     expect(mocks.updateConfigValue).toHaveBeenCalledWith('apiToken', null)
     expect(mocks.updateConfigValue).toHaveBeenCalledWith('authType', 'oauth')
+    expect(mocks.logger.success).toHaveBeenCalledWith('Signed in to acme.')
+    expect(mocks.logger.warn).not.toHaveBeenCalled()
     expect(mocks.applyLogin).not.toHaveBeenCalled()
   })
 
-  it('prints the manual sign-in URL without opening the browser or prompting for a saved token', async () => {
-    mocks.config['apiToken'] = 'existing-api-token'
-    const url = 'https://api.socket.dev/authorize'
-    mocks.beginOAuthLogin.mockImplementationOnce(async options => {
-      expect(options.openBrowser).toBe(false)
-      options.onAuthorizationUrl(url)
-      expect(mocks.config['apiToken']).toBe('existing-api-token')
-      expect(mocks.updateConfigValue).not.toHaveBeenCalled()
-      return credentials
-    })
+  it('omits scan access when read-only sign-in is requested', async () => {
+    await attemptLogin(undefined, undefined)
 
-    await attemptLogin(undefined, undefined, false, false)
-
-    expect(mocks.select).not.toHaveBeenCalled()
-    expect(mocks.logger.log).toHaveBeenCalledWith(url)
-    expect(mocks.logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('replace your saved API token'),
+    expect(mocks.beginOAuthLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ scanAccess: false }),
     )
-    expect(mocks.updateConfigValue).toHaveBeenCalledWith('authType', 'oauth')
+    expect(mocks.logger.success).toHaveBeenCalledWith(
+      'Signed in to acme (read).',
+    )
+    expect(mocks.logger.log).toHaveBeenCalledWith(
+      'Change privileges. Run socket login again.',
+    )
   })
+
+  it('cancels before opening a browser or replacing credentials', async () => {
+    mocks.select.mockResolvedValueOnce(undefined)
+    await attemptLogin(undefined, undefined)
+    expect(mocks.beginOAuthLogin).not.toHaveBeenCalled()
+    expect(mocks.saveOAuthCredentials).not.toHaveBeenCalled()
+    expect(mocks.logger.log).toHaveBeenCalledWith('Sign-in canceled.')
+  })
+
+  it('leaves both access selection and sign-in feedback to the native screen', async () => {
+    mocks.native.mockReturnValue(true)
+    mocks.showLogin.mockImplementationOnce((signIn, signal) =>
+      signIn('scan', signal, vi.fn()),
+    )
+    await attemptLogin(undefined, undefined)
+    expect(mocks.showLogin).toHaveBeenCalledOnce()
+    expect(mocks.select).not.toHaveBeenCalled()
+    expect(mocks.beginOAuthLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ scanAccess: true }),
+    )
+    expect(mocks.logger.success).not.toHaveBeenCalled()
+    expect(mocks.saveOAuthCredentials).toHaveBeenCalledOnce()
+  })
+
+  it('does not save credentials after cancellation during organization validation', async () => {
+    mocks.native.mockReturnValue(true)
+    const controller = new AbortController()
+    mocks.fetchOrganization.mockImplementationOnce(() => {
+      controller.abort()
+      return { ok: true, data: { organizations: [{ slug: 'acme' }] } }
+    })
+    mocks.showLogin.mockImplementationOnce(signIn =>
+      signIn('read', controller.signal, vi.fn()),
+    )
+    await expect(attemptLogin(undefined, undefined)).rejects.toThrow()
+    expect(mocks.saveOAuthCredentials).not.toHaveBeenCalled()
+  })
+
+  it('handles native cancellation and validation errors after closing the screen', async () => {
+    mocks.native.mockReturnValue(true)
+    mocks.showLogin
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ error: 'No access' })
+    await attemptLogin(undefined, undefined)
+    expect(mocks.logger.log).toHaveBeenCalledWith('Sign-in canceled.')
+    await attemptLogin(undefined, undefined)
+    expect(mocks.logger.fail).toHaveBeenCalledWith('No access')
+    expect(mocks.saveOAuthCredentials).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 'existing-api-token'])(
+    'prints the manual sign-in link without opening a browser (saved token: %s)',
+    async savedToken => {
+      mocks.config['apiToken'] = savedToken
+      const url = 'https://api.socket.dev/authorize'
+      mocks.beginOAuthLogin.mockImplementationOnce(async options => {
+        expect(options.openBrowser).toBe(false)
+        expect(options.scanAccess).toBe(false)
+        options.onAuthorizationUrl(url)
+        expect(mocks.config['apiToken']).toBe(savedToken)
+        expect(mocks.updateConfigValue).not.toHaveBeenCalled()
+        return credentials
+      })
+
+      await attemptLogin(undefined, undefined, false, false)
+
+      expect(mocks.select).not.toHaveBeenCalled()
+      expect(mocks.logger.log).toHaveBeenCalledWith(
+        'Open this link on this computer. Keep this command running:',
+      )
+      expect(mocks.logger.log).toHaveBeenCalledWith(url)
+      const replacementWarning = 'Signing in will replace your saved API token.'
+      if (savedToken) {
+        expect(mocks.logger.warn).toHaveBeenCalledWith(replacementWarning)
+      } else {
+        expect(mocks.logger.warn).not.toHaveBeenCalledWith(replacementWarning)
+      }
+      expect(mocks.updateConfigValue).toHaveBeenCalledWith('authType', 'oauth')
+    },
+  )
 
   it('requires API-token login when the configured API URL is custom', async () => {
     mocks.getDefaultApiBaseUrl.mockReturnValue('https://custom.example/v0/')
@@ -494,14 +601,12 @@ describe('attemptLogin', () => {
     await attemptLogin(undefined, undefined)
     const oauthOptions = mocks.beginOAuthLogin.mock.calls[0]?.[0]
     oauthOptions.onAuthorizationUrl('https://api.socket.dev/authorize')
-    expect(mocks.logger.log).toHaveBeenCalledWith(
-      'Open this URL in your browser to sign in:',
-    )
+    expect(mocks.logger.log).toHaveBeenCalledWith('Open this link to sign in:')
     expect(mocks.logger.log).toHaveBeenCalledWith(
       'https://api.socket.dev/authorize',
     )
     expect(mocks.logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('SOCKET_CLI_API_TOKEN remains active'),
+      expect.stringContaining('This session still uses SOCKET_CLI_API_TOKEN'),
     )
     constantsModule.default.ENV.SOCKET_CLI_API_TOKEN = ''
   })

@@ -18,7 +18,17 @@ export const OAUTH_RESOURCE = 'https://mcp.socket.dev/'
 const RESOURCE_ORIGIN = new URL(OAUTH_RESOURCE).origin
 const RESOURCE_METADATA = `${OAUTH_RESOURCE}.well-known/oauth-protected-resource`
 const ISSUER_METADATA = `${OAUTH_ISSUER}/.well-known/oauth-authorization-server`
-const REQUIRED_SCOPES = ['packages:list', 'alerts:list', 'threat-feed:list']
+const READ_SCOPES = ['packages:list', 'alerts:list', 'threat-feed:list']
+const SCAN_CLIENT_ID = 'socket-cli-scan'
+const SCAN_RESOURCE = `${OAUTH_ISSUER}/`
+const SCAN_SCOPES = [
+  ...READ_SCOPES,
+  'repo:list',
+  'full-scans:create',
+  'full-scans:list',
+  'diff-scans:create',
+  'diff-scans:list',
+]
 const FLOW_TIMEOUT = 5 * 60_000
 const REQUEST_TIMEOUT = 20_000
 const MAX_RESPONSE = 256 * 1024
@@ -195,7 +205,7 @@ function http(
     req.end()
   })
 }
-async function discover(opts: OAuthRequestOptions) {
+async function verifyReadOnlyResource(opts: OAuthRequestOptions) {
   const r = await http(RESOURCE_METADATA, {
     signal: opts.signal,
     proxy: opts.apiProxy,
@@ -210,13 +220,14 @@ async function discover(opts: OAuthRequestOptions) {
       (server: unknown) => server === OAUTH_ISSUER,
     ) ||
     !Array.isArray(rb['scopes_supported']) ||
-    rb['scopes_supported'].length !== REQUIRED_SCOPES.length ||
-    REQUIRED_SCOPES.some(
-      s => !(rb['scopes_supported'] as unknown[]).includes(s),
-    )
+    rb['scopes_supported'].length !== READ_SCOPES.length ||
+    READ_SCOPES.some(s => !(rb['scopes_supported'] as unknown[]).includes(s))
   ) {
     throw error('Socket OAuth resource metadata could not be verified.')
   }
+}
+
+async function discover(opts: OAuthRequestOptions) {
   const ir = await http(ISSUER_METADATA, {
     signal: opts.signal,
     proxy: opts.apiProxy,
@@ -238,18 +249,64 @@ async function discover(opts: OAuthRequestOptions) {
   }
   return {
     authorize: trustedEndpoint(m['authorization_endpoint']),
-    register: trustedEndpoint(m['registration_endpoint']),
+    registrationEndpoint: m['registration_endpoint'],
     token: trustedEndpoint(m['token_endpoint']),
     ...(m['revocation_endpoint']
       ? { revoke: trustedEndpoint(m['revocation_endpoint']) }
       : {}),
   }
 }
+async function registerReadOnlyClient(
+  endpoint: string,
+  redirectUri: string,
+  signal: AbortSignal,
+  apiProxy: string | undefined,
+): Promise<string> {
+  const registration = await http(endpoint, {
+    method: 'POST',
+    signal,
+    proxy: apiProxy,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Socket CLI',
+      redirect_uris: [redirectUri],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    }),
+  })
+  const reg = registration.body
+  if (
+    registration.status < 200 ||
+    registration.status >= 300 ||
+    !isRecord(reg) ||
+    typeof reg['client_id'] !== 'string' ||
+    !reg['client_id'].trim() ||
+    (reg['token_endpoint_auth_method'] !== undefined &&
+      reg['token_endpoint_auth_method'] !== 'none') ||
+    (reg['redirect_uris'] !== undefined &&
+      (!Array.isArray(reg['redirect_uris']) ||
+        !reg['redirect_uris'].some(value => value === redirectUri))) ||
+    (reg['grant_types'] !== undefined &&
+      (!Array.isArray(reg['grant_types']) ||
+        !['authorization_code', 'refresh_token'].every(grant =>
+          (reg['grant_types'] as unknown[]).some(value => value === grant),
+        ))) ||
+    (reg['response_types'] !== undefined &&
+      (!Array.isArray(reg['response_types']) ||
+        !(reg['response_types'] as unknown[]).some(value => value === 'code')))
+  ) {
+    throw error('The OAuth client could not be registered.')
+  }
+  return reg['client_id']
+}
+
 function parseToken(
   r: HttpResult,
   fallback: string[],
   meta: {
     clientId: string
+    resource: string
     tokenEndpoint: string
     revocationEndpoint?: string
   },
@@ -284,18 +341,18 @@ function parseToken(
     typeof b['scope'] === 'string'
       ? b['scope'].split(/\s+/).filter(Boolean)
       : fallback
-  if (scopes.some(s => !REQUIRED_SCOPES.includes(s))) {
+  const expectedScopes =
+    meta.resource === SCAN_RESOURCE ? SCAN_SCOPES : READ_SCOPES
+  if (scopes.some(s => !expectedScopes.includes(s))) {
     throw error('The authorization server returned unsupported permissions.')
   }
-  if (REQUIRED_SCOPES.some(scope => !scopes.includes(scope))) {
-    throw error(
-      'The authorization server did not grant the required read-only permissions.',
-    )
+  if (expectedScopes.some(scope => !scopes.includes(scope))) {
+    throw error('Socket did not grant the required permissions.')
   }
   return {
     version: 1,
     issuer: OAUTH_ISSUER,
-    resource: OAUTH_RESOURCE,
+    resource: meta.resource,
     apiOrigin: OAUTH_ISSUER,
     clientId: meta.clientId,
     accessToken: b['access_token'],
@@ -318,6 +375,7 @@ function same(a: string, b: string) {
 
 export async function beginOAuthLogin(
   options: OAuthRequestOptions & {
+    scanAccess?: boolean
     openBrowser?: boolean
     onAuthorizationUrl: (url: string) => void
   },
@@ -338,10 +396,19 @@ export async function beginOAuthLogin(
   const signal = controller.signal
   let server: ReturnType<typeof createServer> | undefined
   try {
-    const meta = await discover({ signal, apiProxy: options.apiProxy })
+    const resource = options.scanAccess ? SCAN_RESOURCE : OAUTH_RESOURCE
+    const scopes = options.scanAccess ? SCAN_SCOPES : READ_SCOPES
+    const requestOptions = { signal, apiProxy: options.apiProxy }
+    if (!options.scanAccess) {
+      await verifyReadOnlyResource(requestOptions)
+    }
+    const meta = await discover(requestOptions)
     if (signal.aborted) {
       throw oauthCancellationError(signal)
     }
+    const registrationEndpoint = options.scanAccess
+      ? undefined
+      : trustedEndpoint(meta.registrationEndpoint)
     const state = random()
     const verifier = random(48)
     const challenge = createHash('sha256').update(verifier).digest('base64url')
@@ -414,55 +481,24 @@ export async function beginOAuthLogin(
         }
       })
     })
-    const registration = await http(meta.register, {
-      method: 'POST',
-      signal,
-      proxy: options.apiProxy,
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        client_name: 'Socket CLI',
-        redirect_uris: [redirectUri],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        token_endpoint_auth_method: 'none',
-      }),
-    })
-    const reg = registration.body
-    if (
-      registration.status < 200 ||
-      registration.status >= 300 ||
-      !isRecord(reg) ||
-      typeof reg['client_id'] !== 'string' ||
-      !reg['client_id'].trim() ||
-      (reg['token_endpoint_auth_method'] !== undefined &&
-        reg['token_endpoint_auth_method'] !== 'none') ||
-      (reg['redirect_uris'] !== undefined &&
-        (!Array.isArray(reg['redirect_uris']) ||
-          !reg['redirect_uris'].some(value => value === redirectUri))) ||
-      (reg['grant_types'] !== undefined &&
-        (!Array.isArray(reg['grant_types']) ||
-          !['authorization_code', 'refresh_token'].every(grant =>
-            (reg['grant_types'] as unknown[]).some(value => value === grant),
-          ))) ||
-      (reg['response_types'] !== undefined &&
-        (!Array.isArray(reg['response_types']) ||
-          !(reg['response_types'] as unknown[]).some(
-            value => value === 'code',
-          )))
-    ) {
-      throw error('The OAuth client could not be registered.')
-    }
-    const clientId = reg['client_id']
+    const clientId = registrationEndpoint
+      ? await registerReadOnlyClient(
+          registrationEndpoint,
+          redirectUri,
+          signal,
+          options.apiProxy,
+        )
+      : SCAN_CLIENT_ID
     const url = new URL(meta.authorize)
     url.search = form({
       response_type: 'code',
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: REQUIRED_SCOPES.join(' '),
+      scope: scopes.join(' '),
       state,
       code_challenge: challenge,
       code_challenge_method: 'S256',
-      resource: OAUTH_RESOURCE,
+      resource,
     })
     options.onAuthorizationUrl(url.href)
     if (options.openBrowser !== false) {
@@ -484,11 +520,12 @@ export async function beginOAuthLogin(
         client_id: clientId,
         redirect_uri: redirectUri,
         code_verifier: verifier,
-        resource: OAUTH_RESOURCE,
+        resource,
       }),
     })
-    return parseToken(token, REQUIRED_SCOPES, {
+    return parseToken(token, scopes, {
       clientId,
+      resource,
       tokenEndpoint: meta.token,
       ...(meta.revoke ? { revocationEndpoint: meta.revoke } : {}),
     })
@@ -506,7 +543,6 @@ function validCredentials(value: unknown): value is OAuthCredentials {
     !isRecord(value) ||
     value['version'] !== 1 ||
     value['issuer'] !== OAUTH_ISSUER ||
-    value['resource'] !== OAUTH_RESOURCE ||
     value['apiOrigin'] !== OAUTH_ISSUER ||
     typeof value['clientId'] !== 'string' ||
     !value['clientId'] ||
@@ -516,11 +552,30 @@ function validCredentials(value: unknown): value is OAuthCredentials {
     !Number.isFinite(value['expiresAt']) ||
     value['expiresAt'] <= 0 ||
     !Array.isArray(value['scopes']) ||
-    value['scopes'].some(
-      (s: unknown) => typeof s !== 'string' || !REQUIRED_SCOPES.includes(s),
-    ) ||
     (value['refreshToken'] !== undefined &&
       (typeof value['refreshToken'] !== 'string' || !value['refreshToken']))
+  ) {
+    return false
+  }
+  const resource = value['resource']
+  const scopes = value['scopes']
+  if (resource === SCAN_RESOURCE) {
+    if (
+      value['clientId'] !== SCAN_CLIENT_ID ||
+      scopes.some(
+        (scope: unknown) =>
+          typeof scope !== 'string' || !SCAN_SCOPES.includes(scope),
+      ) ||
+      SCAN_SCOPES.some(scope => !scopes.includes(scope))
+    ) {
+      return false
+    }
+  } else if (
+    resource !== OAUTH_RESOURCE ||
+    scopes.some(
+      (scope: unknown) =>
+        typeof scope !== 'string' || !READ_SCOPES.includes(scope),
+    )
   ) {
     return false
   }
@@ -663,11 +718,12 @@ export async function resolveOAuthAccessToken(
           grant_type: 'refresh_token',
           client_id: latest.clientId,
           refresh_token: refreshToken,
-          resource: OAUTH_RESOURCE,
+          resource: latest.resource,
         }),
       })
       const fresh = parseToken(result, latest.scopes, {
         clientId: latest.clientId,
+        resource: latest.resource,
         tokenEndpoint: latest.tokenEndpoint,
         ...(latest.revocationEndpoint
           ? { revocationEndpoint: latest.revocationEndpoint }

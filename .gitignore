@@ -39,6 +39,7 @@
 !/dev/preview/command/help.html
 !/bin/
 !/docs/
+!/docs/cli-design.md
 !/docs/commands/
 !/docs/commands/**
 !/docs/dynamic-sbom-inference-settings.md
@@ -82,6 +83,7 @@
 !/scripts/test/terminal/output.mts
 !/scripts/test/termless/animation.mts
 !/scripts/test/termless/svgo.mts
+!/scripts/test/preview-server.mts
 !/scripts/test/terminal-report.mts
 !/scripts/test/tools/
 !/scripts/test/tools/pnpm*/
@@ -155,6 +157,7 @@
 !/src/sea/
 !/src/sea/image-preview.mts
 !/src/sea/opentui.mts
+!/src/sea/login.mts
 !/src/sea/csv-export.mts
 !/src/sea/save-picker.mts
 !/src/sea/dialog/

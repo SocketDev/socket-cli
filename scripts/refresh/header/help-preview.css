@@ -9,8 +9,56 @@
   --selected-ink: light-dark(hsl(from var(--console-accent) h 38% 34%), var(--console-accent));
   --selected-border: light-dark(hsl(from var(--console-accent) h 38% 51%), var(--console-focus));
   --selected-fill: light-dark(color-mix(in srgb, var(--console-accent) 45%, white), var(--console-selection));
+  --pressed-fill: color-mix(in srgb, var(--selected-fill) 78%, var(--selected-border));
   --panel-radius: 8px;
   --console-group-border: 1px solid light-dark(#79717b, #71717a);
+}
+:where(:focus-visible) {
+  outline-offset: -2px;
+}
+.preview-choices .preview-choice {
+  display: block;
+  width: 100%;
+  padding: 0.25lh 0.75ch;
+  text-align: start;
+  color: inherit;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.preview-choices .preview-choice[aria-checked="false"]:enabled:hover {
+  color: var(--console-shortcut);
+  background: var(--console-hover);
+}
+.preview-choices .preview-choice[aria-checked="true"] {
+  color: var(--selected-ink);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+}
+.preview-choice[aria-checked="false"] .preview-choice-mark {
+  visibility: hidden;
+}
+.preview-choice-detail {
+  display: block;
+  margin-inline-start: 2ch;
+  font-size: 0.875em;
+  color: light-dark(#5b555e, #bfc1c9);
+}
+.preview-choice-detail code {
+  font: inherit;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.help-preview .preview-action {
+  padding: 0.2lh 1ch;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--console-border);
+  border-radius: 4px;
+}
+.help-preview .preview-action:enabled:hover {
+  color: var(--console-shortcut);
+  background: var(--console-actionHover);
+  border-color: currentColor;
 }
 .terminal-scroll {
   overflow: hidden auto;
@@ -44,7 +92,7 @@
   left: 16px;
   right: auto;
 }
-.preview-menu:has(+ #preview-links:popover-open) button {
+.preview-menu:has(+ #preview-links:popover-open) button:not(:active) {
   color: var(--selected-ink);
   background: var(--selected-fill);
 }
@@ -123,6 +171,45 @@
     outline-offset: -1px;
   }
 }
+#version-toggle {
+  font: 650 11px/1 system-ui, sans-serif;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  & sup {
+    font-size: 10px;
+    font-weight: 750;
+    line-height: 0;
+    vertical-align: 0.42em;
+  }
+}
+#view:not([data-version="v1"]) > .npm-header,
+#view[data-version="v1"] > .head {
+  display: none;
+}
+.npm-header {
+  flex: none;
+  margin: 1lh 0;
+  overflow: auto;
+  user-select: text;
+  font: inherit;
+  line-height: 1.2;
+}
+.npm-output {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  user-select: text;
+  white-space: pre;
+}
+.npm-output pre {
+  margin: 0;
+  font: inherit;
+}
+.npm-output img {
+  display: block;
+  width: 100%;
+  min-width: 78ch;
+}
 .preview-tools {
   position: absolute;
   top: 12px;
@@ -142,10 +229,16 @@
 :is(.preview-tools, .help-preview .console-logo-mode) button:enabled:hover {
   background: var(--control-hover);
   color: var(--control-accent);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
-:is(.preview-tools, .help-preview .console-logo-mode) button:enabled:active {
+:is(#console, .preview-tools) button:enabled:is(:active, [data-pressed]),
+#save:enabled:active,
+.editor-layout button:enabled:active:where(:not(.outline-swatch, .shape-reset button, .copy-command)),
+.editor-layout .effect-toggle:has(:enabled):active,
+.editor-layout .rebuild-panel:has(.copy-command:active) {
   color: var(--selected-ink);
-  background: var(--selected-fill);
+  background: var(--pressed-fill);
+  border-color: var(--selected-border);
 }
 :is(.preview-tools, .console-logo-mode) svg {
   width: 19px;
@@ -263,8 +356,8 @@
     padding: 0 7px;
   }
   .head {
-    --header-space: max(0.5lh, var(--header-padding, 1lh));
-    padding-block: var(--header-space);
+    /* Leave room above the title even in a short terminal. */
+    padding-block: max(0.5lh, var(--header-padding, 1lh));
     display: flex;
     align-items: center;
     gap: HEADER_LOGO_GAPch;
@@ -556,8 +649,6 @@
     display: none !important;
   }
   &.console-window .head {
-    /* Half the title line sits above the top border. */
-    padding-block-end: calc(var(--header-space) - 0.5lh);
     .header-command { white-space: normal; overflow-wrap: anywhere; }
   }
   &.console-window .logo {
@@ -572,6 +663,7 @@
   &.console-window .shell,
   &:not(.console-window) #view {
     color-scheme: dark;
+    --pressed-fill: var(--console-pressed);
     background: var(--console-bg);
     color: var(--console-ink);
   }

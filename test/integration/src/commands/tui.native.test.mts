@@ -368,7 +368,9 @@ it.each([
       vi.unstubAllEnvs()
     }
     await expect.poll(() => terminal.exitInfo, { timeout: 10000 }).toBeTruthy()
-    expect(terminal.screen.getText()).toContain('Set SOCKET_CLI_API_TOKEN')
+    expect(terminal.screen.getText()).toContain(
+      'For scripts, set SOCKET_CLI_API_TOKEN.',
+    )
     expect(terminal.output.getText()).not.toContain('\x1b[?1049h')
   },
   15000,

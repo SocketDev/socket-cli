@@ -1,0 +1,110 @@
+<div class="login-flow terminal-scroll">
+  <section id="login-examples" hidden>
+    <p><strong>Inline</strong></p>
+    <p class="login-muted login-note"></p>
+    <p class="login-muted login-note login-critical">Sign-in failed. Your link expired.</p>
+    <p><strong>With labels</strong></p>
+    <div class="login-callout">
+      <strong class="login-note">Hint</strong>
+      <p class="login-muted"></p>
+    </div>
+    <div class="login-callout login-critical">
+      <strong class="login-note">Critical</strong>
+      <p class="login-muted">Sign-in failed. Your link expired.</p>
+    </div>
+    <a class="login-link" href="#">Back to sign-in</a>
+  </section>
+  <section id="login-prompt">
+    <p id="login-question">LOGIN_QUESTION<span class="npm-hint login-muted"> (Use arrow keys)</span></p>
+    LOGIN_CHOICES
+    <button type="button" class="preview-action" id="login-continue">LOGIN_OPEN</button>
+  </section>
+  <section id="login-pending" hidden>
+    <p class="npm-link-label">Open this link to sign in:</p>
+    <p role="status">LOGIN_WAITING <span class="login-muted">LOGIN_KEEP_OPEN</span></p>
+    <a id="login-url" class="login-link" aria-label="Reopen browser" target="_blank" rel="noopener"></a>
+    <button type="button" class="preview-action" id="login-cancel">LOGIN_CANCEL</button>
+  </section>
+  <section id="login-result" hidden>
+    <p id="login-result-text" role="status"></p>
+    <p id="login-result-hint" class="login-muted login-note"></p>
+    <button class="preview-action" type="button" id="login-restart">Reset Mockup</button>
+  </section>
+</div>
+<section id="browser-approval" aria-labelledby="approval-title" hidden>
+  <header>
+    <button type="button" class="preview-badge" title="Click to hide">Preview</button>
+    SOCKET_LOGO
+  </header>
+  <main>
+    <div id="approval-form">
+      <div class="approval-heading">
+        <span class="app-badge" data-read>Third-party application</span>
+        <div class="app-pair" aria-hidden="true">
+          <svg viewBox="0 5 19.2 26"><use href="#approval-shield"/><use href="#approval-bolt"/></svg>
+          <svg viewBox="0 0 64 16" width="64" height="16">
+            <path fill="#f0a" d="M2 8 12 1v14z"/>
+            <path stroke="#f0a" stroke-width="2" stroke-dasharray="4 3" d="M16 8h32"/>
+            <path fill="#8c50ff" d="M62 8 52 1v14z"/>
+          </svg>
+          <span class="avatar">SC</span>
+        </div>
+        <h1 id="approval-title">Authorize Socket CLI</h1>
+        <p>Socket CLI is <span data-read>a third-party app </span>requesting permission to access your Socket account.</p>
+      </div>
+      <hr>
+      <aside data-read>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path fill="currentColor" d="M11 7h2v6h-2zM11 15h2v2h-2z"/>
+        </svg>
+        <strong>Unverified app</strong>
+        <p>This app registered itself, and Socket hasn’t verified it. Only continue if you expected to return to <strong>http://127.0.0.1:49152</strong>.</p>
+      </aside>
+      <div class="approval-field">
+        <span>Signed In as</span>
+        <div class="account">
+          <span class="avatar" aria-hidden="true">S</span>
+          <div>Socketeer<small>socketeer@example.com</small></div>
+        </div>
+      </div>
+      <div class="approval-field">
+        <label for="approval-org">For organization</label>
+        <div class="org-picker">
+          <select id="approval-org">
+            <option value="acme-corp">Acme Corp</option>
+            <option value="acme-labs">Acme Labs</option>
+          </select>
+        </div>
+      </div>
+      <div class="approval-field">
+        <p>By authorizing, <span>Socket CLI</span> will be able to:</p>
+        <ul>
+          <li>View the list of packages in your organization.</li>
+          <li>View the list of security alerts in your organization.</li>
+          <li>View the threat feed.</li>
+          <li data-scan>View the list of repositories.</li>
+          <li data-scan>Create full scans.</li>
+          <li data-scan>View the list of full scans.</li>
+          <li data-scan>Create diff scans.</li>
+          <li data-scan>View the list of diff scans.</li>
+        </ul>
+      </div>
+      <div class="approval-field redirect">
+        <p>After authorizing you’ll be redirected to:</p>
+        <p>This returns to an app listening on 127.0.0.1 on this device.</p>
+        <span class="callback">↗ http://127.0.0.1:49152/oauth/callback</span>
+        <small>Client ID: <code id="approval-client"></code></small>
+      </div>
+      <hr>
+      <div class="browser-actions">
+        <button id="approval-cancel" type="button">Cancel</button>
+        <button id="approval-allow" type="button">Authorize</button>
+      </div>
+    </div>
+  </main>
+  <footer><a href="https://socket.dev/terms">Terms of Service</a> | <a href="https://socket.dev/privacy">Privacy Policy</a></footer>
+  <svg aria-hidden="true" class="tiles" preserveAspectRatio="xMidYMax slice" viewBox="0 0 30 4">
+    <path fill="currentColor" d="M0 3h4v1H0zM5 3h6v1H5zM12 3h1v1h-1zM17 3h2v1h-2zM20 3h10v1H20zM0 2h2v1H0zM3 2h2v1H3zM7 2h1v1H7zM9 2h1v1H9zM20 2h2v1h-2zM23 2h1v1h-1zM26 1h1v2h-1zM28 2h1v1h-1zM12 1h2v1h-2zM20 1h1v1h-1zM22 0h1v2h-1z"/>
+  </svg>
+</section>

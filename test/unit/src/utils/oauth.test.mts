@@ -84,6 +84,36 @@ function issuerMetadata(overrides: Record<string, unknown> = {}) {
   }
 }
 
+const scanResource = `${OAUTH_ISSUER}/`
+const scanScopes = [
+  ...requiredScopes,
+  'repo:list',
+  'full-scans:create',
+  'full-scans:list',
+  'diff-scans:create',
+  'diff-scans:list',
+]
+const scanTokenResponse = {
+  access_token: 'scan-access',
+  refresh_token: 'scan-refresh',
+  token_type: 'Bearer',
+  expires_in: 900,
+  scope: scanScopes.join(' '),
+}
+
+function mockScanIssuer() {
+  return nock(OAUTH_ISSUER)
+    .get('/.well-known/oauth-authorization-server')
+    .reply(200, issuerMetadata({ registration_endpoint: undefined }))
+}
+
+function finishAuthorization(authorization: URL) {
+  const callback = new URL(authorization.searchParams.get('redirect_uri')!)
+  callback.searchParams.set('state', authorization.searchParams.get('state')!)
+  callback.searchParams.set('code', 'test-code')
+  setTimeout(() => void fetch(callback), 0)
+}
+
 function mockDiscoveryAndRegistration(
   registrationBody: Record<string, unknown> = {
     client_id: 'test-client',
@@ -262,6 +292,110 @@ describe('OAuth credential storage and rotation', () => {
         token.isDone(),
     ).toBe(true)
   })
+
+  it('requests scan access from the registered CLI client and keeps its audience on refresh', async () => {
+    const issuer = mockScanIssuer()
+    let exchange = new URLSearchParams()
+    const token = nock(OAUTH_ISSUER)
+      .post('/v1/oauth2/token')
+      .reply(200, (_uri, body) => {
+        exchange = new URLSearchParams(String(body))
+        return scanTokenResponse
+      })
+    let authorization: URL | undefined
+    const result = await beginOAuthLogin({
+      scanAccess: true,
+      openBrowser: false,
+      onAuthorizationUrl(url) {
+        authorization = new URL(url)
+        finishAuthorization(authorization)
+      },
+    })
+
+    expect(authorization?.searchParams.get('client_id')).toBe('socket-cli-scan')
+    expect(authorization?.searchParams.get('resource')).toBe(scanResource)
+    expect(authorization?.searchParams.get('scope')).toBe(scanScopes.join(' '))
+    expect(authorization?.searchParams.get('code_challenge_method')).toBe(
+      'S256',
+    )
+    expect(exchange.get('grant_type')).toBe('authorization_code')
+    expect(exchange.get('client_id')).toBe('socket-cli-scan')
+    expect(exchange.get('resource')).toBe(scanResource)
+    expect(exchange.get('code_verifier')).toBeTruthy()
+    expect(result.scopes).toEqual(scanScopes)
+    expect(result.resource).toBe(scanResource)
+    expect(issuer.isDone() && token.isDone()).toBe(true)
+
+    dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
+    await saveOAuthCredentials(dir, { ...result, expiresAt: Date.now() - 1 })
+    let refreshRequest = new URLSearchParams()
+    const refresh = nock(OAUTH_ISSUER)
+      .post('/v1/oauth2/token')
+      .reply(200, (_uri, body) => {
+        refreshRequest = new URLSearchParams(String(body))
+        return {
+          ...scanTokenResponse,
+          access_token: 'refreshed-access',
+          refresh_token: 'rotated-refresh',
+        }
+      })
+
+    await expect(resolveOAuthAccessToken(dir)).resolves.toBe('refreshed-access')
+    expect(Object.fromEntries(refreshRequest)).toEqual({
+      grant_type: 'refresh_token',
+      client_id: 'socket-cli-scan',
+      refresh_token: 'scan-refresh',
+      resource: scanResource,
+    })
+    expect(readOAuthCredentials(dir)?.scopes).toEqual(scanScopes)
+    expect(readOAuthCredentials(dir)?.refreshToken).toBe('rotated-refresh')
+    expect(refresh.isDone()).toBe(true)
+  })
+
+  it.each([
+    ['read-only token', requiredScopes, 'did not grant the required'],
+    [
+      'wider token',
+      [...scanScopes, 'full-scans:delete'],
+      'unsupported permissions',
+    ],
+  ] as const)(
+    'rejects a %s for scan sign-in',
+    async (_name, scopes, message) => {
+      mockScanIssuer()
+      nock(OAUTH_ISSUER)
+        .post('/v1/oauth2/token')
+        .reply(200, { ...scanTokenResponse, scope: scopes.join(' ') })
+
+      await expect(
+        beginOAuthLogin({
+          scanAccess: true,
+          openBrowser: false,
+          onAuthorizationUrl: url => finishAuthorization(new URL(url)),
+        }),
+      ).rejects.toThrow(message)
+    },
+  )
+
+  it.each([
+    { clientId: 'dynamically-registered-client' },
+    { scopes: requiredScopes },
+    { scopes: [...scanScopes, 'full-scans:delete'] },
+  ])(
+    'rejects scan credentials with a mismatched client or scope',
+    async overrides => {
+      dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))
+      await expect(
+        saveOAuthCredentials(dir, {
+          ...credentials(),
+          resource: scanResource,
+          clientId: 'socket-cli-scan',
+          scopes: scanScopes,
+          ...overrides,
+        }),
+      ).rejects.toThrow(/invalid OAuth credentials/i)
+    },
+  )
 
   it('stores credentials atomically with private permissions', async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'socket-oauth-'))

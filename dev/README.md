@@ -54,6 +54,9 @@ CI and the SEA build share them. Rebuild on the target OS and CPU.
 
 ## Native help
 
+See the [CLI design guide](../docs/cli-design.md) for row markers, spacing,
+and how to show hover, focus, and selection.
+
 See [Terminal performance](../docs/perf/README.md) for file sizes, frame rates
 and the cost of each draw. The [first sweep image table](../docs/perf/README.md#first-sweep-image-size)
 shows how much the CLI sends and how much the terminal unpacks at each rate.
@@ -79,12 +82,22 @@ Open [Socket CLI](https://socket-cli.localhost) and click the menu at the top le
 - **Designers** let you edit the art. Pick [Header](https://socket-cli.localhost/designer/header.html).
 - **Mockups** show what the CLI prints. Pick [`socket --help`](https://socket-cli.localhost/preview/command/help.html)
   or expand `socket optimize` and pick [`--images`](https://socket-cli.localhost/preview/command/optimize/images.html).
+  Try [`socket login`](https://socket-cli.localhost/preview/command/login.html)
+  to see the sign-in choices and a sample browser approval.
+  To add a command preview, follow the [mockup skill](../.claude/skills/create-cli-mockup/SKILL.md).
+
+Click **ver¹** or **ver²** next to the theme button to switch between **v1** (npm)
+and **v2** (native). The v1 view shows the four-line text header npm
+uses when it can't draw the full logo. Your pick follows
+you to the next mockup. In login, use ↑ and ↓ to pick access and Enter
+to open the test page. Switch versions to compare the same sign-in.
 
 Node 26 adds three mockups with sample data from OpenTUI.
 Try [`socket analytics`](https://socket-cli.localhost/preview/command/analytics.html),
 [`socket audit-log`](https://socket-cli.localhost/preview/command/audit-log.html), or
 [`socket threat-feed`](https://socket-cli.localhost/preview/command/threat-feed.html).
-Click **Top alert types** to show or hide more alerts. Use + or - to zoom.
+In v1, these three pages show snapshots from the npm CLI. In v2,
+click **Top alert types** to show or hide more alerts. Use + or - to zoom.
 In a table, use ↑ and ↓ to
 move and Enter to open the row’s full details in the terminal. Press `esc` to
 return to the table.

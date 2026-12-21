@@ -203,7 +203,23 @@ export async function buildImagePreview(
         <div role="status" id="image-action" hidden></div>
       </section>
       </div>`
+  const table = imageTable(rows, false, 'logos')
+  const printed = [
+    table.headers.join('  '),
+    ...table.rows.map(row => row.join('  ')),
+    ...rows.flatMap((row, i) =>
+      row.status === 'skipped' || row.status === 'error'
+        ? [table.detail(i, ' · ')]
+        : [],
+    ),
+    table.summary,
+  ]
+  if (rows.some(row => row.status === 'preview')) {
+    printed.push('Use --write to apply these changes.')
+  }
+  printed.push('Use --csv <path.csv> to save the report.')
   return await commandView({
+    npmOutput: '<pre>' + escapeText(printed.join('\n')) + '</pre>',
     body,
     client,
     command: imageCommand,

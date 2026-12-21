@@ -151,7 +151,7 @@ const originalFetch = globalThis.fetch
 describe('OAuth API error guidance', () => {
   afterEach(() => mockIsOAuthLoginActive.mockReturnValue(false))
 
-  it('explains read-only scopes and organization capabilities', async () => {
+  it('explains missing scopes and organization capabilities', async () => {
     mockIsOAuthLoginActive.mockReturnValue(true)
     const { getErrorMessageForHttpStatusCode } = await import(
       '../../../../src/utils/api.mts'
@@ -159,7 +159,9 @@ describe('OAuth API error guidance', () => {
 
     await expect(
       getErrorMessageForHttpStatusCode(403, 'missing_scope'),
-    ).resolves.toMatch(/read-only.*socket login --api-token/i)
+    ).resolves.toBe(
+      'This sign-in lacks a permission for this command. Check what access the command needs.',
+    )
     await expect(
       getErrorMessageForHttpStatusCode(403, 'missing_capability'),
     ).resolves.toMatch(/organization.*admin/i)
@@ -176,7 +178,7 @@ describe('OAuth API error guidance', () => {
     ).resolves.toMatch(/API token may not have the required permissions/i)
   })
 
-  it('uses generic read-only guidance for OAuth errors without a known reason code', async () => {
+  it('uses generic access guidance for OAuth errors without a known reason code', async () => {
     mockIsOAuthLoginActive.mockReturnValue(true)
     const { getErrorMessageForHttpStatusCode } = await import(
       '../../../../src/utils/api.mts'
@@ -184,8 +186,8 @@ describe('OAuth API error guidance', () => {
 
     await expect(
       getErrorMessageForHttpStatusCode(403, 'policy_denied'),
-    ).resolves.toMatch(
-      /Browser sign-in is read-only.*socket login --api-token/i,
+    ).resolves.toBe(
+      'Socket denied this request. Check your sign-in and your access to the org or repo.',
     )
   })
 
@@ -194,7 +196,9 @@ describe('OAuth API error guidance', () => {
       '../../../../src/utils/api.mts'
     )
 
-    expect(getOAuth403Guidance('missing_scope')).toMatch(/read-only/)
+    expect(getOAuth403Guidance('missing_scope')).toMatch(
+      /lacks a permission for this command/,
+    )
     expect(getOAuth403Guidance('missing_capability')).toMatch(
       /organization.*admin/i,
     )
@@ -1531,11 +1535,12 @@ describe('Socket SDK result handling', () => {
           error: 'missing_scope',
           cause: 'write denied',
         }),
-        { commandPath: 'scan create' },
+        { commandPath: 'repository del' },
       ),
     ).resolves.toMatchObject({
       ok: false,
-      cause: expect.stringContaining('Browser sign-in is read-only'),
+      cause:
+        'missing_scope (reason: write denied) (reason: This sign-in lacks a permission for this command. Check what access the command needs.)',
     })
   })
 

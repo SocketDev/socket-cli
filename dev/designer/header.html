@@ -348,7 +348,6 @@
     #save:where(:enabled):hover {
       background: color-mix(in srgb, var(--control-hover), var(--console-shortcut) 20%);
     }
-    #save:focus-visible { outline-offset: 2px; }
     .shape-reset { justify-content: flex-end; }
     .shape-reset button { min-height: 28px; padding: 4px 9px; font-size: 13px; font-weight: 600; }
     .actions button:disabled {
@@ -387,7 +386,7 @@
     .effect-toggle:has(:disabled) { opacity: .55; cursor: default; }
     .effect-toggle:has(:focus-visible) {
       outline: 2px solid var(--control-accent);
-      outline-offset: 2px;
+      outline-offset: -2px;
     }
     .effect-settings {
       display: grid;
@@ -562,7 +561,6 @@
     .outline-alignment .effect-toggle:last-of-type { border-radius: 0 5px 5px 0; }
     .outline-alignment .effect-toggle + .effect-toggle { margin-inline-start: -1px; }
     .outline-alignment .effect-toggle:is(:hover, :has(:checked)) { z-index: 1; }
-    .outline-alignment .effect-toggle:has(:focus-visible) { outline-offset: -2px; }
     .outline-alignment svg { width: min(16px, 100%); fill: currentColor; }
     .outline-alignment path { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
     @container (max-width: 190px) {
@@ -581,10 +579,8 @@
       clip-path: inset(50%);
       overflow: hidden;
     }
-    #save:is(:active, [data-saved]),
-    .rebuild-panel:has(.copy-command:is(:active, [data-copied])),
-    .effect-toggle:has(:enabled):active,
-    .actions button:enabled:active:where(:not(.outline-swatch)),
+    #save[data-saved],
+    .rebuild-panel:has(.copy-command[data-copied]),
     .effect-toggle:has(:enabled:checked),
     .actions button[aria-pressed="true"]:enabled,
     .layout-picker option:checked {
@@ -592,7 +588,7 @@
       background: var(--selected-fill);
       border-color: var(--selected-border);
     }
-    #save,
+    #save:not(:active, [data-saved]),
     .effect-toggle:has(:enabled:not(:checked)):hover:where(:not(:active)),
     .actions button:enabled:not([aria-pressed="true"], :active, .outline-swatch):hover,
     .layout-picker select:enabled:is(:hover, :open),
@@ -607,8 +603,12 @@
       background: transparent;
       color: var(--salmon);
       border-color: currentColor;
-      &:is(:hover, :focus-visible, :active) {
+      &:is(:hover, :focus-visible) {
         background: color-mix(in srgb, currentColor 10%, transparent);
+      }
+      &:active {
+        background: color-mix(in srgb, currentColor 22%, transparent);
+        box-shadow: inset 0 0 0 2px currentColor;
       }
     }
     .layout-picker:has(select:enabled:hover)::after,
@@ -958,7 +958,7 @@
     }
     .animation-details .panel-content summary:hover:not(:focus-visible) {
       outline: 1px solid var(--control-hover-border);
-      outline-offset: 2px;
+      outline-offset: -2px;
       border-radius: 3px;
     }
     .help-preview #view > summary { background: transparent; }

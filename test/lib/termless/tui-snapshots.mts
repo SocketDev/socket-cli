@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { openTuiTerminalEnv } from './opentui-env.mts'
 import { terminalSnapshotPaths } from '../../../scripts/paths/terminal-tests.mts'
@@ -49,6 +49,66 @@ export function describeTuiSnapshots(
     rows: number,
   ) => Promise<{ cwd: string; terminal: TestTerminal }>,
 ): void {
+  it(`shows the ${variant} login access choices before opening a browser`, async () => {
+    const { cwd, terminal } = await createFixture(30)
+    const home = await realpath(cwd)
+    vi.stubEnv('CI', undefined)
+    vi.stubEnv('NO_COLOR', undefined)
+    try {
+      await terminal.spawn(
+        [...command, 'login', ...(variant === 'sea' ? ['--header=full'] : [])],
+        {
+          cwd,
+          env: {
+            ...openTuiTerminalEnv,
+            ...headlessSession,
+            HOME: home,
+            USERPROFILE: home,
+            LOCALAPPDATA: home,
+            XDG_DATA_HOME: home,
+            NO_MOTION: '1',
+            NO_UPDATE_NOTIFIER: '1',
+            VITEST: '',
+            SOCKET_CLI_CONFIG: '',
+            SOCKET_CLI_API_TOKEN: '',
+            SOCKET_CLI_API_BASE_URL: '',
+          },
+        },
+      )
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    await terminal.waitFor('Access level?', 10_000)
+    if (variant === 'sea') {
+      terminal.type('\x1b[?997;1n')
+    }
+    await terminal.waitForStable(200)
+    // Omit the host-specific header and platform key labels.
+    const firstRow = terminal.screen
+      .getText()
+      .split('\n')
+      .findIndex(row => row.includes('Access level?'))
+    expect(firstRow).toBeGreaterThanOrEqual(0)
+    const region = { firstRow, rowCount: variant === 'sea' ? 10 : 5 }
+    const read = await captureCheckpoint(terminal, 'read', region)
+    expect(terminal.screen.getText()).toContain('socket package score')
+    terminal.press('ArrowDown')
+    await terminal.waitFor('socket scan create')
+    await terminal.waitForStable(200)
+    const scan = await captureCheckpoint(terminal, 'scan', region)
+    expect(scan.svg).not.toBe(read.svg)
+    terminal.type(variant === 'sea' ? 'q' : '\x03')
+    await expect
+      .poll(() => terminal.exitInfo, { timeout: 10_000 })
+      .toBe('exit=0')
+    expect(terminal.output.getText()).not.toContain('https://api.socket.dev/')
+    await expectTerminalAnimation(createRecording([read, scan]), {
+      flow: 'login-access',
+      ...terminalSnapshotPaths(),
+      expectedSequence: ['read', 'scan'],
+    })
+  }, 30_000)
+
   describe(`${variant} terminal dashboards`, () => {
     let api: Awaited<ReturnType<typeof createTuiApiFixture>>
 

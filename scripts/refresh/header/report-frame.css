@@ -109,7 +109,9 @@
   border: 0;
   cursor: pointer;
 }
-#console .analytics-content [data-alerts]:is(:hover, :focus-visible) {
+#console
+  .analytics-content
+  [data-alerts]:is(:hover, :focus-visible):not(:active) {
   color: var(--console-accent);
   background: var(--console-hover);
 }

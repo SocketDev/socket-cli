@@ -1,3 +1,5 @@
+import { loginLabels } from '../login.mts'
+
 export function helpShortcuts(mac: boolean) {
   return {
     enter: mac ? '↵' : 'Enter',
@@ -15,6 +17,22 @@ const details = { action: 'Details', keys: { enter: '↵' } }
 const quit = {
   action: 'Quit',
   keys: { q: 'q', separator: '/', escape: 'esc' },
+}
+
+export function loginLegend(
+  mac: boolean,
+  stage: 'choose' | 'pending' | 'done',
+): LegendGroup[] {
+  if (stage === 'pending') {
+    return [{ action: loginLabels.cancel, keys: quit.keys }]
+  }
+  return stage === 'choose'
+    ? [
+        move,
+        { action: loginLabels.open, keys: { enter: helpShortcuts(mac).enter } },
+        quit,
+      ]
+    : [quit]
 }
 
 // Keep navigation first, then view controls and exits.
@@ -83,8 +101,8 @@ export function reportLegend(
   }
   if (kind === 'details') {
     groups.push(
-      { action: 'Back', keys: { escape: 'esc' } },
-      { action: 'Quit', keys: { q: 'q' } },
+      { action: 'Back', keys: { escape: quit.keys.escape } },
+      { action: quit.action, keys: { q: quit.keys.q } },
     )
   } else {
     groups.push(quit)
