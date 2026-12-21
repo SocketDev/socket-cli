@@ -79,6 +79,10 @@ const config: CliCommandConfig = {
     ...manifestDiscoveryFlags,
     ...reachFlag,
     ...reachabilityFlags,
+    reachOutputFile: {
+      type: 'string',
+      description: 'Save reach facts to a new JSON file.',
+    },
     ...workspaceScanFlags,
     autoManifest: {
       type: 'boolean',
