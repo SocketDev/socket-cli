@@ -181,7 +181,7 @@ it('prints just the selected path when Node starts the dialog module directly', 
 }) => {
   const argv = process.argv
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
-  const module = '../../../../src/sea/dialog/index.mts'
+  const module = '../../../../src/sea/dialog/cli.mts'
   const fixture = gtkFixture()
   const ffi = vi
     .spyOn(process, 'getBuiltinModule')
@@ -200,6 +200,6 @@ it('prints just the selected path when Node starts the dialog module directly', 
   ]
   Object.defineProperty(process, 'platform', { ...platform, value: 'linux' })
   vi.resetModules()
-  await import('../../../../src/sea/dialog/index.mts')
+  await import('../../../../src/sea/dialog/cli.mts')
   expect(output).toHaveBeenCalledWith('/tmp/Résumé.csv')
 })

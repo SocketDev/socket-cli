@@ -109,6 +109,10 @@ describe('Bazel process invocation', () => {
     await expect(
       spawnBazel(binary, [], { cwd, signal: AbortSignal.abort() }),
     ).rejects.toMatchObject({ name: 'AbortError' })
+    const controller = new AbortController()
+    const pending = spawnBazel(binary, [], { cwd, signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('preserves timeout diagnostics when Bazel provides no captured output', () => {
