@@ -6,9 +6,9 @@
     "build": {
       "dependencies": {
         "coana": {
-          "version": "15.16.2",
-          "sha256": "45a903f276e352b7530e6ff2cdadd01937937173564cc2abed1442c103c2f4e3",
-          "size": 1566696
+          "version": "15.16.5",
+          "sha256": "5bd2d8d37224c86f47491240ac4faf8a809ea3e1a6dc7ed528bb4c1291c3c3eb",
+          "size": 1554822
         }
       }
     },
