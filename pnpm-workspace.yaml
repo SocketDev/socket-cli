@@ -45,6 +45,8 @@ overrides:
   "cross-spawn@^7": "7.1.2"
   # GHSA-4x64-245j-54h4 affects the selector parser used by SVGO and Cheerio.
   "css-what@>=3.0.0 <8.1.0": "8.1.0"
+  # Dependabot alerts #506, #509, and #510 affect domutils in cdxgen and SVGO.
+  "domutils@>=1.3.0 <=4.0.2": "4.1.2"
   "drawille-blessed-contrib": "1.0.0"
   "drawille-canvas-blessed-contrib": "0.1.3"
   "es-define-property": "npm:@socketregistry/es-define-property@^1.0.7"
@@ -114,3 +116,7 @@ patchedDependencies:
   "bresenham@0.0.3": "patches/bresenham@0.0.3.patch"
   "tiny-updater@3.5.3": "patches/tiny-updater@3.5.3.patch"
   "@vitest/coverage-v8@5.1.1": patches/@vitest__coverage-v8@5.1.1.patch
+  domutils@4.1.2: patches/domutils@4.1.2.patch
+  svgo@4.1.0: patches/svgo@4.1.0.patch
+  css-tree@2.2.1: patches/css-tree@2.2.1.patch
+  css-tree@3.2.1: patches/css-tree@3.2.1.patch

@@ -1,0 +1,13 @@
+diff --git a/package.json b/package.json
+index c199c5acd45dd029b45714204fddf4edf93131da..7ebd52403dd33bb34e1a6c659efc32a43560d9f2 100644
+--- a/package.json
++++ b/package.json
+@@ -22,7 +22,7 @@
+   "main": "./cjs/index.cjs",
+   "exports": {
+     ".": {
+-      "import": "./lib/index.js",
++      "import": "./dist/csstree.esm.js",
+       "require": "./cjs/index.cjs"
+     },
+     "./dist/*": "./dist/*.js",
