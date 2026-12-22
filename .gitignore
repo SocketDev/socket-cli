@@ -776,6 +776,7 @@
 !/src/commands/scan/generate-uv-member-sboms.e2e.test.mts
 !/src/commands/scan/generate-uv-member-sboms.mts
 !/src/commands/scan/generate-uv-member-sboms.test.mts
+!/src/commands/scan/github-api-url-trust.mts
 !/src/commands/scan/handle-create-github-scan.mts
 !/src/commands/scan/handle-create-new-scan.mts
 !/src/commands/scan/handle-create-new-scan.test.mts

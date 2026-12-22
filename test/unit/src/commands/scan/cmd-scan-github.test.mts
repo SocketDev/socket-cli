@@ -38,6 +38,12 @@ describe('socket scan github', async () => {
 
           You can use \`socket scan setup\` to configure certain repo flag defaults.
 
+          A socket.json that sets \`githubApiUrl\` to a host other than
+          https://api.github.com is refused unless you pass --trust-socket-json,
+          because the CLI sends your GitHub token to that host. Pass
+          --github-api-url or set SOCKET_CLI_GITHUB_API_URL to use a GitHub
+          Enterprise Server without trusting socket.json.
+
           Options
             --all               Apply for all known repositories reported by the Socket API. Supersedes \`repos\`.
             --github-api-url    Base URL of the GitHub API (default: https://api.github.com)
@@ -48,6 +54,7 @@ describe('socket scan github', async () => {
             --org               Force override the organization slug, overrides the default org from config
             --org-github        Alternate GitHub Org if the name is different than the Socket Org
             --repos             List repos with commas, pick from a prompt or use --all.
+            --trust-socket-json  Use the GitHub API URL from socket.json. Off by default. Only use with trusted repos.
 
           Examples
             $ socket scan github

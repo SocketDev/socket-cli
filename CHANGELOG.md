@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Socket SDK 4.6.1 removes the retired shared API key from its bundles.
 
 - On macOS and Linux, the CLI now limits access to older `config.json` files and their settings folders to the owner when it loads them. If you used a shared machine, rotate your API token.
+- `socket scan github` no longer sends your GitHub token to a `githubApiUrl` set in a repository's `socket.json` unless that URL is `https://api.github.com` or you pass `--trust-socket-json`. Use `--github-api-url` or `SOCKET_CLI_GITHUB_API_URL` to point at GitHub Enterprise Server.
 
 ## [1.26.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.26.0) - 2026-12-22
 
