@@ -15,6 +15,7 @@ import { expect, it } from 'vitest'
 import {
   checkRelease,
   prepare,
+  saveOutput,
 } from '../../../../scripts/release/native-assets.mts'
 import { nativeTargets } from '../../../../scripts/release/packages.mts'
 
@@ -29,6 +30,42 @@ const release = {
   author: bot,
   assets: [],
 }
+
+it('saves binary output from the requested working directory', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-output-'))
+  try {
+    const bytes = Buffer.from([0, 13, 10, 255])
+    const output = join(dir, 'output')
+    writeFileSync(join(dir, 'fixture'), bytes)
+
+    saveOutput(
+      process.execPath,
+      [
+        '-e',
+        "process.stdout.write(require('node:fs').readFileSync('fixture'))",
+      ],
+      output,
+      dir,
+    )
+
+    expect(readFileSync(output)).toEqual(bytes)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('refuses to overwrite existing output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-output-'))
+  try {
+    const output = join(dir, 'output')
+    const args = ['-e', "process.stdout.write('original')"]
+    saveOutput(process.execPath, args, output)
+    expect(() => saveOutput(process.execPath, args, output)).toThrow(/EEXIST/u)
+    expect(readFileSync(output, 'utf8')).toBe('original')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 it('uses the exact bytes in all five npm packages and writes portable checksums', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'native-files-'))

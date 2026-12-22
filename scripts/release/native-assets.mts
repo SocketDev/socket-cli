@@ -38,10 +38,15 @@ interface Release {
   assets: Asset[]
 }
 
-function saveOutput(command: string, args: string[], path: string) {
+export function saveOutput(
+  command: string,
+  args: string[],
+  path: string,
+  cwd?: string,
+) {
   const fd = openSync(path, 'wx')
   try {
-    execFileSync(command, args, { stdio: ['ignore', fd, 'inherit'] })
+    execFileSync(command, args, { cwd, stdio: ['ignore', fd, 'inherit'] })
   } finally {
     closeSync(fd)
   }
@@ -67,17 +72,15 @@ async function checksums(dir: string) {
 // Extract only the binary. Never unpack a package tree or run its code.
 export async function prepare(dir: string, version: string) {
   const assets = join(dir, 'assets')
+  const native = join(dir, 'native')
   mkdirSync(assets)
   for (const { name, target } of files) {
-    const archive = join(
-      dir,
-      'native',
-      `socketsecurity-socket-cli-${target}-${version}.tgz`,
-    )
+    // GNU tar treats a drive letter in the archive path as a remote host.
+    const archive = `socketsecurity-socket-cli-${target}-${version}.tgz`
     const entry = name.endsWith('.exe')
       ? 'package/socket.exe'
       : 'package/socket'
-    saveOutput('tar', ['-xOzf', archive, entry], join(assets, name))
+    saveOutput('tar', ['-xOzf', archive, entry], join(assets, name), native)
   }
   writeFileSync(join(assets, sums), await checksums(assets))
 }
