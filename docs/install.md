@@ -16,27 +16,19 @@ needs npm 10.8.2 or later.
 
 Run `socket install completion`. Follow the steps it prints for your shell.
 
-## Native preview
+## Native Preview
 
-The preview runs on Macs with Apple silicon. It also runs on Linux with
-glibc and on Windows. Both support x64 and ARM64.
+The Native Preview is the v2 release candidate. The [standalone build](#standalone-downloads) runs without Node.js.
 
-The pnpm and npm commands install a Node.js launcher.
-Keep optional packages on so it can get the right file for your system.
-
-The preview replaces the global `socket` command. To switch back, use the
-same tool you used to install it.
-
-| Package manager | Switch back to Socket 1 |
-| --- | --- |
-| pnpm | `pnpm add -g socket@1` |
-| npm | `npm install -g socket@1` |
+- macOS on Apple silicon
+- Linux x64 (glibc)
+- Linux ARM64 (glibc)
+- Windows x64
+- Windows ARM64
 
 ## Standalone downloads
 
-You can run a standalone build without Node.js. Check
-[GitHub Releases](https://github.com/SocketDev/socket-cli/releases) for
-a file that fits your system. Some releases only ship on npm.
+Pick the file for your system from [GitHub Releases](https://github.com/SocketDev/socket-cli/releases).
 
 ### Verify a native download
 

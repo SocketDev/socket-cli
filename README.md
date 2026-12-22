@@ -24,15 +24,17 @@ Free patches need no sign-in.
 
 ## Install
 
-Use Node.js 18.20.8 or later. Pick one command.
+The **Node CLI** needs Node.js >=18.20.8. We recommend Node.js 26 or later.
 
-| Package manager | Stable CLI | Native preview |
-| --- | --- | --- |
-| pnpm | `pnpm add -g socket` | `pnpm add -g socket@2.1.1-rc.2` |
-| npm | `npm install -g socket` | `npm install -g socket@2.1.1-rc.2` |
+| Package manager | Node CLI |
+| --- | --- |
+| pnpm | `pnpm add -g socket` |
+| npm | `npm install -g socket` |
+
+[Download the standalone Native Preview](docs/install.md#standalone-downloads). It runs without Node.js.
 
 Run `socket --version` to check the install.
-[See which systems work and how to switch back](docs/install.md).
+[Get install help](docs/install.md).
 
 ## Guides
 

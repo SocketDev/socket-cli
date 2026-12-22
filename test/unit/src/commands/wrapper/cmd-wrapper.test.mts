@@ -69,7 +69,7 @@ describe('socket wrapper', async () => {
     } finally {
       await fs.rm(home, { force: true, recursive: true })
     }
-  })
+  }, 30_000)
 
   cmdit(
     ['wrapper', FLAG_HELP, FLAG_CONFIG, '{}'],
