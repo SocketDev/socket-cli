@@ -1,0 +1,200 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  closeSync,
+  createReadStream,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+
+import { nativeTargets, releaseBuildTarget } from './packages.mts'
+import { verifyBuild } from './provenance.mts'
+
+const files = nativeTargets.map(target => ({
+  target,
+  name: `socket-${target}${target.startsWith('win32-') ? '.exe' : ''}`,
+}))
+const sums = 'SHA256SUMS'
+const names = [...files.map(file => file.name), sums]
+const bot = 'github-actions[bot]'
+
+interface Asset {
+  id: number
+  name: string
+  state: string
+  digest: string
+  uploader: { login: string }
+}
+
+interface Release {
+  id: number
+  tag_name: string
+  draft: boolean
+  prerelease: boolean
+  author: { login: string }
+  assets: Asset[]
+}
+
+function saveOutput(command: string, args: string[], path: string) {
+  const fd = openSync(path, 'wx')
+  try {
+    execFileSync(command, args, { stdio: ['ignore', fd, 'inherit'] })
+  } finally {
+    closeSync(fd)
+  }
+}
+
+async function digest(path: string) {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk)
+  }
+  return hash.digest('hex')
+}
+
+async function checksums(dir: string) {
+  const lines = await Promise.all(
+    files.map(
+      async ({ name }) => `${await digest(join(dir, name))}  ${name}\n`,
+    ),
+  )
+  return lines.join('')
+}
+
+// Extract only the binary. Never unpack a package tree or run its code.
+export async function prepare(dir: string, version: string) {
+  const assets = join(dir, 'assets')
+  mkdirSync(assets)
+  for (const { name, target } of files) {
+    const archive = join(
+      dir,
+      'native',
+      `socketsecurity-socket-cli-${target}-${version}.tgz`,
+    )
+    const entry = name.endsWith('.exe')
+      ? 'package/socket.exe'
+      : 'package/socket'
+    saveOutput('tar', ['-xOzf', archive, entry], join(assets, name))
+  }
+  writeFileSync(join(assets, sums), await checksums(assets))
+}
+
+export function checkRelease(
+  release: Release,
+  tag: string,
+  uploading: boolean,
+) {
+  if (
+    release.author.login !== bot ||
+    release.tag_name !== tag ||
+    !release.prerelease ||
+    (uploading && !release.draft)
+  ) {
+    throw new Error(`Expected a workflow prerelease for ${tag}.`)
+  }
+  const missing = new Set(names)
+  for (const asset of release.assets) {
+    if (
+      !missing.delete(asset.name) ||
+      asset.state !== 'uploaded' ||
+      asset.uploader.login !== bot
+    ) {
+      throw new Error(`Unexpected upload for ${tag}: ${asset.name}.`)
+    }
+  }
+  if (!uploading && missing.size) {
+    throw new Error(`Missing files for ${tag}: ${[...missing].join(', ')}.`)
+  }
+  return [...missing]
+}
+
+async function publishAssets(
+  mode: 'upload' | 'verify',
+  repo: string,
+  id: string,
+  version: string,
+  dir: string,
+  sha: string,
+) {
+  const endpoint = `repos/${repo}/releases/${id}`
+  const readRelease = (): Release =>
+    JSON.parse(execFileSync('gh', ['api', endpoint], { encoding: 'utf8' }))
+  const tag = `v${version}`
+  const upload = mode === 'upload'
+  let release = readRelease()
+  const missing = checkRelease(release, tag, upload)
+  if (missing.length) {
+    // A retry can fill gaps but must never replace an existing file.
+    execFileSync(
+      'gh',
+      [
+        'release',
+        'upload',
+        tag,
+        '--repo',
+        repo,
+        ...missing.map(name => join(dir, name)),
+      ],
+      { stdio: 'inherit' },
+    )
+    release = readRelease()
+    checkRelease(release, tag, false)
+  }
+  if (!upload) {
+    mkdirSync(dir)
+  }
+  let commonRuns: string[] | undefined
+  for (const asset of release.assets) {
+    const path = join(dir, asset.name)
+    if (!upload) {
+      saveOutput(
+        'gh',
+        [
+          'api',
+          `repos/${repo}/releases/assets/${asset.id}`,
+          '-H',
+          'Accept: application/octet-stream',
+        ],
+        path,
+      )
+      const runs = verifyBuild(path, repo, sha)
+      commonRuns = commonRuns
+        ? commonRuns.filter(run => runs.includes(run))
+        : runs
+      if (!commonRuns.length) {
+        throw new Error(`No single build attested all files for ${tag}.`)
+      }
+    }
+    // eslint-disable-next-line no-await-in-loop -- Validate one large file at a time.
+    if (asset.digest !== `sha256:${await digest(path)}`) {
+      throw new Error(`GitHub digest mismatch for ${asset.name}.`)
+    }
+  }
+  if (readFileSync(join(dir, sums), 'utf8') !== (await checksums(dir))) {
+    throw new Error(`Invalid ${sums} for ${tag}.`)
+  }
+}
+
+if (import.meta.main) {
+  const [mode, version, dir, repo, id, sha] = process.argv.slice(2)
+  if (!version || releaseBuildTarget(version) !== 'sea' || !dir) {
+    throw new Error('Expected a native version and output directory.')
+  }
+  if (mode === 'prepare') {
+    await prepare(dir, version)
+  } else if (
+    (mode === 'upload' || mode === 'verify') &&
+    repo &&
+    id &&
+    /^\d+$/u.test(id) &&
+    sha &&
+    /^[a-f0-9]{40}$/u.test(sha)
+  ) {
+    await publishAssets(mode, repo, id, version, dir, sha)
+  } else {
+    throw new Error('Expected a repository, release ID and build commit.')
+  }
+}

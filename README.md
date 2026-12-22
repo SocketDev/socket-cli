@@ -81,6 +81,22 @@ In a terminal, the RC checks GitHub Releases while you work. On a later run,
 it tells you once about each new build it finds for your system.
 The v1 CLI uses its own wrappers and checks npm for updates.
 
+#### Verify a native download
+
+For a [GitHub release](https://github.com/SocketDev/socket-cli/releases)
+with `SHA256SUMS`, check the file before you run it. Older releases may
+only be available through npm. Set `file` to the
+download name and `commit` to the full commit ID for the release tag.
+Use the [GitHub CLI](https://cli.github.com/) to check who built it.
+
+```sh
+gh attestation verify "$file" --repo SocketDev/socket-cli \
+  --signer-workflow SocketDev/socket-cli/.github/workflows/publish-npm.yml \
+  --source-ref refs/heads/v1.x --source-digest "$commit"
+```
+
+If the check fails or the build record is missing, stop.
+
 ## Usage
 
 ### Commands

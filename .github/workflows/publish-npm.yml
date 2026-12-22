@@ -21,7 +21,7 @@ name: Publish to npm registry
 #      dispatch commit when it still carries those prepared versions. Stable
 #      v1.x owns `latest`; the prerelease uses the tag in `.config/release.json`.
 #   5. `publish` reserves the release tags, then STAGES the exact tarballs
-#      `verify` packed. It never creates a GitHub release.
+#      `verify` packed. Native builds also upload files to a draft prerelease.
 #   6. A human approves each stage by ID with `pnpm run approve:npm <id>`.
 #      That command checks the full package set is public, then dispatches
 #      `release-github.yml` to finalize the matching GitHub release.
@@ -722,10 +722,20 @@ jobs:
       - *checkout-free-release-tools
       - *collect-release
 
+      - name: Extract native binaries from the verified npm packages
+        if: needs.verify.outputs.native-version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
+        run: &prepare-native-downloads |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/native-assets.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/scripts/release/native-assets.mts"
+          node "$RUNNER_TEMP/scripts/release/native-assets.mts" prepare "$NATIVE_VERSION" "$RUNNER_TEMP/dist"
+
       - name: Attest the verified packages
         uses: ./.github/actions/attest-release
         with:
-          subject-path: ${{ runner.temp }}/dist/*/*.tgz
+          subject-path: ${{ runner.temp }}/dist/*/*
           create-storage-record: false
 
   # Minimal-surface publish. This job binds the publish-npm environment and
@@ -795,7 +805,40 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/reserved-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/reserved-release.mts"
           node "$RUNNER_TEMP/reserved-release.mts"
 
-      - name: Verify the exact tarballs against the signed build
+      - name: Check whether the reserved build includes native downloads
+        id: native-downloads
+        if: needs.verify.outputs.native-version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ needs.verify.outputs.sha }}
+          ORIGINAL_RUN: ${{ needs.verify.outputs.artifact-run || steps.retry.outputs.run }}
+        run: |
+          set -euo pipefail
+          # Fresh builds use the current workflow. Older reservations can
+          # reuse their verified npm packages without adding GitHub assets.
+          if [[ -n "$ORIGINAL_RUN" ]]; then
+            tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$BUILD_SHA?recursive=1")
+            enabled=$(jq -r '
+              if .truncated != false or (.tree | type) != "array" then
+                error("Could not read the reserved source tree.")
+              else
+                any(.tree[]; .path == "scripts/release/native-assets.mts" and .type == "blob")
+              end' <<< "$tree")
+            if [[ "$enabled" == false ]]; then
+              echo '::notice::This release was built before native GitHub downloads. Only verified npm packages will be staged.'
+              echo 'enabled=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
+
+      - name: Extract native binaries from the verified npm packages
+        if: steps.native-downloads.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: *prepare-native-downloads
+
+      - name: Verify packages and native files against the signed build
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_SHA: ${{ needs.verify.outputs.sha }}
@@ -803,7 +846,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/provenance.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/scripts/release/provenance.mts"
-          node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*.tgz
+          node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*
 
       - name: Recheck the native RC before reserving its tag
         shell: bash
@@ -858,6 +901,27 @@ jobs:
             leases+=("--force-with-lease=$ref:")
           done
           git -C "$scratch" push --atomic "${leases[@]}" "$remote" "${refspecs[@]}"
+
+      - name: Upload native files to a draft GitHub release
+        if: steps.native-downloads.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$NATIVE_VERSION"
+          release_id() {
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId'
+          }
+          if ! id=$(release_id 2>"$RUNNER_TEMP/release-lookup.err"); then
+            if ! grep -Fxq 'release not found' "$RUNNER_TEMP/release-lookup.err"; then
+              cat "$RUNNER_TEMP/release-lookup.err" >&2
+              exit 1
+            fi
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "$tag" --notes ""
+            id=$(release_id)
+          fi
+          node "$RUNNER_TEMP/scripts/release/native-assets.mts" upload "$NATIVE_VERSION" "$RUNNER_TEMP/dist/assets" "$GITHUB_REPOSITORY" "$id" "$BUILD_SHA"
 
       # STAGED uploads: the tarball and its provenance land in npm's staging
       # area and NOTHING is public until a human approves each stage by ID

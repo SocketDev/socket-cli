@@ -403,6 +403,7 @@
 !/scripts/release/coana/
 !/scripts/release/coana/*.mts
 !/scripts/release/availability.mts
+!/scripts/release/native-assets.mts
 !/scripts/release/native-packages.mts
 !/scripts/release/native-launcher.cjs
 !/scripts/release/approve-npm.mts
