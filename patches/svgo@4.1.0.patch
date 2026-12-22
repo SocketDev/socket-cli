@@ -1,0 +1,13 @@
+diff --git a/package.json b/package.json
+index e5ab88feb62cf6e331fccc3352b125955ff2b652..d9978d26f99d6e7e005e4de7896cbd39b0dae74d 100644
+--- a/package.json
++++ b/package.json
+@@ -58,7 +58,7 @@
+       "types": "./types/lib/svgo-node.d.ts"
+     },
+     "./browser": {
+-      "import": "./dist/svgo.browser.js",
++      "import": "./lib/svgo.js",
+       "types": "./types/lib/svgo.d.ts"
+     }
+   },
