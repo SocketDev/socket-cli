@@ -1,26 +1,22 @@
-# Command reference
+# Command guides
 
-Guides for Socket CLI commands:
+## Fix and patch
 
-- [npm](npm.md)
-- [npx](npx.md)
-- [fix](fix.md)
-- [optimize](optimize.md)
-- [Organization dependencies](organization-dependencies.md)
-- [cdxgen](cdxgen.md)
-- [patch](patch/README.md)
-- [ci](ci.md)
-- [`socket scan report`](scan/report.md)
-- [scan diff](scan-diff.md)
-- [Legal and compliance exports](scan/legal-exports.md)
+- [Upgrade packages with known flaws](fix.md).
+- [Apply or undo a patch](patch/README.md).
+- [Set package overrides or shrink images](optimize.md).
 
-Patch subcommands:
+## Scan and report
 
-- [scan](patch/scan.md)
-- [get](patch/get.md)
-- [apply](patch/apply.md)
-- [rollback](patch/rollback.md)
-- [list](patch/list.md)
-- [remove](patch/remove.md)
-- [migrating from setup](patch/setup.md)
-- [repair](patch/repair.md)
+- [Choose what to scan](scan/README.md).
+- [Check a project in CI](ci.md).
+- [Compare two scans](scan-diff.md).
+- [View a scan report](scan/report.md).
+- [Export license and compliance data](scan/legal-exports.md).
+- [List the packages your organization uses](organization-dependencies.md).
+- [Make a software bill of materials with cdxgen](cdxgen.md).
+
+## Check packages as you install them
+
+- [Set up Socket Firewall](../cli-reference.md#socket-firewall).
+- [Check packages with npm](npm.md) or [run them with npx](npx.md).

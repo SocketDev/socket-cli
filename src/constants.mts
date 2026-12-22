@@ -611,7 +611,7 @@ const LAZY_ENV = () => {
     // Enable debug logging in Socket CLI.
     SOCKET_CLI_DEBUG: envAsBoolean(env['SOCKET_CLI_DEBUG']),
     // Change the base URL for Socket API calls.
-    // https://github.com/SocketDev/socket-cli?tab=readme-ov-file#environment-variables-for-development
+    // https://github.com/SocketDev/socket-cli/blob/v1.x/docs/development.md#development-environment-variables
     SOCKET_CLI_API_BASE_URL:
       envAsString(env['SOCKET_CLI_API_BASE_URL']) ||
       // TODO: Remove legacy environment variable name.
@@ -619,7 +619,7 @@ const LAZY_ENV = () => {
       savedConfigValue('apiBaseUrl') ||
       API_V0_URL,
     // Set the proxy that all requests are routed through.
-    // https://github.com/SocketDev/socket-cli?tab=readme-ov-file#environment-variables-for-development
+    // https://github.com/SocketDev/socket-cli/blob/v1.x/docs/development.md#development-environment-variables
     SOCKET_CLI_API_PROXY:
       envAsString(env['SOCKET_CLI_API_PROXY']) ||
       // TODO: Remove legacy environment variable name.
@@ -634,7 +634,7 @@ const LAZY_ENV = () => {
     // https://nodejs.org/api/http.html#httprequesturl-options-callback
     SOCKET_CLI_API_TIMEOUT: envAsNumber(env['SOCKET_CLI_API_TIMEOUT']),
     // Set the Socket API token.
-    // https://github.com/SocketDev/socket-cli?tab=readme-ov-file#environment-variables
+    // https://github.com/SocketDev/socket-cli/blob/v1.x/docs/cli-reference.md#environment-variables
     SOCKET_CLI_API_TOKEN:
       SOCKET_CLI_API_TOKEN_VARIABLES.map(name => envAsString(env[name])).find(
         Boolean,

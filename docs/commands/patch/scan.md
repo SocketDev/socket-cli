@@ -1,23 +1,19 @@
 # `socket patch scan`
 
-Find and apply available Socket security patches in the current project. By
-default, scan uses hosted mode and rewrites lockfiles to resolve patched
-packages through Socket's patch service. Use `--dry-run` to preview changes
-without writing files:
+Socket can edit files without asking. Check the changes first.
 
 ```sh
 socket patch scan --dry-run
 ```
 
-Apply the hosted lockfile changes with:
+Run the scan again to make the changes.
 
 ```sh
 socket patch scan
 ```
 
-Use `--cwd` to choose a project directory, `--global` to scan globally
-installed npm packages, or `--ecosystems` to restrict the scan. Use `--json`
-for machine-readable output. Other modes include `vendored`, which stores patch
-artifacts in `.socket/vendor/`, and `agent`, which records patches in
-`.socket/manifest.json` for `socket patch apply` to apply to installed files.
-Run `socket patch scan --help` for all options.
+Follow the [steps for your patch mode](README.md#apply-a-patch).
+
+Use `--cwd` to pick a folder or `--global` to scan global npm packages.
+Use `--ecosystems` to limit the scan. Add `--json` to get the results as JSON.
+Run `socket patch scan --help` to see all options.

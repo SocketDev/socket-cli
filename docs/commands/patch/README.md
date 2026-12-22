@@ -1,17 +1,23 @@
 # `socket patch`
 
-Manage Socket security patches for dependencies. Patch records are stored in
-`.socket/manifest.json` by default.
+A patch fixes a flaw without a version change.
+For paid patches, set `SOCKET_CLI_API_TOKEN` and `SOCKET_CLI_ORG_SLUG`.
 
-```sh
-socket patch scan
-socket patch get <uuid> --org <slug> --save-only
-socket patch apply
-```
+## Apply a patch
 
-Bare `scan` applies hosted lockfile changes; use `scan --dry-run` to preview.
-`apply` is used with agent mode to patch installed files.
+[Scan your project](scan.md) for patches or [pick one by ID](get.md).
+Socket keeps your project’s patch mode. If none is set, it uses hosted mode.
 
-See the guides for [scanning](scan.md), [downloading](get.md), [applying](apply.md),
-[rolling back](rollback.md), [listing](list.md), [removing](remove.md),
-[migrating from setup](setup.md), and [repairing the patch cache](repair.md).
+| Mode | What Socket does | What to do next |
+| --- | --- | --- |
+| Hosted | Socket updates your lockfile to point to patched packages. | Run your usual install command to get them. |
+| Vendored | Socket saves patched files in `.socket/vendor/`. | Commit them with the lockfile. |
+| Agent | Socket lists the patches in `.socket/manifest.json`. | Run [`socket patch apply`](apply.md) after each install. |
+
+If you used `socket patch setup`, [switch to a patch mode](setup.md).
+
+## Manage patches
+
+- [List the patches in your project](list.md).
+- [Undo a patch](rollback.md) or [remove it from the project](remove.md).
+- [Repair the local patch cache](repair.md).

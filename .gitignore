@@ -45,9 +45,12 @@
 !/bin/
 !/docs/
 !/docs/cli-design.md
+!/docs/cli-reference.md
 !/docs/commands/
 !/docs/commands/**
+!/docs/development.md
 !/docs/dynamic-sbom-inference-settings.md
+!/docs/install.md
 !/docs/migration/
 !/docs/migration/python-cli/
 !/docs/migration/python-cli/*.md

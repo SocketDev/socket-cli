@@ -15,7 +15,7 @@ socket ci --help
 
 Pin the version you tried. For example, replace `VERSION` in
 `npm install -g socket@VERSION` with the number you saw.
-To run without Node.js, see the [native release candidate](../../../README.md#native-release-candidate).
+To run without Node.js, see [standalone native downloads](../../install.md#standalone-downloads).
 
 Reuse the `SOCKET_SECURITY_API_TOKEN` secret. If you also set
 `SOCKET_CLI_API_TOKEN`, Socket CLI uses that one.
