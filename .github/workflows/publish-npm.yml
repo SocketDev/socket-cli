@@ -373,7 +373,6 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/release/installer-version.mts
-          node scripts/release/pin-readme-assets.mts
 
           mkdir -p "$RUNNER_TEMP/dist"
           jq --arg expected "$VERSION" '
@@ -385,6 +384,7 @@ jobs:
               end
           ' package.json > "$RUNNER_TEMP/stable-package.json"
           mv "$RUNNER_TEMP/stable-package.json" package.json
+          node scripts/release/pin-readme-assets.mts
           pack() {
             local package=$1
             shift

@@ -29,9 +29,10 @@ vi.mock('node:fs', async importOriginal => ({
 const smokeTest = () =>
   import('../../../../.github/scripts/smoke-test-tarball.mts')
 
-describe('installed native package smoke test cleanup', () => {
+describe('installed package smoke test', () => {
   const version = '2.1.0-rc.0'
   const target = 'win32-arm64'
+  const stableVersion = '1.25.1'
   let runnerTemp: string
   let consumer: string
 
@@ -41,17 +42,18 @@ describe('installed native package smoke test cleanup', () => {
     await Promise.all(
       (
         [
-          ['launcher', 'socket'],
-          ['platform', `@socketsecurity/socket-cli-${target}`],
+          ['launcher', 'socket', version],
+          ['platform', `@socketsecurity/socket-cli-${target}`, version],
+          ['dist', 'socket', stableVersion],
         ] as const
-      ).map(async ([directory, name]) => {
+      ).map(async ([directory, name, fixtureVersion]) => {
         const cwd = path.join(runnerTemp, directory)
         await fs.mkdir(path.join(cwd, 'package'), { recursive: true })
         await fs.writeFile(
           path.join(cwd, 'package/package.json'),
-          JSON.stringify({ name, version }),
+          JSON.stringify({ name, version: fixtureVersion }),
         )
-        const file = packageTarballPath(cwd, name, version)
+        const file = packageTarballPath(cwd, name, fixtureVersion)
         await create({ cwd, file, gzip: true }, ['package/package.json'])
       }),
     )
@@ -82,6 +84,55 @@ describe('installed native package smoke test cleanup', () => {
   })
 
   afterEach(() => vi.unstubAllEnvs())
+
+  describe('stable README badges', () => {
+    const base = `https://raw.githubusercontent.com/SocketDev/socket-cli/v${stableVersion}/assets/`
+    const readme = [
+      `<img src="${base}coverage.svg?v=abc" alt="Coverage">`,
+      `![X](${base}badge-follow-x.svg)`,
+      `![Bluesky](${base}badge-follow-bluesky.svg)`,
+    ].join('\n')
+
+    beforeEach(() => {
+      vi.stubEnv('TARGET', undefined)
+      vi.stubEnv('VERSION', stableVersion)
+      vi.mocked(readFileSync)
+        .mockReturnValueOnce(
+          JSON.stringify({
+            name: 'socket',
+            version: stableVersion,
+            bin: { socket: 'socket.cjs' },
+          }),
+        )
+        .mockReturnValue(readme)
+      vi.mocked(execFileSync).mockReturnValue(stableVersion + '\n')
+    })
+
+    it('accepts all three badges when they use the release tag', async () => {
+      await smokeTest()
+
+      expect(readFileSync).toHaveBeenCalledWith(
+        path.join(consumer, 'node_modules', 'socket', 'README.md'),
+        'utf8',
+      )
+    })
+
+    it.each(['coverage.svg', 'badge-follow-x.svg', 'badge-follow-bluesky.svg'])(
+      'fails if %s still points at the placeholder tag',
+      async badge => {
+        vi.mocked(readFileSync).mockReturnValue(
+          readme.replace(
+            base + badge,
+            base.replace(stableVersion, '0.0.0') + badge,
+          ),
+        )
+
+        await expect(smokeTest()).rejects.toThrow(
+          `socket@${stableVersion} README is missing badge URL ${base}${badge}`,
+        )
+      },
+    )
+  })
 
   it('asks Node to retry transient permission errors when removing the consumer', async () => {
     await smokeTest()

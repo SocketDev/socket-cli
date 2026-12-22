@@ -53,8 +53,9 @@ try {
     ],
     { cwd: consumer, stdio: 'inherit' },
   )
+  const installedPackage = path.join(consumer, 'node_modules', PKG)
   const manifest = JSON.parse(
-    readFileSync(path.join(consumer, 'node_modules', PKG, 'package.json'), 'utf8'),
+    readFileSync(path.join(installedPackage, 'package.json'), 'utf8'),
   )
   const main = PKG.split('/').pop()!
   if (
@@ -65,6 +66,22 @@ try {
     throw new Error(
       `Installed manifest does not match ${PKG}@${VERSION} or lacks its main executable.`,
     )
+  }
+  if (!TARGET) {
+    const readme = readFileSync(path.join(installedPackage, 'README.md'), 'utf8')
+    const base = `https://raw.githubusercontent.com/SocketDev/socket-cli/v${VERSION}/assets/`
+    for (const badge of [
+      'coverage.svg',
+      'badge-follow-x.svg',
+      'badge-follow-bluesky.svg',
+    ]) {
+      const expected = base + badge
+      if (!readme.includes(expected)) {
+        throw new Error(
+          `${PKG}@${VERSION} README is missing badge URL ${expected}.`,
+        )
+      }
+    }
   }
   for (const bin of Object.keys(manifest.bin)) {
     const executable = './node_modules/.bin/' + bin

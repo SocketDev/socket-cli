@@ -33,12 +33,11 @@ function stageWorkspace(options: {
   return dir
 }
 
-function runPin(cwd: string): { status: number | null; stdout: string } {
-  const result = spawnSync(process.execPath, [scriptPath], {
+function runPin(cwd: string) {
+  return spawnSync(process.execPath, [scriptPath], {
     cwd,
     encoding: 'utf8',
   })
-  return { status: result.status, stdout: result.stdout }
 }
 
 function readmeIn(dir: string): string {
@@ -118,6 +117,20 @@ describe('pin-readme-assets', () => {
       'https://raw.githubusercontent.com/SocketDev/socket-cli/v9.9.9/assets/banner.png',
     )
   })
+
+  for (const version of ['0.0.0', 'v1.2.3']) {
+    testPinReadmeAssets(`rejects manifest version ${version}`, () => {
+      const readme = '![Follow @SocketSecurity](assets/badge-follow-x.svg)\n'
+      const dir = stageWorkspace({ readme, version })
+      const { status, stderr } = runPin(dir)
+      expect(status).toBe(1)
+      expect(stderr).toContain(`package.json version "${version}"`)
+      expect(stderr).toContain(
+        'Ask your coding agent to open a PR for .github/workflows/publish-npm.yml',
+      )
+      expect(readmeIn(dir)).toBe(readme)
+    })
+  }
 
   testPinReadmeAssets('leaves absolute refs untouched', () => {
     const readme =
