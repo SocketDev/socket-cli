@@ -12,11 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
-- `socket pnpm install`, `update`, and `add` check the exact versions pnpm picks before it installs them. This works even without a lockfile. If Socket blocks the install, your lockfile and `package.json` stay the same. Socket lists local files, Git sources, and tarball links it could not check. If pnpm cannot pick versions first, or you run a global install or update, Socket stops unless you set `SOCKET_CLI_ACCEPT_RISKS=1`.
 - `socket npm`, `socket npx`, `socket pnpm`, and `socket yarn` keep your Socket API token out of the environment that install scripts use.
 - `socket npm` and `socket npx` ignore `node-options` in the project’s `.npmrc`. Pass `--node-options` on the command line if you need it.
 - `socket scan create`, `socket scan reach`, and `socket fix` stop if a manifest link leads out of the project. Links inside still work.
 - Setup leaves `socket.json` links alone. Use a regular file to save your settings.
+- `socket pnpm` and `socket yarn` check packages even when flags come first. They keep file paths and download links out of package checks.
+- `socket npm` and `socket npx` now tell you when they cannot check a package. They no longer report a clean scan for skipped packages.
+- `socket pnpm install`, `update`, and `add` now scan the versions pnpm resolves before any package installs or runs scripts, including in projects without a `pnpm-lock.yaml`. If Socket blocks the install, your lockfile and `package.json` stay unchanged. Dependencies from local paths, git, or tarball URLs are listed as unscanned. If Socket cannot scan the resolved versions, or the command is a global update, the install stops unless `SOCKET_CLI_ACCEPT_RISKS=1` is set.
 
 ## [1.27.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.0) - 2026-12-22
 

@@ -108,6 +108,19 @@ packages:
     expect(purls).toContain('pkg:npm/@types/node@20.11.19')
   })
 
+  it('keeps local paths and signed links out of lockfile requests', async () => {
+    const lockfile = parsePnpmLockfile(`lockfileVersion: '9.0'
+packages:
+  'one@1.0.0-beta.1': {}
+  'local@file:../private': {}
+  'two@https://example.test/file.tgz?token=private': {}
+  'https://example.test/file.tgz?token=private': {}
+  'git+ssh://git@example.test/team/private.git': {}`)
+    expect(await extractPurlsFromPnpmLockfile(lockfile!)).toEqual([
+      'pkg:npm/one@1.0.0-beta.1',
+    ])
+  })
+
   it('preserves underscores in package names while removing peer suffixes', async () => {
     const lockfile = parsePnpmLockfile(`lockfileVersion: '9.0'
 packages:

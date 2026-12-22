@@ -139,23 +139,27 @@ export class SafeArborist extends Arborist {
       },
     })
 
-    const alertsMap = await getAlertsMapFromArborist(this, needInfoOn, {
-      apiProxy: constants.ENV.SOCKET_CLI_API_PROXY
-        ? undefined
-        : ipc.SOCKET_CLI_SHADOW_API_PROXY,
-      apiToken: ipc[constants.SOCKET_CLI_SHADOW_API_TOKEN],
-      spinner,
-      filter: reportOnlyBlocking
-        ? {
-            actions: ['error'],
-            blocked: true,
-            existing: shouldCheckExisting,
-          }
-        : {
-            actions: ['error', 'monitor', 'warn'],
-            existing: shouldCheckExisting,
-          },
-    })
+    const { alertsMap, checked, skipped } = await getAlertsMapFromArborist(
+      this,
+      needInfoOn,
+      {
+        apiProxy: constants.ENV.SOCKET_CLI_API_PROXY
+          ? undefined
+          : ipc.SOCKET_CLI_SHADOW_API_PROXY,
+        apiToken: ipc[constants.SOCKET_CLI_SHADOW_API_TOKEN],
+        spinner,
+        filter: reportOnlyBlocking
+          ? {
+              actions: ['error'],
+              blocked: true,
+              existing: shouldCheckExisting,
+            }
+          : {
+              actions: ['error', 'monitor', 'warn'],
+              existing: shouldCheckExisting,
+            },
+      },
+    )
 
     if (alertsMap.size) {
       process.exitCode = 1
@@ -178,11 +182,19 @@ export class SafeArborist extends Arborist {
         `.trim(),
       )
     } else if (!silent && !shadowSilent) {
-      logger.success(
-        `Socket ${binName} ${acceptRisks ? 'accepted' : 'found no'}${hasExisting ? ' new' : ''} risks`,
-      )
+      if (skipped) {
+        logger.log(
+          `Socket ${binName} checked ${checked} and skipped ${skipped}.`,
+        )
+      } else if (checked) {
+        logger.success(
+          `Socket ${binName} ${acceptRisks ? 'accepted' : 'found no'}${hasExisting ? ' new' : ''} risks`,
+        )
+      }
       if (isShadowNpx) {
-        logger.log(`Running ${options.add![0]}`)
+        logger.log(
+          skipped ? 'Running npx' : `Running ${options.add?.[0] ?? 'npx'}`,
+        )
       }
     }
 

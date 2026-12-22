@@ -1,4 +1,6 @@
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -110,6 +112,36 @@ describe('shadowYarn', () => {
     delete process.env.SOCKET_CLI_VIEW_ALL_RISKS
   })
 
+  it.each([
+    [['--help', 'install']],
+    [['install', '--help']],
+    [['add', 'one', '-h']],
+    [['dlx', '--help']],
+  ])('passes help through without scanning %j', async args => {
+    await shadowYarn(args)
+    expect(mockReadPackageJson).not.toHaveBeenCalled()
+    expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+    expect(mockResolvePublicApiToken).not.toHaveBeenCalled()
+    expect(mockSpawn.mock.calls[0]?.[1]).toEqual(args)
+  })
+
+  it('only looks up registry targets and forwards the original args', async () => {
+    const args = [
+      'add',
+      '--',
+      'alias@npm:one@1.2.3',
+      'https://example.test/file.tgz?token=private',
+      'file:../local',
+      'git+https://example.test/project.git',
+    ]
+    await shadowYarn(args)
+    expect(mockGetAlertsMapFromPurls).toHaveBeenCalledExactlyOnceWith(
+      ['pkg:npm/one@1.2.3'],
+      expect.any(Object),
+    )
+    expect(mockSpawn.mock.calls[0]?.[1]).toEqual(args)
+  })
+
   it('forwards a file URL working directory and restores the caller’s spinner', async () => {
     const cwd = new URL('.', import.meta.url)
     const spinner = new Spinner().start()
@@ -126,6 +158,21 @@ describe('shadowYarn', () => {
       spinner.stop()
     }
   })
+
+  it.each(['--version', '--help', '-v', '-h'])(
+    'passes %s through without scanning project dependencies',
+    async flag => {
+      mockReadPackageJson.mockResolvedValue({
+        dependencies: { lodash: '4.17.21' },
+      })
+
+      await shadowYarn([flag])
+
+      expect(mockReadPackageJson).not.toHaveBeenCalled()
+      expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+      expect(mockResolvePublicApiToken).not.toHaveBeenCalled()
+    },
+  )
 
   it('should handle yarn add with single package', async () => {
     const result = await shadowYarn(['add', 'lodash'])
@@ -196,6 +243,30 @@ describe('shadowYarn', () => {
     )
   })
 
+  it('scans only the requested workspace and never falls back to the root', async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-yarn-bin-'))
+    const child = path.join(cwd, 'apps', 'web')
+    try {
+      await fs.mkdir(child, { recursive: true })
+      await fs.writeFile(path.join(child, 'package.json'), '{}')
+      mockReadPackageJson.mockImplementation(async file =>
+        file === cwd
+          ? { workspaces: ['apps/*'], dependencies: { rootdep: '1' } }
+          : { name: 'client', dependencies: { one: '1.0.0' } },
+      )
+      await shadowYarn(['workspace', 'client', 'install'], { cwd })
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledExactlyOnceWith(
+        ['pkg:npm/one@1.0.0'],
+        expect.any(Object),
+      )
+      mockGetAlertsMapFromPurls.mockClear()
+      await shadowYarn(['workspace', 'missing', 'install'], { cwd })
+      expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('should scan dependencies from package.json for install command', async () => {
     mockReadPackageJson.mockResolvedValue({
       dependencies: {
@@ -256,10 +327,76 @@ describe('shadowYarn', () => {
     )
   })
 
-  it('should handle dry-run flag by skipping scanning', async () => {
+  it('scans add even with --dry-run, which yarn does not support', async () => {
     await shadowYarn(['add', 'lodash', FLAG_DRY_RUN])
 
-    expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+    expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+      ['pkg:npm/lodash'],
+      expect.any(Object),
+    )
+  })
+
+  describe('when options come before the command or specs follow --', () => {
+    it.each([
+      [['--cwd', 'apps/app', 'add', 'lodahs', '--ignore-scripts']],
+      [['--cwd=apps/app', 'add', 'lodahs']],
+      [['global', 'add', 'lodahs', '--ignore-scripts']],
+      [['--silent', 'add', 'lodahs']],
+      [['--emoji', 'true', 'add', 'lodahs']],
+      [['workspace', 'app', 'add', 'lodahs']],
+      [['workspaces', 'foreach', '--include', 'app', 'add', 'lodahs']],
+      [['add', '--', 'lodahs']],
+      [['--', 'add', 'lodahs']],
+    ])('scans lodahs for yarn %j', async args => {
+      await shadowYarn(args)
+
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+        ['pkg:npm/lodahs'],
+        expect.any(Object),
+      )
+      expect(mockSpawn).toHaveBeenCalledWith(
+        '/usr/bin/yarn',
+        args,
+        expect.any(Object),
+        undefined,
+      )
+    })
+
+    it.each([[[]], [['--ignore-scripts']], [['--cwd', 'apps/app']]])(
+      'scans package.json dependencies for bare yarn %j',
+      async args => {
+        mockReadPackageJson.mockResolvedValue({
+          dependencies: { lodahs: '0.0.1-security' },
+        })
+
+        await shadowYarn(args)
+
+        expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+          ['pkg:npm/lodahs@0.0.1-security'],
+          expect.any(Object),
+        )
+      },
+    )
+
+    it('reads package.json from the --cwd directory', async () => {
+      mockReadPackageJson.mockResolvedValue({})
+
+      const cwd = path.resolve('repo')
+      await shadowYarn(['--cwd', 'apps/app'], { cwd })
+
+      expect(mockReadPackageJson).toHaveBeenCalledWith(
+        path.join(cwd, 'apps', 'app'),
+      )
+    })
+
+    it('scans dlx when --dry-run follows the package', async () => {
+      await shadowYarn(['dlx', 'cowsay', '--dry-run'])
+
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+        ['pkg:npm/cowsay'],
+        expect.any(Object),
+      )
+    })
   })
 
   it('should handle non-install commands without scanning', async () => {

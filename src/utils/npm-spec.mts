@@ -28,9 +28,6 @@ import { createPurlObject } from './purl.mts'
 
 import type { AliasResult } from 'npm-package-arg'
 
-// @ts-expect-error - Result is re-exported below.
-import type { Result } from 'npm-package-arg'
-
 export type {
   AliasResult,
   FileResult,
@@ -140,8 +137,25 @@ export function safeParseNpmSpec(pkgSpec: string): ParsedPackageSpec {
  * Preserves the parsed name and version when PURL formatting is unavailable.
  */
 export function safeNpmSpecToPurl(pkgSpec: string): string {
-  const { name, version } = safeParseNpmSpec(pkgSpec)
+  return formatNpmPurl(safeParseNpmSpec(pkgSpec))
+}
 
+// Scan requests may leave the machine. Never fall back to a raw URL or path.
+export function registryNpmSpecToPurl(pkgSpec: string): string | undefined {
+  const parsed = safeNpa(pkgSpec)
+  const spec =
+    parsed?.type === 'alias' ? (parsed as AliasResult).subSpec : parsed
+  if (!spec?.registry || !spec.name) {
+    return undefined
+  }
+  return formatNpmPurl({
+    name: spec.name,
+    version:
+      spec.fetchSpec && spec.fetchSpec !== '*' ? spec.fetchSpec : undefined,
+  })
+}
+
+function formatNpmPurl({ name, version }: ParsedPackageSpec): string {
   // Create PURL object to ensure proper formatting.
   const purlObj = createPurlObject({
     type: NPM,

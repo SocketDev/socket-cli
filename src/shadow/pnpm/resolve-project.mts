@@ -9,6 +9,7 @@ import { findUp } from '../../utils/fs.mts'
 import { isRecord } from '../../utils/objects.mts'
 import { isPathInsideDir } from '../../utils/socket-json-paths.mts'
 import { spawn } from '../../utils/spawn.mts'
+import { PNPM_VALUE_FLAGS } from '../pm-argv.mts'
 
 export type PnpmResolveProject = {
   lockfiles: string[]
@@ -20,44 +21,17 @@ type PnpmOption = { name: string; args: string[] }
 
 // Options that accept the next argument in both update and install.
 const VALUE_OPTIONS = new Set([
-  '--allow-build',
-  '--cache-dir',
-  '--changed-files-ignore-pattern',
-  '--cpu',
+  ...PNPM_VALUE_FLAGS,
   '--depth',
-  '--dir',
-  '--env-file',
   '--fetch-retries',
   '--fetch-timeout',
-  '--filter',
-  '--filter-prod',
-  '--global-dir',
-  '--http-proxy',
-  '--https-proxy',
-  '--libc',
-  '--lockfile-dir',
-  '--loglevel',
   '--network-concurrency',
-  '--no-proxy',
   '--node-linker',
-  '--npmrc-auth-file',
-  '--os',
   '--pnpmfile',
-  '--prefix',
-  '--registry',
-  '--reporter',
   '--save-catalog-name',
   '--save-prefix',
-  '--state-dir',
-  '--store-dir',
   '--tag',
-  '--test-pattern',
-  '--use-node-version',
   '--user-agent',
-  '--workspace-concurrency',
-  '--workspace-packages',
-  '-C',
-  '-F',
 ])
 
 const RESOLUTION_OPTIONS = new Set([
@@ -111,12 +85,23 @@ const LAYOUT_OPTIONS = new Set([
   '--ignore-workspace',
   '--lockfile',
   '--lockfile-dir',
+  '--lockfile-directory',
   '--no-ignore-workspace',
   '--no-lockfile',
   '--no-shared-workspace-lockfile',
   '--npmrc-auth-file',
   '--shared-workspace-lockfile',
   '--workspace-packages',
+])
+
+// pnpm accepts these install flags as settings when reporting its config.
+const CONFIG_ONLY_LAYOUT_OPTIONS = new Set([
+  '--lockfile',
+  '--lockfile-dir',
+  '--lockfile-directory',
+  '--no-lockfile',
+  '--no-shared-workspace-lockfile',
+  '--shared-workspace-lockfile',
 ])
 
 export function getPnpmOptions(args: readonly string[]): PnpmOption[] {
@@ -127,7 +112,11 @@ export function getPnpmOptions(args: readonly string[]): PnpmOption[] {
       continue
     }
     const eq = arg.indexOf('=')
-    const name = eq === -1 ? arg : arg.slice(0, eq)
+    const rawName = eq === -1 ? arg : arg.slice(0, eq)
+    const name =
+      !rawName.startsWith('--') && rawName.length > 2
+        ? `-${rawName.at(-1)}`
+        : rawName
     const value = args[i + 1]
     if (
       eq === -1 &&
@@ -202,7 +191,21 @@ export async function getPnpmResolveProject({
     .filter(
       ({ name }) => LAYOUT_OPTIONS.has(name) || name.startsWith('--config.'),
     )
-    .flatMap(option => option.args)
+    .flatMap(({ args, name }) => {
+      if (!CONFIG_ONLY_LAYOUT_OPTIONS.has(name)) {
+        return args
+      }
+      const [arg, value] = args
+      const separator = arg!.indexOf('=')
+      if (name.startsWith('--no-')) {
+        return [`--config.${name.slice(5)}=false`]
+      }
+      const setting =
+        value ?? (separator < 0 ? 'true' : arg!.slice(separator + 1))
+      const key =
+        name === '--lockfile-directory' ? 'lockfile-dir' : name.slice(2)
+      return [`--config.${key}=${setting}`]
+    })
 
   const { stdout: configOutput } = await spawn(
     realPnpmPath,
@@ -230,7 +233,17 @@ export async function getPnpmResolveProject({
   if (workspaceYaml) {
     const { stdout: projectOutput } = await spawn(
       realPnpmPath,
-      ['list', '--recursive', '--depth', '-1', '--json', ...layoutArgs],
+      [
+        'list',
+        '--recursive',
+        '--depth',
+        '-1',
+        '--json',
+        ...layoutArgs,
+        // pnpm 10 emits one JSON array per project with separate lockfiles.
+        // Use one array for project discovery and keep the real lockfile mode below.
+        '--config.shared-workspace-lockfile=true',
+      ],
       { cwd: projectDir, env, shell: constants.WIN32, stdio: 'pipe' },
     )
     const workspaceProjects: unknown = JSON.parse(projectOutput)
@@ -257,19 +270,22 @@ export async function getPnpmResolveProject({
   const lockfileDir = config['lockfileDir'] ?? config['lockfile-dir']
   const lockfileRoots =
     shared === false || shared === 'false' ? projects : [root]
-  const lockfiles = [
-    ...new Set(
-      Array.from(lockfileRoots, dir =>
-        path.resolve(
-          dir,
-          typeof lockfileDir === 'string' ? lockfileDir : '.',
-          PNPM_LOCK_YAML,
-        ),
+  const lockfiles = new Set(
+    Array.from(lockfileRoots, dir =>
+      path.resolve(
+        dir,
+        typeof lockfileDir === 'string' ? lockfileDir : '.',
+        PNPM_LOCK_YAML,
       ),
     ),
-  ]
+  )
+  // With -C, pnpm 10 can resolve an explicit relative path from the caller.
+  // Include that path in the same scan and rollback checks.
+  if (typeof lockfileDir === 'string' && !path.isAbsolute(lockfileDir)) {
+    lockfiles.add(path.resolve(cwd, lockfileDir, PNPM_LOCK_YAML))
+  }
   return {
-    lockfiles,
+    lockfiles: [...lockfiles],
     root,
     snapshotPaths: new Set([
       ...lockfiles,

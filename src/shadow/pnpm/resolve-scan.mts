@@ -1,7 +1,5 @@
 import { promises as fs } from 'node:fs'
 
-import semver from 'semver'
-
 import {
   getPnpmFrozenInstallArgs,
   getPnpmOptions,
@@ -90,12 +88,6 @@ function hasFlag(args: readonly string[], flags: readonly string[]): boolean {
  * Registry packages have a semver version. `file:`, `link:`, git, and tarball
  * URL dependencies have a path or URL in its place, which Socket cannot look up.
  */
-function isRegistryPurl(purl: string): boolean {
-  const id = purl.slice(purl.indexOf('/') + 1)
-  const atIndex = id.indexOf('@', 1)
-  return atIndex !== -1 && !!semver.valid(id.slice(atIndex + 1))
-}
-
 function logRisksAndExitMessage(
   alertsMap: Awaited<ReturnType<typeof getAlertsMapFromPurls>>,
   acceptRisks: boolean,
@@ -222,7 +214,8 @@ export async function scanResolvedPnpmDependencies(
       realPnpmPath,
     })
     snapshot = await snapshotFiles(project.root, project.snapshotPaths)
-  } catch {
+  } catch (error) {
+    debugDir('error', error)
     spinner?.stop()
     return failClosed(
       `Socket ${PNPM} could not prepare a safe lockfile scan. Check your workspace and lockfile settings.`,
@@ -238,7 +231,7 @@ export async function scanResolvedPnpmDependencies(
     ...terminatorArgs,
   ]
 
-  debugFn('notice', `resolve: ${PNPM} ${resolveArgs.join(' ')}`)
+  debugFn('notice', `resolve: ${PNPM} ${command}`)
   spinner?.start(`Resolving dependencies with ${PNPM}`)
   try {
     await spawn(realPnpmPath, resolveArgs, {
@@ -272,7 +265,8 @@ export async function scanResolvedPnpmDependencies(
   }
 
   const lockfiles = []
-  let purls: string[]
+  let registryPurls: string[]
+  let unscanned = 0
   try {
     for (const filepath of project.lockfiles) {
       // eslint-disable-next-line no-await-in-loop -- Read the resolved files one at a time.
@@ -289,8 +283,14 @@ export async function scanResolvedPnpmDependencies(
     if (!lockfiles.length) {
       throw new Error(`pnpm did not produce a ${PNPM_LOCK_YAML}.`)
     }
-    purls = (
-      await Promise.all(lockfiles.map(extractPurlsFromPnpmLockfile))
+    registryPurls = (
+      await Promise.all(
+        lockfiles.map(lockfile =>
+          extractPurlsFromPnpmLockfile(lockfile, () => {
+            unscanned += 1
+          }),
+        ),
+      )
     ).flat()
   } catch (error) {
     spinner?.stop()
@@ -304,46 +304,43 @@ export async function scanResolvedPnpmDependencies(
     )
   }
 
-  const registryPurls = purls.filter(isRegistryPurl)
-  const unscannedPurls = purls.filter(purl => !isRegistryPurl(purl))
-
-  if (unscannedPurls.length) {
+  if (unscanned) {
     spinner?.stop()
     logger.warn(
-      `Socket cannot scan ${unscannedPurls.length} ${PNPM} ${
-        unscannedPurls.length === 1 ? 'dependency' : 'dependencies'
-      } installed from a local path, git, or tarball URL:\n${unscannedPurls
-        .map(purl => `- ${purl.slice(purl.indexOf('/') + 1)}`)
-        .join('\n')}`,
+      `Socket cannot scan ${unscanned} ${PNPM} ${unscanned === 1 ? 'dependency' : 'dependencies'} installed from a local path, git, or tarball URL.`,
     )
   }
 
   debugFn('notice', `scanning: ${registryPurls.length} resolved packages`)
 
+  let alertsMap: Awaited<ReturnType<typeof getAlertsMapFromPurls>>
   try {
-    const alertsMap = await getAlertsMapFromPurls(registryPurls, {
+    alertsMap = await getAlertsMapFromPurls(registryPurls, {
+      allowPublic: true,
       apiToken,
       filter: acceptRisks
         ? { actions: ['error'], blocked: true }
         : { actions: ['error', 'monitor', 'warn'] },
-      nothrow: true,
       overrides: lockfiles.length === 1 ? lockfiles[0]!.overrides : undefined,
       spinner,
     })
+  } catch (error) {
     spinner?.stop()
-    if (alertsMap.size) {
-      await restoreFiles(project.root, snapshot)
-      logRisksAndExitMessage(alertsMap, acceptRisks, viewAllRisks)
+    if (!(await restoreFiles(project.root, snapshot))) {
+      process.exitCode = 1
       return { blocked: true }
     }
-  } catch (e) {
-    spinner?.stop()
-    logger.warn(
-      `Socket ${PNPM} could not scan the resolved dependencies: ${errorMessage(
-        e,
-      )}`,
+    return failClosed(
+      `Socket ${PNPM} could not scan the resolved dependencies: ${errorMessage(error)}`,
+      acceptRisks,
     )
-    debugDir('error', e)
+  }
+
+  spinner?.stop()
+  if (alertsMap.size) {
+    await restoreFiles(project.root, snapshot)
+    logRisksAndExitMessage(alertsMap, acceptRisks, viewAllRisks)
+    return { blocked: true }
   }
 
   return {

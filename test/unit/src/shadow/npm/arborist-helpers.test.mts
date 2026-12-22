@@ -5,6 +5,7 @@ import {
   getAlertsMapFromArborist,
   getDetailsFromDiff,
 } from '../../../../../src/shadow/npm/arborist-helpers.mts'
+import { logger } from '../../../../../src/utils/logger.mts'
 
 import type {
   ArboristInstance,
@@ -29,6 +30,22 @@ function node(
     package: { name, version },
     resolved,
   } as NodeClass
+}
+
+function arbWith(options?: Record<string, unknown>): ArboristInstance {
+  return {
+    actualTree: {},
+    loadActual: vi.fn(),
+    ...(options ? { options } : {}),
+  } as unknown as ArboristInstance
+}
+
+function resolvedNode(
+  pkgid: string,
+  resolved: string,
+  isLink = false,
+): NodeClass {
+  return { isLink, pkgid, resolved } as NodeClass
 }
 
 function diff({
@@ -246,5 +263,104 @@ describe('npm Arborist alert lookup', () => {
       [],
       expect.objectContaining({ overrides: { ideal: '5.0.0' } }),
     )
+  })
+
+  describe('packages from outside the registry', () => {
+    it.each([
+      ['a local tarball', 'file:../evil/evil-1.0.0.tgz'],
+      ['a remote tarball', 'https://evil.example/evil-1.0.0.tgz'],
+      ['a git repository', 'git+ssh://git@github.com/example/evil.git#abc123'],
+    ])(
+      'warns about %s instead of looking up its claimed name',
+      async (_label, resolved) => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+        try {
+          const result = await getAlertsMapFromArborist(arbWith(), [
+            { node: resolvedNode('evil@1.0.0', resolved) },
+            {
+              node: resolvedNode(
+                'lodash@4.17.21',
+                'https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz',
+              ),
+            },
+          ])
+
+          expect(result).toMatchObject({ checked: 1, skipped: 1 })
+          expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+            ['pkg:npm/lodash@4.17.21'],
+            expect.any(Object),
+          )
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('evil@1.0.0'),
+          )
+          expect(warn).not.toHaveBeenCalledWith(
+            expect.stringContaining(resolved),
+          )
+        } finally {
+          warn.mockRestore()
+        }
+      },
+    )
+
+    it.each([
+      [
+        'the npm registry',
+        undefined,
+        'https://registry.npmjs.org/x/-/x-1.0.0.tgz',
+      ],
+      [
+        'the Yarn registry',
+        undefined,
+        'https://registry.yarnpkg.com/x/-/x-1.0.0.tgz',
+      ],
+      [
+        'the configured registry',
+        { registry: 'https://mirror.example/npm/' },
+        'https://mirror.example/npm/x/-/x-1.0.0.tgz',
+      ],
+      [
+        'a scoped registry',
+        { '@corp:registry': 'https://npm.corp.example/' },
+        'https://npm.corp.example/@corp/x/-/x-1.0.0.tgz',
+      ],
+    ])('looks up packages from %s', async (_label, options, resolved) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+      try {
+        await getAlertsMapFromArborist(arbWith(options), [
+          { node: resolvedNode('x@1.0.0', resolved) },
+        ])
+
+        expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+          ['pkg:npm/x@1.0.0'],
+          expect.any(Object),
+        )
+        expect(warn).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('looks up linked local packages without a warning', async () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger)
+      try {
+        await getAlertsMapFromArborist(arbWith(), [
+          {
+            node: resolvedNode(
+              'workspace@1.0.0',
+              'file:packages/workspace',
+              true,
+            ),
+          },
+        ])
+
+        expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+          ['pkg:npm/workspace@1.0.0'],
+          expect.any(Object),
+        )
+        expect(warn).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 })

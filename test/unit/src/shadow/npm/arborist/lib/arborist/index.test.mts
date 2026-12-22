@@ -24,7 +24,11 @@ const mocks = vi.hoisted(() => {
       originalOptions: arb.options,
     })),
     findUp: vi.fn(async () => undefined),
-    getAlertsMapFromArborist: vi.fn(async () => new Map()),
+    getAlertsMapFromArborist: vi.fn(async () => ({
+      alertsMap: new Map(),
+      checked: 1,
+      skipped: 0,
+    })),
     getDetailsFromDiff: vi.fn(() => []),
     getIpc: vi.fn(async () => ({})),
     kInternalsSymbol,
@@ -90,7 +94,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.getIpc.mockResolvedValue({})
   mocks.fakeReify.mockClear()
-  mocks.getAlertsMapFromArborist.mockResolvedValue(new Map())
+  mocks.getAlertsMapFromArborist.mockResolvedValue({
+    alertsMap: new Map(),
+    checked: 1,
+    skipped: 0,
+  })
   mocks.getDetailsFromDiff.mockReturnValue([])
   mocks.findUp.mockResolvedValue(undefined)
   process.exitCode = undefined
@@ -202,9 +210,42 @@ describe('SafeArborist construction and safe reification', () => {
     )
   })
 
+  it.each([
+    ['npm', 0],
+    ['npm', 2],
+    ['npx', 0],
+    ['npx', 2],
+  ] as const)(
+    'reports skipped packages for %s with %i checked',
+    async (bin, checked) => {
+      mocks.getIpc.mockResolvedValue({ bin })
+      mocks.getAlertsMapFromArborist.mockResolvedValue({
+        alertsMap: new Map(),
+        checked,
+        skipped: 1,
+      })
+      const arb = new SafeArborist()
+      await arb.reify({ add: ['https://example.test/file?token=private'] })
+      expect(mocks.loggerSuccess).not.toHaveBeenCalled()
+      expect(mocks.loggerLog).toHaveBeenCalledWith(
+        `Socket ${bin} checked ${checked} and skipped 1.`,
+      )
+      expect(mocks.loggerLog).not.toHaveBeenCalledWith(
+        expect.stringContaining('private'),
+      )
+      if (bin === 'npx') {
+        expect(mocks.loggerLog).toHaveBeenCalledWith('Running npx')
+      }
+    },
+  )
+
   it('limits a dry-run report to blocking alerts and throws when any are found', async () => {
     mocks.getIpc.mockResolvedValue({ bin: 'npm', progress: true })
-    mocks.getAlertsMapFromArborist.mockResolvedValue(new Map([['pkg', []]]))
+    mocks.getAlertsMapFromArborist.mockResolvedValue({
+      alertsMap: new Map([['pkg', []]]),
+      checked: 1,
+      skipped: 0,
+    })
     const arb = new SafeArborist()
 
     await expect(arb.reify({ dryRun: true })).rejects.toThrow(
