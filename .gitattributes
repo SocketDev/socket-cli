@@ -1,6 +1,9 @@
 * text=auto eol=lf
 src/utils/terminal/header/highlights.generated.bin binary linguist-generated=true
 
+# Keep the official action bundle byte-for-byte at its recorded upstream commit.
+.github/actions/attest-release/dist/** -text -diff linguist-vendored=true linguist-generated=true
+
 # Keep imported overrides out of diffs while we bring them into the CLI.
 src/commands/optimize/packages/npm/** -diff linguist-vendored=true linguist-generated=true
 

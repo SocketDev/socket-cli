@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: write
+      attestations: read
     steps:
       - name: Check out default branch and reserved tag
         shell: bash
@@ -96,6 +97,15 @@ jobs:
           # distinguish validating, blocked, deleted, or missing versions; a
           # timeout preserves the reserved version for retry and creates no release.
           node scripts/release/availability.mts "$VERSION"
+
+      - name: Check each npm package against the reserved commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          git archive "$GITHUB_WORKFLOW_SHA" scripts/release/{packages,provenance}.mts | tar -x -C "$RUNNER_TEMP"
+          node "$RUNNER_TEMP/scripts/release/provenance.mts" published "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)" "$VERSION"
 
       - name: Create or retry GitHub release finalization
         env:

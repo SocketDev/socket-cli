@@ -14,6 +14,10 @@
 !/.github/actions/cache-pnpm-store/
 !/.github/actions/cache-pnpm-store/action.yml
 !/.github/actions/cache-pnpm-store/index.mjs
+!/.github/actions/attest-release/
+!/.github/actions/attest-release/action.yml
+!/.github/actions/attest-release/LICENSE
+!/.github/actions/attest-release/README.md
 !/.github/actions/upload-artifact/
 !/.github/scripts/
 !/.github/workflows/
@@ -414,6 +418,7 @@
 !/scripts/release/open-release-pr.mts
 !/scripts/release/packages.mts
 !/scripts/release/preflight.mts
+!/scripts/release/provenance.mts
 !/scripts/release/registry.mts
 !/scripts/release/release-branch.mts
 !/scripts/release/version.mts
@@ -1103,6 +1108,8 @@
 /external/
 **/.cache/
 **/dist/
+!/.github/actions/attest-release/dist/
+!/.github/actions/attest-release/dist/*
 **/node_modules/
 *.d.ts
 !/src/commands/optimize/packages/npm/**/*.d.ts
