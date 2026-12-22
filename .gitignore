@@ -199,6 +199,8 @@
 !/src/shadow/npm/arborist/lib/arborist/
 !/src/shadow/npx/
 !/src/shadow/pnpm/
+!/src/shadow/pnpm/resolve-project.mts
+!/src/shadow/pnpm/resolve-scan.mts
 !/src/shadow/yarn/
 !/src/test/
 !/src/test/mocks/

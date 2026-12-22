@@ -1,27 +1,17 @@
-import { existsSync } from 'node:fs'
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import constants, {
-  FLAG_DRY_RUN,
-  PNPM,
-  PNPM_LOCK_YAML,
-} from '../../constants.mts'
-import { getAlertsMapFromPnpmLockfile } from '../../utils/alerts-map.mts'
-import {
-  cmdFlagsToString,
-  isAddCommand,
-  isPnpmLockfileScanCommand,
-} from '../../utils/cmd.mts'
-import { debugDir, debugFn } from '../../utils/debug.mts'
-import { logger } from '../../utils/logger.mts'
-import { parsePnpmLockfile, readPnpmLockfile } from '../../utils/pnpm.mts'
+import constants, { FLAG_DRY_RUN, PNPM } from '../../constants.mts'
+import { cmdFlagsToString, isAddCommand } from '../../utils/cmd.mts'
+import { debugFn } from '../../utils/debug.mts'
 import { installPnpmLinks } from '../../utils/shadow-links.mts'
-import { logAlertsMap } from '../../utils/socket-package-alert.mts'
 import { withoutSocketTokens } from '../../utils/socket-token-env.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { scanPackagesAndLogAlerts } from '../common.mts'
 import { ensureIpcInStdio } from '../stdio-ipc.mts'
+import {
+  isPnpmResolveScanCommand,
+  scanResolvedPnpmDependencies,
+} from './resolve-scan.mts'
 
 import type { IpcObject } from '../../constants.mts'
 import type {
@@ -102,6 +92,10 @@ export default async function shadowPnpmBin(
 
   spinner?.start()
 
+  const realPnpmPath = await installPnpmLinks(constants.shadowBinPath)
+  const otherArgs = terminatorPos === -1 ? [] : args.slice(terminatorPos)
+  let installArgs: string[] | undefined
+
   if (needsScanning && !rawPnpmArgs.includes(FLAG_DRY_RUN)) {
     const acceptRisks =
       !!ipc?.[constants.SOCKET_CLI_SHADOW_ACCEPT_RISKS] ||
@@ -131,81 +125,33 @@ export default async function shadowPnpmBin(
         // This line is never reached in production, but helps tests.
         throw new Error('process.exit called')
       }
-    } else if (isPnpmLockfileScanCommand(command)) {
-      // For install/update, scan all dependencies from pnpm-lock.yaml
-      const pnpmLockPath = path.join(cwd, PNPM_LOCK_YAML)
-      if (existsSync(pnpmLockPath)) {
-        try {
-          const lockfileContent = await readPnpmLockfile(pnpmLockPath)
-          if (lockfileContent) {
-            const lockfile = parsePnpmLockfile(lockfileContent)
-            if (lockfile) {
-              // Use existing function to scan the entire lockfile
-              debugFn(
-                'notice',
-                `scanning: all dependencies from ${PNPM_LOCK_YAML}`,
-              )
+    }
 
-              const alertsMap = await getAlertsMapFromPnpmLockfile(lockfile, {
-                apiToken,
-                nothrow: true,
-                filter: acceptRisks
-                  ? { actions: ['error'], blocked: true }
-                  : { actions: ['error', 'monitor', 'warn'] },
-              })
-
-              spinner?.stop()
-
-              if (alertsMap.size) {
-                process.exitCode = 1
-                logAlertsMap(alertsMap, {
-                  hideAt: viewAllRisks ? 'none' : 'middle',
-                  output: process.stderr,
-                })
-
-                const errorMessage = `Socket ${PNPM} exiting due to risks.${
-                  viewAllRisks
-                    ? ''
-                    : `\nView all risks - Rerun with environment variable ${constants.SOCKET_CLI_VIEW_ALL_RISKS}=1.`
-                }${
-                  acceptRisks
-                    ? ''
-                    : `\nAccept risks - Rerun with environment variable ${constants.SOCKET_CLI_ACCEPT_RISKS}=1.`
-                }`.trim()
-
-                logger.error(errorMessage)
-                // eslint-disable-next-line n/no-process-exit
-                process.exit(1)
-                // This line is never reached in production, but helps tests.
-                throw new Error('process.exit called')
-              }
-
-              // Return early since we've already done the scanning
-              debugFn(
-                'notice',
-                'complete: lockfile scanning, proceeding with install',
-              )
-            }
-          }
-        } catch (e) {
-          debugFn('error', `${PNPM} lockfile scanning failed`)
-          debugDir('error', e)
-        }
-      } else {
-        debugFn(
-          'notice',
-          `skip: no ${PNPM_LOCK_YAML} found, skipping bulk install scanning`,
-        )
+    if (isPnpmResolveScanCommand(command)) {
+      const resolveResult = await scanResolvedPnpmDependencies({
+        acceptRisks,
+        apiToken,
+        args: rawPnpmArgs,
+        cwd,
+        env: withoutSocketTokens({ ...process.env, ...spawnEnv }),
+        realPnpmPath,
+        spinner,
+        terminatorArgs: otherArgs,
+        viewAllRisks,
+      })
+      if (resolveResult.blocked) {
+        // eslint-disable-next-line n/no-process-exit
+        process.exit(1)
+        // This line is never reached in production, but helps tests.
+        throw new Error('process.exit called')
       }
+      installArgs = resolveResult.installArgs
     }
 
     debugFn('notice', 'complete: scanning, proceeding with install')
   }
 
-  const realPnpmPath = await installPnpmLinks(constants.shadowBinPath)
-
-  const otherArgs = terminatorPos === -1 ? [] : args.slice(terminatorPos)
-  const suffixArgs = [...rawPnpmArgs, ...otherArgs]
+  const suffixArgs = installArgs ?? [...rawPnpmArgs, ...otherArgs]
 
   debugFn(
     'notice',

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- `socket pnpm install`, `update`, and `add` check the exact versions pnpm picks before it installs them. This works even without a lockfile. If Socket blocks the install, your lockfile and `package.json` stay the same. Socket lists local files, Git sources, and tarball links it could not check. If pnpm cannot pick versions first, or you run a global install or update, Socket stops unless you set `SOCKET_CLI_ACCEPT_RISKS=1`.
 - `socket npm`, `socket npx`, `socket pnpm`, and `socket yarn` keep your Socket API token out of the environment that install scripts use.
 - `socket npm` and `socket npx` ignore `node-options` in the project’s `.npmrc`. Pass `--node-options` on the command line if you need it.
 - `socket scan create`, `socket scan reach`, and `socket fix` stop if a manifest link leads out of the project. Links inside still work.
