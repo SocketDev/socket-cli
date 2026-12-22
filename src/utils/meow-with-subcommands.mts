@@ -29,6 +29,7 @@ import constants, {
 import { commonFlags } from '../flags.mts'
 import { withNativeUi } from '../sea/native-ui.mts'
 import {
+  formatAsciiHeader,
   formatHeaderStatus,
   headerLabels,
 } from './terminal/header/metadata.mts'
@@ -339,16 +340,15 @@ function getAsciiHeader(
     return { text: renderTerminalHeader(details, headerMode, env), details }
   }
 
-  // Note: We could draw these with ascii box art instead but I worry about
-  //       portability and paste-ability. "simple" ascii chars just work.
-  const body = `
-   _____         _       _        /---------------
-  |   __|___ ___| |_ ___| |_      | CLI: ${cliVersion}
-  |__   | ${configFromFlagDot} |  _| '_| -_|  _|     | ${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}
-  |_____|___|___|_,_|___|_|.dev   | Command: \`${command}\`, cwd: ${relCwd}
-  `.trim()
-  // Note: logger will auto-append a newline.
-  return { text: `   ${body}` }
+  return {
+    text: formatAsciiHeader({
+      version: cliVersion,
+      mark: configFromFlagDot,
+      account: `${showNodeVersion ? `Node: ${nodeVersion}, ` : ''}token: ${shownToken}, ${orgPart}`,
+      command,
+      cwd: relCwd,
+    }),
+  }
 }
 
 /**

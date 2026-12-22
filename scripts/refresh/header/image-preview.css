@@ -150,7 +150,7 @@
     display: flex;
     gap: 0.5ch;
   }
-  & .image-preview-zoom button {
+  & :where(.image-preview-zoom) button {
     color: var(--console-shortcut);
     background: transparent;
     font: inherit;
@@ -160,13 +160,8 @@
     padding: 0;
     cursor: pointer;
   }
-  & .image-preview-zoom button:hover:not(:disabled) {
+  & :where(.image-preview-zoom) button:where(:hover:not(:disabled)) {
     background: var(--console-hover);
-  }
-  & .image-preview-zoom button:is(:active, [data-pressed]):not(:disabled) {
-    color: var(--console-accent);
-    border-color: currentColor;
-    background: var(--console-selection);
   }
   & .image-preview-zoom button:disabled {
     opacity: 0.45;

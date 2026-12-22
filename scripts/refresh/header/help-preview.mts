@@ -9,6 +9,7 @@ import { rollup } from 'rollup'
 
 import { readHelpCatalog } from './help-commands.mts'
 import { previewFooter } from './preview-csv.mts'
+import pkg from '../../../package.json' with { type: 'json' }
 import { SEA_VERSION } from '../../../src/sea/version.mts'
 import {
   copyFeedbackMs,
@@ -22,6 +23,7 @@ import {
   unicodeBlockArtwork,
 } from '../../../src/utils/terminal/header/block-logo.mts'
 import {
+  formatAsciiHeader,
   formatHeaderStatus,
   headerLabels,
 } from '../../../src/utils/terminal/header/metadata.mts'
@@ -52,11 +54,12 @@ import {
 import { screenTitles } from '../../../src/utils/terminal/screen-titles.mts'
 
 export function helpPaletteCss(theme: keyof typeof helpPalette) {
-  const { accent, border, fill, hover, shortcut } = helpPalette[theme]
+  const { accent, border, fill, hover, pressed, shortcut } = helpPalette[theme]
   return `--console-accent: ${accent};
   --console-focus: ${border};
   --console-hover: ${hover};
   --console-selection: ${fill};
+  --console-pressed: ${pressed};
   --console-shortcut: ${shortcut};`
 }
 
@@ -67,6 +70,26 @@ export const escapeText = (s: string) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
+
+export function previewChoices(
+  labelId: string,
+  choices: ReadonlyArray<{ label: string; commands?: readonly string[] }>,
+) {
+  const groupId = escapeText(labelId)
+  const rows = choices
+    .map(({ commands, label }, index) => {
+      const id = `${groupId}-choice-${index}`
+      const detail = commands?.length
+        ? `<span id="${id}-commands" class="preview-choice-detail">${commands.map(command => '<code>' + escapeText(command) + '</code>').join(', ')}</span>`
+        : ''
+      return `<button type="button" class="preview-choice" role="radio" aria-checked="${index === 0}" tabindex="${index === 0 ? 0 : -1}" aria-labelledby="${id}"${detail ? ` aria-describedby="${id}-commands"` : ''}>
+        <span class="preview-choice-mark" aria-hidden="true">❯</span> <span id="${id}">${escapeText(label)}</span>
+        ${detail}
+      </button>`
+    })
+    .join('')
+  return `<div class="preview-choices" role="radiogroup" aria-labelledby="${groupId}">${rows}</div>`
+}
 
 // Embed the losslessly optimized socket.dev/favicon-{size}.png files so
 // standalone previews work offline on standard and high-density displays.
@@ -85,7 +108,11 @@ export async function renderFavicons() {
 }
 
 export async function bundleHeaderClient(
-  entry: 'editor-client.mjs' | 'help-preview.mjs' | 'report-frame.mjs',
+  entry:
+    | 'editor-client.mjs'
+    | 'help-preview.mjs'
+    | 'login-preview.mjs'
+    | 'report-frame.mjs',
 ) {
   const bundle = await rollup({
     input: fileURLToPath(new URL(entry, import.meta.url)),
@@ -290,6 +317,7 @@ export async function commandView({
   csv,
   footerAction,
   label,
+  npmOutput,
   report = '',
   title,
 }: {
@@ -300,6 +328,7 @@ export async function commandView({
   csv?: string
   footerAction?: string
   label?: string
+  npmOutput?: string
   report?: string
   title: string
 }) {
@@ -308,14 +337,23 @@ export async function commandView({
     previewHeader(command),
     previewAnimationAssets(),
   ])
+  const npmHeader = formatAsciiHeader({
+    version: 'v' + pkg.socket.publish.npm.version,
+    account: 'token: (disabled), org: (not set)',
+    mark: '*',
+    command: command.split(' --', 1)[0]!,
+    cwd: '~',
+  })
   const markup = `<div class="shell">
     <div id="view"${report ? ` data-report="${escapeText(report)}"` : ''}>
+      <pre class="npm-header terminal-scroll">${escapeText(npmHeader)}</pre>
       ${previewHeaderRow(previewCanvas(), meta)}
       <fieldset>
         <legend>${escapeText(label ?? title)}</legend>
         ${body}
         ${previewFooter(csv, footerAction)}
       </fieldset>
+      ${npmOutput ? `<div class="npm-output terminal-scroll" tabindex="0" hidden>${npmOutput}</div>` : ''}
     </div>
     <button id="again" hidden>$ ${escapeText(command)} ↵</button>
   </div>`
@@ -338,12 +376,26 @@ export async function commandTemplate(title: string) {
 }
 
 export async function buildStandaloneHelp() {
-  const [body, client, sections] = await Promise.all([
+  const [body, client, sections, catalog] = await Promise.all([
     read('help-sections.html'),
     bundleHeaderClient('help-preview.mjs'),
     renderSections(),
+    readHelpCatalog(false),
   ])
+  const printed = Object.entries(catalog).map(([heading, commands]) =>
+    [
+      '  ' + heading,
+      ...Object.entries(commands).map(
+        ([name, description]) =>
+          '    ' + ('socket ' + name).padEnd(commandColumns) + description,
+      ),
+    ].join('\n'),
+  )
   return await commandView({
+    npmOutput:
+      '<pre>' +
+      escapeText(['  ' + pkg.description, ...printed].join('\n\n')) +
+      '</pre>',
     body: body.replace('HELP_SECTIONS', () => sections),
     client,
     command: previewCommand,

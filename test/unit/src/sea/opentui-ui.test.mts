@@ -126,6 +126,91 @@ describe.skipIf(!isBuiltin('node:ffi'))('OpenTUI screens', () => {
     await expect(selection).resolves.toBe('fixtures')
   })
 
+  it('locks the access choice while signing in and cancels from the mouse', async () => {
+    await using test = await createScreen()
+    const controller = new AbortController()
+    let approve!: (result: { org: string }) => void
+    const approval = new Promise<{ org: string }>(resolve => {
+      approve = resolve
+    })
+    const signIn = vi.fn(
+      (_access: string, _signal: AbortSignal, ready: (url: string) => void) => {
+        ready('https://example.org/sign-in')
+        return approval
+      },
+    )
+    const result = ui.showLogin(signIn, controller.signal)
+    const frame = await test.waitForFrame(value =>
+      value.includes('Open browser'),
+    )
+    function position(content: string, label: string): [number, number] {
+      const lines = content.split('\n')
+      const y = lines.findIndex(line => line.includes(label))
+      expect(y).toBeGreaterThanOrEqual(0)
+      return [lines[y]!.indexOf(label) + 1, y]
+    }
+    const button = position(frame, 'Open browser')
+    const scanRow = position(frame, 'Upload and compare scans')
+    await test.mockMouse.moveTo(...scanRow)
+    await test.mockMouse.pressDown(...scanRow)
+    await test.flush()
+    expect(test.captureCharFrame()).toContain('❯ Read alerts')
+    await test.mockMouse.release(...position(frame, 'Read alerts'))
+    await test.flush()
+    expect(test.captureCharFrame()).toContain('❯ Read alerts')
+    await test.mockMouse.click(...scanRow)
+    await test.waitForFrame(value =>
+      value.includes('❯ Upload and compare scans'),
+    )
+    await test.mockMouse.drag(...button, 75, button[1])
+    expect(signIn).not.toHaveBeenCalled()
+    await test.mockMouse.click(...button)
+    const pending = await test.waitForFrame(value => value.includes('Cancel'))
+    expect(signIn).toHaveBeenCalledExactlyOnceWith(
+      'scan',
+      expect.anything(),
+      expect.any(Function),
+    )
+    await test.mockMouse.click(...position(pending, 'Read alerts'))
+    test.mockInput.pressEnter()
+    await test.flush()
+    expect(test.captureCharFrame()).toContain('✓ Upload and compare scans')
+    expect(signIn).toHaveBeenCalledOnce()
+    await test.mockMouse.click(...position(pending, 'Cancel'))
+    await expect(result).resolves.toBeUndefined()
+    expect(signIn.mock.calls[0]![1].aborted).toBe(true)
+    approve({ org: 'late' })
+  })
+
+  it.each(['q', 'Escape'])('cancels pending sign-in with %s', async key => {
+    await using test = await createScreen()
+    const signIn = vi.fn(
+      (_access: string, _signal: AbortSignal) => new Promise<never>(() => {}),
+    )
+    const result = ui.showLogin(signIn, new AbortController().signal)
+    await test.waitForFrame(value => value.includes('Open browser'))
+    test.mockInput.pressEnter()
+    await test.waitForFrame(value => value.includes('q/esc Cancel'))
+    if (key === 'Escape') {
+      test.mockInput.pressEscape()
+    } else {
+      test.mockInput.pressKey('q')
+    }
+    await expect(result).resolves.toBeUndefined()
+    expect(signIn.mock.calls[0]![1].aborted).toBe(true)
+  })
+
+  it('closes the login screen before reporting a failed browser sign-in', async () => {
+    await using test = await createScreen()
+    const result = ui.showLogin(async () => {
+      throw new Error('Sign-in timed out.')
+    }, new AbortController().signal)
+    await test.waitForFrame(value => value.includes('Access level?'))
+    test.mockInput.pressEnter()
+    await expect(result).resolves.toEqual({ error: 'Sign-in timed out.' })
+    expect(test.renderer.isDestroyed).toBe(true)
+  })
+
   it('presents choices and returns the highlighted option', async () => {
     await using test = await createScreen(50, 12)
     const selection = ui.showNativePrompt(

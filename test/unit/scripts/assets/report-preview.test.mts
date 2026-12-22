@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-/* global document, getComputedStyle, window */
+/* global document, getComputedStyle, HTMLImageElement, window */
 import { readFile } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
 
@@ -8,6 +8,7 @@ import { expect, it, onTestFinished } from 'vitest'
 
 import { buildStandaloneHelp } from '../../../../scripts/refresh/header/help-preview.mts'
 import { buildImagePreview } from '../../../../scripts/refresh/header/image-preview.mts'
+import { servePreviews } from '../../../../scripts/test/preview-server.mts'
 
 import type { Locator } from 'playwright'
 
@@ -417,23 +418,22 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     viewport: { width: 1728, height: 839 },
     reducedMotion: 'reduce',
   })
-  const pages = new Map([
-    ['/help', await buildStandaloneHelp()],
-    ['/optimize/images', await buildImagePreview()],
+  const [help, images, reports] = await Promise.all([
+    buildStandaloneHelp(),
+    buildImagePreview(),
+    reportsReady,
   ])
-  for (const { html, name } of await reportsReady) {
+  const pages = new Map([
+    ['/help', help],
+    ['/optimize/images', images],
+  ])
+  for (const { html, name } of reports) {
     pages.set('/' + name, html)
   }
-  // Use one origin for all pages so they share the same browser storage.
-  await page.route('https://socket-cli.localhost/**', route =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: pages.get(new URL(route.request().url()).pathname)!,
-    }),
-  )
+  const origin = await servePreviews(pages)
   const bounds = () => page.locator('#console').boundingBox()
   const reset = page.locator('#reset-size')
-  await page.goto('https://socket-cli.localhost/help')
+  await page.goto(origin + '/help')
   const full = (await bounds())!
   await page.keyboard.press('q')
   await page.setViewportSize({ width: 920, height: 810 })
@@ -471,7 +471,7 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     await page.locator('[data-side="right"]').getAttribute('aria-valuenow'),
   ).toBe('132')
   async function open(path: string) {
-    await page.goto('https://socket-cli.localhost' + path)
+    await page.goto(origin + path)
     expect(await bounds()).toEqual(full)
     expect(await frame.boundingBox()).toEqual(helpFrame)
     expect(await headerLogo.boundingBox()).toEqual(logoBox)
@@ -480,8 +480,11 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     expect(await colors()).toEqual(palette)
     const header = (await page.locator('#view > .head').boundingBox())!
     expect(header.y + header.height).toBeLessThanOrEqual(helpFrame!.y)
-    const middle =
-      (chrome.y + chrome.height + helpTitle.y + helpTitle.height / 2) / 2
+    // Measure to the top of the title, which sits across the panel border.
+    const middle = (chrome.y + chrome.height + helpTitle.y) / 2
+    expect(helpTitle.y - logoBox!.y - logoBox!.height).toBeGreaterThanOrEqual(
+      helpTitle.height / 2 - 0.5,
+    )
     for (const selector of ['.head .logo', '.head .meta']) {
       // eslint-disable-next-line no-await-in-loop -- Check each part in the current mockup.
       const box = (await page.locator(selector).boundingBox())!
@@ -535,7 +538,7 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     saved.set(path, await open(path))
   }
   async function restore(path: string) {
-    await page.goto('https://socket-cli.localhost' + path)
+    await page.goto(origin + path)
     expect(await bounds()).toEqual(saved.get(path))
     await page.locator('[data-side="right"]').press('Home')
     expect(
@@ -547,6 +550,69 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     expect(await bounds()).toEqual(full)
     await page.reload()
     expect(await bounds()).toEqual(full)
+    const toggle = page.locator('#version-toggle')
+    const command =
+      path === '/help'
+        ? 'socket --help'
+        : path === '/optimize/images'
+          ? 'socket optimize --images'
+          : 'socket ' + path.slice(1)
+    const title = await frame.locator('legend').innerText()
+    expect(await toggle.textContent()).toBe('ver2')
+    expect(await metadata.innerText()).toContain(command)
+    await toggle.click()
+    expect(await toggle.textContent()).toBe('ver1')
+    const lines = (await page.locator('.npm-header').innerText()).split('\n')
+    expect(lines).toHaveLength(4)
+    expect(lines[3]).toContain(
+      'Command: `' + command.split(' --')[0] + '`, cwd: ~',
+    )
+    expect(await page.locator('.npm-header').isVisible()).toBe(true)
+    expect(await headerLogo.isVisible()).toBe(false)
+    const output = page.locator('.npm-output')
+    expect(await output.isVisible()).toBe(true)
+    expect(await frame.isVisible()).toBe(false)
+    if (path === '/help') {
+      expect(await output.innerText()).toContain('Deprecated')
+    } else if (path === '/optimize/images') {
+      expect(await output.innerText()).toContain('Use --csv')
+    } else {
+      const image = output.getByRole('img', {
+        name: 'socket ' + path.slice(1) + ' in npm v1',
+      })
+      const capture = await readFile(
+        new URL(
+          '../../../snapshots/termless/tui.npm.' + path.slice(1) + '.svg',
+          import.meta.url,
+        ),
+        'utf8',
+      )
+      const src = await image.evaluate(async (el: HTMLImageElement) => {
+        await el.decode()
+        return el.src
+      })
+      const svg = Buffer.from(src.split(',')[1]!, 'base64').toString()
+      // Only the 40px window bar is cropped. Keep all terminal cells.
+      expect(svg).toContain('viewBox="0 40 ')
+      expect(svg.slice(svg.indexOf('<defs>'))).toBe(
+        capture.slice(capture.indexOf('<defs>')),
+      )
+    }
+    // On a fresh page with v1 saved, there is no prior v2 focus to restore.
+    await page.reload()
+    expect(await output.isVisible()).toBe(true)
+    await page.keyboard.press('q')
+    expect(await output.isVisible()).toBe(true)
+    await toggle.click()
+    expect(
+      await frame.evaluate(el => el.contains(document.activeElement)),
+    ).toBe(true)
+    expect(await output.isVisible()).toBe(false)
+    expect(await page.locator('.npm-header').isVisible()).toBe(false)
+    expect(await headerLogo.isVisible()).toBe(true)
+    expect(await metadata.innerText()).toContain(command)
+    expect(await frame.locator('legend').innerText()).toBe(title)
+    expect(await frame.isVisible()).toBe(true)
   }
   for (const path of pages.keys()) {
     // eslint-disable-next-line no-await-in-loop -- Reset must leave later pages untouched.

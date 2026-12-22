@@ -4,6 +4,7 @@ import { commandDetails } from '../../../../../../src/utils/terminal/help/comman
 import {
   helpLegend,
   helpShortcuts,
+  loginLegend,
   reportLegend,
   shortcutFeedback,
 } from '../../../../../../src/utils/terminal/help/shortcuts.mts'
@@ -58,6 +59,23 @@ it('omits controls that have no action', () => {
   expect(reportLegend('empty', true).map(group => group.action)).toEqual([
     'Quit',
   ])
+})
+
+it.each([
+  [true, '↵'],
+  [false, 'Enter'],
+])('shares the login navigation and quit labels (Mac: %s)', (mac, enter) => {
+  const [move] = reportLegend('table', mac)
+  const [quit] = reportLegend('empty', mac)
+  expect(loginLegend(mac, 'choose')).toEqual([
+    move,
+    { action: 'Open browser', keys: { enter } },
+    quit,
+  ])
+  expect(loginLegend(mac, 'pending')).toEqual([
+    { action: 'Cancel', keys: quit!.keys },
+  ])
+  expect(loginLegend(mac, 'done')).toEqual([quit])
 })
 
 it('highlights one shared arrow for both directions', () => {

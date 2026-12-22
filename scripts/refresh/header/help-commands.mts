@@ -12,16 +12,24 @@ import { isMainModule } from '../../lib/is-main-module.mts'
 
 import type { CommandRows } from '../../../src/utils/terminal/help/commands.mts'
 
-export async function readHelpCatalog() {
+export async function readHelpCatalog(native = true) {
   // The catalog only uses its CLI imports for types. Load the runtime data
   // without expanding the scripts TypeScript project to the command tree.
   const location = new URL(
     '../../../src/utils/terminal/help/catalog.mts',
     import.meta.url,
   )
-  const { rootHelpCatalog }: { rootHelpCatalog: Record<string, CommandRows> } =
-    await import(location.href)
-  return rootHelpCatalog
+  const {
+    deprecatedHelpCommands,
+    helpCatalogForBuild,
+  }: {
+    helpCatalogForBuild: (native: boolean) => Record<string, CommandRows>
+    deprecatedHelpCommands: (native: boolean) => CommandRows
+  } = await import(location.href)
+  const catalog = helpCatalogForBuild(native)
+  return native
+    ? catalog
+    : { ...catalog, Deprecated: deprecatedHelpCommands(false) }
 }
 
 export function parseCommandHelp(help: string): CommandRows {

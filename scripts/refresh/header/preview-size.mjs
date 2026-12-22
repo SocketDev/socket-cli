@@ -11,10 +11,66 @@ import { reportLayout } from '../../../src/utils/terminal/report-layout.mts'
 // Use the Help window as the starting size for every command mockup.
 const defaultColumns = 132
 
+const versionKey = 'socket-cli.preview.version'
+
+function mountVersionToggle(view, setPaused) {
+  const toggle = document.querySelector('#version-toggle')
+  const number = toggle.querySelector('sup')
+  const output = view.querySelector('.npm-output')
+  const panel = view.querySelector('fieldset')
+  let previousFocus
+  function show(npm) {
+    const focused = document.activeElement
+    view.dataset.version = npm ? 'v1' : 'v2'
+    number.textContent = npm ? '1' : '2'
+    toggle.title = npm ? 'Switch to v2 (native)' : 'Switch to v1 (npm)'
+    toggle.setAttribute('aria-label', toggle.title)
+    setPaused(npm)
+    if (output) {
+      if (npm && panel.contains(focused)) {
+        previousFocus = focused
+      }
+      output.hidden = !npm
+      panel.hidden = npm
+      if (document.activeElement !== toggle) {
+        const target = npm
+          ? output
+          : (previousFocus ??
+            panel.querySelector(
+              'details[open] > summary, [role="listbox"], .analytics-content',
+            ))
+        target?.focus({ preventScroll: true })
+      }
+    } else if (panel.contains(focused) && !focused.getClientRects().length) {
+      panel
+        .querySelector(
+          'section:not([hidden]) :is([aria-checked="true"]:enabled, a[href])',
+        )
+        ?.focus()
+    }
+  }
+  let saved
+  try {
+    saved = window.localStorage.getItem(versionKey)
+  } catch {
+    // A standalone file may have no storage.
+  }
+  show(saved === 'v1')
+  toggle.addEventListener('mousedown', event => event.preventDefault())
+  toggle.addEventListener('click', () => {
+    show(view.dataset.version !== 'v1')
+    try {
+      window.localStorage.setItem(versionKey, view.dataset.version)
+    } catch {
+      // The switch still works on this page.
+    }
+  })
+}
+
 export function mountCommandPreview(reopen, list) {
   const view = document.querySelector('#view')
   const again = document.querySelector('#again')
-  const { animateLogo, stopLogo } = mountPreviewLogo(view)
+  const { animateLogo, setPaused, stopLogo } = mountPreviewLogo(view)
   const measure = mountPreviewSize(
     view.dataset.report ?? 'help',
     animateLogo,
@@ -34,6 +90,7 @@ export function mountCommandPreview(reopen, list) {
     setOpen(true)
     reopen()
   })
+  mountVersionToggle(view, setPaused)
   return { view, measure, setOpen }
 }
 

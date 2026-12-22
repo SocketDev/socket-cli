@@ -256,7 +256,7 @@ it('rejects the API-token prompt without a terminal and still supports previews'
   expect(logger.log).toHaveBeenCalledWith(DRY_RUN_BAILING_NOW)
   await expect(
     cmdLogin.run(['--api-token'], import.meta, { parentName: 'socket' }),
-  ).rejects.toThrow('API-token login requires an interactive terminal')
+  ).rejects.toThrow('To enter an API token, use a terminal with prompts on.')
 })
 
 it('validates manifest setup exclusions before writing configuration', async () => {

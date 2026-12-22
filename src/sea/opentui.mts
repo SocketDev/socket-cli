@@ -37,6 +37,7 @@ import {
   mountImagePreview,
   mountImageReason,
 } from './image-preview.mts'
+import { mountLoginPanel } from './login.mts'
 import { pickDestination } from './save-picker.mts'
 import {
   mountReportList,
@@ -74,6 +75,7 @@ import { screenTitles } from '../utils/terminal/screen-titles.mts'
 import { isMac, isSshSession } from '../utils/terminal/session.mts'
 
 import type { CsvExport, CsvWriter } from './csv-export.mts'
+import type { LoginOutcome, SignIn } from './login.mts'
 import type { Appearance } from './screen.mts'
 import type { ImagePreviewSource } from '../commands/optimize/images/preview.mts'
 import type {
@@ -354,6 +356,30 @@ export async function browseHelp(
     },
   )
   return true
+}
+
+export async function showLogin(signIn: SignIn, signal: AbortSignal) {
+  const command = 'socket login'
+  const header = readReportHeader?.(command)
+  return await showScreen<LoginOutcome>(
+    (renderer, finish, theme) => {
+      const { panel, screen } = screenPanel(
+        renderer,
+        screenTitles.login,
+        command,
+        header,
+      )
+      mountLoginPanel(renderer, panel, theme, signIn, finish)
+      return screen as unknown as JSX.Element
+    },
+    {
+      escapeToQuit: false,
+      signal,
+      title: screenTitles.login,
+      syncGraphics: Boolean(header?.graphics),
+      ...(header && { env: header.env }),
+    },
+  )
 }
 
 export async function showNativePrompt(

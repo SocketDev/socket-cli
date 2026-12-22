@@ -30,6 +30,7 @@ export type Choice<Value> = {
 }
 
 const abortController = new AbortController()
+export const promptSignal: AbortSignal = abortController.signal
 for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => abortController.abort())
 }
@@ -97,7 +98,7 @@ function wrapPrompt<Result>(
     const { spinner: activeSpinner = spinner, ...contextWithoutSpinner } =
       context ?? {}
     const promptContext = {
-      signal: abortController.signal,
+      signal: promptSignal,
       ...contextWithoutSpinner,
     }
     const wasSpinning = !!activeSpinner?.isSpinning

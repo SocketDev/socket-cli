@@ -7,6 +7,26 @@ export const headerLabels = {
   none: 'none',
 } as const
 
+// Keep the four lines and their spacing identical in the CLI and the mockups.
+export function formatAsciiHeader({
+  account,
+  command,
+  cwd,
+  mark = '.',
+  version,
+}: {
+  account: string
+  command: string
+  cwd: string
+  mark?: '.' | '*'
+  version: string
+}) {
+  return `   _____         _       _        /---------------
+  |   __|___ ___| |_ ___| |_      | CLI: ${version}
+  |__   | ${mark} |  _| '_| -_|  _|     | ${account}
+  |_____|___|___|_,_|___|_|.dev   | Command: \`${command}\`, cwd: ${cwd}`
+}
+
 // Compact adds the command to the same status line used beside both logos.
 export function formatHeaderStatus({
   command,

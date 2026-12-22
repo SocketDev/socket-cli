@@ -249,6 +249,22 @@ async function analyticsPreview(data, wide) {
   return `<div class="report-content analytics-content terminal-scroll" tabindex="0" aria-label="Charts">${frames.join('')}</div>`
 }
 
+// The npm dashboards run in Blessed. Use the real terminal captures and
+// crop off their window bar since the preview already draws one.
+async function npmDashboard(name) {
+  const file = new URL(
+    `../../../test/snapshots/termless/tui.npm.${name}.svg`,
+    import.meta.url,
+  )
+  const svg = await readFile(file, 'utf8')
+  const frame = svg.replace(
+    /height="(\d+)" viewBox="0 0 (\d+) \d+"/u,
+    (_, height, width) =>
+      `height="${height - 40}" viewBox="0 40 ${width} ${height - 40}"`,
+  )
+  return `<img alt="socket ${name} in npm v1" src="data:image/svg+xml;base64,${Buffer.from(frame).toString('base64')}">`
+}
+
 export async function buildReportPreviews(fixture, wide = [112, 62]) {
   const data = fixture ?? samples
   const charts = fixture
@@ -263,12 +279,14 @@ export async function buildReportPreviews(fixture, wide = [112, 62]) {
   const exportData = fixture
     ? formatDataOrg(data.analytics, value => value.slice(0, 10))
     : analytics
-  const [css, client] = await Promise.all([
+  const reports = ['analytics', 'audit-log', 'threat-feed']
+  const [css, client, dashboards] = await Promise.all([
     readFile(new URL('report-frame.css', import.meta.url), 'utf8'),
     bundleHeaderClient('report-frame.mjs'),
+    Promise.all(reports.map(npmDashboard)),
   ])
   const pages = []
-  for (const name of ['analytics', 'audit-log', 'threat-feed']) {
+  for (const [index, name] of reports.entries()) {
     const command = 'socket ' + name
     const table =
       name === 'audit-log'
@@ -290,6 +308,7 @@ export async function buildReportPreviews(fixture, wide = [112, 62]) {
     // eslint-disable-next-line no-await-in-loop -- Build one standalone page per report.
     const html = await commandView({
       body: content,
+      npmOutput: dashboards[index],
       csv,
       client,
       command,

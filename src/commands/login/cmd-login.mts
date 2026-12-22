@@ -43,7 +43,7 @@ async function run(
       apiToken: {
         type: 'boolean',
         default: false,
-        description: 'Use masked API-token login for scans and write commands',
+        description: 'Fallback if browser sign-in does not work',
       },
       apiBaseUrl: {
         type: 'string',
@@ -63,17 +63,15 @@ async function run(
     API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
-    By default, opens a browser for read-only package, alert, and threat-feed
-    access. In a non-interactive session, open the printed URL in a browser
-    on the same computer. Keep the command running until sign-in finishes.
-    Use --api-token for scans and write operations.
+    Choose read or scan access, then sign in with your browser.
+    If you see a link, open it on this computer and keep this command running.
+    For CI jobs with no browser, set SOCKET_CLI_API_TOKEN.
 
     Options
       ${getFlagListOutput(config.flags)}
 
     Examples
       $ ${command}
-      $ ${command} --api-token
       $ ${command} --api-proxy=http://localhost:1234
   `,
   }
@@ -96,7 +94,7 @@ async function run(
   const interactive = !nonInteractive && isInteractive()
   if (apiTokenMode && !interactive) {
     throw new InputError(
-      'API-token login requires an interactive terminal. Set SOCKET_CLI_API_TOKEN for automation.',
+      'To enter an API token, use a terminal with prompts on. For scripts, set SOCKET_CLI_API_TOKEN.',
     )
   }
 

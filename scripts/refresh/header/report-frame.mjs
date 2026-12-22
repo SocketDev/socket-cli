@@ -174,6 +174,7 @@ document.addEventListener('keydown', event => {
   if (
     event.defaultPrevented ||
     view.hidden ||
+    view.dataset.version === 'v1' ||
     event.isComposing ||
     (event.target !== document.body && !view.contains(event.target)) ||
     document.querySelector('#preview-links:popover-open')
