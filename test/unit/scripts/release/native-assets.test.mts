@@ -1,0 +1,84 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { expect, it } from 'vitest'
+
+import {
+  checkRelease,
+  prepare,
+} from '../../../../scripts/release/native-assets.mts'
+import { nativeTargets } from '../../../../scripts/release/packages.mts'
+
+const version = '2.1.1-rc.3'
+const tag = `v${version}`
+const bot = { login: 'github-actions[bot]' }
+const release = {
+  id: 1,
+  tag_name: tag,
+  draft: true,
+  prerelease: true,
+  author: bot,
+  assets: [],
+}
+
+it('uses the exact bytes in all five npm packages and writes portable checksums', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'native-files-'))
+  try {
+    mkdirSync(join(dir, 'native'))
+    mkdirSync(join(dir, 'package'))
+    const lines = nativeTargets.map(target => {
+      const ext = target.startsWith('win32-') ? '.exe' : ''
+      const file = `package/socket${ext}`
+      writeFileSync(join(dir, file), target)
+      execFileSync(
+        'tar',
+        [
+          '-czf',
+          `native/socketsecurity-socket-cli-${target}-${version}.tgz`,
+          file,
+        ],
+        { cwd: dir },
+      )
+      return `${createHash('sha256').update(target).digest('hex')}  socket-${target}${ext}\n`
+    })
+    await prepare(dir, version)
+    const sums = readFileSync(join(dir, 'assets', 'SHA256SUMS'), 'utf8')
+    expect(sums).toBe(lines.join(''))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('only resumes missing uploads and rejects manual or incomplete releases', () => {
+  const missing = checkRelease(release, tag, true)
+  expect(missing).toHaveLength(6)
+  const assets = missing.map((name, id) => ({
+    name,
+    id,
+    digest: 'sha256:abcd',
+    state: 'uploaded',
+    uploader: bot,
+  }))
+  const full = { ...release, assets }
+  expect(checkRelease(full, tag, false)).toEqual([])
+  expect(
+    checkRelease({ ...release, assets: assets.slice(1) }, tag, true),
+  ).toEqual([missing[0]])
+  expect(() => checkRelease(release, tag, false)).toThrow('Missing files')
+  expect(() => checkRelease({ ...full, draft: false }, tag, true)).toThrow()
+  expect(() => checkRelease(full, 'v2.1.1-rc.4', false)).toThrow()
+  expect(() =>
+    checkRelease({ ...full, assets: [...assets, assets[0]!] }, tag, false),
+  ).toThrow()
+  assets[0]!.uploader = { login: 'someone' }
+  expect(() => checkRelease(full, tag, false)).toThrow('Unexpected upload')
+})

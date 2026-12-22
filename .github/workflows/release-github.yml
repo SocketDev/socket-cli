@@ -104,7 +104,7 @@ jobs:
           VERSION: ${{ steps.metadata.outputs.version }}
         run: |
           set -euo pipefail
-          git archive "$GITHUB_WORKFLOW_SHA" scripts/release/{packages,provenance}.mts | tar -x -C "$RUNNER_TEMP"
+          git archive "$GITHUB_WORKFLOW_SHA" scripts/release/{packages,provenance,native-assets}.mts | tar -x -C "$RUNNER_TEMP"
           node "$RUNNER_TEMP/scripts/release/provenance.mts" published "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)" "$VERSION"
 
       - name: Create or retry GitHub release finalization
@@ -117,26 +117,52 @@ jobs:
           set -euo pipefail
           IS_PRERELEASE=false
           if [[ "$VERSION" == *-* ]]; then IS_PRERELEASE=true; fi
-          gh release view "${TAG}" --json databaseId --jq '.databaseId' > "$RUNNER_TEMP/release-id" 2>/dev/null || true
-          RELEASE_ID="$(cat "$RUNNER_TEMP/release-id" 2>/dev/null || true)"
-          if [[ ! "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
-            if [ "$IS_PRERELEASE" = true ]; then
-              RELEASE_FLAGS=(--prerelease --notes "")
-            else
-              awk -v version="$VERSION" 'index($0, "## [" version "]") == 1 { found=1; print; next } found && /^## / { exit } found { print }' \
-                "$GITHUB_WORKSPACE/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
-              if [ ! -s "$RUNNER_TEMP/release-notes.md" ]; then
-                echo "CHANGELOG.md has no section for $VERSION." >&2
-                exit 1
-              fi
-              RELEASE_FLAGS=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          release_id() {
+            gh release view "$TAG" --repo "$REPOSITORY" --json databaseId --jq '.databaseId'
+          }
+          if ! RELEASE_ID=$(release_id 2>"$RUNNER_TEMP/release-id.err"); then
+            if ! grep -Fxq 'release not found' "$RUNNER_TEMP/release-id.err"; then
+              cat "$RUNNER_TEMP/release-id.err" >&2
+              exit 1
             fi
-            gh release create "$TAG" \
-              --title "$TAG" \
-              --verify-tag \
-              --draft \
-              "${RELEASE_FLAGS[@]}"
-            RELEASE_ID="$(gh release view "${TAG}" --json databaseId --jq '.databaseId')"
+            RELEASE_ID=''
+          fi
+          NATIVE_ASSETS=$(git ls-tree --name-only HEAD -- scripts/release/native-assets.mts)
+          if [[ "$IS_PRERELEASE" == true && -n "$NATIVE_ASSETS" ]]; then
+            if [[ ! "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
+              echo "No draft with verified native downloads exists for $TAG." >&2
+              exit 1
+            fi
+            node "$RUNNER_TEMP/scripts/release/native-assets.mts" verify "$VERSION" "$RUNNER_TEMP/assets" "$REPOSITORY" "$RELEASE_ID" "$(git rev-parse HEAD)"
+          else
+            if [[ -z "$RELEASE_ID" ]]; then
+              if [ "$IS_PRERELEASE" = true ]; then
+                RELEASE_FLAGS=(--prerelease --notes "")
+              else
+                awk -v version="$VERSION" 'index($0, "## [" version "]") == 1 { found=1; print; next } found && /^## / { exit } found { print }' \
+                  "$GITHUB_WORKSPACE/CHANGELOG.md" > "$RUNNER_TEMP/release-notes.md"
+                if [ ! -s "$RUNNER_TEMP/release-notes.md" ]; then
+                  echo "CHANGELOG.md has no section for $VERSION." >&2
+                  exit 1
+                fi
+                RELEASE_FLAGS=(--notes-file "$RUNNER_TEMP/release-notes.md")
+              fi
+              gh release create "$TAG" --repo "$REPOSITORY" --title "$TAG" --verify-tag --draft "${RELEASE_FLAGS[@]}"
+              RELEASE_ID=$(release_id)
+            fi
+            if [[ ! "$RELEASE_ID" =~ ^[0-9]+$ ]]; then
+              echo "Invalid GitHub release ID for $TAG." >&2
+              exit 1
+            fi
+            if [ "$IS_PRERELEASE" = true ]; then
+              # Historic npm releases never staged native downloads.
+              legacy=$(gh api "repos/$REPOSITORY/releases/$RELEASE_ID")
+              if jq -e --arg tag "$TAG" '.tag_name == $tag and .prerelease and .draft == false' <<< "$legacy" >/dev/null; then
+                echo "GitHub release $TAG is already public."
+                exit 0
+              fi
+              jq -e --arg tag "$TAG" '.tag_name == $tag and .prerelease and .draft == true and .author.login == "github-actions[bot]" and .assets == []' <<< "$legacy" >/dev/null
+            fi
           fi
           gh api "repos/${REPOSITORY}/releases/${RELEASE_ID}" -X PATCH \
             -F draft=false \

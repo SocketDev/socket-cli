@@ -398,11 +398,25 @@ describe('v1 release workflow contract', () => {
     )
     expect(tag?.run).toContain('already reserved')
     expect(tag?.run).toContain('Recover its stage ID')
-    expect(
-      workflow.jobs.publish.steps.some(step =>
-        step.name?.includes('GitHub release'),
+    const steps = workflow.jobs.publish.steps
+    const upload = steps.find(step =>
+      step.name?.includes('draft GitHub release'),
+    )
+    expect(upload?.if).toBe("steps.native-downloads.outputs.enabled == 'true'")
+    expect(upload?.run).toContain('--verify-tag --draft --prerelease')
+    expect(steps.indexOf(upload!)).toBeGreaterThan(steps.indexOf(tag!))
+    expect(steps.indexOf(upload!)).toBeLessThan(steps.indexOf(stage!))
+    const extract = steps.findIndex(step =>
+      step.run?.includes('native-assets.mts" prepare'),
+    )
+    expect(extract).toBeGreaterThan(-1)
+    expect(extract).toBeLessThan(
+      steps.findIndex(
+        step =>
+          step.name ===
+          'Verify packages and native files against the signed build',
       ),
-    ).toBe(false)
+    )
   })
 
   it('validates tag support and explicit dist-tags during rehearsal', () => {
@@ -785,10 +799,13 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(finalizeIndex).toBeGreaterThan(checkIndex)
     expect(finalize?.run).toContain('make_latest=false')
     expect(finalize?.run).toContain(
-      'gh release view "${TAG}" --json databaseId',
+      'gh release view "$TAG" --repo "$REPOSITORY" --json databaseId',
     )
     expect(finalize?.run).not.toContain('releases/tags/${TAG}')
-    expect(finalize?.run).toContain('RELEASE_FLAGS=(--prerelease --notes "")')
+    expect(finalize?.run).toContain('native-assets.mts" verify')
+    expect(finalize?.run).toContain(
+      'git ls-tree --name-only HEAD -- scripts/release/native-assets.mts',
+    )
     expect(finalize?.run).toContain(
       'RELEASE_FLAGS=(--notes-file "$RUNNER_TEMP/release-notes.md")',
     )
@@ -892,7 +909,11 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
       step => step.name === 'Download verified tarballs',
     )
     expect(receipts).toBeGreaterThan(check)
-    expect(signing).toBeGreaterThan(receipts)
+    const extract = attest.steps.findIndex(step =>
+      step.run?.includes('native-assets.mts" prepare'),
+    )
+    expect(extract).toBeGreaterThan(receipts)
+    expect(signing).toBeGreaterThan(extract)
     const run = (sha: string) =>
       spawnSync('bash', ['-c', attest.steps[check]!.run!], {
         env: { BUILD_SHA: 'abc', GITHUB_SHA: sha },
@@ -910,6 +931,126 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     })
     expect(workflow.jobs.verify.permissions.attestations).toBeUndefined()
   })
+
+  it.each([
+    ['fresh', '', true, 'enabled=true'],
+    ['current', '42', true, 'enabled=true'],
+    ['legacy', '42', true, 'enabled=false'],
+    ['truncated', '42', false, ''],
+  ])(
+    'selects native downloads for a %s build',
+    (scenario, runId, ok, expected) => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'native-download-policy-'))
+      try {
+        const step = workflow.jobs.publish.steps.find(
+          item => item.id === 'native-downloads',
+        )!
+        const output = path.join(dir, 'output')
+        writeFileSync(output, '')
+        const fake = `gh() {
+        test "$1" = api
+        test "$2" = "repos/SocketDev/socket-cli/git/trees/${'a'.repeat(40)}?recursive=1"
+        case "$MODE" in
+          current) echo '{"truncated":false,"tree":[{"path":"scripts/release/native-assets.mts","type":"blob"}]}' ;;
+          legacy) echo '{"truncated":false,"tree":[]}' ;;
+          truncated) echo '{"truncated":true,"tree":[]}' ;;
+          *) exit 1 ;;
+        esac
+      }`
+        const result = spawnSync('bash', ['-c', fake + '\n' + step.run!], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            BUILD_SHA: 'a'.repeat(40),
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: 'SocketDev/socket-cli',
+            MODE: scenario,
+            ORIGINAL_RUN: runId,
+          },
+        })
+        expect(result.status === 0, result.stderr).toBe(ok)
+        expect(readFileSync(output, 'utf8').trim()).toBe(expected)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it.each([
+    ['legacy', 'none', true],
+    ['legacy', 'unverified', false],
+    ['legacy', 'already-public', true],
+    ['current', 'none', false],
+    ['current', 'verified', true],
+    ['current', 'unverified', false],
+    ['current', 'lookup-error', false],
+  ])(
+    'finalizes a %s native release with %s downloads only if safe',
+    (source, downloads, ok) => {
+      const directory = mkdtempSync(path.join(tmpdir(), 'native-finalize-'))
+      try {
+        const step = githubReleaseWorkflow.jobs.release.steps.find(
+          item => item.name === 'Create or retry GitHub release finalization',
+        )!
+        const fake = `gh() {
+        case "$1 $2" in
+          'release view')
+            if [[ "$DOWNLOADS" == lookup-error ]]; then echo "timeout" >&2; return 1; fi
+            if [[ "$DOWNLOADS" != none || -e "$RUNNER_TEMP/draft" ]]; then
+              echo 123
+            else
+              echo "release not found" >&2
+              return 1
+            fi ;;
+          'release create')
+            [[ "$SOURCE" == legacy && "$*" == *'--draft --prerelease --notes '* ]]
+            : > "$RUNNER_TEMP/draft" ;;
+          'api repos/SocketDev/socket-cli/releases/123')
+            if [[ "$*" == *'-X PATCH'* ]]; then
+              : > "$RUNNER_TEMP/published"
+            elif [[ "$DOWNLOADS" == none ]]; then
+              echo '{"tag_name":"v2.9.0-rc.7","prerelease":true,"draft":true,"author":{"login":"github-actions[bot]"},"assets":[]}'
+            elif [[ "$DOWNLOADS" == already-public ]]; then
+              echo '{"tag_name":"v2.9.0-rc.7","prerelease":true,"draft":false,"assets":[{}]}'
+            else
+              echo '{"tag_name":"v2.9.0-rc.7","prerelease":true,"draft":true,"author":{"login":"github-actions[bot]"},"assets":[{}]}'
+            fi ;;
+          *) exit 1 ;;
+        esac
+      }
+      git() {
+        case "$1" in
+          ls-tree)
+            if [[ "$SOURCE" == current ]]; then echo scripts/release/native-assets.mts; fi ;;
+          rev-parse) echo '${'a'.repeat(40)}' ;;
+          *) exit 1 ;;
+        esac
+      }
+      node() {
+        [[ "$1" == "$RUNNER_TEMP/scripts/release/native-assets.mts" && "$2" == verify && "$DOWNLOADS" == verified ]]
+      }`
+        const result = spawnSync('bash', ['-c', fake + '\n' + step.run!], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            DOWNLOADS: downloads,
+            GITHUB_WORKSPACE: directory,
+            REPOSITORY: 'SocketDev/socket-cli',
+            RUNNER_TEMP: directory,
+            SOURCE: source,
+            TAG: 'v2.9.0-rc.7',
+            VERSION: '2.9.0-rc.7',
+          },
+        })
+        expect(result.status === 0, result.stderr).toBe(ok)
+        expect(existsSync(path.join(directory, 'published'))).toBe(
+          ok && downloads !== 'already-public',
+        )
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('loads the pinned signing action from the workflow revision', () => {
     const [checkout] = workflow.jobs.attest.steps
@@ -939,7 +1080,8 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(publish.steps.map(step => step.name)).not.toContain('Build')
     const verify = publish.steps.findIndex(
       step =>
-        step.name === 'Verify the exact tarballs against the signed build',
+        step.name ===
+        'Verify packages and native files against the signed build',
     )
     const reserve = publish.steps.findIndex(
       step => step.name === 'Reserve release tags once',
@@ -950,7 +1092,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
       '${{ needs.verify.outputs.artifact-run || steps.retry.outputs.run || github.run_id }}',
     )
     expect(publish.steps[verify]?.run).toContain(
-      'node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*.tgz',
+      'node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*',
     )
   })
 
