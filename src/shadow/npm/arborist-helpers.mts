@@ -22,6 +22,7 @@ function getUrlOrigin(input: string): string {
 }
 
 export type GetAlertsMapFromArboristOptions = {
+  apiProxy?: string | undefined
   apiToken?: string | undefined
   consolidate?: boolean | undefined
   filter?: AlertFilter | undefined

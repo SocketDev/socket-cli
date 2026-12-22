@@ -1,14 +1,10 @@
 import { fileURLToPath } from 'node:url'
 
-import constants, {
-  FLAG_DRY_RUN,
-  SOCKET_PUBLIC_API_TOKEN,
-  YARN,
-} from '../../constants.mts'
+import constants, { YARN } from '../../constants.mts'
 import { cmdFlagsToString } from '../../utils/cmd.mts'
 import { debugFn } from '../../utils/debug.mts'
-import { resolvePublicApiToken } from '../../utils/sdk.mts'
 import { installYarnLinks } from '../../utils/shadow-links.mts'
+import { withoutSocketTokens } from '../../utils/socket-token-env.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { scanPackagesAndLogAlerts } from '../common.mts'
 import { ensureIpcInStdio } from '../stdio-ipc.mts'
@@ -106,13 +102,6 @@ export default async function shadowYarnBin(
 
   // Set up stdio with IPC channel.
   const stdio = ensureIpcInStdio(spawnOpts.stdio)
-  const needsScanning =
-    command !== undefined &&
-    (DLX_COMMANDS.has(command) || INSTALL_COMMANDS.has(command)) &&
-    !rawYarnArgs.includes(FLAG_DRY_RUN)
-  const shadowApiToken = needsScanning
-    ? await resolvePublicApiToken()
-    : SOCKET_PUBLIC_API_TOKEN
 
   const spawnPromise = spawn(
     realYarnPath,
@@ -120,10 +109,10 @@ export default async function shadowYarnBin(
     {
       ...spawnOpts,
       cwd,
-      env: {
+      env: withoutSocketTokens({
         ...process.env,
         ...spawnEnv,
-      },
+      }),
       stdio,
       // On Windows, yarn is often a .cmd file that requires shell execution.
       // The local spawn helper handles this properly
@@ -133,14 +122,17 @@ export default async function shadowYarnBin(
     extra,
   )
 
-  // Send IPC handshake.
+  // The real yarn isn't instrumented and runs project code, such as
+  // its config hooks and plugins, so it gets no API token.
+  const handshake: Record<string, unknown> = {
+    [constants.SOCKET_CLI_SHADOW_BIN]: YARN,
+    [constants.SOCKET_CLI_SHADOW_PROGRESS]: true,
+    ...ipc,
+  }
+  delete handshake['SOCKET_CLI_SHADOW_API_PROXY']
+  delete handshake[constants.SOCKET_CLI_SHADOW_API_TOKEN]
   spawnPromise.process.send({
-    [constants.SOCKET_IPC_HANDSHAKE]: {
-      [constants.SOCKET_CLI_SHADOW_API_TOKEN]: shadowApiToken,
-      [constants.SOCKET_CLI_SHADOW_BIN]: YARN,
-      [constants.SOCKET_CLI_SHADOW_PROGRESS]: true,
-      ...ipc,
-    },
+    [constants.SOCKET_IPC_HANDSHAKE]: handshake,
   })
 
   return { spawnPromise }

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- `socket npm`, `socket npx`, `socket pnpm`, and `socket yarn` keep your Socket API token out of the environment that install scripts use.
 - `socket npm` and `socket npx` ignore `node-options` in the project’s `.npmrc`. Pass `--node-options` on the command line if you need it.
 
 ## [1.27.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.0) - 2026-12-22

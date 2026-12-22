@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 
 import { ensureIpcInStdio } from './stdio-ipc.mts'
 import constants, {
+  CONFIG_KEY_API_PROXY,
   FLAG_LOGLEVEL,
   NODE_MODULES,
   NPM,
@@ -13,12 +14,14 @@ import {
   isNpmProgressFlag,
 } from '../utils/agent.mts'
 import { cmdFlagsToString, isNpmLockfileScanCommand } from '../utils/cmd.mts'
+import { getConfigValueOrUndef } from '../utils/config.mts'
 import { isDebug } from '../utils/debug.mts'
 import { findUp } from '../utils/fs.mts'
 import { parseNpmCliArgs } from '../utils/npm-paths.mts'
 import { getOwn } from '../utils/objects.mts'
 import { getDefaultApiToken, resolveDefaultApiToken } from '../utils/sdk.mts'
 import { installNpmLinks, installNpxLinks } from '../utils/shadow-links.mts'
+import { withoutSocketTokens } from '../utils/socket-token-env.mts'
 import { spawn } from '../utils/spawn.mts'
 
 import type { IpcObject } from '../constants.mts'
@@ -166,7 +169,9 @@ export default async function shadowNpmBase(
     ],
     {
       ...spawnOpts,
-      env,
+      // npm's lifecycle scripts inherit this env. The injected scanner gets
+      // the token over IPC.
+      env: withoutSocketTokens(env),
       stdio,
     },
     extra,
@@ -174,6 +179,9 @@ export default async function shadowNpmBase(
 
   spawnPromise.process.send({
     [constants.SOCKET_IPC_HANDSHAKE]: {
+      // A proxy configured only through SOCKET_CLI_CONFIG follows the
+      // scanner over IPC, so scripts never get its URL or credentials.
+      SOCKET_CLI_SHADOW_API_PROXY: getConfigValueOrUndef(CONFIG_KEY_API_PROXY),
       [constants.SOCKET_CLI_SHADOW_API_TOKEN]: shadowApiToken,
       [constants.SOCKET_CLI_SHADOW_BIN]: binName,
       [constants.SOCKET_CLI_SHADOW_PROGRESS]: progressArg,
