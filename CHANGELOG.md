@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Updated the Coana CLI to v `15.16.7`.
+
 ### Fixed
 
 - Portable assertions report the required argument names without listing an extra undefined argument.
