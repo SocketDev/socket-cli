@@ -1,7 +1,7 @@
 # Check the Node release
 
-Read `src/sea/.node-version` on the base branch. If it already matches,
-report that and stop. Reuse any open PR for this version.
+Read `src/sea/.node-version` on the base branch. Reuse any open PR for this version.
+Check the hashes even if the version matches.
 
 ## Find the date and changes
 
@@ -24,10 +24,6 @@ Check that Node still supports the `--build-sea` flag and the `vfsArchive`
 setting used by [the builder](../../../../src/sea/build-sea.mts).
 
 ## Check the downloads
-
-```sh
-curl -fsSL "https://nodejs.org/dist/${tag:?Set the Node tag first}/SHASUMS256.txt"
-```
 
 Match `nativeTargets` in `scripts/release/packages.mts` to `TARGETS` in
 `src/sea/build-sea.mts`. Windows packages use `win32`. Node files use `win`.

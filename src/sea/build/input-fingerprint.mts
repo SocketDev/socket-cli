@@ -21,6 +21,7 @@ const OVERRIDES = 'src/commands/optimize/packages/npm'
 const BUILD_FILES = [
   'src/**/*',
   '.config/rollup*.mjs',
+  '.config/release-tools.json',
   '.config/babel.config.js',
   'scripts/constants.js',
   'scripts/lib/**/*',

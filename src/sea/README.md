@@ -28,8 +28,8 @@ pnpm build:sea
 ```
 
 The native CLI runs on Node <!-- socket-sea-node-version:start -->`v27.0.0-alpha.0.4.0`<!-- socket-sea-node-version:end -->.
-The build checks the Node download against the release’s `SHASUMS256.txt`.
-Use `/bump-sea-node <version>` to update Node. Use `/bump-socket` to prepare a CLI release.
+The build and release jobs check each Node archive against its SHA-256 hash in `.config/release-tools.json`. A missing hash or a mismatch stops the job before it unpacks the file. When staging a release built before these pins were added, the job can use the workflow revision’s pin for the same archive.
+Use `/bump-sea-node <version>` to update Node. It checks Node’s signature on `SHASUMS256.txt` before it saves the new hashes. Use `/bump-socket` to prepare a CLI release.
 
 Release and native-build jobs use this same Node version. They install the pnpm and npm versions pinned in `.config/release-tools.json`. pnpm packs the tarballs, installs them in a clean consumer for smoke testing, and stages them for release. The native smoke test installs the launcher and its matching platform tarball offline.
 
@@ -39,7 +39,7 @@ The builder creates a private temporary copy of the distribution. It does not re
 
 The builder gets files in parallel. If a step fails, it stops the other downloads and waits for staging to stop before it cleans up.
 
-The builder caches downloads in `~/.cache/socket-sea/downloads` and checks each cache hit against its pinned digest. It fetches Node's `SHASUMS256.txt` on every build.
+The builder caches downloads in `~/.cache/socket-sea/downloads` and checks each cache hit against its pinned digest.
 
 ## Embedded tools
 
