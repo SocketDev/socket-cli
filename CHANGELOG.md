@@ -4,13 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.27.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.0) - 2026-12-22
+
+### Added
+
+- Use `socket login` to choose read access or upload and compare scans. An admin must first set up the Socket CLI app for scan access.
+- The native preview can ship standalone downloads with checksums and signed build records. The install guide shows how to check them.
 
 ### Changed
 
 - CLI reports keep the main command and select flag names. The CLI and Sentry also scrub more tokens from text and nested fields.
 
 ### Security
+
+- Socket SDK 4.6.1 removes the retired shared API key from its bundles.
 
 - On macOS and Linux, the CLI now limits access to older `config.json` files and their settings folders to the owner when it loads them. If you used a shared machine, rotate your API token.
 
