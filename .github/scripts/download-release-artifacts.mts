@@ -119,7 +119,8 @@ async function download(name: string, receipt: unknown, expected: string[], scra
 
 const version = required('VERSION')
 const native = releaseBuildTarget(version) === 'sea'
-const packages = native ? ['socket'] : RELEASE_PACKAGES.map(name => name.replace('@', '').replace('/', '-'))
+const nativePackage = process.env['ROOT_ARTIFACT'] === 'native-darwin-arm64' ? 'socketsecurity-socket-cli-darwin-arm64' : 'socket'
+const packages = native ? [nativePackage] : RELEASE_PACKAGES.map(name => name.replace('@', '').replace('/', '-'))
 const releases = [{ name: process.env['ROOT_ARTIFACT'] ?? 'npm-release-tarballs', receipt: required('ROOT_RECEIPT'), files: process.env['ROOT_ARTIFACT'] === 'release-bump' ? ['release.patch'] : packages.map(pkg => `${pkg}-${version}.tgz`) }]
 if (process.env['NATIVE_RECEIPTS'] !== undefined) {
   const receipts = JSON.parse(process.env['NATIVE_RECEIPTS'])

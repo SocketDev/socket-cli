@@ -43,13 +43,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'release-pr opens the version bump PR. publish stages the newest merged release preparation.'
+        description: 'release-pr opens the version bump PR. publish stages a release. notarize-macos tests the v1.x Mac build with Apple without publishing.'
         required: false
         default: 'publish'
         type: choice
         options:
           - publish
           - release-pr
+          - notarize-macos
       dry-run:
         description: 'Defaults to true so an accidental dispatch writes nothing. release-pr: print the next version without opening a PR. publish: build everything but do NOT publish, tag, or cut a release.'
         required: false
@@ -98,7 +99,7 @@ env:
     CHANGELOG.md
     package.json
     scripts/install.sh
-  RELEASE_LANE: ${{ inputs.release-lane != 'paired' && inputs.release-lane || ((inputs.version != '' || inputs.release-major == '2') && 'v2-rc' || 'paired') }}
+  RELEASE_LANE: ${{ inputs.mode == 'notarize-macos' && 'v2-rc' || inputs.release-lane != 'paired' && inputs.release-lane || ((inputs.version != '' || inputs.release-major == '2') && 'v2-rc' || 'paired') }}
 
 concurrency:
   group: npm-publish-${{ github.repository }}-${{ github.ref }}
@@ -113,7 +114,7 @@ jobs:
   verify:
     timeout-minutes: 60
     name: Verify and pack
-    if: ${{ inputs.mode == 'publish' }}
+    if: ${{ inputs.mode == 'publish' || (inputs.mode == 'notarize-macos' && github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x') }}
     runs-on: ubuntu-latest
 
     permissions:
@@ -227,7 +228,7 @@ jobs:
 
       - name: Find the original release artifacts for a retry
         id: reservation
-        if: inputs.dry-run == false
+        if: inputs.mode == 'publish' && inputs.dry-run == false
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.release-source.outputs.version }}
@@ -324,7 +325,7 @@ jobs:
           fi
 
       - name: Verify next native RC against v1.x, npm, and reserved tags
-        if: steps.native-meta.outputs.version != ''
+        if: inputs.mode == 'publish' && steps.native-meta.outputs.version != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -346,7 +347,7 @@ jobs:
           node .github/scripts/verify-release.mts latest-branch
 
       - name: Refuse an already-published version
-        if: ${{ inputs.dry-run == false }}
+        if: inputs.mode == 'publish' && inputs.dry-run == false
         env:
           VERSION: ${{ steps.release-meta.outputs.version }}
           NATIVE_VERSION: ${{ steps.native-meta.outputs.version }}
@@ -440,12 +441,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, target: linux-x64 }
-          - { os: ubuntu-24.04-arm, target: linux-arm64 }
-          - { os: macos-15, target: darwin-arm64 }
-          - { os: windows-2025, target: win32-x64 }
-          - { os: windows-11-arm, target: win32-arm64 }
+        include: >-
+          ${{ fromJSON(inputs.mode == 'notarize-macos' &&
+            '[{"os":"macos-15","target":"darwin-arm64"}]' ||
+            '[{"os":"macos-15","target":"darwin-arm64"},
+              {"os":"ubuntu-24.04","target":"linux-x64"},
+              {"os":"ubuntu-24.04-arm","target":"linux-arm64"},
+              {"os":"windows-2025","target":"win32-x64"},
+              {"os":"windows-11-arm","target":"win32-arm64"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout source
@@ -539,7 +542,7 @@ jobs:
     timeout-minutes: 90
     name: Verify staging inputs (dry run)
     needs: [verify, native-packages]
-    if: ${{ !cancelled() && inputs.dry-run && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) }}
+    if: ${{ !cancelled() && inputs.mode == 'publish' && inputs.dry-run && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || (needs.verify.outputs.native-version == '' && needs.native-packages.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -619,6 +622,50 @@ jobs:
         run: |
           echo "::notice::The paired release did not stage any packages. To publish stable independently, rerun with release-lane: v1.x."
 
+  # Use the exact Mac upload that staging will use, including on a retry.
+  # Only this job can submit to Apple. It cannot tag or stage packages.
+  notarize:
+    name: Notarize the native Mac CLI
+    needs: [verify, native-packages]
+    if: >-
+      ${{ !cancelled() && !inputs.dry-run && github.repository == 'SocketDev/socket-cli' &&
+          github.ref == 'refs/heads/v1.x' && needs.verify.result == 'success' &&
+          needs.verify.outputs.native-version != '' &&
+          (needs.native-packages.result == 'success' ||
+           (needs.verify.outputs.artifact-run != '' && needs.native-packages.result == 'skipped')) }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    environment: publish-npm
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - *checkout-free-release-tools
+      - name: Download the signed Mac package by receipt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN: ${{ needs.verify.outputs.artifact-run || github.run_id }}
+          ROOT_RECEIPT: ${{ fromJSON(needs.verify.outputs.platforms || toJSON(needs.native-packages.outputs)).darwin-arm64 }}
+          ROOT_ARTIFACT: native-darwin-arm64
+          VERSION: ${{ needs.verify.outputs.native-version }}
+          DIST_DIRECTORY: ${{ runner.temp }}/mac
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir -p .github/scripts scripts/release
+          for file in .github/scripts/download-release-artifacts.mts .github/scripts/notarize-macos.sh scripts/release/packages.mts; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$file"
+          done
+          GITHUB_RUN_ID="$ARTIFACT_RUN" node .github/scripts/download-release-artifacts.mts
+      - name: Submit to Apple and verify the notarization ticket
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash "$RUNNER_TEMP/.github/scripts/notarize-macos.sh" "$RUNNER_TEMP"/mac/*.tgz
+
   # Minimal-surface publish. This job binds the publish-npm environment and
   # mints the OIDC token, so it runs as little as possible: no repository
   # checkout, no dependency install, no build. It downloads the verified
@@ -626,8 +673,12 @@ jobs:
   publish:
     timeout-minutes: 60
     name: Mark and stage
-    needs: [verify, native-packages]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
+    needs: [verify, native-packages, notarize]
+    if: >-
+      ${{ !cancelled() && (needs.verify.outputs.native-version == '' || needs.notarize.result == 'success') &&
+      needs.verify.result == 'success' && (needs.native-packages.result == 'success' ||
+      ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') &&
+      needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}
     runs-on: ubuntu-latest
     # npm's trusted-publisher config pins this GitHub environment name (npm TP
     # is PER-PACKAGE, not per-branch: the socket / @socketsecurity/cli /

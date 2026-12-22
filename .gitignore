@@ -22,6 +22,7 @@
 !/.github/actions/cache-downloads/action.yml
 !/.github/actions/cache-downloads/index.mts
 !/.github/scripts/download-release-artifacts.mts
+!/.github/scripts/notarize-macos.sh
 !/.github/scripts/smoke-test-tarball.mts
 !/.github/scripts/reserved-release.mts
 !/.github/scripts/verify-release.mts

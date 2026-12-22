@@ -29,6 +29,7 @@ const workflow = parse(
     verify: { steps: DownloadStep[] }
     publish: { steps: DownloadStep[] }
     rehearse: { steps: DownloadStep[] }
+    notarize: { steps: DownloadStep[] }
   }
 }
 const download = workflow.jobs.verify.steps.find(
@@ -121,6 +122,28 @@ const collect = (steps: DownloadStep[]) =>
   steps.find(step => step.name === 'Download verified tarballs')
 
 describe('verified release artifact download', () => {
+  it('downloads only the original Mac upload for a notarization retry', () => {
+    const version = '2.1.0-rc.0'
+    const filename = `socketsecurity-socket-cli-darwin-arm64-${version}.tgz`
+    const fixture = downloadFixture([filename], 'native-darwin-arm64')
+    const step = workflow.jobs.notarize.steps.find(
+      step => step.name === 'Download the signed Mac package by receipt',
+    )!
+    const result = spawnSync('bash', ['-c', step.run!], {
+      cwd: fixture.env.RUNNER_TEMP,
+      env: {
+        ...fixture.env,
+        ARTIFACT_RUN: fixture.env.GITHUB_RUN_ID,
+        GITHUB_RUN_ID: '999',
+        ROOT_ARTIFACT: 'native-darwin-arm64',
+        VERSION: version,
+      },
+      encoding: 'utf8',
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(readdirSync(fixture.destination)).toEqual([filename])
+  })
+
   it('collects the release patch by receipt for the App job', () => {
     const fixture = downloadFixture(['release.patch'], 'release-bump')
     const result = spawnSync('bash', ['-c', download], {
