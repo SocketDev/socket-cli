@@ -1030,6 +1030,7 @@
 !/src/utils/strings.mts
 !/src/utils/telemetry/integration.mts
 !/src/utils/telemetry/integration.test.mts
+!/src/utils/telemetry/scrub.mts
 !/src/utils/telemetry/service.mts
 !/src/utils/telemetry/service.test.mts
 !/src/utils/telemetry/types.mts

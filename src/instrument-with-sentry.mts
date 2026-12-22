@@ -5,52 +5,46 @@ import { createRequire } from 'node:module'
 
 import constants from './constants.mts'
 import { logger } from './utils/logger.mts'
-import { redactSocketTokens } from './utils/strings.mts'
+import { scrubData, scrubText } from './utils/telemetry/scrub.mts'
 
 import type { ErrorEvent } from '@sentry/node'
-
-// Sentry stores console arguments separately from the formatted message.
-// The SDK has already normalized breadcrumb data into JSON by this point.
-function redactBreadcrumbData(data: object): Record<string, unknown> {
-  function redactValue(value: unknown): unknown {
-    if (typeof value === 'string') {
-      return redactSocketTokens(value)
-    }
-    if (Array.isArray(value)) {
-      return value.map(redactValue)
-    }
-    return value && typeof value === 'object'
-      ? redactBreadcrumbData(value)
-      : value
-  }
-
-  return Object.fromEntries(
-    Object.entries(data).map(([key, value]) => [key, redactValue(value)]),
-  )
-}
 
 if (constants.ENV.INLINED_SOCKET_CLI_SENTRY_BUILD) {
   const require = createRequire(import.meta.url)
   const Sentry = /*@__PURE__*/ require('@sentry/node')
   Sentry.init({
     beforeSend(event: ErrorEvent) {
+      // Leave Sentry IDs intact. Some have the same shape as legacy keys.
+      const clean = { ...event }
       if (event.message) {
-        event.message = redactSocketTokens(event.message)
+        clean.message = scrubText(event.message)
       }
-      for (const exception of event.exception?.values ?? []) {
-        if (exception.value) {
-          exception.value = redactSocketTokens(exception.value)
+      if (event.extra) {
+        clean.extra = scrubData(event.extra)
+      }
+      if (event.request) {
+        // The OAuth callback can put sign-in data in the request URL.
+        const { method } = event.request
+        clean.request = method ? { method: scrubText(method) } : {}
+      }
+      if (event.exception?.values) {
+        clean.exception = {
+          ...event.exception,
+          values: event.exception.values.map(exception =>
+            exception.value
+              ? { ...exception, value: scrubText(exception.value) }
+              : exception,
+          ),
         }
       }
-      for (const breadcrumb of event.breadcrumbs ?? []) {
-        if (breadcrumb.message) {
-          breadcrumb.message = redactSocketTokens(breadcrumb.message)
-        }
-        if (breadcrumb.data) {
-          breadcrumb.data = redactBreadcrumbData(breadcrumb.data)
-        }
+      if (event.breadcrumbs) {
+        clean.breadcrumbs = event.breadcrumbs.map(crumb => ({
+          ...crumb,
+          ...(crumb.message && { message: scrubText(crumb.message) }),
+          ...(crumb.data && { data: scrubData(crumb.data) }),
+        }))
       }
-      return event
+      return clean
     },
     onFatalError(error: Error) {
       // Defer module loads until after Sentry.init is called.

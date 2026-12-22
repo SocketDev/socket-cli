@@ -28,7 +28,7 @@
  *     platform: process.platform,
  *     node_version: process.version,
  *     arch: process.arch,
- *     argv: process.argv.slice(2)
+ *     argv: ['scan', '--json']
  *   }
  * })
  *

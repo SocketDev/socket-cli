@@ -68,7 +68,6 @@ vi.mock('../../../../../src/utils/debug.mts', () => ({
 const mockGetConfigValueOrUndef = vi.hoisted(() => vi.fn(() => 'test-org'))
 vi.mock('../../../../../src/utils/config.mts', () => ({
   getConfigValueOrUndef: mockGetConfigValueOrUndef,
-  isSensitiveConfigKey: (key: string) => key === 'apiToken' || key === 'apiKey',
 }))
 
 // Mock constants.
@@ -307,7 +306,7 @@ describe('telemetry integration', () => {
       expect(mockTrack).toHaveBeenCalledWith(
         expect.objectContaining({
           context: expect.objectContaining({
-            argv: ['scan', '--token', '[REDACTED]'],
+            argv: ['scan'],
           }),
           event_type: 'cli_start',
         }),
@@ -316,6 +315,109 @@ describe('telemetry integration', () => {
   })
 
   describe('trackCliEvent', () => {
+    it('scrubs repeated tokens in text, nested data and stacks', async () => {
+      const npm = 'npm_' + 'x'.repeat(36)
+      const tokens = [
+        'ghp_synthetic',
+        'github_pat_example',
+        'glpat-example',
+        'xoxb-123-example',
+        npm,
+        'Bearer a.b.c',
+        'ghp_synthetic',
+      ]
+      const text = tokens.join(', ')
+      const clean = tokens.map(() => '[REDACTED]').join(', ')
+      const details = {
+        message: text,
+        api_token: 'opaque',
+        password: 'example',
+        Authorization: 'Basic opaque',
+        'set-cookie': ['session'],
+        token_count: 2,
+      }
+      await trackCliEvent('api_error', ['node', 'socket', 'scan'], {
+        nested: [details, details],
+        label: 'npm_config_prefix @scope/pkg abcd1234',
+      })
+      const expected = {
+        message: clean,
+        api_token: '[REDACTED]',
+        password: '[REDACTED]',
+        Authorization: '[REDACTED]',
+        'set-cookie': '[REDACTED]',
+        token_count: 2,
+      }
+      expect(mockTrack.mock.calls[0]?.[0].metadata).toEqual({
+        nested: [expected, expected],
+        label: 'npm_config_prefix @scope/pkg abcd1234',
+      })
+      expect(details.message).toBe(text)
+      expect(details.api_token).toBe('opaque')
+      const error = new Error(text)
+      error.stack = 'Error: ' + text
+      await trackCliError(['node', 'socket', 'scan'], Date.now(), error, 1)
+      expect(mockTrack.mock.calls[1]?.[0].error).toMatchObject({
+        message: clean,
+        stack: 'Error: ' + clean,
+      })
+    })
+
+    it('cuts off deep and circular data without keeping unchecked values', async () => {
+      const cycle: unknown[] = []
+      cycle.push(cycle)
+      let deep: unknown = 'unchecked'
+      for (let i = 0; i < 20; i += 1) {
+        deep = [deep]
+      }
+      await trackCliEvent('api_error', ['node', 'socket', 'scan'], {
+        cycle,
+        deep,
+      })
+      const data = mockTrack.mock.calls[0]?.[0].metadata
+      expect(data.cycle).toEqual(['[REDACTED]'])
+      expect(JSON.stringify(data.deep)).not.toContain('unchecked')
+    })
+
+    it('limits wide inputs and skips named fields without reading them', async () => {
+      const data = {
+        get jira_api_token() {
+          throw new Error('should not read this value')
+        },
+        list: Array(2000).fill('unchecked'),
+      }
+      await trackCliEvent('api_error', ['node', 'socket', 'scan'], data)
+      expect(mockTrack.mock.calls[0]?.[0].metadata).toEqual({
+        jira_api_token: '[REDACTED]',
+        list: '[REDACTED]',
+      })
+    })
+
+    it('keeps reports serializable without evaluating metadata accessors', async () => {
+      const list = ['ok', 'unused']
+      const read = vi.fn(() => {
+        throw new Error('metadata getter')
+      })
+      Object.defineProperty(list, 1, { enumerable: true, get: read })
+      Object.defineProperty(list, 'map', { value: read })
+      await trackCliEvent('api_error', ['node', 'socket', 'scan'], {
+        get detail() {
+          return read()
+        },
+        list,
+        value: 1n,
+      })
+
+      expect(read).not.toHaveBeenCalled()
+      expect(
+        JSON.parse(JSON.stringify(mockTrack.mock.calls[0]?.[0].metadata)),
+      ).toEqual({
+        detail: '[REDACTED]',
+        list: ['ok', '[REDACTED]'],
+        value: '[REDACTED]',
+      })
+    })
+
     it('redacts legacy tokens in API errors and request URLs', async () => {
       await trackCliEvent('api_error', ['node', 'socket', 'scan'], {
         error_message: `Rejected "${legacyToken}" for scan abcd1234`,
@@ -423,7 +525,7 @@ describe('telemetry integration', () => {
       )
 
       const event = mockTrack.mock.calls[0]?.[0]
-      expect(event.context.argv).toEqual(['scan', '[REDACTED]'])
+      expect(event.context.argv).toEqual(['scan'])
       expect(event.error.message).toBe('Invalid value "[REDACTED]"')
       expect(event.error.stack).toBe(
         `Error: Invalid value "[REDACTED]"\n  at [REDACTED] (${path})`,
@@ -465,7 +567,7 @@ describe('telemetry integration', () => {
       expect(mockFlush).toHaveBeenCalled()
     })
 
-    it('preserves safe arguments and error details without a home directory', async () => {
+    it('omits file names and preserves error details without a home directory', async () => {
       vi.mocked(homedir).mockReturnValue('')
       try {
         const failure = new Error('document unavailable')
@@ -479,7 +581,7 @@ describe('telemetry integration', () => {
         expect(mockTrack).toHaveBeenCalledWith(
           expect.objectContaining({
             context: expect.objectContaining({
-              argv: ['scan', 'package.json'],
+              argv: ['scan'],
             }),
             error: expect.objectContaining({
               message: failure.message,
@@ -732,199 +834,127 @@ describe('telemetry integration', () => {
   })
 
   describe('argv sanitization', () => {
-    const config = JSON.stringify({ apiToken: legacyToken })
-    const legacyConfig = JSON.stringify({ apiKey: legacyToken })
-    const escapedConfig = '{"apiToken":"sktsec\\u005ftest-1_api"}'
-
     it.each([
-      [
-        ['--config', config],
-        ['--config', '[REDACTED]'],
-      ],
-      [[`--config=${legacyConfig}`], ['[REDACTED]']],
-      [
-        ['--config', escapedConfig],
-        ['--config', '[REDACTED]'],
-      ],
-      [
-        ['--config', 'invalid-json'],
-        ['--config', '[REDACTED]'],
-      ],
-      [
-        ['-c', ` ${legacyConfig}`],
-        ['-c', '[REDACTED]'],
-      ],
-      [[`-c=${config}`], ['[REDACTED]']],
-      [[`-c${escapedConfig}`], ['[REDACTED]']],
-    ])('hides the full config override %j', async (args, expected) => {
+      ['--config', JSON.stringify({ apiToken: legacyToken })],
+      ['--config={"apiKey":"opaque"}'],
+      ['--config', 'invalid-json'],
+      ['-c', 'test-user@example.com'],
+      ['-c{"apiToken":"opaque"}'],
+      ['--github-token', 'opaque'],
+      ['--githubToken=opaque'],
+      ['--github_token', 'opaque'],
+      ['--api-token', 'opaque'],
+      ['--apiToken=opaque'],
+      ['-t=opaque'],
+      ['--sktsec_test-1_api'],
+      ['--new-flag', 'opaque'],
+      [hexToken],
+      ['a'.repeat(64)],
+      [`${homedir()}/projects/app`],
+    ])('drops values and unlisted flags (%s)', async (...args) => {
       await trackCliStart(['node', 'socket', 'scan', ...args, '--json'])
-
       expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
         'scan',
-        ...expected,
         '--json',
       ])
     })
 
-    it('keeps scan create committers visible', async () => {
-      const args = ['scan', 'create', '-c', 'test-user@example.com']
-      await trackCliStart(['node', 'socket', ...args])
-
-      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual(args)
-    })
-
-    it.each([[legacyToken], ['--json', legacyToken, 'more']])(
-      'hides all arguments after a sensitive config set key (%s)',
-      async (...values) => {
-        const args = ['config', 'set', 'apiToken']
-        await trackCliStart(['node', 'socket', ...args, ...values])
-
-        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
-          ...args,
-          ...values.map(() => '[REDACTED]'),
-        ])
-      },
-    )
-
-    it('finds config set after an earlier option value named config', async () => {
-      const args = ['--org', 'config', 'config', 'set', 'apiToken']
-      await trackCliStart(['node', 'socket', ...args, 'opaque'])
-
-      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
-        ...args,
-        '[REDACTED]',
-      ])
-    })
-
-    it('hides values for the legacy apiKey before command validation', async () => {
-      const args = ['config', 'set', 'apiKey']
-      await trackCliStart(['node', 'socket', ...args, 'opaque'])
-
-      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
-        ...args,
-        '[REDACTED]',
-      ])
-    })
-
-    it('keeps non-sensitive config values visible', async () => {
-      const args = ['config', 'set', 'defaultOrg', 'test-org']
-      await trackCliStart(['node', 'socket', ...args])
-
-      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual(args)
-    })
-
-    it.each(['--github-token', '--githubToken', '--github_token'])(
-      'hides inline and separate values for %s',
-      async flag => {
-        const token = 'ghp_synthetic'
-        await trackCliStart([
-          'node',
-          'socket',
-          'scan',
-          'github',
-          `${flag}=${token}`,
-          '--json',
-          flag,
-          token,
-          'test-org',
-        ])
-
-        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
-          'scan',
-          'github',
-          '[REDACTED]',
-          '--json',
-          flag,
-          '[REDACTED]',
-          'test-org',
-        ])
-      },
-    )
-
-    it('strips node and script paths', async () => {
-      await trackCliStart(['node', '/path/socket', 'scan'])
-
-      expect(mockTrack).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context: expect.objectContaining({
-            argv: ['scan'],
-          }),
-        }),
-      )
-    })
-
-    it.each(['--api-token', '--apiToken'])(
-      'redacts opaque values after %s',
-      async flag => {
-        await trackCliStart([
-          'node',
-          'socket',
-          'login',
-          flag,
-          'opaque',
-          '--json',
-        ])
-
-        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
-          'login',
-          flag,
-          '[REDACTED]',
-          '--json',
-        ])
+    it.each([
+      [['config', 'set', 'apiKey', 'opaque'], ['config']],
+      [['config', 'set', 'apiToken', 'a', 'b'], ['config']],
+      [['config', 'set', 'defaultOrg', 'test-org'], ['config']],
+      [
+        ['scan', 'github', '--org=test', '--json'],
+        ['scan', '--org', '--json'],
+      ],
+      [
+        ['scan', 'create', '--org', 'private', '--', '--json'],
+        ['scan', '--org'],
+      ],
+      [
+        ['--json', 'pkg', 'private'],
+        ['--json', 'pkg'],
+      ],
+      [
+        ['--org', 'config', 'scan'],
+        ['--org', 'scan'],
+      ],
+      [
+        ['--config={}', 'scan', '--json'],
+        ['scan', '--json'],
+      ],
+      [['--header=none', 'npm', 'install', '--json'], ['npm']],
+      [['--config', '{}', 'scan'], []],
+      [['--help'], ['--help']],
+      [['unknown', 'scan', '--json'], []],
+      [['--', 'fix'], []],
+      [
+        ['scan', '--org', '--', '--json'],
+        ['scan', '--org'],
+      ],
+      [[], []],
+    ])(
+      'keeps only known command and flag names from %j',
+      async (args, expected) => {
+        await trackCliStart(['node', '/path/socket', ...args])
+        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual(expected)
       },
     )
 
     it.each([
-      '--api-token=opaque',
-      '--apiToken=opaque',
-      '--api-token=sktsec_test-1_api',
-      '--config={"apiToken":"sktsec_test-1_api"}',
-      '--sktsec_test-1_api',
-      '--token=opaque',
-      '-sktsec_test-1_api',
-      '-t=opaque',
-      'a'.repeat(64),
-      'sktsec_abc123def',
-    ])('redacts the entire argument %s', async arg => {
-      await trackCliStart(['node', 'socket', 'login', arg, '--json'])
-
-      expect(mockTrack).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context: expect.objectContaining({
-            argv: ['login', '[REDACTED]', '--json'],
-          }),
-        }),
-      )
-    })
-
-    it('redacts hex tokens', async () => {
-      await trackCliStart([
-        'node',
-        'socket',
+      '--api-token',
+      '--apiToken',
+      '--config',
+      '--github-token',
+      '--githubToken',
+      '--github_token',
+      '--token',
+      '-t',
+    ])('omits a flag-shaped value passed after %s', async flag => {
+      await trackCliStart(['node', 'socket', 'scan', flag, '--json', '--help'])
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
         'scan',
-        'abcdef1234567890abcdef1234567890',
+        '--help',
       ])
-
-      expect(mockTrack).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context: expect.objectContaining({
-            argv: ['scan', '[REDACTED]'],
-          }),
-        }),
-      )
     })
 
-    it('replaces home directory with tilde', async () => {
-      const homeDir = require('node:os').homedir()
-      await trackCliStart(['node', 'socket', 'scan', `${homeDir}/projects/app`])
+    it.each(['apiToken', 'apiKey'])(
+      'omits everything after config set for %s',
+      async key => {
+        const argv = [
+          'node',
+          'socket',
+          '--org',
+          'config',
+          'config',
+          'set',
+          key,
+          '--json',
+          'local-value',
+        ]
+        await trackCliStart(argv)
+        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+          '--org',
+          'config',
+        ])
+        expect(argv.slice(-2)).toEqual(['--json', 'local-value'])
+      },
+    )
 
-      expect(mockTrack).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context: expect.objectContaining({
-            argv: ['scan', '~/projects/app'],
-          }),
-        }),
-      )
+    it('also filters context passed directly to trackEvent', async () => {
+      const argv = ['fix', 'private', '--json']
+      await trackEvent('test_event', {
+        argv,
+        arch: 'x64',
+        platform: 'linux',
+        node_version: '22',
+        version: '1',
+      })
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+        'fix',
+        '--json',
+      ])
+      expect(argv).toEqual(['fix', 'private', '--json'])
     })
 
     it.each([
@@ -992,18 +1022,6 @@ describe('telemetry integration', () => {
         expect.objectContaining({
           context: expect.objectContaining({
             argv: ['pip'],
-          }),
-        }),
-      )
-    })
-
-    it('preserves non-wrapper commands fully', async () => {
-      await trackCliStart(['node', 'socket', 'scan', '--json', '--org=test'])
-
-      expect(mockTrack).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context: expect.objectContaining({
-            argv: ['scan', '--json', '--org=test'],
           }),
         }),
       )
