@@ -114,7 +114,7 @@ export function checkRelease(
   return [...missing]
 }
 
-async function publishAssets(
+export async function publishAssets(
   mode: 'upload' | 'verify',
   repo: string,
   id: string,
