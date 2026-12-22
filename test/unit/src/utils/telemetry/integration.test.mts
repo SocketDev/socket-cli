@@ -313,11 +313,12 @@ describe('telemetry integration', () => {
 
   describe('trackCliEvent', () => {
     it('redacts Socket tokens in API error metadata', async () => {
-      await trackCliEvent('api_error', ['node', 'socket', 'login'], {
+      const metadata = Object.freeze({
         error_message: 'Rejected sktsec_test-1_api',
         status: 401,
         url: 'https://example.com/?key=sktsec_test-2_api',
       })
+      await trackCliEvent('api_error', ['node', 'socket', 'login'], metadata)
 
       expect(mockTrack.mock.calls[0]?.[0].metadata).toEqual({
         error_message: 'Rejected [REDACTED]',
@@ -708,14 +709,8 @@ describe('telemetry integration', () => {
       )
     })
 
-    it('redacts API tokens after flags', async () => {
-      await trackCliStart([
-        'node',
-        'socket',
-        'scan',
-        '--api-token',
-        'sktsec_secret',
-      ])
+    it('redacts opaque values after token flags', async () => {
+      await trackCliStart(['node', 'socket', 'scan', '--api-token', 'opaque'])
 
       expect(mockTrack).toHaveBeenCalledWith(
         expect.objectContaining({

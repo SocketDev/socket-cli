@@ -46,7 +46,6 @@ import constants, { CONFIG_KEY_DEFAULT_ORG } from '../../constants.mts'
 import { additionalFirewallTools } from '../../sea/firewall-tools.mts'
 import { getConfigValueOrUndef } from '../config.mts'
 import { debugFn } from '../debug.mts'
-import { escapeRegExp } from '../escape-regexp.mts'
 import { TelemetryService } from './service.mts'
 
 import type { TelemetryContext } from './types.mts'
@@ -245,6 +244,16 @@ function buildContext(argv: string[]): TelemetryContext {
   }
 }
 
+function redactHomeDirectory(input: string): string {
+  const homeDir = homedir()
+  return homeDir ? input.replaceAll(homeDir, '~') : input
+}
+
+// Errors and request URLs can repeat tokens outside the argument list.
+function redactSocketTokens(input: string): string {
+  return input.replace(/sktsec_[\w-]*/g, '[REDACTED]')
+}
+
 /**
  * Sanitize argv to remove sensitive information.
  * Removes API tokens, file paths with usernames, and other PII.
@@ -255,7 +264,7 @@ function buildContext(argv: string[]): TelemetryContext {
  *
  * @example
  * // Input: ['node', 'socket', 'npm', 'install', '@my/private-package', '--token', 'sktsec_abc123']
- * // Output: ['npm', 'install']
+ * // Output: ['npm']
  */
 function sanitizeArgv(argv: string[]): string[] {
   // Strip the first two values to drop the execPath and script.
@@ -275,60 +284,34 @@ function sanitizeArgv(argv: string[]): string[] {
 
   // Then sanitize remaining arguments.
   return strippedArgv.map((arg, index) => {
-    // Check if previous arg was an API token flag.
-    if (index > 0) {
-      const prevArg = strippedArgv[index - 1]
-      if (prevArg && API_TOKEN_FLAGS.has(prevArg)) {
-        return '[REDACTED]'
-      }
-    }
-
     // A token can appear inside an option name, an inline value or JSON.
+    const prevArg = strippedArgv[index - 1]
     const equals = arg.indexOf('=')
     if (
-      arg.includes('sktsec_') ||
+      (prevArg && API_TOKEN_FLAGS.has(prevArg)) ||
       (equals !== -1 && API_TOKEN_FLAGS.has(arg.slice(0, equals))) ||
+      arg.includes('sktsec_') ||
       /^[a-f0-9]{32,}$/i.test(arg)
     ) {
       return '[REDACTED]'
     }
 
-    // Remove user home directory from file paths.
-    const homeDir = homedir()
-    if (homeDir) {
-      return arg.replace(new RegExp(escapeRegExp(homeDir), 'g'), '~')
-    }
-
-    return arg
+    return redactHomeDirectory(arg)
   })
 }
 
-// Errors and request URLs can repeat tokens outside the argument list.
-function redactSocketTokens(input: string): string {
-  return input.replace(/sktsec_[\w-]*/g, '[REDACTED]')
-}
-
 function sanitizeErrorAttribute(input: string | undefined): string | undefined {
-  if (!input) {
-    return undefined
-  }
-
-  const redacted = redactSocketTokens(input)
-  const homeDir = homedir()
-  if (homeDir) {
-    return redacted.replace(new RegExp(escapeRegExp(homeDir), 'g'), '~')
-  }
-
-  return redacted
+  return input ? redactHomeDirectory(redactSocketTokens(input)) : undefined
 }
 
 function sanitizeMetadata(metadata: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.entries(metadata).map(({ 0: key, 1: value }) => [
-      key,
-      typeof value === 'string' ? redactSocketTokens(value) : value,
-    ]),
-  )
+  const entries = Object.entries(metadata)
+  for (const entry of entries) {
+    if (typeof entry[1] === 'string') {
+      entry[1] = redactSocketTokens(entry[1])
+    }
+  }
+  return entries.length ? Object.fromEntries(entries) : undefined
 }
 
 /**
@@ -340,14 +323,14 @@ function sanitizeMetadata(metadata: Record<string, unknown>) {
  *
  * @param eventType Type of event to track.
  * @param context Event context.
- * @param metadata Event metadata.
+ * @param rawMetadata Event metadata.
  * @param options Optional configuration.
  * @returns Promise that resolves when tracking completes.
  */
 export async function trackEvent(
   eventType: string,
   context: TelemetryContext,
-  metadata: Record<string, unknown> = {},
+  rawMetadata: Record<string, unknown> = {},
   options: {
     error?: Error | undefined
     flush?: boolean | undefined
@@ -365,13 +348,12 @@ export async function trackEvent(
       const telemetry = await TelemetryService.getTelemetryClient(orgSlug)
       debug(`Got telemetry service for org: ${orgSlug}`)
 
+      const metadata = sanitizeMetadata(rawMetadata)
       const event = {
         context,
         event_sender_created_at: new Date().toISOString(),
         event_type: eventType,
-        ...(Object.keys(metadata).length > 0 && {
-          metadata: sanitizeMetadata(metadata),
-        }),
+        ...(metadata && { metadata }),
         ...(options.error && {
           error: {
             message: sanitizeErrorAttribute(options.error.message),
