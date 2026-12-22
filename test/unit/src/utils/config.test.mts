@@ -1,13 +1,19 @@
 import {
   chmodSync,
+  closeSync,
+  fchmodSync,
   promises as fs,
+  fstatSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import os from 'node:os'
@@ -21,8 +27,22 @@ const mockConfigDirectory = vi.hoisted(() => ({
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>()
-  return { ...actual, renameSync: vi.fn(actual.renameSync) }
+  return {
+    ...actual,
+    closeSync: vi.fn(actual.closeSync),
+    fchmodSync: vi.fn(actual.fchmodSync),
+    fstatSync: vi.fn(actual.fstatSync),
+    lstatSync: vi.fn(actual.lstatSync),
+    openSync: vi.fn(actual.openSync),
+    readFileSync: vi.fn(actual.readFileSync),
+    renameSync: vi.fn(actual.renameSync),
+  }
 })
+
+vi.mock('../../../../src/utils/debug.mts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../src/utils/debug.mts')>()),
+  debugFn: vi.fn(),
+}))
 
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
@@ -54,8 +74,10 @@ import {
   overrideCachedConfig,
   overrideConfigApiToken,
   resetConfigForTesting,
+  restrictSavedConfig,
   updateConfigValue,
 } from '../../../../src/utils/config.mts'
+import { debugFn } from '../../../../src/utils/debug.mts'
 import { logger } from '../../../../src/utils/logger.mts'
 import { testPath } from '../../../utils.mts'
 
@@ -71,6 +93,18 @@ function useIsolatedAppDataDirectory(): string {
   temporaryDirectories.push(directory)
   mockConfigDirectory.value = directory
   return directory
+}
+
+function savedConfig() {
+  const settings = useIsolatedAppDataDirectory()
+  const file = path.join(settings, 'config.json')
+  writeFileSync(
+    file,
+    Buffer.from('{"defaultOrg":"example"}').toString('base64'),
+  )
+  chmodSync(settings, 0o755)
+  chmodSync(file, 0o644)
+  return { settings, file }
 }
 
 async function flushConfigWrites(): Promise<void> {
@@ -283,6 +317,176 @@ describe('utils/config', () => {
   })
 
   describe.skipIf(process.platform === 'win32')('file permissions', () => {
+    beforeEach(() => {
+      resetConfigForTesting()
+      vi.clearAllMocks()
+    })
+
+    describe.skipIf(!process.geteuid?.())('restrictSavedConfig', () => {
+      it('restricts a saved config and leaves private paths alone on repeat calls', () => {
+        const { file, settings } = savedConfig()
+        restrictSavedConfig(settings, file)
+        expect(readFileMode(settings)).toBe(0o700)
+        expect(readFileMode(file)).toBe(0o600)
+        expect(fchmodSync).toHaveBeenCalledTimes(2)
+
+        vi.mocked(openSync).mockClear()
+        restrictSavedConfig(settings, file)
+        expect(openSync).not.toHaveBeenCalled()
+      })
+
+      it.each(['dev', 'ino', 'uid'] as const)(
+        'closes the descriptor without changing permissions when %s differs',
+        field => {
+          const { file, settings } = savedConfig()
+          const info = statSync(settings)
+          vi.mocked(fstatSync).mockReturnValueOnce({
+            ...info,
+            [field]: info[field] + 1,
+          })
+
+          restrictSavedConfig(settings, file)
+
+          const descriptor = vi.mocked(openSync).mock.results[0]?.value
+          expect(descriptor).toEqual(expect.any(Number))
+          expect(closeSync).toHaveBeenCalledExactlyOnceWith(descriptor)
+          expect(fchmodSync).not.toHaveBeenCalled()
+          expect(readFileMode(settings)).toBe(0o755)
+          expect(readFileMode(file)).toBe(0o644)
+        },
+      )
+
+      it('closes the descriptor when changing permissions fails', () => {
+        const { file, settings } = savedConfig()
+        vi.mocked(fchmodSync).mockImplementationOnce(() => {
+          throw new Error('permission change failed')
+        })
+
+        restrictSavedConfig(settings, file)
+
+        const descriptor = vi.mocked(openSync).mock.results[0]?.value
+        expect(descriptor).toEqual(expect.any(Number))
+        expect(closeSync).toHaveBeenCalledExactlyOnceWith(descriptor)
+        expect(debugFn).toHaveBeenCalledExactlyOnceWith(
+          'notice',
+          settings,
+          'UNKNOWN',
+        )
+        expect(readFileMode(file)).toBe(0o644)
+      })
+
+      it('preserves read-only owner permissions', () => {
+        const { file, settings } = savedConfig()
+        chmodSync(file, 0o444)
+        restrictSavedConfig(settings, file)
+        expect(readFileMode(file)).toBe(0o400)
+      })
+
+      it('still restricts the settings folder when the config file is missing', () => {
+        const settings = useIsolatedAppDataDirectory()
+        chmodSync(settings, 0o755)
+        restrictSavedConfig(settings, path.join(settings, 'config.json'))
+        expect(readFileMode(settings)).toBe(0o700)
+        expect(debugFn).not.toHaveBeenCalled()
+      })
+    })
+
+    describe.skipIf(!process.geteuid?.())('loading older settings', () => {
+      it('restricts access on the first read and leaves private paths alone', () => {
+        const { file, settings } = savedConfig()
+        expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+        expect(readFileMode(settings)).toBe(0o700)
+        expect(readFileMode(file)).toBe(0o600)
+        expect(fchmodSync).toHaveBeenCalledTimes(2)
+
+        vi.mocked(fchmodSync).mockClear()
+        resetConfigForTesting()
+        expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+        expect(fchmodSync).not.toHaveBeenCalled()
+      })
+
+      it.each(['lstat', 'chmod'])(
+        'still loads config if %s fails',
+        operation => {
+          const { file, settings } = savedConfig()
+          chmodSync(settings, 0o700)
+          const fail = () => {
+            throw Object.assign(new Error(`${operation}: sensitive details`), {
+              code: 'EPERM',
+            })
+          }
+          if (operation === 'lstat') {
+            vi.mocked(lstatSync).mockImplementationOnce(fail)
+          } else {
+            vi.mocked(fchmodSync).mockImplementationOnce(fail)
+          }
+          expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+          expect(debugFn).toHaveBeenCalledExactlyOnceWith(
+            'notice',
+            operation === 'lstat' ? settings : file,
+            'EPERM',
+          )
+        },
+      )
+    })
+
+    it.each(['file', 'folder'])('leaves a linked %s alone', kind => {
+      const { file, settings } = savedConfig()
+      const dir = useIsolatedAppDataDirectory()
+      if (kind === 'folder') {
+        const link = path.join(dir, 'settings')
+        symlinkSync(settings, link)
+        mockConfigDirectory.value = link
+      } else {
+        symlinkSync(file, path.join(dir, 'config.json'))
+      }
+      expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+      expect(fchmodSync).not.toHaveBeenCalled()
+      expect(readFileMode(file)).toBe(0o644)
+    })
+
+    it.each([0, (process.geteuid?.() ?? 0) + 1])(
+      'skips permission changes for uid %i',
+      uid => {
+        savedConfig()
+        vi.spyOn(process, 'geteuid').mockReturnValue(uid)
+        expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+        expect(fchmodSync).not.toHaveBeenCalled()
+      },
+    )
+
+    it('skips file access for a padded SOCKET_CLI_CONFIG override', () => {
+      savedConfig()
+      vi.stubEnv('SOCKET_CLI_CONFIG', '  {"defaultOrg":"override"}\n')
+      expect(getConfigValueOrUndef('defaultOrg')).toBe('override')
+      expect(lstatSync).not.toHaveBeenCalled()
+      expect(readFileSync).not.toHaveBeenCalled()
+      expect(fchmodSync).not.toHaveBeenCalled()
+    })
+
+    it('keeps saved settings writable when the override is blank', async () => {
+      const { file } = savedConfig()
+      vi.stubEnv('SOCKET_CLI_CONFIG', ' \t\r\n ')
+      expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+      expect(isConfigFromFlag()).toBe(false)
+      expect(updateConfigValue('defaultOrg', 'updated').ok).toBe(true)
+      await flushConfigWrites()
+      expect(
+        JSON.parse(
+          Buffer.from(readFileSync(file, 'utf8'), 'base64').toString(),
+        ),
+      ).toEqual({ defaultOrg: 'updated' })
+    })
+
+    it('keeps saved settings out of an invalid nonblank override', () => {
+      savedConfig()
+      vi.stubEnv('SOCKET_CLI_CONFIG', ' { ')
+      expect(getConfigValueOrUndef('defaultOrg')).toBeUndefined()
+      expect(isConfigFromFlag()).toBe(true)
+      expect(readFileSync).not.toHaveBeenCalled()
+      expect(fchmodSync).not.toHaveBeenCalled()
+    })
+
     it('keeps the saved config when replacement fails and uses a new path on retry', async () => {
       const configDirectory = useIsolatedAppDataDirectory()
       const configFile = path.join(configDirectory, 'config.json')

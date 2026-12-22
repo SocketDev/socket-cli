@@ -23,8 +23,14 @@
  */
 
 import {
+  closeSync,
+  fchmodSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -35,7 +41,7 @@ import config from '@socketsecurity/config'
 
 import { debugConfig, debugDir, debugFn } from './debug.mts'
 import { EditableJson } from './editable-json.mts'
-import { errorMessage } from './errors.mts'
+import { errorMessage, isErrnoException } from './errors.mts'
 import { safeReadFileSync } from './fs.mts'
 import { logger } from './logger.mts'
 import { naturalCompare } from './sorts.mts'
@@ -110,13 +116,80 @@ function ensureSettingsDirSync(dirPath: string): void {
   mkdirSync(dirPath, { mode: SETTINGS_DIR_MODE, recursive: true })
 }
 
+function hasNonOwnerPermissions(mode: number): boolean {
+  return (mode & 0o077) !== 0
+}
+
+// Older installs may have left settings readable by other local users.
+export function restrictSavedConfig(
+  settings: string,
+  configFile: string,
+): void {
+  if (process.platform === 'win32') {
+    return
+  }
+  const uid = process.geteuid?.()
+  if (!uid) {
+    return
+  }
+  // Check the directory first so we never descend into a linked settings dir.
+  for (const target of [settings, configFile]) {
+    try {
+      const info = lstatSync(target, { throwIfNoEntry: false })
+      if (
+        !info ||
+        info.uid !== uid ||
+        !(target === settings ? info.isDirectory() : info.isFile())
+      ) {
+        return
+      }
+      if (!hasNonOwnerPermissions(info.mode)) {
+        continue
+      }
+      // Change only the inode we checked, even if the path was replaced.
+      const fd = openSync(
+        target,
+        fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+      )
+      try {
+        const opened = fstatSync(fd)
+        if (
+          opened.dev !== info.dev ||
+          opened.ino !== info.ino ||
+          opened.uid !== uid
+        ) {
+          return
+        }
+        const ownerPermissions = opened.mode & 0o700
+        fchmodSync(fd, ownerPermissions)
+      } finally {
+        closeSync(fd)
+      }
+    } catch (error) {
+      debugFn(
+        'notice',
+        target,
+        isErrnoException(error) ? error.code : 'UNKNOWN',
+      )
+      return
+    }
+  }
+}
+
 function getConfigValues(): LocalConfig {
   if (_cachedConfig === undefined) {
     // Order: env var > --config flag > file
     _cachedConfig = {} as LocalConfig
+    // Startup can read settings before the command parser applies overrides.
+    const override = process.env['SOCKET_CLI_CONFIG']?.trim()
+    if (override) {
+      overrideCachedConfig(override)
+      return _cachedConfig
+    }
     const { socketAppDataPath } = constants
     if (socketAppDataPath) {
       const configFilePath = path.join(socketAppDataPath, 'config.json')
+      restrictSavedConfig(socketAppDataPath, configFilePath)
       const raw = safeReadFileSync(configFilePath)
       if (raw) {
         try {

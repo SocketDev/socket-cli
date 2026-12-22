@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - CLI reports keep the main command and select flag names. The CLI and Sentry also scrub more tokens from text and nested fields.
 
+### Security
+
+- On macOS and Linux, the CLI now limits access to older `config.json` files and their settings folders to the owner when it loads them. If you used a shared machine, rotate your API token.
+
 ## [1.26.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.26.0) - 2026-12-22
 
 ### Changed

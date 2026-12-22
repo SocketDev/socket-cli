@@ -185,7 +185,7 @@ export async function nativeUpdateNotice(
     const now = Date.now()
     const retryAt = Number(await readFile(paths.retry, 'utf8').catch(() => ''))
     if (force || !(retryAt > now && retryAt <= now + day)) {
-      await mkdir(settings, { recursive: true })
+      await mkdir(settings, { mode: 0o700, recursive: true })
       // Reclaim a refresh interrupted before it could release its lock.
       const lock = await stat(paths.lock).catch(() => undefined)
       if (lock && now - lock.mtimeMs > 15 * 60_000) {
