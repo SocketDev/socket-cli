@@ -34,6 +34,16 @@ it('detects shared source edits, additions, and removals outside the build direc
   expect(await fingerprintSeaBuildInputs(root, {})).toBe(edited)
 })
 
+it('invalidates a build when Node archive pins change', async () => {
+  const root = await fixture()
+  await mkdir(path.join(root, '.config'))
+  const pins = path.join(root, '.config/release-tools.json')
+  await writeFile(pins, 'original')
+  const original = await fingerprintSeaBuildInputs(root, {})
+  await writeFile(pins, 'changed')
+  expect(await fingerprintSeaBuildInputs(root, {})).not.toBe(original)
+})
+
 it('reuses the same inputs after changes to npm-only entry points and test files', async () => {
   const root = await fixture()
   await mkdir(path.join(root, 'src'), { recursive: true })

@@ -1,8 +1,8 @@
 # Write the PR
 
 Use one signed commit on a branch based on `v1.x`. For a routine bump,
-expect the pin and the marked line in the build guide. Add a changelog
-note if the change affects users. Leave Socket's release number alone.
+commit the Node version, all eight hashes, and the marked line in the build guide.
+Add a changelog note if the change affects users. Leave Socket's release number alone.
 
 Use a title like `build(sea): update the Node runtime to v<version>`.
 If the tag includes `alpha`, the title already says so.

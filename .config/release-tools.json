@@ -10,5 +10,15 @@
     "linux-x64": "1ff4db79e0b3d029189e7c1ae8e23e7de1ea0136f180e7e87fcbb283af1e0ee4",
     "win32-arm64": "635ff5fd5c73fc8a37b351a2f125045821d648556dfbe6c3823148254e2c905f",
     "win32-x64": "5082ff8539cf12b5a47e860c70e474659c9947c0ef73a57dcc8f4dd1ea85c61a"
+  },
+  "node": {
+    "node-v27.0.0-alpha.0.4.0-darwin-arm64.tar.gz": "5eb3807172b8a2e777d84e73e3329bdce854e8c3ff346bb8cfb728790c3941c1",
+    "node-v27.0.0-alpha.0.4.0-darwin-arm64.tar.xz": "c0cd475d231aa34695fab2ee31b594b48c3dfd56ca8d2f3f442e1472b7580adf",
+    "node-v27.0.0-alpha.0.4.0-linux-arm64.tar.gz": "4b34ea3ab63941b3474e2185ec33e3fa6520ae95ed2920f02e01e5f6c0ae2c4c",
+    "node-v27.0.0-alpha.0.4.0-linux-arm64.tar.xz": "38a8969246d66b201924f83ae0169561f6b5f703b70cb2ea01c04f23cec7d838",
+    "node-v27.0.0-alpha.0.4.0-linux-x64.tar.gz": "e8403e4d00eadfbf19551f846a8b72036e025a84dda32ff3e46bbd89fa36b7f8",
+    "node-v27.0.0-alpha.0.4.0-linux-x64.tar.xz": "5853bf8ceaf9ec285b5ddf6c5ba4e355a307f55bf1fa3b79646ac973c0b79a09",
+    "node-v27.0.0-alpha.0.4.0-win-arm64.zip": "040fcb7cf2f12a38bad73814832ecd475302944ec8c12e426ccef8e6310c9f51",
+    "node-v27.0.0-alpha.0.4.0-win-x64.zip": "b690dc9f820634bd595ec292dc9d871119e7199404e41ef0cab8a683d83fe0b0"
   }
 }

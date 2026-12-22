@@ -44,7 +44,6 @@ import { digestVfs } from './vfs-digest.mts'
 const SEA_DIRECTORY = path.dirname(fileURLToPath(import.meta.url))
 const REPOSITORY_ROOT = path.resolve(SEA_DIRECTORY, '../..')
 const MAX_PINNED_ARCHIVE_BYTES = 512 * 1024 * 1024
-const MAX_NODE_SUMS_BYTES = 1024 * 1024
 // `pnpm build:dist:src` starts by deleting `dist/`. Keep SEA artifacts outside
 // that managed distribution tree so an ordinary package build cannot erase
 // the output of a preceding SEA build.
@@ -213,17 +212,6 @@ export function sha512IntegrityHex(integrity: string): string | undefined {
     return undefined
   }
   return digest.toString('hex')
-}
-
-export function findNodeArchiveSha256(
-  sums: string,
-  archive: string,
-): string | undefined {
-  const matches = sums.split(/\r?\n/).flatMap(line => {
-    const match = /^([a-fA-F0-9]{64})\s+\*?(.+?)\s*$/.exec(line)
-    return match?.[2] === archive ? [match[1]!.toLowerCase()] : []
-  })
-  return matches.length === 1 ? matches[0] : undefined
 }
 
 export { findLockedPackageIntegrity } from './pnpm-lock.mts'
@@ -594,6 +582,7 @@ export async function stageCdxgenApi(
 }
 
 type PinnedNodeOptions = {
+  archivePins?: Record<string, string>
   signal?: AbortSignal
   cacheRoot?: string
   download?: typeof downloadBytes
@@ -627,14 +616,18 @@ async function pinnedNode(
   }
   const ext = platform === 'win' ? 'zip' : 'tar.gz'
   const archive = `node-v${NODE_VERSION}-${platform}-${arch}.${ext}`
-  const sums = await download(`${base}/SHASUMS256.txt`, {
-    maxBytes: MAX_NODE_SUMS_BYTES,
-    signal,
-  })
-  const expected = findNodeArchiveSha256(sums.toString('utf8'), archive)
-  if (!expected) {
+  const pins =
+    options.archivePins ??
+    JSON.parse(
+      await fs.readFile(
+        path.join(REPOSITORY_ROOT, '.config/release-tools.json'),
+        'utf8',
+      ),
+    ).node
+  const expected = pins?.[archive]
+  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) {
     throw new Error(
-      `Node ${NODE_VERSION} ${target} has no unique valid archive entry in official SHASUMS256.txt`,
+      `Missing or invalid SHA-256 pin for ${archive} in .config/release-tools.json`,
     )
   }
   const archiveUrl = `${base}/${archive}`
@@ -653,10 +646,8 @@ async function pinnedNode(
       }),
   )
   signal?.throwIfAborted()
-  if (!expected || sha256(bytes) !== expected) {
-    throw new Error(
-      `Node ${NODE_VERSION} ${target} failed official SHASUMS256.txt verification`,
-    )
+  if (sha256(bytes) !== expected) {
+    throw new Error(`SHA-256 mismatch for ${archive}`)
   }
 
   // The archive hash is part of the cache identity. Builds never mutate or

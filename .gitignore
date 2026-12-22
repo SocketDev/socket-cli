@@ -416,6 +416,7 @@
 !/scripts/release/registry.mts
 !/scripts/release/release-branch.mts
 !/scripts/release/version.mts
+!/scripts/release/update-node-pins.mts
 !/scripts/release/validate-npm-policy.mts
 !/scripts/rollup/socket-modify-plugin.js
 !/scripts/test/native.mts

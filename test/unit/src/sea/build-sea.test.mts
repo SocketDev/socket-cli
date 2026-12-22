@@ -11,7 +11,6 @@ import which from 'which'
 
 import {
   digestTree,
-  findNodeArchiveSha256,
   getSocketPatchPackageName,
   listThirdPartyArtifacts,
   main,
@@ -1031,25 +1030,6 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     expect(sha512IntegrityHex(`${integrity}-extra`)).toBeUndefined()
   })
 
-  it('requires one exact Node checksum entry for the requested archive', () => {
-    const digest = 'a'.repeat(64)
-    expect(
-      findNodeArchiveSha256(
-        `# sums\n${digest.toUpperCase()}  *node-v27.tar.gz\n${'b'.repeat(64)}  other.tar.gz`,
-        'node-v27.tar.gz',
-      ),
-    ).toBe(digest)
-    expect(
-      findNodeArchiveSha256(`${digest}  other.tar.gz`, 'node-v27.tar.gz'),
-    ).toBeUndefined()
-    expect(
-      findNodeArchiveSha256(
-        `${digest} node-v27.tar.gz\n${'b'.repeat(64)} *node-v27.tar.gz`,
-        'node-v27.tar.gz',
-      ),
-    ).toBeUndefined()
-  })
-
   it.each([
     [{ glibcVersionRuntime: '2.39' }, 'gnu'],
     [{}, 'musl'],
@@ -1383,7 +1363,7 @@ describe('SEA payload tree metadata', () => {
 })
 
 describe('Node runtime payload staging', () => {
-  it('rejects malformed Node runtime targets before downloading checksums', async () => {
+  it('rejects malformed Node runtime targets before downloading archives', async () => {
     await expect(
       pinnedNode('linux', {
         download: async () => {
@@ -1404,10 +1384,8 @@ describe('Node runtime payload staging', () => {
         pinnedNode('win-x64', {
           cacheRoot: root,
           cachedDownload: fetchCachedBytes,
-          download: async url =>
-            url.endsWith('SHASUMS256.txt')
-              ? Buffer.from(`${hash}  node-v${NODE_VERSION}-win-x64.zip\n`)
-              : archive,
+          archivePins: { [`node-v${NODE_VERSION}-win-x64.zip`]: hash },
+          download: async () => archive,
           extract: async ({ owned }) => {
             await fs.writeFile(
               path.join(owned, 'node.exe'),
@@ -1455,10 +1433,8 @@ describe('Node runtime payload staging', () => {
     const archiveBytes = Buffer.from('verified pinned Node archive')
     const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
     const archiveHash = createHash('sha256').update(archiveBytes).digest('hex')
-    const download = async (url: string) =>
-      url.endsWith('SHASUMS256.txt')
-        ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-        : archiveBytes
+    const download = async () => archiveBytes
+    const archivePins = { [archiveName]: archiveHash }
     let cachedDownloadCount = 0
     const cachedDownload = async (_url, _options, fetchBytes) => {
       cachedDownloadCount += 1
@@ -1473,6 +1449,7 @@ describe('Node runtime payload staging', () => {
     try {
       const first = await pinnedNode('linux-x64', {
         cacheRoot: path.join(root, 'cache'),
+        archivePins,
         download,
         cachedDownload,
         extract,
@@ -1485,6 +1462,7 @@ describe('Node runtime payload staging', () => {
 
       const second = await pinnedNode('linux-x64', {
         cacheRoot: path.join(root, 'cache'),
+        archivePins,
         download,
         cachedDownload,
         extract,
@@ -1526,10 +1504,8 @@ describe('Node runtime payload staging', () => {
       const runtime = await pinnedNode('win-x64', {
         cacheRoot: path.join(root, 'runtime cache'),
         cachedDownload: fetchCachedBytes,
-        download: async url =>
-          url.endsWith('SHASUMS256.txt')
-            ? Buffer.from(`${hash}  ${archive}\n`)
-            : bytes,
+        archivePins: { [archive]: hash },
+        download: async () => bytes,
       })
       expect(runtime.temporaryDirectory).toBeUndefined()
       await expect(fs.readFile(runtime.executable, 'utf8')).resolves.toBe(
@@ -1587,10 +1563,8 @@ describe('Node runtime payload staging', () => {
     const result = await pinnedNode('win-x64', {
       cacheRoot: path.join(root, 'cache'),
       cachedDownload: fetchCachedBytes,
-      download: async url =>
-        url.endsWith('SHASUMS256.txt')
-          ? Buffer.from(`${hash}  ${archive}\n`)
-          : bytes,
+      archivePins: { [archive]: hash },
+      download: async () => bytes,
     })
     await expect(fs.readFile(result.executable, 'utf8')).resolves.toBe(
       'fixture exe',
@@ -1607,14 +1581,13 @@ describe('Node runtime payload staging', () => {
     const archiveBytes = nodeRuntimeArchive()
     const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
     const archiveHash = createHash('sha256').update(archiveBytes).digest('hex')
-    const download = async (url: string) =>
-      url.endsWith('SHASUMS256.txt')
-        ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-        : archiveBytes
+    const download = async () => archiveBytes
+    const archivePins = { [archiveName]: archiveHash }
 
     try {
       const runtime = await pinnedNode('linux-x64', {
         cacheRoot: path.join(root, 'cache'),
+        archivePins,
         download,
         cachedDownload: fetchCachedBytes,
       })
@@ -1659,12 +1632,8 @@ describe('Node runtime payload staging', () => {
         pinnedNode('linux-x64', {
           cacheRoot: root,
           cachedDownload: fetchCachedBytes,
-          download: async url =>
-            url.endsWith('SHASUMS256.txt')
-              ? Buffer.from(
-                  `${digest}  node-v${NODE_VERSION}-linux-x64.tar.gz\n`,
-                )
-              : archive,
+          archivePins: { [`node-v${NODE_VERSION}-linux-x64.tar.gz`]: digest },
+          download: async () => archive,
         }),
       ).rejects.toBe(failure)
       await expect(
@@ -1697,15 +1666,14 @@ describe('Node runtime payload staging', () => {
       const archiveHash = createHash('sha256')
         .update(archiveBytes)
         .digest('hex')
-      const download = async (url: string) =>
-        url.endsWith('SHASUMS256.txt')
-          ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-          : archiveBytes
+      const download = async () => archiveBytes
+      const archivePins = { [archiveName]: archiveHash }
 
       try {
         await expect(
           pinnedNode('linux-x64', {
             cacheRoot: path.join(root, 'cache'),
+            archivePins,
             download,
             cachedDownload: fetchCachedBytes,
           }),
@@ -1716,32 +1684,30 @@ describe('Node runtime payload staging', () => {
     },
   )
 
-  it('rejects archive bytes that do not match the official Node checksum', async () => {
-    const archiveBytes = Buffer.from('wrong archive bytes')
-    const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
-    const download = async (url: string) =>
-      url.endsWith('SHASUMS256.txt')
-        ? Buffer.from(`${'a'.repeat(64)}  ${archiveName}\n`)
-        : archiveBytes
+  it('rejects archive bytes that do not match the pinned hash', async () => {
+    const archive = `node-v${NODE_VERSION}-linux-x64.tar.gz`
     await expect(
       pinnedNode('linux-x64', {
-        download,
+        download: async () => Buffer.from('wrong archive bytes'),
         cachedDownload: fetchCachedBytes,
       }),
-    ).rejects.toThrow('failed official SHASUMS256.txt verification')
+    ).rejects.toThrow(`SHA-256 mismatch for ${archive}`)
   })
 
-  it('rejects a checksum manifest without one exact archive entry', async () => {
-    const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
-    const download = async () =>
-      Buffer.from(
-        `${'a'.repeat(64)} other.tar.gz\n${'b'.repeat(64)} *${archiveName}\n${'c'.repeat(64)} ${archiveName}\n`,
-      )
-
-    await expect(pinnedNode('linux-x64', { download })).rejects.toThrow(
-      'has no unique valid archive entry',
-    )
-  })
+  it.each(['', 'a'.repeat(63), 'z'.repeat(64)])(
+    'rejects a missing or invalid archive pin before download (%s)',
+    async pin => {
+      const archive = `node-v${NODE_VERSION}-linux-x64.tar.gz`
+      const download = vi.fn()
+      await expect(
+        pinnedNode('linux-x64', {
+          archivePins: pin ? { [archive]: pin } : {},
+          download,
+        }),
+      ).rejects.toThrow(`Missing or invalid SHA-256 pin for ${archive}`)
+      expect(download).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([false, true])(
     'uses a private extraction when the cached tree is invalid (empty=%s)',
@@ -1764,10 +1730,8 @@ describe('Node runtime payload staging', () => {
       try {
         const result = await pinnedNode('linux-x64', {
           cacheRoot: root,
-          download: async url =>
-            url.endsWith('SHASUMS256.txt')
-              ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-              : archiveBytes,
+          archivePins: { [archiveName]: archiveHash },
+          download: async () => archiveBytes,
           cachedDownload: fetchCachedBytes,
           extract: async ({ owned }) => {
             await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
@@ -1814,10 +1778,8 @@ describe('Node runtime payload staging', () => {
     try {
       const result = await pinnedNode('linux-x64', {
         cacheRoot: root,
-        download: async url =>
-          url.endsWith('SHASUMS256.txt')
-            ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-            : archiveBytes,
+        archivePins: { [archiveName]: archiveHash },
+        download: async () => archiveBytes,
         cachedDownload: fetchCachedBytes,
         extract: async ({ owned }) => {
           await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
@@ -1846,10 +1808,8 @@ describe('Node runtime payload staging', () => {
         pinnedNode('win-x64', {
           cacheRoot: root,
           cachedDownload: fetchCachedBytes,
-          download: async url =>
-            url.endsWith('SHASUMS256.txt')
-              ? Buffer.from(`${digest}  node-v${NODE_VERSION}-win-x64.zip\n`)
-              : archive,
+          archivePins: { [`node-v${NODE_VERSION}-win-x64.zip`]: digest },
+          download: async () => archive,
           extract: async ({ owned }) => {
             await Promise.all(
               ['node.exe', 'LICENSE'].map(name =>
@@ -1898,10 +1858,8 @@ describe('Node runtime payload staging', () => {
       const staging = pinnedNode('win-x64', {
         cacheRoot: root,
         cachedDownload: fetchCachedBytes,
-        download: async url =>
-          url.endsWith('SHASUMS256.txt')
-            ? Buffer.from(`${digest}  node-v${NODE_VERSION}-win-x64.zip\n`)
-            : archive,
+        archivePins: { [`node-v${NODE_VERSION}-win-x64.zip`]: digest },
+        download: async () => archive,
         extract: async ({ owned }) => {
           await Promise.all([
             fs.writeFile(path.join(owned, 'node.exe'), 'verified node'),
@@ -1940,10 +1898,8 @@ describe('Node runtime payload staging', () => {
     try {
       const result = await pinnedNode('linux-x64', {
         cacheRoot: root,
-        download: async url =>
-          url.endsWith('SHASUMS256.txt')
-            ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-            : archiveBytes,
+        archivePins: { [archiveName]: archiveHash },
+        download: async () => archiveBytes,
         cachedDownload: fetchCachedBytes,
         extract: async ({ owned }) => await populateVerifiedTree(owned),
         rename: async (from, to) => {
@@ -1982,10 +1938,8 @@ describe('Node runtime payload staging', () => {
       try {
         const result = await pinnedNode('linux-x64', {
           cacheRoot: root,
-          download: async url =>
-            url.endsWith('SHASUMS256.txt')
-              ? Buffer.from(`${archiveHash}  ${archiveName}\n`)
-              : archiveBytes,
+          archivePins: { [archiveName]: archiveHash },
+          download: async () => archiveBytes,
           cachedDownload: fetchCachedBytes,
           extract: async ({ owned }) => {
             await fs.mkdir(path.join(owned, 'bin'), { recursive: true })

@@ -39,9 +39,19 @@ expand_windows_zip() {
 if [[ "${1:-}" != --keep-node ]]; then
   base="https://nodejs.org/dist/v$node_version"
   if [[ "$os" == win32 ]]; then archive="node-v$node_version-win-$arch.zip"; else archive="node-v$node_version-$os-$arch.tar.xz"; fi
-  curl -fsSL "$base/SHASUMS256.txt" -o "$dir/sums"
+  pins=.config/release-tools.json
+  # Releases built before Node pins were added can use the workflow revision's
+  # checked-in pin for the exact same archive. An existing pin table is final.
+  if [[ "${1:-}" == --fallback-node-pins ]] && jq -e 'has("node") | not' "$pins" >/dev/null; then
+    pins=${2:?Expected a Node pin manifest from the workflow revision}
+  fi
+  if ! expected=$(read_setting --arg archive "$archive" '.node[$archive] // empty' "$pins") ||
+    [[ ! "$expected" =~ ^[a-f0-9]{64}$ ]]; then
+    echo "Missing or invalid SHA-256 pin for $archive in $pins" >&2
+    exit 1
+  fi
   curl -fsSL "$base/$archive" -o "$dir/$archive"
-  (cd "$dir" && awk -v file="$archive" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' sums | check_sha256)
+  (cd "$dir" && printf '%s  %s\n' "$expected" "$archive" | check_sha256)
   if [[ "$os" == win32 ]]; then
     expand_windows_zip "$dir/$archive" "$dir"
     node_bin="$dir/node-v$node_version-win-$arch"

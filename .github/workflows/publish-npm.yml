@@ -561,7 +561,12 @@ jobs:
           for data in .config/release-tools.json src/sea/.node-version package.json; do
             gh api "repos/$REPOSITORY/contents/$data?ref=$RELEASE_SHA" -H 'Accept: application/vnd.github.raw+json' > "$data"
           done
-          bash scripts/setup/release-tools.sh
+          setup=(bash scripts/setup/release-tools.sh)
+          if jq -e 'has("node") | not' .config/release-tools.json >/dev/null; then
+            gh api "repos/$REPOSITORY/contents/.config/release-tools.json?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > workflow-release-tools.json
+            setup+=(--fallback-node-pins workflow-release-tools.json)
+          fi
+          "${setup[@]}"
 
       - *verify-stage-tag
       - &collect-release
