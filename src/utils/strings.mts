@@ -24,15 +24,6 @@ export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
-// Match legacy UUIDs with or without dashes. Longer hex strings in stack
-// traces can be package hashes, so keep the compact match to 32 digits.
-export function redactSocketTokens(input: string): string {
-  return input.replace(
-    /sktsec_[\w-]*|\b(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{32})\b/gi,
-    '[REDACTED]',
-  )
-}
-
 // Inlined ansi-regex from ansi-regex 6.2.2.
 // https://socket.dev/npm/package/ansi-regexp/overview/6.2.2
 // MIT License

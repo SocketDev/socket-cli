@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- CLI reports keep the main command and select flag names. The CLI and Sentry also scrub more tokens from text and nested fields.
+
 ## [1.26.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.26.0) - 2026-12-22
 
 ### Changed

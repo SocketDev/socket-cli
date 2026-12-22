@@ -44,9 +44,9 @@ import process from 'node:process'
 
 import constants, { CONFIG_KEY_DEFAULT_ORG } from '../../constants.mts'
 import { additionalFirewallTools } from '../../sea/firewall-tools.mts'
-import { getConfigValueOrUndef, isSensitiveConfigKey } from '../config.mts'
+import { getConfigValueOrUndef } from '../config.mts'
 import { debugFn } from '../debug.mts'
-import { redactSocketTokens } from '../strings.mts'
+import { scrubData, scrubText } from './scrub.mts'
 import { TelemetryService } from './service.mts'
 
 import type { TelemetryContext } from './types.mts'
@@ -183,6 +183,10 @@ export async function trackSubprocessExit(
 
 const WRAPPER_CLI = new Set([
   'bun',
+  'raw-npm',
+  'raw-npx',
+  'sfw',
+  'wrapper',
   'npm',
   'npx',
   'pnpm',
@@ -191,10 +195,70 @@ const WRAPPER_CLI = new Set([
   ...additionalFirewallTools,
 ])
 
-const API_TOKEN_FLAGS = new Set([
+// Only report names we know. Keep this list independent of command modules:
+// those modules load telemetry themselves.
+const commands = new Set<string>([
+  'analytics',
+  'audit',
+  'audit-log',
+  'audit-logs',
+  'auditLog',
+  'auditLogs',
+  'cdxgen',
+  'ci',
+  'config',
+  'dependencies',
+  'deps',
+  'feed',
+  'fix',
+  'install',
+  'json',
+  'license',
+  'login',
+  'logout',
+  'manifest',
+  'oops',
+  'optimize',
+  'org',
+  'organisation',
+  'organisations',
+  'organization',
+  'organizations',
+  'orgs',
+  'package',
+  'patch',
+  'pkg',
+  'repo',
+  'repos',
+  'repositories',
+  'repository',
+  'scan',
+  'security',
+  'threat-feed',
+  'uninstall',
+] satisfies Array<
+  | keyof typeof import('../../commands.mts').rootCommands
+  | keyof typeof import('../../commands.mts').rootAliases
+>)
+
+const flags = new Set([
+  '--dry-run',
+  '--help',
+  '--json',
+  '--no-interactive',
+  '--no-spinner',
+  '--org',
+  '--version',
+  '-h',
+  '-n',
+  '-v',
+])
+
+// A separate argument for one of these flags may hold a credential.
+const privateValueFlags = new Set([
   '--api-token',
   '--apiToken',
-  '--config', // Config overrides can contain apiToken or the legacy apiKey.
+  '--config',
   '--github-token',
   '--githubToken',
   '--github_token',
@@ -247,7 +311,7 @@ function normalizeError(error: unknown): Error {
 function buildContext(argv: string[]): TelemetryContext {
   return {
     arch: process.arch,
-    argv: sanitizeArgv(argv),
+    argv: argv.slice(2),
     node_version: process.version,
     platform: process.platform,
     version: constants.ENV.INLINED_SOCKET_CLI_VERSION,
@@ -259,80 +323,51 @@ function redactHomeDirectory(input: string): string {
   return homeDir ? input.replaceAll(homeDir, '~') : input
 }
 
-function sensitiveConfigKeyIndex(argv: string[]): number {
-  const configIndex = argv.findIndex(
-    (arg, index) => arg === 'config' && argv[index + 1] === 'set',
-  )
-  if (configIndex === -1) {
-    return -1
-  }
-  return argv.findIndex(
-    (arg, index) => index > configIndex + 1 && isSensitiveConfigKey(arg),
-  )
-}
-
-/**
- * Sanitize argv to remove sensitive information.
- * Removes API tokens, file paths with usernames, and other PII.
- * Also strips arguments after wrapper CLIs to avoid leaking package names.
- *
- * @param argv Raw command line arguments (full process.argv including execPath and script).
- * @returns Sanitized argv array.
- *
- * @example
- * // Input: ['node', 'socket', 'npm', 'install', '@my/private-package', '--token', 'sktsec_abc123']
- * // Output: ['npm']
- */
+// Keep the root command and selected flag names. Values, unknown commands
+// and arguments passed to other tools stay out of the event.
 function sanitizeArgv(argv: string[]): string[] {
-  // Strip the first two values to drop the execPath and script.
-  const withoutPathAndScript = argv.slice(2)
-
-  // Then strip arguments after wrapper CLIs to avoid leaking package names.
-  const wrapperIndex = withoutPathAndScript.findIndex(arg =>
-    WRAPPER_CLI.has(arg),
-  )
-  let strippedArgv = withoutPathAndScript
-
-  if (wrapperIndex !== -1) {
-    // Keep only wrapper + first command (e.g., ['npm']).
-    const endIndex = wrapperIndex + 1
-    strippedArgv = withoutPathAndScript.slice(0, endIndex)
-  }
-
-  // `config set` joins all remaining inputs into the value after parsing flags.
-  const keyIndex = sensitiveConfigKeyIndex(strippedArgv)
-  return strippedArgv.map((arg, index) => {
-    const prevArg = strippedArgv[index - 1]
-    const equals = arg.indexOf('=')
-    if (
-      (keyIndex !== -1 && index > keyIndex) ||
-      (prevArg && API_TOKEN_FLAGS.has(prevArg)) ||
-      (equals !== -1 && API_TOKEN_FLAGS.has(arg.slice(0, equals))) ||
-      // `scan create` also uses -c for committers. Only hide JSON objects.
-      (prevArg === '-c' && arg.trimStart().startsWith('{')) ||
-      /^-c=?\s*\{/.test(arg) ||
-      /^[a-f0-9]{32,}$/i.test(arg) ||
-      redactSocketTokens(arg) !== arg
-    ) {
-      return '[REDACTED]'
+  const names: string[] = []
+  let command: string | undefined
+  for (let i = 0, { length } = argv; i < length; i += 1) {
+    const arg = argv[i]!
+    if (arg === '--') {
+      break
     }
-
-    return redactHomeDirectory(arg)
-  })
+    if (arg.startsWith('-')) {
+      const equals = arg.indexOf('=')
+      const flag = equals === -1 ? arg : arg.slice(0, equals)
+      if (flags.has(flag)) {
+        names.push(flag)
+        if (arg === '--org' && argv[i + 1] !== '--') {
+          i += 1
+        }
+      } else if (!command && equals === -1) {
+        // A separate word could be the option's value. Inline values already
+        // end at this argument, so scanning can continue past them.
+        break
+      } else if (privateValueFlags.has(arg) && argv[i + 1] !== '--') {
+        i += 1
+      }
+    } else if (!command) {
+      if (WRAPPER_CLI.has(arg)) {
+        names.push(arg)
+        break
+      }
+      if (!commands.has(arg)) {
+        break
+      }
+      names.push(arg)
+      command = arg
+    } else if (command === 'config' && arg === 'set') {
+      // A config value may span several arguments, including flag-like words.
+      break
+    }
+  }
+  return names
 }
 
 function sanitizeErrorAttribute(input: string | undefined): string | undefined {
-  return input ? redactHomeDirectory(redactSocketTokens(input)) : undefined
-}
-
-function sanitizeMetadata(metadata: Record<string, unknown>) {
-  const entries = Object.entries(metadata)
-  for (const entry of entries) {
-    if (typeof entry[1] === 'string') {
-      entry[1] = redactSocketTokens(entry[1])
-    }
-  }
-  return entries.length ? Object.fromEntries(entries) : undefined
+  return input ? redactHomeDirectory(scrubText(input)) : undefined
 }
 
 /**
@@ -369,9 +404,11 @@ export async function trackEvent(
       const telemetry = await TelemetryService.getTelemetryClient(orgSlug)
       debug(`Got telemetry service for org: ${orgSlug}`)
 
-      const metadata = sanitizeMetadata(rawMetadata)
+      const metadata = Object.keys(rawMetadata).length
+        ? scrubData(rawMetadata)
+        : undefined
       const event = {
-        context,
+        context: { ...context, argv: sanitizeArgv(context.argv) },
         event_sender_created_at: new Date().toISOString(),
         event_type: eventType,
         ...(metadata && { metadata }),
@@ -379,7 +416,7 @@ export async function trackEvent(
           error: {
             message: sanitizeErrorAttribute(options.error.message),
             stack: sanitizeErrorAttribute(options.error.stack),
-            type: options.error.constructor.name,
+            type: scrubText(options.error.constructor.name),
           },
         }),
       }

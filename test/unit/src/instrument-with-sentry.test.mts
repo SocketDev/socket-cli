@@ -106,12 +106,83 @@ it('redacts tokens in outgoing errors and breadcrumbs without changing the local
   expect(error.message).toContain(token)
 })
 
-it('leaves Sentry disabled in the standard debug build', async () => {
-  vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', '')
-  vi.stubEnv('SOCKET_CLI_DEBUG', '1')
-  const { logger } = await import('../../../src/utils/logger.mts')
-  const info = vi.spyOn(logger, 'info').mockReturnValue(logger)
+it('scrubs Sentry details without changing the input or trace IDs', async () => {
+  vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', 'true')
   await import('../../../src/instrument-with-sentry.mts')
-  expect(info).toHaveBeenCalledWith('[DEBUG] Sentry disabled explicitly.')
-  expect(sdk.init).not.toHaveBeenCalled()
+  const original: ErrorEvent = {
+    type: undefined,
+    event_id: 'a'.repeat(32),
+    contexts: { trace: { trace_id: 'b'.repeat(32), span_id: 'c'.repeat(16) } },
+    message: 'ghp_example ghp_example',
+    exception: { values: [{ value: 'Bearer example' }] },
+    extra: { jira: { api_token: 'opaque' } },
+    request: {
+      method: 'GET',
+      url: 'http://127.0.0.1/callback',
+      query_string: { code: 'example-code' },
+      headers: { Authorization: 'Bearer example' },
+      cookies: { session: 'example-session' },
+      data: { example: 'request body' },
+    },
+    breadcrumbs: [
+      {
+        message: 'glpat-example',
+        data: { arguments: [{ Cookie: 'opaque' }, 'xoxb-123-example'] },
+      },
+    ],
+  }
+  const event = sdk.init.mock.lastCall?.[0].beforeSend(original)
+  expect(event?.event_id).toBe(original.event_id)
+  expect(event?.contexts?.trace).toEqual(original.contexts?.trace)
+  expect(event?.request).toEqual({ method: 'GET' })
+  expect(original.request?.query_string).toEqual({ code: 'example-code' })
+  expect(event?.message).toBe('[REDACTED] [REDACTED]')
+  expect(event?.exception?.values?.[0]?.value).toBe('[REDACTED]')
+  expect(event?.extra).toEqual({ jira: { api_token: '[REDACTED]' } })
+  expect(event?.breadcrumbs).toEqual([
+    {
+      message: '[REDACTED]',
+      data: { arguments: [{ Cookie: '[REDACTED]' }, '[REDACTED]'] },
+    },
+  ])
+  expect(original.message).toBe('ghp_example ghp_example')
+  expect(original.breadcrumbs?.[0]?.message).toBe('glpat-example')
+  expect(original.exception?.values?.[0]?.value).toBe('Bearer example')
 })
+
+it('handles Sentry events with optional fields missing', async () => {
+  vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', 'true')
+  await import('../../../src/instrument-with-sentry.mts')
+  const beforeSend = sdk.init.mock.lastCall![0].beforeSend
+  const bare: ErrorEvent = { type: undefined }
+  expect(beforeSend(bare)).toEqual(bare)
+  expect(
+    beforeSend({
+      ...bare,
+      request: { query_string: { code: 'example-code' } },
+      exception: { values: [{ type: 'Error' }] },
+      breadcrumbs: [{ category: 'console' }],
+    }),
+  ).toEqual({
+    ...bare,
+    request: {},
+    exception: { values: [{ type: 'Error' }] },
+    breadcrumbs: [{ category: 'console' }],
+  })
+})
+
+it.each([true, false])(
+  'leaves Sentry disabled in the standard build (debug=%s)',
+  async debug => {
+    vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', '')
+    vi.stubEnv('SOCKET_CLI_DEBUG', debug ? '1' : '')
+    const { logger } = await import('../../../src/utils/logger.mts')
+    const info = vi.spyOn(logger, 'info').mockReturnValue(logger)
+    await import('../../../src/instrument-with-sentry.mts')
+    expect(info).toHaveBeenCalledTimes(debug ? 1 : 0)
+    if (debug) {
+      expect(info).toHaveBeenCalledWith('[DEBUG] Sentry disabled explicitly.')
+    }
+    expect(sdk.init).not.toHaveBeenCalled()
+  },
+)
