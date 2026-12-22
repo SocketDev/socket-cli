@@ -5,6 +5,7 @@ import path from 'node:path'
 import { extract } from 'tar'
 
 import { parseMetadata } from '../../../scripts/release/coana/inputs.mts'
+import { coanaArchiveUrl } from '../../utils/coana/artifacts.mts'
 import {
   COANA_CORE_FILES,
   SEA_COANA_DIRECTORY,
@@ -57,7 +58,7 @@ export async function stageCoana(
   return {
     id: 'coana-core',
     version: pin.version,
-    source: `https://github.com/coana-tech/coana-package-manager/releases/tag/v${pin.version}`,
+    source: coanaArchiveUrl(pin.sha256),
     file: SEA_COANA_DIRECTORY + '/',
     entrypoint: SEA_COANA_ENTRYPOINT,
     archiveSha256: sha256,

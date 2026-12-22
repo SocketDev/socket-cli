@@ -5,6 +5,7 @@ import path from 'node:path'
 
 import { describe, expect } from 'vitest'
 
+import { COANA_CI_ORG } from '../../../../../scripts/release/coana/inputs.mts'
 import constants from '../../../../../src/constants.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
@@ -270,7 +271,7 @@ describeWithApiToken('socket scan reach (E2E tests)', async () => {
   // Longer timeout for full workspace scans which are more resource-intensive.
   const longTestTimeout = 300_000
   const apiToken = process.env['SOCKET_CLI_API_TOKEN'] ?? ''
-  const orgSlug = process.env['SOCKET_ORG'] ?? 'SocketDev'
+  const orgSlug = process.env['SOCKET_ORG'] ?? COANA_CI_ORG
 
   describe('npm-test-workspace-mono', () => {
     cmdit(

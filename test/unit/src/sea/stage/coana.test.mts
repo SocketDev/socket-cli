@@ -35,6 +35,7 @@ it('stages both files from the pinned Coana core', async () => {
       archiveSha256: pin.sha256,
       archiveSize: pin.size,
       entrypoint: 'tools/coana/cli-wrapper.mjs',
+      source: `https://storage.googleapis.com/socket-coana-cli/objects/${pin.sha256}.tar.gz`,
     })
     expect(await fs.readFile(path.join(stage, result.entrypoint), 'utf8')).toBe(
       'cli-wrapper.mjs',
