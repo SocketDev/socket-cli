@@ -15,16 +15,33 @@
 // `src`/`srcset` attribute values that start with `assets/` are pinned.
 import { readFileSync, writeFileSync } from 'node:fs'
 
-import type { Definition, Html, Image, Link, Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { type DefaultTreeAdapterTypes, parseFragment } from 'parse5'
+import semver from 'semver'
+
+import type { Definition, Html, Image, Link, Nodes } from 'mdast'
 
 const RELATIVE_PREFIX = 'assets/'
 const PINNED_ATTRS = new Set(['src', 'srcset'])
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+const { version }: { version?: unknown } = JSON.parse(
+  readFileSync('package.json', 'utf8'),
+)
+if (
+  typeof version !== 'string' ||
+  semver.valid(version) !== version ||
+  version === '0.0.0'
+) {
+  const found = JSON.stringify(version) ?? '(missing)'
+  throw new Error(
+    `Cannot pin README assets with package.json version ${found}. ` +
+      'This is a publish workflow bug. Ask your coding agent to open a PR for ' +
+      '.github/workflows/publish-npm.yml that sets the npm release version ' +
+      'in package.json before running scripts/release/pin-readme-assets.mts.',
+  )
+}
 const base = `https://raw.githubusercontent.com/SocketDev/socket-cli/v${version}/`
 const readme = readFileSync('README.md', 'utf8')
 
