@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import semver from 'semver'
 import { describe, expect, it } from 'vitest'
@@ -30,6 +31,7 @@ interface ReleaseStep {
 }
 
 interface ReleaseJob {
+  environment?: string
   if?: string
   needs?: string | string[]
   permissions: Record<string, string>
@@ -40,6 +42,7 @@ interface ReleaseWorkflow {
   env: Record<string, string>
   concurrency: { group: string; 'cancel-in-progress': boolean }
   jobs: {
+    attest: ReleaseJob
     notarize: ReleaseJob & { environment: string }
     rehearse: ReleaseJob
     prepare: ReleaseJob
@@ -51,7 +54,7 @@ interface ReleaseWorkflow {
       permissions: Record<string, string>
       steps: ReleaseStep[]
     }
-    publish: {
+    publish: ReleaseJob & {
       environment: string
       env: Record<string, string>
       if: string
@@ -118,6 +121,7 @@ describe('v1 release workflow contract', () => {
       .map(step => step.run ?? '')
     expect(scripts.join('\n')).not.toMatch(/promote\.mts|git push/)
     expect(Object.keys(workflow.jobs).sort()).toEqual([
+      'attest',
       'native-packages',
       'notarize',
       'paired-build-failure',
@@ -237,12 +241,86 @@ describe('v1 release workflow contract', () => {
     }
   })
 
-  it('publishes the merged release commit, not whatever HEAD is', () => {
-    const steps = workflow.jobs.verify.steps.map(step => step.name)
-    expect(steps.indexOf('Check out the release commit')).toBe(
-      steps.indexOf('Checkout source') + 1,
+  it('binds a fresh build to the dispatch after checking reservations', () => {
+    const steps = workflow.jobs.verify.steps
+    expect(steps.findIndex(step => step.id === 'release-source')).toBe(
+      steps.findIndex(step => step.name === 'Checkout source') + 1,
+    )
+    const bind = steps.findIndex(
+      step => step.name === 'Bind a fresh build to the dispatch commit',
+    )
+    expect(bind).toBeGreaterThan(
+      steps.findIndex(step => step.id === 'reservation'),
+    )
+    expect(steps[bind]?.if).toBe(
+      "inputs.mode == 'publish' && inputs.dry-run == false && steps.reservation.outputs.run == ''",
+    )
+    expect(bind).toBeLessThan(
+      steps.findIndex(
+        step => step.name === 'Verify the release commit before staging',
+      ),
     )
   })
+
+  it.each([
+    ['1.23.0', '2.9.0-rc.7', true],
+    ['1.24.0', '2.9.0-rc.7', false],
+    ['1.23.0', '2.9.0-rc.8', false],
+  ])(
+    'checks dispatch manifest versions %s and %s before choosing a build',
+    (stable, native, matches) => {
+      const directory = mkdtempSync(path.join(tmpdir(), 'npm-release-bind-'))
+      try {
+        git(directory, ['init', '--quiet', '--template='])
+        function commit(stable: string, native: string) {
+          writeFileSync(
+            path.join(directory, 'package.json'),
+            JSON.stringify({
+              socket: {
+                publish: { npm: { version: stable }, sea: { version: native } },
+              },
+            }),
+          )
+          git(directory, ['add', 'package.json'])
+          git(directory, [
+            '-c',
+            'user.name=Fixture',
+            '-c',
+            'user.email=fixture@example.test',
+            '-c',
+            'commit.gpgSign=false',
+            'commit',
+            '--allow-empty',
+            '-m',
+            'fixture',
+          ])
+          return git(directory, ['rev-parse', 'HEAD'])
+        }
+        const prepared = commit('1.23.0', '2.9.0-rc.7')
+        const dispatch = commit(stable, native)
+        git(directory, ['checkout', '--quiet', '--detach', prepared])
+        const step = workflow.jobs.verify.steps.find(
+          step => step.name === 'Bind a fresh build to the dispatch commit',
+        )!
+        const result = spawnSync('bash', ['-c', step.run!], {
+          cwd: directory,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            VERSION: '1.23.0',
+            NATIVE_VERSION: '2.9.0-rc.7',
+            GITHUB_SHA: dispatch,
+          },
+        })
+        expect(result.status, result.stderr).toBe(matches ? 0 : 1)
+        expect(git(directory, ['rev-parse', 'HEAD'])).toBe(
+          matches ? dispatch : prepared,
+        )
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  )
 
   it.each([
     ['v2-rc', 'v1.x', '2.9.0-rc.7', '2.9.0-rc.7', true],
@@ -789,7 +867,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(workflow.jobs.verify.permissions['id-token']).toBeUndefined()
     expect(workflow.on.workflow_dispatch.inputs['dry-run']?.default).toBe(true)
     expect(workflow.jobs.publish.if).toBe(
-      "${{ !cancelled() && (needs.verify.outputs.native-version == '' || needs.notarize.result == 'success') && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
+      "${{ !cancelled() && needs.verify.result == 'success' && (needs.verify.outputs.native-version == '' || needs.notarize.result == 'success') && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && (needs.attest.result == 'success' || (needs.verify.outputs.artifact-run != '' && needs.attest.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
     )
   })
 
@@ -799,18 +877,80 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     )
   })
 
-  it('keeps publishing free of checkout, install, build, and action code', () => {
-    expect(
-      workflow.jobs.publish.steps.every(step => step.uses === undefined),
-    ).toBe(true)
-    expect(workflow.jobs.publish.steps.map(step => step.name)).not.toContain(
+  it('checks the dispatch commit and receipts before signing packages', () => {
+    const { attest } = workflow.jobs
+    const check = attest.steps.findIndex(
+      step => step.name === 'Match the build to the dispatch',
+    )
+    expect(attest.if).toContain('inputs.dry-run == false')
+    expect(attest.if).toContain("needs.verify.outputs.artifact-run == ''")
+    expect(check).toBeGreaterThan(-1)
+    const signing = attest.steps.findIndex(
+      step => step.uses === './.github/actions/attest-release',
+    )
+    const receipts = attest.steps.findIndex(
+      step => step.name === 'Download verified tarballs',
+    )
+    expect(receipts).toBeGreaterThan(check)
+    expect(signing).toBeGreaterThan(receipts)
+    const run = (sha: string) =>
+      spawnSync('bash', ['-c', attest.steps[check]!.run!], {
+        env: { BUILD_SHA: 'abc', GITHUB_SHA: sha },
+        encoding: 'utf8',
+      })
+    expect(run('abc').status).toBe(0)
+    expect(run('def').stdout).toContain('Prepare a new release')
+    expect(run('def').status).toBe(1)
+    expect(attest.environment).toBeUndefined()
+    expect(attest.permissions).toEqual({
+      actions: 'read',
+      attestations: 'write',
+      contents: 'read',
+      'id-token': 'write',
+    })
+    expect(workflow.jobs.verify.permissions.attestations).toBeUndefined()
+  })
+
+  it('loads the pinned signing action from the workflow revision', () => {
+    const [checkout] = workflow.jobs.attest.steps
+    expect(checkout?.env?.['CHECKOUT_REF']).toBe('${{ github.workflow_sha }}')
+    expect(checkout?.run).toContain('git checkout')
+    const entry = new URL(
+      '../../../../.github/actions/attest-release/dist/index.js',
+      import.meta.url,
+    )
+    const object = execFileSync('git', ['hash-object', fileURLToPath(entry)], {
+      encoding: 'utf8',
+    }).trim()
+    expect(object).toBe('1d6ee606d24ef314b15e8025c5d333f65574479f')
+  })
+
+  it('verifies the signed tarballs before reserving tags without a checkout', () => {
+    const { publish } = workflow.jobs
+    expect(publish.needs).toContain('attest')
+    expect(publish.permissions.attestations).toBe('read')
+    expect(publish.steps.some(step => step.uses)).toBe(false)
+    expect(publish.steps.map(step => step.name)).not.toContain(
       'Checkout source',
     )
-    expect(workflow.jobs.publish.steps.map(step => step.name)).not.toContain(
+    expect(publish.steps.map(step => step.name)).not.toContain(
       'Install dependencies',
     )
-    expect(workflow.jobs.publish.steps.map(step => step.name)).not.toContain(
-      'Build',
+    expect(publish.steps.map(step => step.name)).not.toContain('Build')
+    const verify = publish.steps.findIndex(
+      step =>
+        step.name === 'Verify the exact tarballs against the signed build',
+    )
+    const reserve = publish.steps.findIndex(
+      step => step.name === 'Reserve release tags once',
+    )
+    expect(verify).toBeGreaterThan(-1)
+    expect(reserve).toBeGreaterThan(verify)
+    expect(publish.steps[verify]?.env?.['BUILD_RUN']).toBe(
+      '${{ needs.verify.outputs.artifact-run || steps.retry.outputs.run || github.run_id }}',
+    )
+    expect(publish.steps[verify]?.run).toContain(
+      'node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*.tgz',
     )
   })
 
