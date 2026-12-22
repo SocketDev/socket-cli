@@ -87,7 +87,7 @@ install_socket() (
   repository=SocketDev/socket-cli
   api="https://api.github.com/repos/$repository/releases"
   releases="https://github.com/$repository/releases"
-  default_version=2.1.1-rc.2
+  default_version=2.1.1-rc.3
   version=${SOCKET_CLI_VERSION:-}
   install_dir=${SOCKET_INSTALL_DIR:-"$HOME/.local/bin"}
   mkdir -p "$install_dir"
