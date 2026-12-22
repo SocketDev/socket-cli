@@ -5,11 +5,53 @@ import { createRequire } from 'node:module'
 
 import constants from './constants.mts'
 import { logger } from './utils/logger.mts'
+import { redactSocketTokens } from './utils/strings.mts'
+
+import type { ErrorEvent } from '@sentry/node'
+
+// Sentry stores console arguments separately from the formatted message.
+// The SDK has already normalized breadcrumb data into JSON by this point.
+function redactBreadcrumbData(data: object): Record<string, unknown> {
+  function redactValue(value: unknown): unknown {
+    if (typeof value === 'string') {
+      return redactSocketTokens(value)
+    }
+    if (Array.isArray(value)) {
+      return value.map(redactValue)
+    }
+    return value && typeof value === 'object'
+      ? redactBreadcrumbData(value)
+      : value
+  }
+
+  return Object.fromEntries(
+    Object.entries(data).map(([key, value]) => [key, redactValue(value)]),
+  )
+}
 
 if (constants.ENV.INLINED_SOCKET_CLI_SENTRY_BUILD) {
   const require = createRequire(import.meta.url)
   const Sentry = /*@__PURE__*/ require('@sentry/node')
   Sentry.init({
+    beforeSend(event: ErrorEvent) {
+      if (event.message) {
+        event.message = redactSocketTokens(event.message)
+      }
+      for (const exception of event.exception?.values ?? []) {
+        if (exception.value) {
+          exception.value = redactSocketTokens(exception.value)
+        }
+      }
+      for (const breadcrumb of event.breadcrumbs ?? []) {
+        if (breadcrumb.message) {
+          breadcrumb.message = redactSocketTokens(breadcrumb.message)
+        }
+        if (breadcrumb.data) {
+          breadcrumb.data = redactBreadcrumbData(breadcrumb.data)
+        }
+      }
+      return event
+    },
     onFatalError(error: Error) {
       // Defer module loads until after Sentry.init is called.
       if (constants.ENV.SOCKET_CLI_DEBUG) {

@@ -44,9 +44,9 @@ import process from 'node:process'
 
 import constants, { CONFIG_KEY_DEFAULT_ORG } from '../../constants.mts'
 import { additionalFirewallTools } from '../../sea/firewall-tools.mts'
-import { getConfigValueOrUndef } from '../config.mts'
+import { getConfigValueOrUndef, isSensitiveConfigKey } from '../config.mts'
 import { debugFn } from '../debug.mts'
-import { escapeRegExp } from '../escape-regexp.mts'
+import { redactSocketTokens } from '../strings.mts'
 import { TelemetryService } from './service.mts'
 
 import type { TelemetryContext } from './types.mts'
@@ -191,8 +191,16 @@ const WRAPPER_CLI = new Set([
   ...additionalFirewallTools,
 ])
 
-// Add other sensitive flags
-const API_TOKEN_FLAGS = new Set(['--api-token', '--token', '-t'])
+const API_TOKEN_FLAGS = new Set([
+  '--api-token',
+  '--apiToken',
+  '--config', // Config overrides can contain apiToken or the legacy apiKey.
+  '--github-token',
+  '--githubToken',
+  '--github_token',
+  '--token',
+  '-t',
+])
 
 /**
  * Calculate duration from start timestamp.
@@ -246,6 +254,23 @@ function buildContext(argv: string[]): TelemetryContext {
   }
 }
 
+function redactHomeDirectory(input: string): string {
+  const homeDir = homedir()
+  return homeDir ? input.replaceAll(homeDir, '~') : input
+}
+
+function sensitiveConfigKeyIndex(argv: string[]): number {
+  const configIndex = argv.findIndex(
+    (arg, index) => arg === 'config' && argv[index + 1] === 'set',
+  )
+  if (configIndex === -1) {
+    return -1
+  }
+  return argv.findIndex(
+    (arg, index) => index > configIndex + 1 && isSensitiveConfigKey(arg),
+  )
+}
+
 /**
  * Sanitize argv to remove sensitive information.
  * Removes API tokens, file paths with usernames, and other PII.
@@ -256,7 +281,7 @@ function buildContext(argv: string[]): TelemetryContext {
  *
  * @example
  * // Input: ['node', 'socket', 'npm', 'install', '@my/private-package', '--token', 'sktsec_abc123']
- * // Output: ['npm', 'install']
+ * // Output: ['npm']
  */
 function sanitizeArgv(argv: string[]): string[] {
   // Strip the first two values to drop the execPath and script.
@@ -274,50 +299,40 @@ function sanitizeArgv(argv: string[]): string[] {
     strippedArgv = withoutPathAndScript.slice(0, endIndex)
   }
 
-  // Then sanitize remaining arguments.
+  // `config set` joins all remaining inputs into the value after parsing flags.
+  const keyIndex = sensitiveConfigKeyIndex(strippedArgv)
   return strippedArgv.map((arg, index) => {
-    // Check if previous arg was an API token flag.
-    if (index > 0) {
-      const prevArg = strippedArgv[index - 1]
-      if (prevArg && API_TOKEN_FLAGS.has(prevArg)) {
-        return '[REDACTED]'
-      }
-    }
-
-    // Redact anything that looks like a socket API token.
-    if (arg.startsWith('sktsec_') || arg.match(/^[a-f0-9]{32,}$/i)) {
+    const prevArg = strippedArgv[index - 1]
+    const equals = arg.indexOf('=')
+    if (
+      (keyIndex !== -1 && index > keyIndex) ||
+      (prevArg && API_TOKEN_FLAGS.has(prevArg)) ||
+      (equals !== -1 && API_TOKEN_FLAGS.has(arg.slice(0, equals))) ||
+      // `scan create` also uses -c for committers. Only hide JSON objects.
+      (prevArg === '-c' && arg.trimStart().startsWith('{')) ||
+      /^-c=?\s*\{/.test(arg) ||
+      /^[a-f0-9]{32,}$/i.test(arg) ||
+      redactSocketTokens(arg) !== arg
+    ) {
       return '[REDACTED]'
     }
 
-    // Remove user home directory from file paths.
-    const homeDir = homedir()
-    if (homeDir) {
-      return arg.replace(new RegExp(escapeRegExp(homeDir), 'g'), '~')
-    }
-
-    return arg
+    return redactHomeDirectory(arg)
   })
 }
 
-/**
- * Sanitize error attribute to remove user specific paths.
- * Replaces user home directory and other sensitive paths.
- *
- * @param input Raw input.
- * @returns Sanitized input.
- */
 function sanitizeErrorAttribute(input: string | undefined): string | undefined {
-  if (!input) {
-    return undefined
-  }
+  return input ? redactHomeDirectory(redactSocketTokens(input)) : undefined
+}
 
-  // Remove user home directory.
-  const homeDir = homedir()
-  if (homeDir) {
-    return input.replace(new RegExp(escapeRegExp(homeDir), 'g'), '~')
+function sanitizeMetadata(metadata: Record<string, unknown>) {
+  const entries = Object.entries(metadata)
+  for (const entry of entries) {
+    if (typeof entry[1] === 'string') {
+      entry[1] = redactSocketTokens(entry[1])
+    }
   }
-
-  return input
+  return entries.length ? Object.fromEntries(entries) : undefined
 }
 
 /**
@@ -329,14 +344,14 @@ function sanitizeErrorAttribute(input: string | undefined): string | undefined {
  *
  * @param eventType Type of event to track.
  * @param context Event context.
- * @param metadata Event metadata.
+ * @param rawMetadata Event metadata.
  * @param options Optional configuration.
  * @returns Promise that resolves when tracking completes.
  */
 export async function trackEvent(
   eventType: string,
   context: TelemetryContext,
-  metadata: Record<string, unknown> = {},
+  rawMetadata: Record<string, unknown> = {},
   options: {
     error?: Error | undefined
     flush?: boolean | undefined
@@ -354,11 +369,12 @@ export async function trackEvent(
       const telemetry = await TelemetryService.getTelemetryClient(orgSlug)
       debug(`Got telemetry service for org: ${orgSlug}`)
 
+      const metadata = sanitizeMetadata(rawMetadata)
       const event = {
         context,
         event_sender_created_at: new Date().toISOString(),
         event_type: eventType,
-        ...(Object.keys(metadata).length > 0 && { metadata }),
+        ...(metadata && { metadata }),
         ...(options.error && {
           error: {
             message: sanitizeErrorAttribute(options.error.message),

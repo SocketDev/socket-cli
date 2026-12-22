@@ -76,6 +76,7 @@ const SETTINGS_DIR_MODE = 0o700
 
 const sensitiveConfigKeyLookup: Set<keyof LocalConfig> = new Set([
   CONFIG_KEY_API_TOKEN,
+  'apiKey',
 ])
 
 const supportedConfig: Map<keyof LocalConfig, string> = new Map([

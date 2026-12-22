@@ -115,6 +115,11 @@ describe('utils/config', () => {
       expect(getConfigValueOrUndef('unknown-option')).toBeUndefined()
     })
 
+    it('treats the legacy apiKey as sensitive without accepting it as a new setting', () => {
+      expect(isSensitiveConfigKey('apiKey')).toBe(true)
+      expect(getSupportedConfigKeys()).not.toContain('apiKey')
+    })
+
     it('should warn for invalid key', () => {
       expect(
         updateConfigValue(
