@@ -11,6 +11,25 @@ import { servePreviews } from '../../../../scripts/test/preview-server.mts'
 
 import type { Locator, Page } from 'playwright'
 
+// The button posts the result and closes its own tab. Chrome can report
+// that close before Playwright finishes the click. Require both the close
+// here and the expected result in the opener at each call site.
+async function finishApproval(button: Locator) {
+  await Promise.all([
+    button.page().waitForEvent('close'),
+    button.click({ noWaitAfter: true }).catch((error: unknown) => {
+      if (
+        !(error instanceof Error) ||
+        !error.message.includes(
+          'Target page, context or browser has been closed',
+        )
+      ) {
+        throw error
+      }
+    }),
+  ])
+}
+
 // Compare the four visible lines with the real npm prompt, including the
 // cursor, the indent on the other choice and the hint that goes away on move.
 async function compareNpmLogin(page: Page, scope: 'read' | 'scan') {
@@ -176,7 +195,7 @@ async function compareLoginScreen(page: Page, appearance: 'dark' | 'light') {
       fill === 'rgba(0, 0, 0, 0)' ? 'rgb(24, 24, 27)' : fill,
     )
   }
-  await tab.getByRole('button', { name: 'Authorize' }).click()
+  await finishApproval(tab.getByRole('button', { name: 'Authorize' }))
   await page.locator('#login-result-text').waitFor()
   approve({ org: 'acme-corp' })
   const result = await native.waitForFrame(value =>
@@ -469,10 +488,7 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         expect(await organization.inputValue()).toBe('acme-labs')
         expect(await link.getAttribute('href')).toBe(reopenUrl)
         expect(await scans.isDisabled()).toBe(true)
-        await Promise.all([
-          reopenedTab.waitForEvent('close'),
-          authorize.click(),
-        ])
+        await finishApproval(authorize)
         await page.locator('#login-result-text').waitFor()
         expect(await scanMarker.innerText()).toBe('✓')
         const org = page.locator('#login-result-text .login-org')
@@ -501,10 +517,9 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         expect(await readOnlyTab.getByText('Unverified app').isVisible()).toBe(
           true,
         )
-        await Promise.all([
-          readOnlyTab.waitForEvent('close'),
-          readOnlyTab.getByRole('button', { name: 'Authorize' }).click(),
-        ])
+        await finishApproval(
+          readOnlyTab.getByRole('button', { name: 'Authorize' }),
+        )
         await page.locator('#login-result-text').waitFor()
         expect(await page.locator('#login-result-text').textContent()).toBe(
           '✓ Signed in to acme-corp (read).',
@@ -526,10 +541,7 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
           page.waitForEvent('popup'),
           openBrowser.click(),
         ])
-        await Promise.all([
-          cancelTab.waitForEvent('close'),
-          cancelTab.getByRole('button', { name: 'Cancel' }).click(),
-        ])
+        await finishApproval(cancelTab.getByRole('button', { name: 'Cancel' }))
         await page.getByText('Sign-in canceled.').waitFor()
 
         await page.reload()
@@ -663,7 +675,7 @@ it('switches between npm and native without changing access or starting a second
   expect(await page.locator('#login-cancel').isVisible()).toBe(true)
   expect(await scans.isDisabled()).toBe(true)
   expect(await link.getAttribute('href')).toBe(target)
-  await tab.getByRole('button', { name: 'Authorize' }).click()
+  await finishApproval(tab.getByRole('button', { name: 'Authorize' }))
   await page.getByText('✓ Signed in to acme-corp.').waitFor()
   await toggle.press('Space')
   expect(await toggle.textContent()).toBe('ver1')
