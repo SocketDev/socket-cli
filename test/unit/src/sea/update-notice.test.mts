@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process'
-import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -175,6 +175,17 @@ it('reports invalid responses when there is no verified release to retain', asyn
   await expect(latestBinaryUpdate('2.1.1-rc.8', asset)).rejects.toThrow(
     'Expected a list',
   )
+})
+
+it.skipIf(
+  process.platform === 'win32' ||
+    !nativeUpdateAsset(process.platform, process.arch),
+)('creates a private settings directory on first use', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'socket-update-'))
+  onTestFinished(() => rm(home, { recursive: true, force: true }))
+  const settings = path.join(home, 'settings')
+  await nativeUpdateNotice('2.1.1-rc.2', settings, false, vi.fn())
+  expect((await stat(settings)).mode & 0o777).toBe(0o700)
 })
 
 it('clears a stale refresh lock and releases it if the child cannot start', async ({
