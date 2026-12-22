@@ -191,7 +191,6 @@ const WRAPPER_CLI = new Set([
   ...additionalFirewallTools,
 ])
 
-// Add other sensitive flags
 const API_TOKEN_FLAGS = new Set(['--api-token', '--token', '-t'])
 
 /**
@@ -284,8 +283,13 @@ function sanitizeArgv(argv: string[]): string[] {
       }
     }
 
-    // Redact anything that looks like a socket API token.
-    if (arg.startsWith('sktsec_') || arg.match(/^[a-f0-9]{32,}$/i)) {
+    // A token can appear inside an option name, an inline value or JSON.
+    const equals = arg.indexOf('=')
+    if (
+      arg.includes('sktsec_') ||
+      (equals !== -1 && API_TOKEN_FLAGS.has(arg.slice(0, equals))) ||
+      /^[a-f0-9]{32,}$/i.test(arg)
+    ) {
       return '[REDACTED]'
     }
 
@@ -299,25 +303,32 @@ function sanitizeArgv(argv: string[]): string[] {
   })
 }
 
-/**
- * Sanitize error attribute to remove user specific paths.
- * Replaces user home directory and other sensitive paths.
- *
- * @param input Raw input.
- * @returns Sanitized input.
- */
+// Errors and request URLs can repeat tokens outside the argument list.
+function redactSocketTokens(input: string): string {
+  return input.replace(/sktsec_[\w-]*/g, '[REDACTED]')
+}
+
 function sanitizeErrorAttribute(input: string | undefined): string | undefined {
   if (!input) {
     return undefined
   }
 
-  // Remove user home directory.
+  const redacted = redactSocketTokens(input)
   const homeDir = homedir()
   if (homeDir) {
-    return input.replace(new RegExp(escapeRegExp(homeDir), 'g'), '~')
+    return redacted.replace(new RegExp(escapeRegExp(homeDir), 'g'), '~')
   }
 
-  return input
+  return redacted
+}
+
+function sanitizeMetadata(metadata: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(metadata).map(({ 0: key, 1: value }) => [
+      key,
+      typeof value === 'string' ? redactSocketTokens(value) : value,
+    ]),
+  )
 }
 
 /**
@@ -358,7 +369,9 @@ export async function trackEvent(
         context,
         event_sender_created_at: new Date().toISOString(),
         event_type: eventType,
-        ...(Object.keys(metadata).length > 0 && { metadata }),
+        ...(Object.keys(metadata).length > 0 && {
+          metadata: sanitizeMetadata(metadata),
+        }),
         ...(options.error && {
           error: {
             message: sanitizeErrorAttribute(options.error.message),

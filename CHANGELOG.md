@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `socket scan github` uses the selected Socket organization as the default GitHub organization when no GitHub organization is configured.
 - `socket scan setup` asks which repositories to scan when you decline to scan all repositories.
 
+### Security
+
+- The CLI redacts Socket API tokens embedded in command arguments, error details and request URLs before sending telemetry.
+
 ## [1.25.1](https://github.com/SocketDev/socket-cli/releases/tag/v1.25.1) - 2026-12-21
 
 ### Changed

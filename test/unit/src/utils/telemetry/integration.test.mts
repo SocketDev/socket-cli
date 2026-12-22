@@ -312,6 +312,20 @@ describe('telemetry integration', () => {
   })
 
   describe('trackCliEvent', () => {
+    it('redacts Socket tokens in API error metadata', async () => {
+      await trackCliEvent('api_error', ['node', 'socket', 'login'], {
+        error_message: 'Rejected sktsec_test-1_api',
+        status: 401,
+        url: 'https://example.com/?key=sktsec_test-2_api',
+      })
+
+      expect(mockTrack.mock.calls[0]?.[0].metadata).toEqual({
+        error_message: 'Rejected [REDACTED]',
+        status: 401,
+        url: 'https://example.com/?key=[REDACTED]',
+      })
+    })
+
     it('tracks custom event with metadata', async () => {
       await trackCliEvent('custom_event', ['node', 'socket', 'scan'], {
         key: 'value',
@@ -381,6 +395,18 @@ describe('telemetry integration', () => {
   })
 
   describe('trackCliError', () => {
+    it('redacts tokens repeated in error messages and stacks', async () => {
+      const error = new Error('Unknown option --sktsec_test-1_api')
+      error.stack = `Error: ${error.message}\n  at sktsec_test-2_api`
+      await trackCliError(['node', 'socket', 'login'], Date.now(), error)
+
+      expect(mockTrack.mock.calls[0]?.[0].error).toEqual({
+        message: 'Unknown option --[REDACTED]',
+        stack: 'Error: Unknown option --[REDACTED]\n  at [REDACTED]',
+        type: 'Error',
+      })
+    })
+
     it('tracks cli_error event with error details', async () => {
       const startTime = Date.now() - 500
       const error = new Error('Test error')
@@ -700,13 +726,22 @@ describe('telemetry integration', () => {
       )
     })
 
-    it('redacts socket tokens starting with sktsec_', async () => {
-      await trackCliStart(['node', 'socket', 'scan', 'sktsec_abc123def'])
+    it.each([
+      '--api-token=opaque',
+      '--api-token=sktsec_test-1_api',
+      '--config={"apiToken":"sktsec_test-1_api"}',
+      '--sktsec_test-1_api',
+      '--token=opaque',
+      '-sktsec_test-1_api',
+      '-t=opaque',
+      'sktsec_abc123def',
+    ])('redacts the entire argument %s', async arg => {
+      await trackCliStart(['node', 'socket', 'login', arg, '--json'])
 
       expect(mockTrack).toHaveBeenCalledWith(
         expect.objectContaining({
           context: expect.objectContaining({
-            argv: ['scan', '[REDACTED]'],
+            argv: ['login', '[REDACTED]', '--json'],
           }),
         }),
       )
@@ -813,12 +848,12 @@ describe('telemetry integration', () => {
     })
 
     it('preserves non-wrapper commands fully', async () => {
-      await trackCliStart(['node', 'socket', 'scan', '--json', '--all'])
+      await trackCliStart(['node', 'socket', 'scan', '--json', '--org=test'])
 
       expect(mockTrack).toHaveBeenCalledWith(
         expect.objectContaining({
           context: expect.objectContaining({
-            argv: ['scan', '--json', '--all'],
+            argv: ['scan', '--json', '--org=test'],
           }),
         }),
       )
