@@ -48,10 +48,10 @@ describe('buildNpmNodeOptionsArg', () => {
     expect(result).toBe('--node-options=--enable-source-maps')
   })
 
-  it('strips the --node-options= prefix from an npm --node-options arg', () => {
+  it('merges the parsed npm node option with permission flags', () => {
     const result = buildNpmNodeOptionsArg(
       undefined,
-      '--node-options=--trace-warnings',
+      '--trace-warnings',
       permArgs,
     )
 
@@ -63,7 +63,7 @@ describe('buildNpmNodeOptionsArg', () => {
   it('merges env NODE_OPTIONS, the npm --node-options arg, and perm flags in order', () => {
     const result = buildNpmNodeOptionsArg(
       '--enable-source-maps',
-      '--node-options=--trace-warnings',
+      '--trace-warnings',
       permArgs,
     )
 

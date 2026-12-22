@@ -99,7 +99,10 @@ function getNpmBinPathDetails(): ReturnType<typeof findBinPathDetailsSync> {
   return _npmBinPathDetails
 }
 
-export function getNpmCliCommand(args: readonly string[]): string | undefined {
+export function parseNpmCliArgs(args: readonly string[]): {
+  command: string | undefined
+  nodeOptions: string | undefined
+} {
   const npmPath = getNpmDirPath()
   const npmBin = getNpmBinPath()
   // Use the selected npm's rules so flags consume the same values in both processes.
@@ -119,7 +122,11 @@ export function getNpmCliCommand(args: readonly string[]): string | undefined {
     shorthands,
   })
   config.loadCLI()
-  return config.parsedArgv.remain[0]
+  const nodeOptions: unknown = config.data.get('cli')?.data['node-options']
+  return {
+    command: config.parsedArgv.remain[0],
+    nodeOptions: typeof nodeOptions === 'string' ? nodeOptions : undefined,
+  }
 }
 
 let _npmDirPath: string | undefined
