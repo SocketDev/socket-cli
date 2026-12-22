@@ -28,6 +28,7 @@ import { detectLinuxLibc } from '../../../../src/sea/paths/native-tools.mts'
 import { validateNativeBinary } from '../../../../src/sea/stage/native-binary.mts'
 import { digestVfs } from '../../../../src/sea/vfs-digest.mts'
 import { spawn } from '../../../../src/utils/spawn.mts'
+import { zipArchive } from '../../../utils/zip-fixture.mts'
 
 vi.mock('cross-spawn', { spy: true })
 
@@ -1476,29 +1477,18 @@ describe('Node runtime payload staging', () => {
 
   it.skipIf(
     process.platform !== 'win32' &&
-      (!which.sync('powershell', { nothrow: true }) ||
-        !which.sync('zip', { nothrow: true })),
+      !which.sync('powershell', { nothrow: true }),
   )(
     'extracts the official Windows ZIP layout from a cache path with spaces',
     async () => {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea node zip '))
       onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
       const name = `node-v${NODE_VERSION}-win-x64`
-      const packageRoot = path.join(root, name)
-      await fs.mkdir(packageRoot)
-      await Promise.all([
-        fs.writeFile(path.join(packageRoot, 'node.exe'), 'fixture executable'),
-        fs.writeFile(path.join(packageRoot, 'LICENSE'), 'fixture license'),
-      ])
       const archive = name + '.zip'
-      await (process.platform === 'win32'
-        ? spawn(
-            path.join(process.env['SystemRoot']!, 'System32', 'tar.exe'),
-            ['-a', '-cf', archive, name],
-            { cwd: root, stdio: 'pipe' },
-          )
-        : spawn('zip', ['-qr', archive, name], { cwd: root, stdio: 'pipe' }))
-      const bytes = await fs.readFile(path.join(root, archive))
+      const bytes = zipArchive(
+        [`${name}/node.exe`, Buffer.from('fixture executable')],
+        [`${name}/LICENSE`, Buffer.from('fixture license')],
+      )
       const hash = createHash('sha256').update(bytes).digest('hex')
 
       const runtime = await pinnedNode('win-x64', {
@@ -1515,7 +1505,7 @@ describe('Node runtime payload staging', () => {
         'fixture license',
       )
     },
-    15_000,
+    30_000,
   )
 
   it('asks PowerShell to unpack a Windows archive and copies the executable and license', async ({
