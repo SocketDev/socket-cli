@@ -24,9 +24,13 @@ export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
-// Errors and request URLs can repeat tokens outside the argument list.
+// Match legacy UUIDs with or without dashes. Longer hex strings in stack
+// traces can be package hashes, so keep the compact match to 32 digits.
 export function redactSocketTokens(input: string): string {
-  return input.replace(/sktsec_[\w-]*/g, '[REDACTED]')
+  return input.replace(
+    /sktsec_[\w-]*|\b(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{32})\b/gi,
+    '[REDACTED]',
+  )
 }
 
 // Inlined ansi-regex from ansi-regex 6.2.2.

@@ -68,7 +68,7 @@ vi.mock('../../../../../src/utils/debug.mts', () => ({
 const mockGetConfigValueOrUndef = vi.hoisted(() => vi.fn(() => 'test-org'))
 vi.mock('../../../../../src/utils/config.mts', () => ({
   getConfigValueOrUndef: mockGetConfigValueOrUndef,
-  isSensitiveConfigKey: (key: string) => key === 'apiToken',
+  isSensitiveConfigKey: (key: string) => key === 'apiToken' || key === 'apiKey',
 }))
 
 // Mock constants.
@@ -99,6 +99,9 @@ import {
 } from '../../../../../src/utils/telemetry/integration.mts'
 
 describe('telemetry integration', () => {
+  const legacyToken = '12345678-1234-4123-8123-123456789abc'
+  const hexToken = 'abcdef1234567890ABCDEF1234567890'
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockGetConfigValueOrUndef.mockReturnValue('test-org')
@@ -313,6 +316,18 @@ describe('telemetry integration', () => {
   })
 
   describe('trackCliEvent', () => {
+    it('redacts legacy tokens in API errors and request URLs', async () => {
+      await trackCliEvent('api_error', ['node', 'socket', 'scan'], {
+        error_message: `Rejected "${legacyToken}" for scan abcd1234`,
+        url: `https://example.com/?key=${hexToken}&page=2`,
+      })
+
+      expect(mockTrack.mock.calls[0]?.[0].metadata).toEqual({
+        error_message: 'Rejected "[REDACTED]" for scan abcd1234',
+        url: 'https://example.com/?key=[REDACTED]&page=2',
+      })
+    })
+
     it('redacts Socket tokens in API error metadata', async () => {
       const metadata = Object.freeze({
         error_message: 'Rejected sktsec_test-1_api',
@@ -397,6 +412,25 @@ describe('telemetry integration', () => {
   })
 
   describe('trackCliError', () => {
+    it('redacts legacy tokens repeated in arguments, messages and stacks', async () => {
+      const error = new Error(`Invalid value "${legacyToken}"`)
+      const path = `/store/${'a'.repeat(64)}/node_modules/example/index.js`
+      error.stack = `Error: ${error.message}\n  at ${hexToken} (${path})`
+      await trackCliError(
+        ['node', 'socket', 'scan', `--option=${legacyToken}`],
+        Date.now(),
+        error,
+      )
+
+      const event = mockTrack.mock.calls[0]?.[0]
+      expect(event.context.argv).toEqual(['scan', '[REDACTED]'])
+      expect(event.error.message).toBe('Invalid value "[REDACTED]"')
+      expect(event.error.stack).toBe(
+        `Error: Invalid value "[REDACTED]"\n  at [REDACTED] (${path})`,
+      )
+      expect(error.message).toContain(legacyToken)
+    })
+
     it('redacts tokens repeated in error messages and stacks', async () => {
       const error = new Error('Unknown option --sktsec_test-1_api')
       error.stack = `Error: ${error.message}\n  at sktsec_test-2_api`
@@ -698,7 +732,6 @@ describe('telemetry integration', () => {
   })
 
   describe('argv sanitization', () => {
-    const legacyToken = '12345678-1234-4123-8123-123456789abc'
     const config = JSON.stringify({ apiToken: legacyToken })
     const legacyConfig = JSON.stringify({ apiKey: legacyToken })
     const escapedConfig = '{"apiToken":"sktsec\\u005ftest-1_api"}'
@@ -753,6 +786,26 @@ describe('telemetry integration', () => {
       },
     )
 
+    it('finds config set after an earlier option value named config', async () => {
+      const args = ['--org', 'config', 'config', 'set', 'apiToken']
+      await trackCliStart(['node', 'socket', ...args, 'opaque'])
+
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+        ...args,
+        '[REDACTED]',
+      ])
+    })
+
+    it('hides values for the legacy apiKey before command validation', async () => {
+      const args = ['config', 'set', 'apiKey']
+      await trackCliStart(['node', 'socket', ...args, 'opaque'])
+
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+        ...args,
+        '[REDACTED]',
+      ])
+    })
+
     it('keeps non-sensitive config values visible', async () => {
       const args = ['config', 'set', 'defaultOrg', 'test-org']
       await trackCliStart(['node', 'socket', ...args])
@@ -800,26 +853,37 @@ describe('telemetry integration', () => {
       )
     })
 
-    it('redacts opaque values after token flags', async () => {
-      await trackCliStart(['node', 'socket', 'scan', '--api-token', 'opaque'])
+    it.each(['--api-token', '--apiToken'])(
+      'redacts opaque values after %s',
+      async flag => {
+        await trackCliStart([
+          'node',
+          'socket',
+          'login',
+          flag,
+          'opaque',
+          '--json',
+        ])
 
-      expect(mockTrack).toHaveBeenCalledWith(
-        expect.objectContaining({
-          context: expect.objectContaining({
-            argv: ['scan', '--api-token', '[REDACTED]'],
-          }),
-        }),
-      )
-    })
+        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+          'login',
+          flag,
+          '[REDACTED]',
+          '--json',
+        ])
+      },
+    )
 
     it.each([
       '--api-token=opaque',
+      '--apiToken=opaque',
       '--api-token=sktsec_test-1_api',
       '--config={"apiToken":"sktsec_test-1_api"}',
       '--sktsec_test-1_api',
       '--token=opaque',
       '-sktsec_test-1_api',
       '-t=opaque',
+      'a'.repeat(64),
       'sktsec_abc123def',
     ])('redacts the entire argument %s', async arg => {
       await trackCliStart(['node', 'socket', 'login', arg, '--json'])

@@ -193,6 +193,7 @@ const WRAPPER_CLI = new Set([
 
 const API_TOKEN_FLAGS = new Set([
   '--api-token',
+  '--apiToken',
   '--config', // Config overrides can contain apiToken or the legacy apiKey.
   '--github-token',
   '--githubToken',
@@ -259,8 +260,10 @@ function redactHomeDirectory(input: string): string {
 }
 
 function sensitiveConfigKeyIndex(argv: string[]): number {
-  const configIndex = argv.indexOf('config')
-  if (configIndex === -1 || argv[configIndex + 1] !== 'set') {
+  const configIndex = argv.findIndex(
+    (arg, index) => arg === 'config' && argv[index + 1] === 'set',
+  )
+  if (configIndex === -1) {
     return -1
   }
   return argv.findIndex(
@@ -308,8 +311,8 @@ function sanitizeArgv(argv: string[]): string[] {
       // `scan create` also uses -c for committers. Only hide JSON objects.
       (prevArg === '-c' && arg.trimStart().startsWith('{')) ||
       /^-c=?\s*\{/.test(arg) ||
-      arg.includes('sktsec_') ||
-      /^[a-f0-9]{32,}$/i.test(arg)
+      /^[a-f0-9]{32,}$/i.test(arg) ||
+      redactSocketTokens(arg) !== arg
     ) {
       return '[REDACTED]'
     }

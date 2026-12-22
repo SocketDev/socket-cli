@@ -68,19 +68,23 @@ it('redacts tokens in outgoing errors and breadcrumbs without changing the local
   vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', 'true')
   await import('../../../src/instrument-with-sentry.mts')
   const token = 'sktsec_test-1_api'
+  const legacyToken = '12345678-1234-4123-8123-123456789abc'
+  const hexToken = 'abcdef1234567890abcdef1234567890'
   const error = new Error(`Invalid --reach-min-severity value "${token}".`)
   const message = 'Invalid --reach-min-severity value "[REDACTED]".'
   const event = sdk.init.mock.lastCall?.[0].beforeSend({
     type: undefined,
     message: error.message,
     exception: {
-      values: [{ value: error.message }, { value: `Cause: ${token}` }],
+      values: [{ value: error.message }, { value: `Cause: ${legacyToken}` }],
     },
     breadcrumbs: [
       {
         category: 'console',
         message: error.message,
-        data: { arguments: [error.message, { message: error.message }, 1] },
+        data: {
+          arguments: [error.message, { message: `Rejected ${hexToken}` }, 1],
+        },
       },
       { message: 'Starting scan' },
     ],
@@ -95,7 +99,7 @@ it('redacts tokens in outgoing errors and breadcrumbs without changing the local
     {
       category: 'console',
       message,
-      data: { arguments: [message, { message }, 1] },
+      data: { arguments: [message, { message: 'Rejected [REDACTED]' }, 1] },
     },
     { message: 'Starting scan' },
   ])
