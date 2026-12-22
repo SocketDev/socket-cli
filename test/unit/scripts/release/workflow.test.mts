@@ -40,6 +40,7 @@ interface ReleaseWorkflow {
   env: Record<string, string>
   concurrency: { group: string; 'cancel-in-progress': boolean }
   jobs: {
+    notarize: ReleaseJob & { environment: string }
     rehearse: ReleaseJob
     prepare: ReleaseJob
     'release-pr': ReleaseJob
@@ -118,6 +119,7 @@ describe('v1 release workflow contract', () => {
     expect(scripts.join('\n')).not.toMatch(/promote\.mts|git push/)
     expect(Object.keys(workflow.jobs).sort()).toEqual([
       'native-packages',
+      'notarize',
       'paired-build-failure',
       'prepare',
       'publish',
@@ -131,12 +133,48 @@ describe('v1 release workflow contract', () => {
     expect(workflow.on.workflow_dispatch.inputs['mode']?.default).toBe(
       'publish',
     )
-    expect(workflow.jobs.verify.if).toBe("${{ inputs.mode == 'publish' }}")
+    expect(workflow.jobs.verify.if).toBe(
+      "${{ inputs.mode == 'publish' || (inputs.mode == 'notarize-macos' && github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x') }}",
+    )
     expect(workflow.jobs.prepare.if).toBe("${{ inputs.mode == 'release-pr' }}")
     expect(workflow.jobs['release-pr'].if).toBe(
       "${{ inputs.mode == 'release-pr' && inputs.dry-run == false && needs.prepare.outputs.already-prepared != 'true' }}",
     )
     expect(workflow.jobs.prepare.permissions).toEqual({ contents: 'read' })
+  })
+
+  it('only sends the verified Mac package to Apple from the protected job', () => {
+    const { notarize, publish, verify } = workflow.jobs
+    expect(notarize.environment).toBe('publish-npm')
+    expect(notarize.permissions).toEqual({ actions: 'read', contents: 'read' })
+    expect(notarize.if).toContain('!inputs.dry-run')
+    expect(notarize.if).toContain("github.ref == 'refs/heads/v1.x'")
+    expect(notarize.if).toContain("needs.verify.outputs.native-version != ''")
+    expect(notarize.if).toContain("needs.verify.outputs.artifact-run != ''")
+    expect(
+      notarize.steps.find(step => step.env?.ROOT_RECEIPT)?.env,
+    ).toMatchObject({
+      ROOT_RECEIPT:
+        '${{ fromJSON(needs.verify.outputs.platforms || toJSON(needs.native-packages.outputs)).darwin-arm64 }}',
+      ROOT_ARTIFACT: 'native-darwin-arm64',
+      ARTIFACT_RUN: '${{ needs.verify.outputs.artifact-run || github.run_id }}',
+    })
+    expect(publish).toHaveProperty(
+      'needs',
+      expect.arrayContaining(['notarize']),
+    )
+    expect(workflow.env['RELEASE_LANE']).toContain(
+      "inputs.mode == 'notarize-macos' && 'v2-rc'",
+    )
+    for (const name of [
+      'Find the original release artifacts for a retry',
+      'Verify next native RC against v1.x, npm, and reserved tags',
+      'Refuse an already-published version',
+    ]) {
+      expect(verify.steps.find(step => step.name === name)?.if).toContain(
+        "inputs.mode == 'publish'",
+      )
+    }
   })
 
   it('limits the release bump patch to version metadata and the installer pin', () => {
@@ -751,7 +789,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(workflow.jobs.verify.permissions['id-token']).toBeUndefined()
     expect(workflow.on.workflow_dispatch.inputs['dry-run']?.default).toBe(true)
     expect(workflow.jobs.publish.if).toBe(
-      "${{ !cancelled() && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
+      "${{ !cancelled() && (needs.verify.outputs.native-version == '' || needs.notarize.result == 'success') && needs.verify.result == 'success' && (needs.native-packages.result == 'success' || ((needs.verify.outputs.native-version == '' || needs.verify.outputs.artifact-run != '') && needs.native-packages.result == 'skipped')) && inputs.mode == 'publish' && inputs.dry-run == false }}",
     )
   })
 

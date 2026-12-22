@@ -115,3 +115,11 @@ For the first release of a new name, an npm organization maintainer must provisi
 
 Once each package exists, configure trusted staging for subsequent releases:
 `npm trust github @socketsecurity/<package> --repository SocketDev/socket-cli --file publish-npm.yml --environment publish-npm --allow-stage-publish`. Remove the bootstrap token when the initial stages are complete. Configure trust near the next publish since unused new connections expire after two days. See [npm stage](https://docs.npmjs.com/cli/v11/commands/npm-stage/) and [trusted publishers](https://docs.npmjs.com/trusted-publishers/).
+
+### Check the Mac build with Apple
+
+For a trial, run **Publish to npm registry** on `v1.x`. Pick **notarize-macos** and turn off **dry-run**. This builds the current Mac CLI and sends it to Apple. It does not tag or publish a release. Leave **dry-run** on to build without signing or sending anything to Apple.
+
+Every native release checks the signed Mac package before it can stage on npm. Retries use the same package. The protected job needs `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. It waits up to 20 minutes for Apple, then checks the bare executable’s online notarization ticket with `codesign`. See the run summary for the file hash, submission ID and Apple’s verdict. Use `xcrun notarytool log <id>` with release credentials for the full log.
+
+Before launch, use a browser to download `socket-darwin-arm64` on a stock Mac with Gatekeeper on. Check that `xattr -p com.apple.quarantine socket-darwin-arm64` prints a value. Run `chmod +x socket-darwin-arm64`, then `./socket-darwin-arm64 --version` and a command that opens an OpenTUI prompt. Keep the Mac online for the first run. A bare binary cannot carry a stapled ticket.
