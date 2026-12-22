@@ -275,6 +275,69 @@ describe('socket.json read and write outcomes', () => {
     }
   })
 
+  it('refuses to write through a socket.json symlink', async () => {
+    const outsideDir = await fs.mkdtemp(path.join(tmpdir(), 'socket-json-out-'))
+    const outside = path.join(outsideDir, 'settings.json')
+    try {
+      await fs.writeFile(outside, '{"keep":true}\n', 'utf8')
+      await fs.symlink(outside, path.join(root, 'socket.json'))
+      const result = await persistSocketJson(root, getDefaultSocketJson())
+      expect(result).toMatchObject({
+        ok: false,
+        message: 'Refusing to write socket.json',
+      })
+      expect(readFileSync(outside, 'utf8')).toBe('{"keep":true}\n')
+    } finally {
+      await fs.rm(outsideDir, { force: true, recursive: true })
+    }
+  })
+
+  it('leaves a hard-linked config and its other name alone', async () => {
+    const config = path.join(root, 'socket.json')
+    const other = path.join(root, 'shared.json')
+    await fs.writeFile(other, '{"keep":true}')
+    await fs.link(other, config)
+    await expect(
+      persistSocketJson(root, getDefaultSocketJson()),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'Refusing to write socket.json',
+    })
+    expect(await fs.readFile(other, 'utf8')).toBe('{"keep":true}')
+    expect(await fs.readFile(config, 'utf8')).toBe('{"keep":true}')
+  })
+
+  it('keeps both files intact when the opened file does not match', async () => {
+    const original = path.join(root, 'socket.json')
+    const other = path.join(root, 'other.json')
+    await fs.writeFile(original, '{"version":1}')
+    await fs.writeFile(other, '{"keep":true}')
+    const differentHandle = await fs.open(other, 'r+')
+    const open = vi.spyOn(fs, 'open').mockResolvedValueOnce(differentHandle)
+    try {
+      await expect(
+        persistSocketJson(root, getDefaultSocketJson()),
+      ).resolves.toMatchObject({
+        ok: false,
+        message: 'Refusing to write socket.json',
+      })
+      expect(await fs.readFile(original, 'utf8')).toBe('{"version":1}')
+      expect(await fs.readFile(other, 'utf8')).toBe('{"keep":true}')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('writes and replaces a regular socket.json', async () => {
+    await writeSocketJson(root, { version: 1, old: true })
+    await expect(
+      persistSocketJson(root, { version: 2 } as SocketJson),
+    ).resolves.toEqual({ ok: true, data: undefined })
+    expect(readFileSync(path.join(root, 'socket.json'), 'utf8')).toBe(
+      '{\n  "version": 2\n}\n',
+    )
+  })
+
   it('returns defaults for a missing file, reads saved data, and handles a null config', async () => {
     const defaults = getDefaultSocketJson()
     await expect(readSocketJson(root)).resolves.toEqual({

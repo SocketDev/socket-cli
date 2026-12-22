@@ -18,11 +18,16 @@
  * - Supports both read and write operations
  */
 
-import { existsSync, promises as fs, readFileSync } from 'node:fs'
+import {
+  existsSync,
+  promises as fs,
+  constants as fsConstants,
+  readFileSync,
+} from 'node:fs'
 import path from 'node:path'
 
 import { debugDir, debugFn } from './debug.mts'
-import { formatErrorWithDetail } from './errors.mts'
+import { formatErrorWithDetail, isErrnoException } from './errors.mts'
 import { findUp } from './fs.mts'
 import { logger } from './logger.mts'
 import { isRecord } from './objects.mts'
@@ -31,6 +36,8 @@ import { SOCKET_JSON, SOCKET_WEBSITE_URL } from '../constants.mts'
 
 import type { BuildTool } from '../commands/manifest/scripts/build-tool.mts'
 import type { CResult } from '../types.mts'
+import type { BigIntStats } from 'node:fs'
+import type { FileHandle } from 'node:fs/promises'
 
 export const REACHABILITY_BUILDS = ['compile', 'none'] as const
 
@@ -486,7 +493,61 @@ export async function writeSocketJson(
   }
 
   const filepath = path.join(cwd, SOCKET_JSON)
-  await fs.writeFile(filepath, `${jsonContent}\n`, 'utf8')
+  const symlinkRefusal: CResult<undefined> = {
+    ok: false,
+    message: `Refusing to write ${SOCKET_JSON}`,
+    cause: `${filepath} is a symbolic link. Replace it with a regular file to save the config.`,
+  }
+  let existing: BigIntStats
+  try {
+    existing = await fs.lstat(filepath, { bigint: true })
+  } catch (error) {
+    if (!isErrnoException(error) || error.code !== 'ENOENT') {
+      throw error
+    }
+    await fs.writeFile(filepath, `${jsonContent}\n`, { flag: 'wx' })
+    return { ok: true, data: undefined }
+  }
+  if (existing.isSymbolicLink()) {
+    return symlinkRefusal
+  }
+  const fileChanged: CResult<undefined> = {
+    ok: false,
+    message: `Refusing to write ${SOCKET_JSON}`,
+    cause: `Use a regular file with no other links at ${filepath}.`,
+  }
+  if (!existing.isFile() || existing.nlink !== 1n) {
+    return fileChanged
+  }
+  let handle: FileHandle
+  try {
+    // Check the opened file before truncating. Windows lacks O_NOFOLLOW.
+    const { O_NOFOLLOW, O_NONBLOCK, O_WRONLY } = fsConstants
+    handle = await fs.open(
+      filepath,
+      O_WRONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0),
+    )
+  } catch (error) {
+    if (isErrnoException(error) && error.code === 'ELOOP') {
+      return symlinkRefusal
+    }
+    throw error
+  }
+  try {
+    const opened = await handle.stat({ bigint: true })
+    if (
+      !opened.isFile() ||
+      opened.nlink !== 1n ||
+      opened.dev !== existing.dev ||
+      opened.ino !== existing.ino
+    ) {
+      return fileChanged
+    }
+    await handle.truncate()
+    await handle.writeFile(`${jsonContent}\n`, 'utf8')
+  } finally {
+    await handle.close()
+  }
 
   return { ok: true, data: undefined }
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { isOmittedReachValue } from './reachability-units.mts'
+import { assertSubmittedFilesInsideRoot } from './submitted-files-artifacts.mts'
 import constants, { COANA_CLI_VERSION } from '../../constants.mts'
 import { handleApiCall } from '../../utils/api.mts'
 import { spawnCoana } from '../../utils/coana/release.mts'
@@ -13,6 +14,7 @@ import {
   isReachabilityReportPath,
   useOnlySocketFactsArtifactsFlags,
 } from '../../utils/coana.mts'
+import { errorMessage } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { hasEnterpriseOrgPlan } from '../../utils/organization.mts'
 import { setupSdk } from '../../utils/sdk.mts'
@@ -75,6 +77,7 @@ export type ReachabilityAnalysisOptions = {
   socketFactsSidecar?: SocketFactsSidecarEntry[] | undefined
   spinner?: Spinner | undefined
   target: string
+  targets?: readonly string[] | undefined
 }
 
 export type ReachabilityAnalysisResult = {
@@ -84,7 +87,7 @@ export type ReachabilityAnalysisResult = {
 
 export async function performReachabilityAnalysis(
   options: ReachabilityAnalysisOptions,
-): Promise<CResult<ReachabilityAnalysisResult>> {
+): Promise<CResult<ReachabilityAnalysisResult> & { usageError?: true }> {
   const {
     cwd = process.cwd(),
     factsOnlyTypes,
@@ -150,18 +153,31 @@ export async function performReachabilityAnalysis(
   spinner?.start('Uploading manifests for reachability analysis...')
 
   const outputFilePath = outputPath || constants.DOT_SOCKET_DOT_FACTS_JSON
+  const uploadPaths = packagePaths.filter(
+    p => !isReachabilityReportPath(p, { cwd, outputPath: outputFilePath }),
+  )
+  try {
+    await assertSubmittedFilesInsideRoot(
+      uploadPaths,
+      cwd,
+      options.targets ?? [target],
+    )
+  } catch (error) {
+    spinner?.stop()
+    return {
+      ok: false,
+      code: 2,
+      message: 'Refusing to upload manifests',
+      cause: errorMessage(error),
+      usageError: true,
+    }
+  }
 
   // Ensure uploaded manifest files are relative to analysis target as coana resolves SBOM manifest files relative to this path
   const uploadCResult = await handleApiCall(
-    sockSdk.uploadManifestFiles(
-      orgSlug,
-      packagePaths.filter(
-        p => !isReachabilityReportPath(p, { cwd, outputPath: outputFilePath }),
-      ),
-      {
-        pathsRelativeTo: path.resolve(cwd, analysisTarget),
-      },
-    ),
+    sockSdk.uploadManifestFiles(orgSlug, uploadPaths, {
+      pathsRelativeTo: path.resolve(cwd, analysisTarget),
+    }),
     {
       description: 'upload manifests',
       spinner,

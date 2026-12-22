@@ -14,7 +14,13 @@
  * - utils/coana.mts (extractTier1ReachabilityScanId — exercised for real)
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -233,6 +239,39 @@ describe('performReachabilityAnalysis manifests tar hash', () => {
       'pom.xml.socket.facts.json',
       'gradle.socket.facts.json',
     ])
+  })
+
+  it('refuses to upload a manifest link that resolves outside the scan root', async () => {
+    const uploadManifestFiles = vi.fn()
+    mockSetupSdk.mockResolvedValueOnce({
+      ok: true,
+      data: { uploadManifestFiles },
+    })
+    const outsideDir = mkdtempSync(path.join(tmpdir(), 'socket-outside-'))
+    try {
+      writeFileSync(path.join(outsideDir, 'secret.txt'), 'outside')
+      symlinkSync(
+        path.join(outsideDir, 'secret.txt'),
+        path.join(scanCwd, 'package.json'),
+      )
+      const result = await performReachabilityAnalysis({
+        cwd: scanCwd,
+        orgSlug: TEST_ORG_SLUG,
+        packagePaths: ['package.json'],
+        reachabilityOptions: makeReachabilityOptions(),
+        target: scanCwd,
+      })
+      expect(result).toMatchObject({
+        ok: false,
+        message: 'Refusing to upload manifests',
+        usageError: true,
+        code: 2,
+      })
+      expect(uploadManifestFiles).not.toHaveBeenCalled()
+      expect(mockSpawnCoana).not.toHaveBeenCalled()
+    } finally {
+      rmSync(outsideDir, { force: true, recursive: true })
+    }
   })
 
   it('fails without spawning Coana when the upload returns no tar hash', async () => {

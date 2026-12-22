@@ -146,18 +146,20 @@ async function runScanReach(
 
   spinner.start('Running reachability analysis...')
 
-  const result = await performReachabilityAnalysis({
-    cwd,
-    factsOnlyTypes: dynamicResult?.factsOnlyTypes,
-    orgSlug,
-    outputKind,
-    outputPath,
-    packagePaths,
-    reachabilityOptions: mergedReachabilityOptions,
-    socketFactsSidecar: dsi && socketFactsSidecar(dsi.workDir),
-    spinner,
-    target: targets[0]!,
-  })
+  const { usageError: _usageError, ...result } =
+    await performReachabilityAnalysis({
+      cwd,
+      factsOnlyTypes: dynamicResult?.factsOnlyTypes,
+      orgSlug,
+      outputKind,
+      outputPath,
+      packagePaths,
+      reachabilityOptions: mergedReachabilityOptions,
+      socketFactsSidecar: dsi && socketFactsSidecar(dsi.workDir),
+      spinner,
+      target: targets[0]!,
+      targets,
+    })
 
   spinner.stop()
 

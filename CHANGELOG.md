@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - `socket npm` and `socket npx` ignore `node-options` in the project’s `.npmrc`. Pass `--node-options` on the command line if you need it.
+- `socket scan create`, `socket scan reach`, and `socket fix` stop if a manifest link leads out of the project. Links inside still work.
+- Setup leaves `socket.json` links alone. Use a regular file to save your settings.
 
 ## [1.27.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.0) - 2026-12-22
 

@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -131,6 +132,14 @@ vi.mock(
     runBazelFacts: vi.fn(),
   }),
 )
+
+async function useRealScanOutputOnce() {
+  const { outputCreateNewScan: render } = await vi.importActual<
+    typeof import('../../../../../src/commands/scan/output-create-new-scan.mts')
+  >('../../../../../src/commands/scan/output-create-new-scan.mts')
+  vi.mocked(outputCreateNewScan).mockImplementationOnce(render)
+}
+
 function createConfig(
   overrides: Partial<HandleCreateNewScanConfig> = {},
 ): HandleCreateNewScanConfig {
@@ -333,6 +342,122 @@ describe('handleCreateNewScan excludePaths', () => {
       'Socket facts generation failed for the Bazel targets //app:all',
     )
     expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['outside', false],
+    ['inside', true],
+  ])(
+    'uploads a manifest link resolving %s the scan root: %s',
+    async (_where, uploads) => {
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-link-scan-'))
+      const outsideDir = mkdtempSync(path.join(tmpdir(), 'socket-link-out-'))
+      if (!uploads) {
+        await useRealScanOutputOnce()
+      }
+      const previousCode = process.exitCode
+      const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+      try {
+        const target = uploads
+          ? path.join(cwd, 'real-package.json')
+          : path.join(outsideDir, 'secret.txt')
+        writeFileSync(target, '{}')
+        symlinkSync(target, path.join(cwd, 'package.json'))
+        mockGetPackageFilesForScan.mockResolvedValueOnce([
+          path.join(cwd, 'package.json'),
+        ])
+        await handleCreateNewScan(createConfig({ cwd, targets: [cwd] }))
+        expect(mockFetchCreateOrgFullScan).toHaveBeenCalledTimes(
+          uploads ? 1 : 0,
+        )
+        if (!uploads) {
+          expect(fail).toHaveBeenCalledWith(
+            expect.stringContaining('resolves outside the scan root'),
+          )
+          expect(process.exitCode).toBe(2)
+        }
+      } finally {
+        process.exitCode = previousCode
+        fail.mockRestore()
+        rmSync(cwd, { force: true, recursive: true })
+        rmSync(outsideDir, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it.each([false, true])(
+    'reports refused uploads in JSON and CI files (Python format %s)',
+    async pythonJsonFormat => {
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-scan-root-'))
+      const project = path.join(cwd, 'project')
+      const workDir = path.join(cwd, 'work')
+      const target = path.join(cwd, 'outside.json')
+      const jsonFile = path.join(cwd, 'comparison.json')
+      const previousCode = process.exitCode
+      const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+      try {
+        await useRealScanOutputOnce()
+        mkdirSync(workDir)
+        mkdirSync(project)
+        writeFileSync(target, '{}')
+        symlinkSync(target, path.join(project, 'package.json'))
+        mockGetPackageFilesForScan.mockResolvedValueOnce([
+          path.join(project, 'package.json'),
+        ])
+        setCiExitCodePolicy({ disableBlocking: true })
+        await handleCreateNewScan(
+          createConfig({
+            cwd: workDir,
+            targets: [project],
+            outputKind: 'json',
+            pythonJsonFormat,
+            reportFiles: parseCiReportFlags({ jsonFile }),
+          }),
+        )
+        expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+        expect(process.exitCode).toBe(2)
+        expect(ciExitCodeState.kind).toBe('usage')
+        const error = {
+          cause: expect.stringContaining('resolves outside the scan root'),
+        }
+        expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toMatchObject(
+          pythonJsonFormat ? { error } : { ok: false, ...error },
+        )
+        expect(JSON.parse(readFileSync(jsonFile, 'utf8'))).toMatchObject({
+          error,
+        })
+      } finally {
+        setCiExitCodePolicy()
+        process.exitCode = previousCode
+        log.mockRestore()
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it('treats a refused reachability upload as a usage error without falling back', async () => {
+    const previousCode = process.exitCode
+    const config = createConfig({ outputKind: 'json' })
+    config.reach.runReachabilityAnalysis = true
+    config.reach.reachFallbackToRegularScan = true
+    setCiExitCodePolicy({ disableBlocking: true })
+    mockPerformReachabilityAnalysis.mockResolvedValueOnce({
+      ok: false,
+      code: 2,
+      message: 'Refusing to upload manifests',
+      usageError: true,
+    })
+    try {
+      await useRealScanOutputOnce()
+      await handleCreateNewScan(config)
+
+      expect(process.exitCode).toBe(2)
+      expect(ciExitCodeState.kind).toBe('usage')
+      expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
+    } finally {
+      setCiExitCodePolicy()
+      process.exitCode = previousCode
+    }
   })
 
   it('reports a missing submitted file while staging an archive', async () => {
