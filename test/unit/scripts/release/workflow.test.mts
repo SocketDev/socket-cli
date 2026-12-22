@@ -31,6 +31,7 @@ interface ReleaseStep {
 }
 
 interface ReleaseJob {
+  env?: Record<string, string>
   environment?: string
   if?: string
   needs?: string | string[]
@@ -44,6 +45,7 @@ interface ReleaseWorkflow {
   jobs: {
     attest: ReleaseJob
     notarize: ReleaseJob & { environment: string }
+    'native-packages': ReleaseJob
     rehearse: ReleaseJob
     prepare: ReleaseJob
     'release-pr': ReleaseJob
@@ -179,6 +181,138 @@ describe('v1 release workflow contract', () => {
         "inputs.mode == 'publish'",
       )
     }
+  })
+
+  it.each([
+    {
+      entry: 'native-sequence.mts',
+      job: workflow.jobs.verify,
+      exportName: 'verifyNativeSequence',
+      step: workflow.jobs.verify.steps.find(
+        item =>
+          item.name ===
+          'Verify next native RC against v1.x, npm, and reserved tags',
+      ),
+      shell:
+        'node() { command node --input-type=module -e "$IMPORT_CHECK" "$PWD/scripts/release/$ENTRY"; }',
+    },
+    {
+      entry: 'native-assets.mts',
+      job: workflow.jobs.publish,
+      exportName: 'prepare',
+      step: workflow.jobs.publish.steps.find(
+        item =>
+          item.name ===
+          'Extract native binaries from the verified npm packages',
+      ),
+      shell:
+        'node() { command node --input-type=module -e "$IMPORT_CHECK" "$1"; }',
+    },
+  ])(
+    'loads $entry with only the files downloaded for its job',
+    ({ entry, exportName, job, shell, step }) => {
+      const directory = mkdtempSync(path.join(tmpdir(), 'release-imports-'))
+      try {
+        const fakeGh = `gh() {
+        [[ "$1" == api && "$2" == "repos/SocketDev/socket-cli/contents/"*"?"ref=workflow ]]
+        local file="\${2%?ref=workflow}"
+        cat "$SOURCE_ROOT/\${file#repos/SocketDev/socket-cli/contents/}"
+      }`
+        const loader = job.steps.find(item => item.env?.['WORKFLOW_FILES'])!
+        expect(job.steps.indexOf(loader)).toBeLessThan(job.steps.indexOf(step!))
+        const result = spawnSync(
+          'bash',
+          ['-c', [fakeGh, loader.run, shell, step!.run].join('\n')],
+          {
+            cwd: directory,
+            env: {
+              ...process.env,
+              ENTRY: entry,
+              EXPORTED_FUNCTION: exportName,
+              GITHUB_REPOSITORY: 'SocketDev/socket-cli',
+              GITHUB_WORKFLOW_SHA: 'workflow',
+              IMPORT_CHECK:
+                'import { pathToFileURL } from "node:url"; const module = await import(pathToFileURL(process.argv[1]).href); if (typeof module[process.env.EXPORTED_FUNCTION] !== "function") process.exit(1)',
+              NATIVE_VERSION: '2.1.1-rc.3',
+              RELEASE_SCRIPT_ROOT: directory,
+              RESERVED_SHA: '',
+              RUNNER_TEMP: directory,
+              WORKFLOW_FILES: loader.env!['WORKFLOW_FILES'],
+              SOURCE_ROOT: fileURLToPath(
+                new URL('../../../../', import.meta.url),
+              ),
+            },
+            encoding: 'utf8',
+          },
+        )
+        expect(result.status, result.stderr).toBe(0)
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    },
+  )
+
+  it('loads each job’s workflow scripts with the same pinned downloader', () => {
+    const { attest, notarize, publish, rehearse, verify } = workflow.jobs
+    const jobs = [verify, rehearse, notarize, publish]
+    const loaders = jobs.map(job =>
+      job.steps.find(step => step.env?.['WORKFLOW_FILES']),
+    )
+    for (const loader of loaders) {
+      expect(loader?.run).toBe(loaders[0]?.run)
+      expect(loader?.run).toContain('?ref=$GITHUB_WORKFLOW_SHA')
+      expect(loader?.run).toContain('"$RUNNER_TEMP/$file"')
+    }
+    expect(attest.env?.['RELEASE_SCRIPT_ROOT']).toBe('${{ github.workspace }}')
+    expect(attest.steps.some(step => step.env?.['WORKFLOW_FILES'])).toBe(false)
+    expect(attest.steps[0]?.env?.['CHECKOUT_REF']).toBe(
+      '${{ github.workflow_sha }}',
+    )
+    expect(publish.env['RELEASE_SCRIPT_ROOT']).toBeUndefined()
+    const finalizer = githubReleaseWorkflow.jobs.release.steps.find(
+      step =>
+        step.name === 'Check each npm package against the reserved commit',
+    )
+    expect(finalizer?.run).toContain(
+      'git archive "$GITHUB_WORKFLOW_SHA" scripts/release/{packages,provenance,native-assets}.mts',
+    )
+  })
+
+  it('includes every local import in each workflow script list', () => {
+    const root = new URL('../../../../', import.meta.url)
+    for (const job of Object.values(workflow.jobs)) {
+      const manifest = job.steps.find(step => step.env?.['WORKFLOW_FILES'])
+        ?.env?.['WORKFLOW_FILES']
+      if (!manifest) {
+        continue
+      }
+      const files = manifest.trim().split(/\s+/u)
+      expect(new Set(files).size).toBe(files.length)
+      for (const file of files) {
+        if (!file.endsWith('.mts')) {
+          continue
+        }
+        const source = readFileSync(new URL(file, root), 'utf8')
+        for (const [, specifier] of source.matchAll(
+          /\bfrom\s+['"](\.[^'"]+)['"]/gu,
+        )) {
+          const dependency = path.posix.normalize(
+            path.posix.join(path.posix.dirname(file), specifier!),
+          )
+          expect(files, `${file} imports ${dependency}`).toContain(dependency)
+        }
+      }
+    }
+  })
+
+  it('builds the host JavaScript before running shared native tests', () => {
+    const steps = workflow.jobs['native-packages'].steps
+    const build = steps.findIndex(
+      step => step.run === 'pnpm run build:dist:src',
+    )
+    const tests = steps.findIndex(step => step.run === 'pnpm test:sea')
+    expect(build).toBeGreaterThan(-1)
+    expect(tests).toBeGreaterThan(build)
   })
 
   it('limits the release bump patch to version metadata and the installer pin', () => {
@@ -423,6 +557,7 @@ describe('v1 release workflow contract', () => {
     const steps = workflow.jobs.rehearse.steps
     expect(steps.map(step => step.name)).toEqual([
       'Install verified release toolchain',
+      'Load staging rehearsal scripts',
       'Require pnpm stage publish support for --tag',
       'Download verified tarballs',
       'Require explicit npm dist-tags',

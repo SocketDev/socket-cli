@@ -45,7 +45,7 @@ it('retains overrides when removing them changes a workspace resolution or its i
   ).not.toEqual(graph)
 })
 
-async function prepareWorkspace() {
+async function prepareWorkspace(signal?: AbortSignal) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-test-prune-'))
   onTestFinished(() => fs.rm(root, { recursive: true, force: true }))
   const workspacePath = path.join(root, PNPM_WORKSPACE_YAML)
@@ -72,7 +72,7 @@ async function prepareWorkspace() {
   await spawn(
     'pnpm',
     ['install', '--lockfile-only', '--ignore-scripts', '--offline'],
-    { cwd: root, stdio: 'pipe' },
+    { cwd: root, signal, stdio: 'pipe' },
   )
   const lockPath = path.join(root, PNPM_LOCK_YAML)
   const lock = await fs.readFile(lockPath, 'utf8')
@@ -86,57 +86,64 @@ async function prepareWorkspace() {
   return { root, workspacePath, workspace, lockPath, lock, env: env.data }
 }
 
-it('previews and removes only unused owned pins after resolving them together', async () => {
-  const { env, lock, lockPath, root, workspace, workspacePath } =
-    await prepareWorkspace()
-  await fs.writeFile(path.join(root, '.npmrc'), 'fund=false\n')
-  const args = [
-    'optimize',
-    root,
-    '--prune',
-    '--dry-run',
-    '--config',
-    '{"apiToken":"fake-token"}',
-  ]
-  const { code, stderr, stdout } = await spawnSocketCli(
-    constants.binCliPath,
-    [...args, '--json'],
-    { cwd: root },
-  )
-  const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
-  try {
-    await handleOptimize({
-      cwd: root,
-      dryRun: true,
-      outputKind: 'text',
-      pin: false,
-      prod: false,
-      prune: true,
-    })
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining('abab: would remove.'),
+it(
+  'previews and removes only unused owned pins after resolving them together',
+  // The CLI and several offline pnpm runs can exceed five seconds on Windows.
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    const { env, lock, lockPath, root, workspace, workspacePath } =
+      await prepareWorkspace(signal)
+    await fs.writeFile(path.join(root, '.npmrc'), 'fund=false\n')
+    const args = [
+      'optimize',
+      root,
+      '--prune',
+      '--dry-run',
+      '--config',
+      '{"apiToken":"fake-token"}',
+    ]
+    const { code, stderr, stdout } = await spawnSocketCli(
+      constants.binCliPath,
+      [...args, '--json'],
+      { cwd: root, signal },
     )
-  } finally {
-    log.mockRestore()
-  }
-  expect(code, stderr).toBe(0)
-  const preview: Awaited<ReturnType<typeof pruneOverrides>> =
-    JSON.parse(stdout).data.overrides
-  expect(preview.map(row => [row.selector, row.status])).toEqual([
-    ['user-pin', 'retained'],
-    ['abab', 'would remove'],
-    ['gopd', 'would remove'],
-  ])
-  expect(await fs.readFile(workspacePath, 'utf8')).toBe(workspace)
-  expect(await fs.readFile(lockPath, 'utf8')).toBe(lock)
-  await pruneOverrides(env, false)
-  expect(await fs.readFile(workspacePath, 'utf8')).toContain('user-pin: 1.0.0')
-  expect(await fs.readFile(workspacePath, 'utf8')).not.toContain('abab')
-  expect((await readOverrideLedger(root)).entries).toEqual([])
-  expect(readPruneLock(await fs.readFile(lockPath, 'utf8')).graph).toEqual(
-    readPruneLock(lock).graph,
-  )
-})
+    const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+    try {
+      await handleOptimize({
+        cwd: root,
+        dryRun: true,
+        outputKind: 'text',
+        pin: false,
+        prod: false,
+        prune: true,
+      })
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('abab: would remove.'),
+      )
+    } finally {
+      log.mockRestore()
+    }
+    expect(code, stderr).toBe(0)
+    const preview: Awaited<ReturnType<typeof pruneOverrides>> =
+      JSON.parse(stdout).data.overrides
+    expect(preview.map(row => [row.selector, row.status])).toEqual([
+      ['user-pin', 'retained'],
+      ['abab', 'would remove'],
+      ['gopd', 'would remove'],
+    ])
+    expect(await fs.readFile(workspacePath, 'utf8')).toBe(workspace)
+    expect(await fs.readFile(lockPath, 'utf8')).toBe(lock)
+    await pruneOverrides(env, false)
+    expect(await fs.readFile(workspacePath, 'utf8')).toContain(
+      'user-pin: 1.0.0',
+    )
+    expect(await fs.readFile(workspacePath, 'utf8')).not.toContain('abab')
+    expect((await readOverrideLedger(root)).entries).toEqual([])
+    expect(readPruneLock(await fs.readFile(lockPath, 'utf8')).graph).toEqual(
+      readPruneLock(lock).graph,
+    )
+  },
+)
 
 it.each([PNPM_WORKSPACE_YAML, PNPM_LOCK_YAML])(
   'reports the missing required resolver input %s before pruning',
