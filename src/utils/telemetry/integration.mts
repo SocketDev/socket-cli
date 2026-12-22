@@ -44,8 +44,9 @@ import process from 'node:process'
 
 import constants, { CONFIG_KEY_DEFAULT_ORG } from '../../constants.mts'
 import { additionalFirewallTools } from '../../sea/firewall-tools.mts'
-import { getConfigValueOrUndef } from '../config.mts'
+import { getConfigValueOrUndef, isSensitiveConfigKey } from '../config.mts'
 import { debugFn } from '../debug.mts'
+import { redactSocketTokens } from '../strings.mts'
 import { TelemetryService } from './service.mts'
 
 import type { TelemetryContext } from './types.mts'
@@ -190,7 +191,15 @@ const WRAPPER_CLI = new Set([
   ...additionalFirewallTools,
 ])
 
-const API_TOKEN_FLAGS = new Set(['--api-token', '--token', '-t'])
+const API_TOKEN_FLAGS = new Set([
+  '--api-token',
+  '--config', // Config overrides can contain apiToken or the legacy apiKey.
+  '--github-token',
+  '--githubToken',
+  '--github_token',
+  '--token',
+  '-t',
+])
 
 /**
  * Calculate duration from start timestamp.
@@ -249,9 +258,14 @@ function redactHomeDirectory(input: string): string {
   return homeDir ? input.replaceAll(homeDir, '~') : input
 }
 
-// Errors and request URLs can repeat tokens outside the argument list.
-function redactSocketTokens(input: string): string {
-  return input.replace(/sktsec_[\w-]*/g, '[REDACTED]')
+function sensitiveConfigKeyIndex(argv: string[]): number {
+  const configIndex = argv.indexOf('config')
+  if (configIndex === -1 || argv[configIndex + 1] !== 'set') {
+    return -1
+  }
+  return argv.findIndex(
+    (arg, index) => index > configIndex + 1 && isSensitiveConfigKey(arg),
+  )
 }
 
 /**
@@ -282,14 +296,18 @@ function sanitizeArgv(argv: string[]): string[] {
     strippedArgv = withoutPathAndScript.slice(0, endIndex)
   }
 
-  // Then sanitize remaining arguments.
+  // `config set` joins all remaining inputs into the value after parsing flags.
+  const keyIndex = sensitiveConfigKeyIndex(strippedArgv)
   return strippedArgv.map((arg, index) => {
-    // A token can appear inside an option name, an inline value or JSON.
     const prevArg = strippedArgv[index - 1]
     const equals = arg.indexOf('=')
     if (
+      (keyIndex !== -1 && index > keyIndex) ||
       (prevArg && API_TOKEN_FLAGS.has(prevArg)) ||
       (equals !== -1 && API_TOKEN_FLAGS.has(arg.slice(0, equals))) ||
+      // `scan create` also uses -c for committers. Only hide JSON objects.
+      (prevArg === '-c' && arg.trimStart().startsWith('{')) ||
+      /^-c=?\s*\{/.test(arg) ||
       arg.includes('sktsec_') ||
       /^[a-f0-9]{32,}$/i.test(arg)
     ) {

@@ -1,7 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
+import type { ErrorEvent } from '@sentry/node'
+
 const sdk = vi.hoisted(() => ({
-  init: vi.fn<(options: { onFatalError(error: Error): void }) => void>(),
+  init: vi.fn<
+    (options: {
+      beforeSend(event: ErrorEvent): ErrorEvent
+      onFatalError(error: Error): void
+    }) => void
+  >(),
   setTag: vi.fn(),
 }))
 
@@ -56,6 +63,44 @@ it.each([true, false])(
     }
   },
 )
+
+it('redacts tokens in outgoing errors and breadcrumbs without changing the local error', async () => {
+  vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', 'true')
+  await import('../../../src/instrument-with-sentry.mts')
+  const token = 'sktsec_test-1_api'
+  const error = new Error(`Invalid --reach-min-severity value "${token}".`)
+  const message = 'Invalid --reach-min-severity value "[REDACTED]".'
+  const event = sdk.init.mock.lastCall?.[0].beforeSend({
+    type: undefined,
+    message: error.message,
+    exception: {
+      values: [{ value: error.message }, { value: `Cause: ${token}` }],
+    },
+    breadcrumbs: [
+      {
+        category: 'console',
+        message: error.message,
+        data: { arguments: [error.message, { message: error.message }, 1] },
+      },
+      { message: 'Starting scan' },
+    ],
+  })
+
+  expect(event?.message).toBe(message)
+  expect(event?.exception?.values).toEqual([
+    { value: message },
+    { value: 'Cause: [REDACTED]' },
+  ])
+  expect(event?.breadcrumbs).toEqual([
+    {
+      category: 'console',
+      message,
+      data: { arguments: [message, { message }, 1] },
+    },
+    { message: 'Starting scan' },
+  ])
+  expect(error.message).toContain(token)
+})
 
 it('leaves Sentry disabled in the standard debug build', async () => {
   vi.stubEnv('INLINED_SOCKET_CLI_SENTRY_BUILD', '')

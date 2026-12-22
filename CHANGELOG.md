@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
-- The CLI redacts Socket API tokens embedded in command arguments, error details and request URLs before sending telemetry.
+- The CLI hides config overrides, sensitive `config set` values and GitHub scan tokens in telemetry. It also redacts Socket API tokens in command arguments, error details, request URLs and Sentry error reports.
 
 ## [1.25.1](https://github.com/SocketDev/socket-cli/releases/tag/v1.25.1) - 2026-12-21
 

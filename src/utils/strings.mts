@@ -24,6 +24,11 @@ export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
+// Errors and request URLs can repeat tokens outside the argument list.
+export function redactSocketTokens(input: string): string {
+  return input.replace(/sktsec_[\w-]*/g, '[REDACTED]')
+}
+
 // Inlined ansi-regex from ansi-regex 6.2.2.
 // https://socket.dev/npm/package/ansi-regexp/overview/6.2.2
 // MIT License

@@ -68,6 +68,7 @@ vi.mock('../../../../../src/utils/debug.mts', () => ({
 const mockGetConfigValueOrUndef = vi.hoisted(() => vi.fn(() => 'test-org'))
 vi.mock('../../../../../src/utils/config.mts', () => ({
   getConfigValueOrUndef: mockGetConfigValueOrUndef,
+  isSensitiveConfigKey: (key: string) => key === 'apiToken',
 }))
 
 // Mock constants.
@@ -697,6 +698,96 @@ describe('telemetry integration', () => {
   })
 
   describe('argv sanitization', () => {
+    const legacyToken = '12345678-1234-4123-8123-123456789abc'
+    const config = JSON.stringify({ apiToken: legacyToken })
+    const legacyConfig = JSON.stringify({ apiKey: legacyToken })
+    const escapedConfig = '{"apiToken":"sktsec\\u005ftest-1_api"}'
+
+    it.each([
+      [
+        ['--config', config],
+        ['--config', '[REDACTED]'],
+      ],
+      [[`--config=${legacyConfig}`], ['[REDACTED]']],
+      [
+        ['--config', escapedConfig],
+        ['--config', '[REDACTED]'],
+      ],
+      [
+        ['--config', 'invalid-json'],
+        ['--config', '[REDACTED]'],
+      ],
+      [
+        ['-c', ` ${legacyConfig}`],
+        ['-c', '[REDACTED]'],
+      ],
+      [[`-c=${config}`], ['[REDACTED]']],
+      [[`-c${escapedConfig}`], ['[REDACTED]']],
+    ])('hides the full config override %j', async (args, expected) => {
+      await trackCliStart(['node', 'socket', 'scan', ...args, '--json'])
+
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+        'scan',
+        ...expected,
+        '--json',
+      ])
+    })
+
+    it('keeps scan create committers visible', async () => {
+      const args = ['scan', 'create', '-c', 'test-user@example.com']
+      await trackCliStart(['node', 'socket', ...args])
+
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual(args)
+    })
+
+    it.each([[legacyToken], ['--json', legacyToken, 'more']])(
+      'hides all arguments after a sensitive config set key (%s)',
+      async (...values) => {
+        const args = ['config', 'set', 'apiToken']
+        await trackCliStart(['node', 'socket', ...args, ...values])
+
+        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+          ...args,
+          ...values.map(() => '[REDACTED]'),
+        ])
+      },
+    )
+
+    it('keeps non-sensitive config values visible', async () => {
+      const args = ['config', 'set', 'defaultOrg', 'test-org']
+      await trackCliStart(['node', 'socket', ...args])
+
+      expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual(args)
+    })
+
+    it.each(['--github-token', '--githubToken', '--github_token'])(
+      'hides inline and separate values for %s',
+      async flag => {
+        const token = 'ghp_synthetic'
+        await trackCliStart([
+          'node',
+          'socket',
+          'scan',
+          'github',
+          `${flag}=${token}`,
+          '--json',
+          flag,
+          token,
+          'test-org',
+        ])
+
+        expect(mockTrack.mock.calls[0]?.[0].context.argv).toEqual([
+          'scan',
+          'github',
+          '[REDACTED]',
+          '--json',
+          flag,
+          '[REDACTED]',
+          'test-org',
+        ])
+      },
+    )
+
     it('strips node and script paths', async () => {
       await trackCliStart(['node', '/path/socket', 'scan'])
 
