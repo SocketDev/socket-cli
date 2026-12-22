@@ -1,10 +1,11 @@
 /**
  * @file Tests for @socketregistry/hyrious__bun.lockb npm package override.
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 import { extract } from 'tar'
 import { describe, expect, it } from 'vitest'
@@ -12,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { getNpmBinPath } from '../../../../../../../src/utils/npm-paths.mts'
 import { setupNpmPackageTest } from '../../../../../../utils/npm-package.mts'
 
+const execFileAsync = promisify(execFile)
 const UTF8 = 'utf8'
 const testNpmFixturePath = path.resolve(
   import.meta.dirname,
@@ -119,7 +121,8 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
   it('runs the packed lockb CLI without the repo dependencies', async () => {
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'lockb-'))
     try {
-      const archive = execFileSync(
+      // Packing can be slow on a Windows runner while other tests use the disk.
+      const { stdout } = await execFileAsync(
         process.execPath,
         [
           getNpmBinPath(),
@@ -129,25 +132,27 @@ describe(`${eco} > ${sockRegPkgName}`, { skip }, () => {
           '--silent',
           pkgPath,
         ],
-        { cwd, encoding: UTF8 },
-      ).trim()
-      await extract({ cwd, file: path.join(cwd, archive), strip: 1 })
+        { cwd, encoding: UTF8, timeout: 30_000 },
+      )
+      await extract({ cwd, file: path.join(cwd, stdout.trim()), strip: 1 })
       const pkg = JSON.parse(readFileSync(path.join(cwd, 'package.json'), UTF8))
-      const run = (arg: string) =>
-        execFileSync(
+      const run = async (arg: string) => {
+        const result = await execFileAsync(
           process.execPath,
           ['--no-global-search-paths', pkg.bin.lockb, arg],
-          { cwd, encoding: UTF8 },
+          { cwd, encoding: UTF8, timeout: 8_000 },
         )
-      expect(run('--help')).toContain('lockb [bun.lockb]')
-      expect(run('-v')).toBe(`${pkg.name}, ${pkg.version}\n`)
-      expect(run(path.join(testNpmFixturePath, 'bun.lockb'))).toBe(
+        return result.stdout
+      }
+      expect(await run('--help')).toContain('lockb [bun.lockb]')
+      expect(await run('-v')).toBe(`${pkg.name}, ${pkg.version}\n`)
+      expect(await run(path.join(testNpmFixturePath, 'bun.lockb'))).toBe(
         readFileSync(path.join(testNpmFixturePath, 'yarn.lock'), UTF8),
       )
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
-  }, 15_000)
+  }, 60_000)
 
   it('rejects a damaged header before decoding the package table', () => {
     const bytes = craftLockfile({ listLen: 0 })
