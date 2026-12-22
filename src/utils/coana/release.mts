@@ -17,6 +17,11 @@ import { Readable } from 'node:stream'
 import semver from 'semver'
 import { extract as extractTar } from 'tar'
 
+import {
+  COANA_BUCKET_URL,
+  coanaArtifactsRequest,
+  parseCoanaArtifacts,
+} from './artifacts.mts'
 import { getDefaultOrgSlug } from '../../commands/ci/fetch-default-org-slug.mts'
 import constants, {
   COANA_CLI_VERSION,
@@ -44,22 +49,12 @@ import {
 import { spawn } from '../spawn.mts'
 import { parseUrl } from '../url.mts'
 
+import type { CoanaArtifacts, CoanaComponent } from './artifacts.mts'
 import type { CResult } from '../../types.mts'
 import type { SpawnOptions } from '../spawn.mts'
 import type { Spinner } from '../spinner.mts'
 
-type CoanaArtifacts = {
-  cli: CoanaComponent
-  version: string
-}
-
 type CoanaCliDir = { dir: string; version: string }
-
-type CoanaComponent = {
-  sha256: string
-  size: number
-  url: URL
-}
 
 type CoanaDownload = { ok: true } | { ok: false; status: number }
 
@@ -86,8 +81,6 @@ type CoanaSpawnOptions = {
   stdio?: SpawnOptions['stdio'] | undefined
 }
 
-// SOCKET_COANA_MIRROR_URL replaces this prefix of the signed URLs.
-const COANA_BUCKET_URL = 'https://storage.googleapis.com/socket-coana-cli/'
 // Where Coana's subcommands write their full logs, in folders they create
 // under the temp directory.
 const COANA_LOG_LOCATIONS = [
@@ -97,12 +90,10 @@ const COANA_LOG_LOCATIONS = [
     file: 'compute-fixes-and-upgrade-purls.log',
   },
 ] as const
-const COMPONENT = 'cli'
 // Bounds a stalled download without capping a slow one that still progresses.
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
 // Kernels stamp mtimes from a coarse clock that can trail Date.now() by a tick.
 const MTIME_CLOCK_SLACK_MS = 1_000
-const SHA256_REGEXP = /^[0-9a-f]{64}$/
 // A command can run Coana several times, so each requested version spec is
 // downloaded once per process.
 const coanaCliDirs = new Map<string, Promise<CResult<CoanaCliDir>>>()
@@ -382,33 +373,6 @@ function getCoanaCliDir(
   }
 }
 
-function parseCoanaArtifacts(value: unknown): CoanaArtifacts | undefined {
-  const { components, version } = (value ?? {}) as {
-    components?: unknown
-    version?: unknown
-  }
-  const { sha256, size, url } = ((components as any)?.[COMPONENT] ?? {}) as {
-    sha256?: unknown
-    size?: unknown
-    url?: unknown
-  }
-  const parsedUrl = typeof url === 'string' ? parseUrl(url) : null
-  if (
-    typeof version !== 'string' ||
-    !semver.valid(version) ||
-    typeof sha256 !== 'string' ||
-    !SHA256_REGEXP.test(sha256) ||
-    typeof size !== 'number' ||
-    !Number.isSafeInteger(size) ||
-    size <= 0 ||
-    // apiFetch speaks only https.
-    parsedUrl?.protocol !== 'https:'
-  ) {
-    return undefined
-  }
-  return { cli: { sha256, size, url: parsedUrl }, version }
-}
-
 /**
  * Where to download signed URLs from, given SOCKET_COANA_MIRROR_URL's value.
  * Throws when the value is invalid. "Downloading through a mirror" in
@@ -460,13 +424,8 @@ async function requestArtifacts(
   versionSpec: string,
   orgSlug: string,
 ): Promise<CResult<CoanaArtifacts>> {
-  const result = await sendApiRequest<unknown>(
-    `orgs/${encodeURIComponent(orgSlug)}/coana-cli/artifacts`,
-    {
-      body: { components: [COMPONENT], version: versionSpec },
-      method: 'POST',
-    },
-  )
+  const { path, ...options } = coanaArtifactsRequest(orgSlug, versionSpec)
+  const result = await sendApiRequest<unknown>(path, options)
   if (!result.ok) {
     return result
   }

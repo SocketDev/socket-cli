@@ -73,7 +73,8 @@ Coana checks the cache first. It gets Spar when a reachability scan needs it. It
 
 For a local build, set `SOCKET_SEA_COANA_ARCHIVE` to the pinned release’s `cli.tar.gz`. The build checks its size and hash against `package.json`. Local builds can skip the archive. Coana commands need it.
 
-The release job uses `COANA_RELEASE_READ_TOKEN` to fetch the archive. The token needs read access to Coana releases.
+The release job gets the pinned archive from the Socket API. It uses the
+same Socket org and CI token as the reachability tests.
 
 ## Manifest
 
