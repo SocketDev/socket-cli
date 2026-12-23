@@ -253,11 +253,11 @@ Allow one retry per resize. Ignore other IDs and duplicate errors.
   runs the OpenTUI tests, image checks and preview tests. Use a Node build
   with `node:ffi` for the OpenTUI cases.
 - `pnpm run test:sea test/integration/src/commands/tui.native.test.mts`
-  runs the compiled CLI under Termless. Add `--build` to build it first.
-  Termless also tests how the CLI responds to a missing image.
+  builds the native CLI when needed and runs it under Termless.
+  Termless also checks that the header recovers when a logo image goes missing.
 - On macOS, Chrome draws the mockup and the CLI output on the same grid.
-  We check Help, Analytics, Audit Log, Threat Feed and Optimize Images
-  in both themes. One changed pixel in a checked panel fails the test.
+  We check Help, Analytics, Audit Log, and Threat Feed in both themes.
+  One changed pixel in a checked panel fails the test.
   Compare the `-mockup.png` and `-native.png` files in
   `build/native-test-artifacts/`. The error gives the first spot to check.
 - In iTerm, expand a command, drag below 64 columns and widen again.

@@ -4,7 +4,7 @@
 
 - [Upgrade packages with known flaws](fix.md).
 - [Apply or undo a patch](patch/README.md).
-- [Set package overrides or shrink images](optimize.md).
+- [Set package overrides](optimize.md).
 
 ## Scan and report
 
