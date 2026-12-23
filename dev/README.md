@@ -48,7 +48,7 @@ runs it and cleans up. It does not install a global tool.
 shell to use them. Run `socket sfw off` to remove them.
 
 To bump both editions, run `node scripts/refresh/firewall.mts 1.16.1`
-with the new version. Review [the pins](../src/sea/stage/sfw-pins.json).
+with the new version. Review [the pins](../scripts/sea/stage/sfw-pins.json).
 CI and the SEA build share them. Rebuild on the target OS and CPU.
 
 ## Native help

@@ -8,6 +8,7 @@
     "scripts/paths/**/*.mts",
     "scripts/refresh/snapshots/**/*.mts",
     "scripts/release/**/*.mts",
+    "scripts/sea/**/*.mts",
     "scripts/setup/**/*.mts",
     "scripts/utils/**/*.mts",
     "src/**/*.mts"

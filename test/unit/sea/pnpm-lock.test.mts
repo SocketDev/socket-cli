@@ -8,7 +8,7 @@ import {
   findLockedPackageIntegrity,
   parsePnpmLock,
   readPnpmLock,
-} from '../../../src/sea/pnpm-lock.mts'
+} from '../../../scripts/sea/pnpm-lock.mts'
 
 const INTEGRITY = 'sha512-YWJj'
 

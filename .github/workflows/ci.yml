@@ -88,7 +88,7 @@ jobs:
         with:
           mode: restore
           store: &pnpm_store ${{ steps.pnpm-cache.outputs.store }}
-          key: &pnpm_cache_key pnpm-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/setup/release-tools.sh', 'scripts/setup/firewall.sh', 'src/sea/stage/sfw-pins.json') }}
+          key: &pnpm_cache_key pnpm-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/setup/release-tools.sh', 'scripts/setup/firewall.sh', 'scripts/sea/stage/sfw-pins.json') }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --reporter=append-only
@@ -528,7 +528,7 @@ jobs:
         with:
           mode: restore
           path: ~/.cache/socket-sea/downloads/v1/blobs
-          key: sea-downloads-v1-${{ matrix.target }}-${{ hashFiles('pnpm-lock.yaml', 'src/sea/stage/uv-pins.json', 'src/sea/build-sea.mts') }}${{ inputs.refresh-native-cache && format('-refresh-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+          key: &sea_downloads_key sea-downloads-v1-${{ matrix.target }}-${{ hashFiles('pnpm-lock.yaml', 'scripts/sea/stage/sfw-pins.json', 'scripts/sea/stage/uv-pins.json', 'scripts/sea/build.mts') }}${{ inputs.refresh-native-cache && format('-refresh-{0}-{1}', github.run_id, github.run_attempt) || '' }}
           restore-keys: |
             sea-downloads-v1-${{ matrix.target }}-
 
@@ -574,7 +574,7 @@ jobs:
         with:
           mode: save
           path: ~/.cache/socket-sea/downloads/v1/blobs
-          key: sea-downloads-v1-${{ matrix.target }}-${{ hashFiles('pnpm-lock.yaml', 'src/sea/stage/uv-pins.json', 'src/sea/build-sea.mts') }}${{ inputs.refresh-native-cache && format('-refresh-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+          key: *sea_downloads_key
 
       - name: Run shared CLI integration, end-to-end, and native tests
         shell: bash

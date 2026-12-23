@@ -65,7 +65,7 @@
     "build:dist:src": "run-p -c clean:dist clean:external && dotenvx -q run -f .env.local -- rollup -c .config/rollup.dist.config.mjs",
     "build:dist:types": "pnpm run clean:dist:types && tsgo --project .config/tsconfig.dts.json",
     "build:package-matrix": "node scripts/build-package-matrix.mts",
-    "build:sea": "node src/sea/build-sea.mts",
+    "build:sea": "node scripts/sea/build.mts",
     "build:sea:internal:bootstrap": "rollup -c .config/rollup.sea.config.mjs",
     "bump:coana": "node scripts/release/coana/bump.mts",
     "check": "node scripts/check.mts",
@@ -73,6 +73,7 @@
     "check:assets": "node scripts/assets/run.mts",
     "check:ci": "node scripts/check/ci.mts",
     "check:coana-release": "node scripts/release/coana/check.mts",
+    "check:codegen": "node scripts/sea/build/check/codegen.mjs",
     "check:installer": "node scripts/release/installer-version.mts",
     "check:lint": "node scripts/ci/check-gitignore.mts && node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --report-unused-disable-directives . && pnpm run check:lint:overrides",
     "check:lint:overrides": "oxlint -c .oxlintrc.json src/commands/optimize/packages/npm test/unit/src/commands/optimize/packages/npm",
@@ -195,7 +196,6 @@
     "@socketregistry/indent-string": "1.0.14",
     "@socketregistry/is-interactive": "1.0.6",
     "@socketregistry/packageurl-js": "1.7.1",
-    "@socketsecurity/config": "3.0.1",
     "@socketsecurity/sdk": "4.6.1",
     "@termless/core": "0.11.0",
     "@termless/xtermjs": "0.11.0",
@@ -284,8 +284,7 @@
     "which": "=5.0.0",
     "yaml": "2.8.1",
     "yargs-parser": "21.1.1",
-    "yoctocolors-cjs": "2.1.3",
-    "zod": "4.1.8"
+    "yoctocolors-cjs": "2.1.3"
   },
   "typeCoverage": {
     "cache": true,

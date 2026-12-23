@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest'
 
 import { firewallPins } from '../../../../scripts/refresh/firewall.mts'
-import pins from '../../../../src/sea/stage/sfw-pins.json' with { type: 'json' }
+import pins from '../../../../scripts/sea/stage/sfw-pins.json' with {
+  type: 'json',
+}
 
 function release(url: unknown, missing = false) {
   const free = String(url).includes('/sfw-free/')

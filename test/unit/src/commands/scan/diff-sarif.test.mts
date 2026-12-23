@@ -1,11 +1,7 @@
-import AjvCtor from 'ajv'
-import addFormats from 'ajv-formats'
 import { describe, expect, it } from 'vitest'
 
 import { createDiffScanSarif } from '../../../../../src/commands/scan/diff-sarif.mts'
-import sarifSchema from '../../../../../test/fixtures/schemas/sarif/sarif-schema-2.1.0.json' with {
-  type: 'json',
-}
+import { expectValidSarif } from '../../../../utils/sarif.mts'
 
 import type { DiffScanData } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 
@@ -116,16 +112,9 @@ describe('createDiffScanSarif', () => {
     expect(
       new Set(strict.runs[0]!.results.map(row => row.properties?.alertKey)),
     ).toEqual(new Set(['new-finding', 'unchanged-finding']))
-    const ajv = new AjvCtor({
-      allErrors: true,
-      strict: false,
-      unicodeRegExp: false,
-    })
-    addFormats(ajv)
-    const validate = ajv.compile(sarifSchema)
-    expect(validate(strict), JSON.stringify(validate.errors)).toBe(true)
+    expectValidSarif(strict)
     const partial = createDiffScanSarif(undefined, false)
-    expect(validate(partial), JSON.stringify(validate.errors)).toBe(true)
+    expectValidSarif(partial)
     expect(partial.runs[0]!.invocations?.[0]?.executionSuccessful).toBe(false)
   })
 })

@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { publishArtifactPair } from '../../../../src/sea/build/publish.mts'
+import { publishArtifactPair } from '../../../../scripts/sea/build/publish.mts'
 
 describe('SEA artifact publication', () => {
   it('publishes a complete pair when only a previous binary exists', async () => {

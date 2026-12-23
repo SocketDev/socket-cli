@@ -2,7 +2,7 @@
 # Install the verified Socket Firewall and wrap the package managers present on this runner.
 set -euo pipefail
 
-pins=src/sea/stage/sfw-pins.json
+pins=scripts/sea/stage/sfw-pins.json
 version=$(jq -er '.version' "$pins" | tr -d '\r')
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 commands=(npm yarn pnpm pip uv cargo)

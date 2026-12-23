@@ -15,12 +15,12 @@ import { escapeRegExp } from '../scripts/lib/regexps.js'
 import { spawnSync } from '../scripts/lib/spawn.js'
 import { stripAnsi } from '../scripts/lib/strings.js'
 import socketModifyPlugin from '../scripts/rollup/socket-modify-plugin.js'
+import { includedModulesInventoryPlugin } from '../scripts/sea/rollup-provenance.mjs'
 import {
   getPackageName,
   isBuiltin,
   normalizeId,
 } from '../scripts/utils/packages.js'
-import { includedModulesInventoryPlugin } from '../src/sea/rollup-provenance.mjs'
 
 const {
   INLINED_SOCKET_CLI_CYCLONEDX_CDXGEN_VERSION,

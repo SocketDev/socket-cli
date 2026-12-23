@@ -12,16 +12,16 @@ import {
   getSocketPatchPackageName,
   parseArgs,
   sha512IntegrityHex,
-} from '../../../src/sea/build-sea.mts'
-import { createSeaCapabilities } from '../../../src/sea/capabilities.mts'
-import { seaArchivePaths } from '../../../src/sea/paths/archive.mts'
-import { findLockedPackageIntegrity } from '../../../src/sea/pnpm-lock.mts'
+} from '../../../scripts/sea/build.mts'
+import { findLockedPackageIntegrity } from '../../../scripts/sea/pnpm-lock.mts'
 import {
   NODE_VERSION_END,
   NODE_VERSION_START,
   renderSeaReadme,
   updateSeaReadmeVersion,
-} from '../../../src/sea/readme-version.mts'
+} from '../../../scripts/sea/readme-version.mts'
+import { createSeaCapabilities } from '../../../src/sea/capabilities.mts'
+import { seaArchivePaths } from '../../../src/sea/paths/archive.mts'
 import { digestVfs } from '../../../src/sea/vfs-digest.mts'
 import { readSeaNodeVersion } from '../../utils/sea.mts'
 

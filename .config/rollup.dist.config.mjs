@@ -27,23 +27,25 @@ import { naturalCompare } from '../scripts/lib/sorts.js'
 import { spawnAsync } from '../scripts/lib/spawn.js'
 import { generateBashCompletion } from '../scripts/refresh/completion.mts'
 import socketModifyPlugin from '../scripts/rollup/socket-modify-plugin.js'
+import { validators } from '../scripts/rollup/validators.mjs'
+import { NPM_DIST_ENTRY_POINTS } from '../scripts/sea/build/input-fingerprint.mts'
+import {
+  includedModulesInventoryPlugin,
+  writeCopiedPackageInventory,
+} from '../scripts/sea/rollup-provenance.mjs'
+import { seaStaticCode } from '../scripts/sea/rollup-static-code.mjs'
+import { seaWorkerTypeScript } from '../scripts/sea/rollup-workers.mts'
+import { validateNativeBinary } from '../scripts/sea/stage/native-binary.mts'
+import { selectOpenTuiLibrary } from '../scripts/sea/stage/opentui.mts'
 import {
   getPackageName,
   isBuiltin,
   normalizeId,
 } from '../scripts/utils/packages.js'
-import { NPM_DIST_ENTRY_POINTS } from '../src/sea/build/input-fingerprint.mts'
 import {
   detectLinuxLibc,
   seaNativeToolPaths,
 } from '../src/sea/paths/native-tools.mts'
-import {
-  includedModulesInventoryPlugin,
-  writeCopiedPackageInventory,
-} from '../src/sea/rollup-provenance.mjs'
-import { seaWorkerTypeScript } from '../src/sea/rollup-workers.mts'
-import { validateNativeBinary } from '../src/sea/stage/native-binary.mts'
-import { selectOpenTuiLibrary } from '../src/sea/stage/opentui.mts'
 import {
   highlightsFilename,
   highlightsUrl,
@@ -384,6 +386,7 @@ function seaOpenTuiConfig(root, dist, source) {
     },
     external: isBuiltin,
     plugins: [
+      seaStaticCode,
       nodeResolve({
         exportConditions: ['node', 'browser'],
         preferBuiltins: true,
@@ -548,6 +551,8 @@ export default async () => {
         },
       ],
       plugins: [
+        validators,
+        ...(seaBuild ? [seaStaticCode] : []),
         // Replace require() and require.resolve() calls like
         // require('blessed/lib/widgets/screen') with
         // require('../external/blessed/lib/widgets/screen')

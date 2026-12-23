@@ -2,19 +2,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import AjvCtor from 'ajv'
-import addFormats from 'ajv-formats'
 import { describe, expect, it } from 'vitest'
 
 import { loadDiffSarifReachability } from '../../../../../src/commands/scan/diff-sarif-reachability.mts'
 import { createReachabilitySarif } from '../../../../../src/commands/scan/reach-sarif.mts'
-import sarifSchema from '../../../../fixtures/schemas/sarif/sarif-schema-2.1.0.json' with {
-  type: 'json',
-}
-
-const ajv = new AjvCtor({ strict: false, unicodeRegExp: false })
-addFormats(ajv)
-const validateSarif = ajv.compile(sarifSchema)
+import { expectValidSarif } from '../../../../utils/sarif.mts'
 
 function component(version: string, state: string) {
   return {
@@ -41,6 +33,42 @@ const facts = {
 }
 
 describe('full-scan SARIF', () => {
+  it.each([
+    [null, 'root'],
+    [
+      { components: [{ reachability: [{ ghsa_id: 42 }] }] },
+      'components.0.reachability.0.ghsa_id',
+    ],
+    [
+      { components: [{ reachability: [{ cve_id: false }] }] },
+      'components.0.reachability.0.cve_id',
+    ],
+    [
+      { components: [{ manifestFiles: [{ start: '2' }] }] },
+      'components.0.manifestFiles.0',
+    ],
+    [
+      { components: [{ vulnerabilities: [{ severity: false }] }] },
+      'components.0.vulnerabilities.0.severity',
+    ],
+    [
+      { components: [{ reachability: [{ reachability: [{}] }] }] },
+      'components.0.reachability.0.reachability.0.type',
+    ],
+  ] as const)('reports the invalid field in %j', (input, field) => {
+    expect(() => createReachabilitySarif(input, 'instance', 'all')).toThrow(
+      `Invalid reachability facts at ${field}: Invalid input`,
+    )
+  })
+
+  it('ignores extra fields without changing the input or adding them to SARIF', () => {
+    const comp = component('1', 'reachable')
+    const input = { components: [Object.freeze({ ...comp, extra: 'ignored' })] }
+    expect(createReachabilitySarif(input, 'instance', 'all')).toEqual(
+      createReachabilitySarif({ components: [comp] }, 'instance', 'all'),
+    )
+  })
+
   it.each([
     [{ name: undefined }, 'package type and name or ID'],
     [{ type: 'not a type' }, 'Invalid package coordinates'],
@@ -98,9 +126,7 @@ describe('full-scan SARIF', () => {
     'validates %s reports against the SARIF schema',
     grouping => {
       const report = createReachabilitySarif(facts, grouping, 'all')
-      expect(validateSarif(report), JSON.stringify(validateSarif.errors)).toBe(
-        true,
-      )
+      expectValidSarif(report)
     },
   )
 
@@ -151,9 +177,7 @@ describe('full-scan SARIF', () => {
         grouping,
         'all',
       )
-      expect(validateSarif(report), JSON.stringify(validateSarif.errors)).toBe(
-        true,
-      )
+      expectValidSarif(report)
       expect(
         report.runs[0]!.results[0]!.locations?.[0]?.physicalLocation,
       ).toEqual({

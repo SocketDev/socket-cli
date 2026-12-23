@@ -1,47 +1,8 @@
-import * as z from 'zod/mini'
-
 import { createSarifReport } from './sarif.mts'
+import validateFacts from './validate-reach-facts.mts'
 import { InputError } from '../../utils/errors.mts'
 import { createPurlObject } from '../../utils/purl.mts'
 
-const text = z.string()
-const manifest = z.union([
-  text,
-  z.object({
-    start: z.nullish(z.number()),
-    end: z.nullish(z.number()),
-    path: z.optional(text),
-    file: z.optional(text),
-    name: z.optional(text),
-  }),
-])
-const vulnerability = z.object({
-  ghsaId: z.nullish(text),
-  cveId: z.nullish(text),
-  reachabilityData: z.nullish(
-    z.object({ undeterminableReachability: z.optional(z.boolean()) }),
-  ),
-  severity: z.nullish(z.union([text, z.number()])),
-})
-const component = z.object({
-  id: z.optional(text),
-  type: z.optional(text),
-  namespace: z.nullish(text),
-  name: z.nullish(text),
-  version: z.nullish(text),
-  vulnerabilities: z.optional(z.array(vulnerability)),
-  manifestFiles: z.optional(z.array(manifest)),
-  reachability: z.optional(
-    z.array(
-      z.object({
-        ghsa_id: z.optional(text),
-        cve_id: z.optional(text),
-        reachability: z.array(z.object({ type: text })),
-      }),
-    ),
-  ),
-})
-const factsSchema = z.object({ components: z.array(component) })
 const potential = new Set([
   'error',
   'unknown',
@@ -150,15 +111,18 @@ export function selectReachabilityInstances(
   data: unknown,
   filter: ReachFilter,
 ): Instance[] {
-  const parsed = factsSchema.safeParse(data)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
+  if (!validateFacts(data)) {
+    const issue = validateFacts.errors?.[0]
+    const parts = issue?.instancePath.split('/').slice(1) ?? []
+    if (issue?.keyword === 'required') {
+      parts.push(issue.params['missingProperty'])
+    }
     throw new InputError(
-      `Invalid reachability facts at ${issue?.path.join('.') || 'root'}: ${issue?.message}`,
+      `Invalid reachability facts at ${parts.join('.') || 'root'}: Invalid input`,
     )
   }
   const instances: Instance[] = []
-  for (const comp of parsed.data.components) {
+  for (const comp of data.components) {
     if (!comp.vulnerabilities?.length) {
       continue
     }

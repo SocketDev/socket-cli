@@ -1,11 +1,7 @@
-import AjvCtor from 'ajv'
-import addFormats from 'ajv-formats'
 import { describe, expect, test } from 'vitest'
 
 import { createSarifReport } from '../../../../../src/commands/scan/sarif.mts'
-import sarifSchema from '../../../../../test/fixtures/schemas/sarif/sarif-schema-2.1.0.json' with {
-  type: 'json',
-}
+import { expectValidSarif } from '../../../../utils/sarif.mts'
 
 describe('createSarifReport', () => {
   test('creates deterministic SARIF results with package metadata and locations', () => {
@@ -25,14 +21,7 @@ describe('createSarifReport', () => {
         properties: { purl: 'pkg:npm/left-pad@1.0.0' },
       },
     ])
-    const ajv = new AjvCtor({
-      allErrors: true,
-      strict: false,
-      unicodeRegExp: false,
-    })
-    addFormats(ajv)
-    const validate = ajv.compile(sarifSchema)
-    expect(validate(report), JSON.stringify(validate.errors)).toBe(true)
+    expectValidSarif(report)
     const run = report.runs[0]!
     expect(report.version).toBe('2.1.0')
     expect(run.tool.driver.rules).toEqual([

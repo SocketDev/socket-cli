@@ -2,7 +2,7 @@ import { ReadableStream } from 'node:stream/web'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { downloadBytes } from '../../../src/sea/download-bytes.mts'
+import { downloadBytes } from '../../../scripts/sea/download-bytes.mts'
 
 const sourceUrl = 'https://downloads.example.invalid/pinned.tar.gz'
 

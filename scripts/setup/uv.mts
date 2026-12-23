@@ -13,10 +13,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
 
-import { uvReleaseUrl } from '../../src/paths/uv.mts'
-import pins from '../../src/sea/stage/uv-pins.json' with { type: 'json' }
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
+import { uvReleaseUrl } from '../paths/uv.mts'
+import pins from '../sea/stage/uv-pins.json' with { type: 'json' }
 
 const execFile = promisify(execFileCallback)
 export interface UvRelease {

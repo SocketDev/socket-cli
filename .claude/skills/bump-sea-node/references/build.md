@@ -23,7 +23,7 @@
 ```sh
 pnpm run build:sea
 pnpm run test:unit test/unit/sea/version.test.mts \
-  test/unit/sea/build-sea.test.mts test/unit/src/sea/build-sea.test.mts \
+  test/unit/sea/build-sea.test.mts test/unit/scripts/sea/build.test.mts \
   test/unit/scripts/setup/release-tools.test.mts
 pnpm run test:sea
 ```
