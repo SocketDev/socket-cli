@@ -126,6 +126,7 @@ describe('package matrix helpers', () => {
         '@socketsecurity/socket-cli-darwin-arm64': variant.version,
         '@socketsecurity/socket-cli-linux-arm64': variant.version,
         '@socketsecurity/socket-cli-linux-x64': variant.version,
+        '@socketsecurity/socket-cli-linux-x64-musl': variant.version,
         '@socketsecurity/socket-cli-win32-arm64': variant.version,
         '@socketsecurity/socket-cli-win32-x64': variant.version,
       },
@@ -147,6 +148,7 @@ describe('package matrix helpers', () => {
           optionalDependencies: {
             ...manifest.optionalDependencies,
             '@socketsecurity/socket-cli-linux-x64': 'latest',
+            '@socketsecurity/socket-cli-linux-x64-musl': 'latest',
           },
         },
         variant,

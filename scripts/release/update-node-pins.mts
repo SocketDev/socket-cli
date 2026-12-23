@@ -45,22 +45,23 @@ export function nodeArchivePins(
 ): Record<string, string> {
   const pins: Record<string, string> = {}
   const lines = sums.split(/\r?\n/)
-  for (const target of nativeTargets) {
+  const archives = nativeTargets.flatMap(target => {
     const platform = target.replace(/^win32-/, 'win-')
     const extensions = platform.startsWith('win-')
       ? ['zip']
       : ['tar.gz', 'tar.xz']
-    for (const ext of extensions) {
-      const archive = `node-v${version}-${platform}.${ext}`
-      const matches = lines.flatMap(line => {
-        const match = /^([a-fA-F0-9]{64})\s+\*?(.+?)\s*$/.exec(line)
-        return match?.[2] === archive ? [match[1]!.toLowerCase()] : []
-      })
-      if (matches.length !== 1) {
-        throw new Error(`Expected one SHA-256 hash for ${archive}`)
-      }
-      pins[archive] = matches[0]!
+    return extensions.map(ext => `node-v${version}-${platform}.${ext}`)
+  })
+  archives.push(`node-v${version}.tar.xz`)
+  for (const archive of archives) {
+    const matches = lines.flatMap(line => {
+      const match = /^([a-fA-F0-9]{64})\s+\*?(.+?)\s*$/.exec(line)
+      return match?.[2] === archive ? [match[1]!.toLowerCase()] : []
+    })
+    if (matches.length !== 1) {
+      throw new Error(`Expected one SHA-256 hash for ${archive}`)
     }
+    pins[archive] = matches[0]!
   }
   return pins
 }

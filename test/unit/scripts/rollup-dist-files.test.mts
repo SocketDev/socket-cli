@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { getNodeAssets } from '@opentui/core/node-assets'
 import fastGlob from 'fast-glob'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -55,6 +56,11 @@ vi.mock('../../../src/sea/paths/native-tools.mts', async original => {
   const actual =
     await original<typeof import('../../../src/sea/paths/native-tools.mts')>()
   return { ...actual, detectLinuxLibc: vi.fn(actual.detectLinuxLibc) }
+})
+
+vi.mock('@opentui/core/node-assets', async original => {
+  const actual = await original<typeof import('@opentui/core/node-assets')>()
+  return { ...actual, getNodeAssets: vi.fn(actual.getNodeAssets) }
 })
 
 vi.mock('trash', () => ({
@@ -275,7 +281,7 @@ it('uses Sentry-specific executable names and the installed Sentry version', asy
   expect(manifest.bin).not.toHaveProperty('socket')
 })
 
-it('reports an unsupported libc before staging an OpenTUI library', async () => {
+it('stages the musl OpenTUI library for a Linux musl target', async () => {
   vi.stubEnv('SOCKET_SEA_BUILD', 'true')
   const configurations = await createDistConfig()
   const native = configurations.find(
@@ -292,15 +298,43 @@ it('reports an unsupported libc before staging an OpenTUI library', async () => 
     throw new Error('Missing OpenTUI write hook')
   }
 
+  const packageName = '@opentui/core-linux-x64-musl'
+  const packageDir = `node_modules/${packageName}`
+  const assetName = 'libopentui.so'
+  const source = fromRoot(`${packageDir}/${assetName}`)
+  // Only the ELF magic and little-endian x64 machine ID are needed to stage it.
+  const bytes = Buffer.alloc(20)
+  bytes.writeUInt32BE(0x7f454c46)
+  bytes.writeUInt16LE(62, 18)
+  await Promise.all([
+    write('pnpm-lock.yaml', "lockfileVersion: '9.0'\npackages: {}\n"),
+    write(
+      `${packageDir}/package.json`,
+      JSON.stringify({ name: packageName, version: '1.0.0' }),
+    ),
+    mkdir(fromRoot('dist/opentui'), { recursive: true }),
+  ])
+  await writeFile(source, bytes)
+
   vi.stubGlobal(
     'process',
-    Object.create(process, { platform: { value: 'linux' } }),
+    Object.create(process, {
+      arch: { value: 'x64' },
+      platform: { value: 'linux' },
+    }),
   )
   vi.mocked(detectLinuxLibc).mockReturnValueOnce('musl')
+  vi.mocked(getNodeAssets).mockReturnValueOnce([
+    { key: `${packageName}/${assetName}`, source },
+  ])
   try {
-    await expect(stage()).rejects.toThrow(
-      'Linux SEA releases require a glibc build host',
-    )
+    await stage()
+    expect(getNodeAssets).toHaveBeenLastCalledWith({
+      arch: 'x64',
+      libc: 'musl',
+      platform: 'linux',
+    })
+    expect(await readFile(fromRoot(`dist/opentui/${assetName}`))).toEqual(bytes)
   } finally {
     vi.unstubAllGlobals()
   }

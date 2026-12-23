@@ -21,9 +21,10 @@ require_tool() {
     fail "Install $tool with brew install $tool and retry."
   fi
 
-  for manager in apt-get dnf yum zypper pacman; do
+  for manager in apk apt-get dnf yum zypper pacman; do
     command -v "$manager" >/dev/null 2>&1 || continue
     case "$manager" in
+      apk) action=add ;;
       pacman) action=-S ;;
       *) action=install ;;
     esac
@@ -77,10 +78,16 @@ install_socket() (
     Darwin/arm64) asset=socket-darwin-arm64 ;;
     Linux/x86_64) asset=socket-linux-x64 ;;
     Linux/aarch64|Linux/arm64) asset=socket-linux-arm64 ;;
-    *) fail 'Supported platforms are Apple silicon and glibc Linux on x64 or ARM64.' ;;
+    *) fail 'Use Apple silicon, Linux x64, or Linux ARM64 with glibc.' ;;
   esac
-  if [ "$platform" = Linux ]; then
-    getconf GNU_LIBC_VERSION >/dev/null 2>&1 || fail 'Linux requires glibc.'
+  if [ "$platform" = Linux ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+    case "$(ldd --version 2>&1 || true)" in
+      *"musl libc"*)
+        [ "$asset" = socket-linux-x64 ] || fail 'Linux ARM64 requires glibc.'
+        asset=socket-linux-x64-musl
+        ;;
+      *) fail 'Could not detect glibc or musl on Linux.' ;;
+    esac
   fi
   require_tool curl "$platform"
   require_tool jq "$platform"

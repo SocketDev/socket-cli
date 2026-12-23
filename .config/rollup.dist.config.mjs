@@ -408,9 +408,12 @@ function seaOpenTuiConfig(root, dist, source) {
             process.platform,
           )
           const filename = path.basename(binary)
-          const target = { platform: process.platform, arch: process.arch }
-          if (target.platform === 'linux' && detectLinuxLibc() !== 'glibc') {
-            throw new Error('Linux SEA releases require a glibc build host')
+          const target = {
+            platform: process.platform,
+            arch: process.arch,
+            ...(process.platform === 'linux'
+              ? { libc: detectLinuxLibc() }
+              : {}),
           }
           const asset = selectOpenTuiLibrary(
             getNodeAssets(target),

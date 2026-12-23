@@ -7,7 +7,10 @@ import { gunzipSync, inflateRawSync } from 'node:zlib'
 
 import pins from './uv-pins.json' with { type: 'json' }
 import { cachedDownload } from '../../../src/sea/download-cache.mts'
-import { seaNativeToolPaths } from '../../../src/sea/paths/native-tools.mts'
+import {
+  nativeTarget,
+  seaNativeToolPaths,
+} from '../../../src/sea/paths/native-tools.mts'
 import { uvLicenseUrl, uvReleaseUrl } from '../../paths/uv.mts'
 import { downloadBytes } from '../download-bytes.mts'
 
@@ -17,7 +20,7 @@ const MAX_EXPANDED_BYTES = 128 * 1024 * 1024
 
 type Platform = 'darwin' | 'linux' | 'win32'
 type Architecture = 'arm64' | 'x64'
-type Target = `${Platform}-${Architecture}`
+type Target = `${Platform}-${Architecture}` | 'linux-x64-musl'
 
 type UvTargetPin = {
   archive: string
@@ -427,7 +430,7 @@ export async function stageUv(
       `uv staging requires a native build host (${hostPlatform}-${hostArch}); requested ${platform}-${arch}.`,
     )
   }
-  const targetValue = `${platform}-${arch}`
+  const targetValue = nativeTarget(platform, arch)
   if (!Object.hasOwn(pinsForBuild.targets, targetValue)) {
     throw unsupportedTarget(targetValue)
   }

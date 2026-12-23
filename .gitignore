@@ -30,6 +30,7 @@
 !/.github/scripts/smoke-test-tarball.mts
 !/.github/scripts/reserved-release.mts
 !/.github/scripts/verify-release.mts
+!/.github/workflows/build-node-runtimes.yml
 !/.github/workflows/ci.yml
 !/.github/workflows/e2e-tests.yml
 !/.github/workflows/publish-npm.yml
@@ -61,6 +62,8 @@
 !/patches/
 !/patches/*.patch
 !/scripts/
+!/scripts/sea/
+!/scripts/sea/build-node-runtime.sh
 !/scripts/coverage-badge.mts
 !/scripts/assets/
 !/scripts/assets/*.mts

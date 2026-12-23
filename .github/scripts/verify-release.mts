@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
-import { nativeTargets, releaseBuildTarget, releasePackagesForVersion } from '../../scripts/release/packages.mts'
+import { nativeTargetsForVersion, releaseBuildTarget, releasePackagesForVersion } from '../../scripts/release/packages.mts'
 
 const [command, ...args] = process.argv.slice(2)
 
@@ -100,7 +100,7 @@ switch (command) {
   }
   case 'first-release': {
     const missing = []
-    for (const target of nativeTargets) {
+    for (const target of nativeTargetsForVersion(required('NATIVE_VERSION'))) {
       const name = `@socketsecurity/socket-cli-${target}`
       const status = execFileSync(
         'curl',

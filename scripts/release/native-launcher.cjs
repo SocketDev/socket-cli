@@ -3,7 +3,10 @@ const { spawn } = require('node:child_process')
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 
-const name = `@socketsecurity/socket-cli-${process.platform}-${process.arch}`
+const { arch, platform } = process
+const musl =
+  platform === 'linux' && !process.report.getReport().header.glibcVersionRuntime
+const name = `@socketsecurity/socket-cli-${platform}-${arch}${musl ? '-musl' : ''}`
 const expected = require('./package.json').optionalDependencies[name]
 if (!expected) {
   throw new Error(

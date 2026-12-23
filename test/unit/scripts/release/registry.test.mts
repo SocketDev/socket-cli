@@ -49,12 +49,13 @@ describe('release registry preflight', () => {
         '@socketsecurity/socket-cli-darwin-arm64',
         '@socketsecurity/socket-cli-linux-arm64',
         '@socketsecurity/socket-cli-linux-x64',
+        '@socketsecurity/socket-cli-linux-x64-musl',
         '@socketsecurity/socket-cli-win32-arm64',
         '@socketsecurity/socket-cli-win32-x64',
       ],
       version: '2.1.0-rc.2',
     })
-    expect(fetcher).toHaveBeenCalledTimes(6)
+    expect(fetcher).toHaveBeenCalledTimes(7)
     expect(fetcher.mock.calls[0]?.[0]).toBe(
       'https://registry.npmjs.org/socket/2.1.0-rc.2',
     )

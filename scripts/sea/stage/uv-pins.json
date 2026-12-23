@@ -34,6 +34,11 @@
       "sha256": "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
       "executable": "uv-x86_64-unknown-linux-gnu/uv"
     },
+    "linux-x64-musl": {
+      "archive": "uv-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08",
+      "executable": "uv-x86_64-unknown-linux-musl/uv"
+    },
     "win32-arm64": {
       "archive": "uv-aarch64-pc-windows-msvc.zip",
       "sha256": "8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404",

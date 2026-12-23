@@ -15,6 +15,17 @@ describe('OpenTUI SEA assets', () => {
     )
   })
 
+  it('selects the musl library on Alpine', () => {
+    const musl = asset(`@opentui/core-linux-x64-musl/${filename}`)
+    expect(
+      selectOpenTuiLibrary(
+        [worker, musl],
+        { platform: 'linux', arch: 'x64', libc: 'musl' },
+        filename,
+      ),
+    ).toBe(musl)
+  })
+
   it.each(['linux-x64', 'linux-arm64-musl', 'win32-arm64'])(
     'rejects an additional library from %s',
     platform => {

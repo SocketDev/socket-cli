@@ -2,12 +2,19 @@ export const nativeTargets = [
   'darwin-arm64',
   'linux-arm64',
   'linux-x64',
+  'linux-x64-musl',
   'win32-arm64',
   'win32-x64',
 ]
 
-export function nativePackageName(platform: string, arch: string): string {
-  const target = `${platform}-${arch}`
+// These two tags shipped before Alpine. Retries must match their original uploads.
+export function nativeTargetsForVersion(version: string) {
+  return version === '2.1.1-rc.1' || version === '2.1.1-rc.2'
+    ? nativeTargets.filter(target => target !== 'linux-x64-musl')
+    : nativeTargets
+}
+
+export function nativePackageName(target: string): string {
   if (!nativeTargets.includes(target)) {
     throw new Error(`Unsupported native target: ${target}`)
   }
@@ -18,7 +25,7 @@ export function nativeOptionalDependencies(
   version: string,
 ): Record<string, string> {
   return Object.fromEntries(
-    nativeTargets.map(target => [
+    nativeTargetsForVersion(version).map(target => [
       `@socketsecurity/socket-cli-${target}`,
       version,
     ]),

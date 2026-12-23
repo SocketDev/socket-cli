@@ -36,6 +36,7 @@ import {
   SEA_NODE_LICENSE_PATH,
   SEA_SOCKET_PATCH_LICENSE_PATH,
   detectLinuxLibc,
+  nativeTarget,
   seaNativeToolPaths,
 } from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
@@ -55,6 +56,7 @@ const TARGETS = [
   ['darwin', 'arm64', 'darwin-arm64'],
   ['linux', 'arm64', 'linux-arm64'],
   ['linux', 'x64', 'linux-x64'],
+  ['linux', 'x64', 'linux-x64-musl'],
   ['win32', 'arm64', 'win-arm64'],
   ['win32', 'x64', 'win-x64'],
 ] as const
@@ -617,7 +619,7 @@ async function pinnedNode(
     throw new Error(`Invalid Node runtime target: ${target}`)
   }
   const ext = platform === 'win' ? 'zip' : 'tar.gz'
-  const archive = `node-v${NODE_VERSION}-${platform}-${arch}.${ext}`
+  const archive = `node-v${NODE_VERSION}-${target}.${ext}`
   const pins =
     options.archivePins ??
     JSON.parse(
@@ -887,9 +889,11 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
   const hostArch = mainOptions.hostArch ?? process.arch
   const repositoryRoot = mainOptions.repositoryRoot ?? REPOSITORY_ROOT
   const seaDirectory = mainOptions.seaDirectory ?? SEA_DIRECTORY
-  const target = TARGETS.find(
-    ([platform, arch]) => hostPlatform === platform && hostArch === arch,
+  const hostTarget = nativeTarget(hostPlatform, hostArch).replace(
+    /^win32-/u,
+    'win-',
   )
+  const target = TARGETS.find(([, , triple]) => triple === hostTarget)
   if (!target) {
     throw new Error(
       `SEA builds are unavailable on ${hostPlatform}-${hostArch}. Supported hosts: ${TARGETS.map(([, , triple]) => triple).join(', ')}`,

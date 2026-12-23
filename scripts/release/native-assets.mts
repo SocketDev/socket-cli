@@ -10,16 +10,18 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-import { nativeTargets, releaseBuildTarget } from './packages.mts'
+import { nativeTargetsForVersion, releaseBuildTarget } from './packages.mts'
 import { verifyBuild } from './provenance.mts'
 
-const files = nativeTargets.map(target => ({
-  target,
-  name: `socket-${target}${target.startsWith('win32-') ? '.exe' : ''}`,
-}))
-const sums = 'SHA256SUMS'
-const names = [...files.map(file => file.name), sums]
 const bot = 'github-actions[bot]'
+const sums = 'SHA256SUMS'
+
+function filesForVersion(version: string) {
+  return nativeTargetsForVersion(version).map(target => ({
+    target,
+    name: `socket-${target}${target.startsWith('win32-') ? '.exe' : ''}`,
+  }))
+}
 
 interface Asset {
   id: number
@@ -60,9 +62,9 @@ async function digest(path: string) {
   return hash.digest('hex')
 }
 
-async function checksums(dir: string) {
+async function checksums(dir: string, version: string) {
   const lines = await Promise.all(
-    files.map(
+    filesForVersion(version).map(
       async ({ name }) => `${await digest(join(dir, name))}  ${name}\n`,
     ),
   )
@@ -74,7 +76,7 @@ export async function prepare(dir: string, version: string) {
   const assets = join(dir, 'assets')
   const native = join(dir, 'native')
   mkdirSync(assets)
-  for (const { name, target } of files) {
+  for (const { name, target } of filesForVersion(version)) {
     // GNU tar treats a drive letter in the archive path as a remote host.
     const archive = `socketsecurity-socket-cli-${target}-${version}.tgz`
     const entry = name.endsWith('.exe')
@@ -82,7 +84,7 @@ export async function prepare(dir: string, version: string) {
       : 'package/socket'
     saveOutput('tar', ['-xOzf', archive, entry], join(assets, name), native)
   }
-  writeFileSync(join(assets, sums), await checksums(assets))
+  writeFileSync(join(assets, sums), await checksums(assets, version))
 }
 
 export function checkRelease(
@@ -98,7 +100,8 @@ export function checkRelease(
   ) {
     throw new Error(`Expected a workflow prerelease for ${tag}.`)
   }
-  const missing = new Set(names)
+  const names = filesForVersion(tag.slice(1)).map(file => file.name)
+  const missing = new Set([...names, sums])
   for (const asset of release.assets) {
     if (
       !missing.delete(asset.name) ||
@@ -176,7 +179,9 @@ export async function publishAssets(
       throw new Error(`GitHub digest mismatch for ${asset.name}.`)
     }
   }
-  if (readFileSync(join(dir, sums), 'utf8') !== (await checksums(dir))) {
+  if (
+    readFileSync(join(dir, sums), 'utf8') !== (await checksums(dir, version))
+  ) {
     throw new Error(`Invalid ${sums} for ${tag}.`)
   }
 }

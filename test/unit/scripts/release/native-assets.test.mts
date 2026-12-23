@@ -17,7 +17,10 @@ import {
   prepare,
   saveOutput,
 } from '../../../../scripts/release/native-assets.mts'
-import { nativeTargets } from '../../../../scripts/release/packages.mts'
+import {
+  nativeTargets,
+  releasePackagesForVersion,
+} from '../../../../scripts/release/packages.mts'
 
 const version = '2.1.1-rc.3'
 const tag = `v${version}`
@@ -67,7 +70,24 @@ it('refuses to overwrite existing output', () => {
   }
 })
 
-it('uses the exact bytes in all five npm packages and writes portable checksums', async () => {
+it.each(['2.1.1-rc.1', '2.1.1-rc.2'])(
+  'keeps the original packages and assets for %s',
+  old => {
+    const oldTag = `v${old}`
+    const missing = checkRelease({ ...release, tag_name: oldTag }, oldTag, true)
+    expect(missing).toHaveLength(6)
+    expect(missing).not.toContain('socket-linux-x64-musl')
+    expect(releasePackagesForVersion(old)).toHaveLength(6)
+    expect(releasePackagesForVersion(old)).not.toContain(
+      '@socketsecurity/socket-cli-linux-x64-musl',
+    )
+    expect(releasePackagesForVersion(version)).toContain(
+      '@socketsecurity/socket-cli-linux-x64-musl',
+    )
+  },
+)
+
+it('uses the exact bytes in each npm package and writes portable checksums', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'native-files-'))
   try {
     mkdirSync(join(dir, 'native'))
@@ -97,7 +117,7 @@ it('uses the exact bytes in all five npm packages and writes portable checksums'
 
 it('only resumes missing uploads and rejects manual or incomplete releases', () => {
   const missing = checkRelease(release, tag, true)
-  expect(missing).toHaveLength(6)
+  expect(missing).toHaveLength(nativeTargets.length + 1)
   const assets = missing.map((name, id) => ({
     name,
     id,
