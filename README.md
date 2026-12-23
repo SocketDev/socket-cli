@@ -31,7 +31,7 @@ The **Node CLI** needs Node.js >=18.20.8. We recommend Node.js 26 or later.
 | pnpm | `pnpm add -g socket` |
 | npm | `npm install -g socket` |
 
-[Download the standalone Native Preview](docs/install.md#standalone-downloads). It runs without Node.js.
+[Download the v2 Native Preview release candidate](docs/install.md#standalone-downloads).
 
 Run `socket --version` to check the install.
 [Get install help](docs/install.md).
