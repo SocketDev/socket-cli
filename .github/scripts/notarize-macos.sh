@@ -16,11 +16,25 @@ work=$(mktemp -d "${RUNNER_TEMP:?}/notarize.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 tar -xOf "$1" package/socket > "$work/socket"
 tar -xOf "$1" package/signing.json > "$work/signing.json"
+opentui_error='The Mac package lacks a signed OpenTUI library from our Apple team. Prepare a new RC from the current v1.x branch.'
+tar -xOf "$1" package/manifest.json > "$work/manifest.json" || fail "$opentui_error"
 cd "$work"
 chmod 755 socket
 digest=$(shasum -a 256 socket | awk '{print $1}')
 jq -e --arg digest "$digest" '.mode == "developer-id" and .stagedSha256 == $digest' signing.json >/dev/null ||
   fail 'The Mac binary does not match its Developer ID signing receipt.'
+jq -e --arg team "$APPLE_TEAM_ID" --slurpfile signing signing.json '
+  [.payloads[] | select(.id == "socket-vfs")] as $bundle |
+  [.payloads[] | select(.id == "opentui")] as $ui |
+  ($bundle | length) == 1 and
+  ($signing[0].sourceSha256 | test("^[a-f0-9]{64}$")) and
+  $bundle[0].sha256 == $signing[0].sourceSha256 and
+  ($ui | length) == 1 and
+  $ui[0].teamId == $team and
+  $ui[0].file == "dist/opentui/libopentui.dylib" and
+  ($ui[0].sha256 | test("^[a-f0-9]{64}$"))
+' manifest.json >/dev/null || fail "$opentui_error"
+
 codesign --verify --strict socket
 codesign --display --verbose=4 socket 2>signature.txt
 if ! grep -q '^Authority=Developer ID Application: ' signature.txt ||

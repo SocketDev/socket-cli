@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  assertOpenTuiSigningTeam,
   persistNativeSigningReceipt,
   prepareNativeTestBinary,
 } from '../../../../scripts/lib/apple-signing.mts'
@@ -425,5 +426,114 @@ describe('native test signing policy', () => {
       sourceSha256: 'source-digest',
       stagedSha256: 'signed-digest',
     })
+  })
+})
+
+describe('OpenTUI library signing', () => {
+  it.each([
+    ['ABCDEFGHIJ', undefined],
+    ['ZZZZZZZZZZ', 'wrong Apple team'],
+    ['not set', 'Developer ID Application signature'],
+    [
+      'ABCDEFGHIJ',
+      'Could not verify the Apple Developer ID signature on OpenTUI.',
+    ],
+  ])('checks the library signature and team %s (%s)', async (team, failure) => {
+    const file = await fixture()
+    const calls: string[][] = []
+    const result = prepareNativeTestBinary({
+      ...file,
+      platform: 'darwin',
+      kind: 'library',
+      env: {
+        APPLE_TEAM_ID: 'ABCDEFGHIJ',
+        APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
+        APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
+      },
+      runner(command, args) {
+        calls.push([command, ...args])
+        let stdout = ''
+        if (args[0] === 'find-identity') {
+          stdout =
+            '1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Developer ID Application: Example (ABCDEFGHIJ)"'
+        } else if (args[0] === '--display') {
+          stdout = `Authority=Developer ID Application: Example (ABCDEFGHIJ)
+TeamIdentifier=${team}
+`
+        }
+        return {
+          status:
+            args[0] === '--verify' && team === 'ABCDEFGHIJ' && failure ? 1 : 0,
+          stdout,
+          stderr: '',
+        }
+      },
+    })
+    if (failure) {
+      await expect(result).rejects.toThrow(failure)
+    } else {
+      await expect(result).resolves.toMatchObject({
+        mode: 'developer-id',
+        teamId: 'ABCDEFGHIJ',
+      })
+    }
+    const signing = calls.find(call => call[1] === '--force')
+    expect(signing).toContain('--timestamp')
+    expect(signing).not.toContain('--entitlements')
+    if (team !== 'not set') {
+      const verification = calls.find(call => call[1] === '--verify')
+      expect(verification).toEqual([
+        'codesign',
+        '--verify',
+        '--strict',
+        expect.stringContaining(`certificate leaf[subject.OU] = "${team}"`),
+        file.binaryPath,
+      ])
+      expect(verification?.[3]).toContain('anchor apple generic')
+      expect(verification?.[3]).toContain('1.2.840.113635.100.6.1.13')
+    }
+  })
+
+  it('requires a Developer ID when asked to sign a library', async () => {
+    const file = await fixture()
+    await expect(
+      prepareNativeTestBinary({
+        ...file,
+        platform: 'darwin',
+        kind: 'library',
+        env: {},
+      }),
+    ).rejects.toThrow('Required Apple signing credentials are missing.')
+  })
+
+  it('requires a library from the executable team only for Developer ID builds', () => {
+    const sha256 = 'digest'
+    const signing = {
+      mode: 'developer-id' as const,
+      sourceSha256: sha256,
+      stagedSha256: sha256,
+      teamId: 'ABCDEFGHIJ',
+    }
+    const library = {
+      id: 'opentui',
+      teamId: signing.teamId,
+      file: 'dist/opentui/libopentui.dylib',
+      sha256: 'b'.repeat(64),
+    }
+    for (const payloads of [
+      [],
+      [library, library],
+      [{ ...library, teamId: 'ZZZZZZZZZZ' }],
+      [{ ...library, file: 'other.dylib' }],
+      [{ ...library, sha256: 'bad' }],
+    ]) {
+      expect(() => assertOpenTuiSigningTeam(payloads, signing)).toThrow(
+        'same Apple team',
+      )
+    }
+    expect(() => assertOpenTuiSigningTeam([library], signing)).not.toThrow()
+    expect(() =>
+      assertOpenTuiSigningTeam([], { ...signing, mode: 'unsigned-local' }),
+    ).not.toThrow()
   })
 })

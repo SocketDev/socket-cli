@@ -323,13 +323,24 @@ describe('v1 release workflow contract', () => {
     }
   })
 
-  it('only shares Apple credentials with the pack step', () => {
+  it('only shares Apple credentials with the native signing steps', () => {
     const steps = workflow.jobs['native-packages'].steps.filter(step =>
       Object.keys(step.env ?? {}).some(key => key.startsWith('APPLE_')),
     )
     expect(steps.map(step => step.run)).toEqual([
+      'pnpm test:sea',
       'pnpm pack:native platform --out "$RUNNER_TEMP/platform"',
     ])
+    for (const step of steps) {
+      expect(step.env?.['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE']).toBe(
+        "${{ !inputs.dry-run && runner.os == 'macOS' && '1' || '0' }}",
+      )
+      for (const [name, value] of Object.entries(step.env ?? {})) {
+        if (name.startsWith('APPLE_')) {
+          expect(value).toContain("!inputs.dry-run && runner.os == 'macOS'")
+        }
+      }
+    }
   })
 
   it('limits the release bump patch to version metadata and the installer pin', () => {

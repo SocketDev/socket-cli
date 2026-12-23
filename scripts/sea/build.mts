@@ -16,6 +16,7 @@ import { downloadBytes } from './download-bytes.mts'
 import { findLockedPackageIntegrity } from './pnpm-lock.mts'
 import { updateSeaReadmeVersion } from './readme-version.mts'
 import { validateNativeBinary } from './stage/native-binary.mts'
+import { SIGNED_OPENTUI_PATH } from './stage/opentui.mts'
 import { stageOverrides } from './stage/overrides.mts'
 import { stageSfw } from './stage/sfw.mts'
 import { stageSynp } from './stage/synp.mts'
@@ -43,6 +44,8 @@ import { SEA_VERSION } from '../../src/sea/version.mts'
 import { digestVfs } from '../../src/sea/vfs-digest.mts'
 import { errorMessage } from '../../src/utils/errors.mts'
 import { quotePowerShell } from '../../src/utils/quote-powershell.mts'
+import { verifyAppleLibrarySignature } from '../lib/apple-signing.mts'
+import { digestFile } from '../lib/digest-file.mts'
 
 const SEA_DIRECTORY = fileURLToPath(new URL('../../src/sea', import.meta.url))
 const REPOSITORY_ROOT = path.resolve(SEA_DIRECTORY, '../..')
@@ -77,10 +80,6 @@ export function getSocketPatchPackageName(
 
 function sha256(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex')
-}
-
-async function digestFile(filename: string): Promise<string> {
-  return sha256(await fs.readFile(filename))
 }
 
 /** @internal Exposed for focused Node payload staging tests. */
@@ -166,14 +165,14 @@ export async function listThirdPartyArtifacts(
           .relative(directory, fullPath)
           .split(path.sep)
           .join('/')
-        const entry = {
-          path: `${vfsPrefix}/${relative}`,
-          sha256: await digestFile(fullPath),
-        }
-        if (/^THIRD-PARTY-NOTICES(?:-[A-Za-z0-9._-]+)?\.json$/.test(name)) {
-          inventories.push(entry)
-        } else if (relative.includes('third-party-notices/')) {
-          documents.push(entry)
+        const inventory =
+          /^THIRD-PARTY-NOTICES(?:-[A-Za-z0-9._-]+)?\.json$/.test(name)
+        if (inventory || relative.includes('third-party-notices/')) {
+          const entries = inventory ? inventories : documents
+          entries.push({
+            path: `${vfsPrefix}/${relative}`,
+            sha256: await digestFile(fullPath),
+          })
         }
       }
     }
@@ -965,6 +964,10 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
   let temporaryNodeDirectory: string | undefined
   let stageDirectory: string | undefined
   try {
+    const signedOpenTui = env[SIGNED_OPENTUI_PATH]
+    if (signedOpenTui && target[0] !== 'darwin') {
+      throw new Error('Signed OpenTUI builds require macOS.')
+    }
     const buildInputsSha256 = await fingerprintSeaBuildInputs(
       repositoryRoot,
       env,
@@ -1092,6 +1095,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
           {
             SOCKET_SEA_BUILD: 'true',
             SOCKET_SEA_DIST_DIR: stageDist,
+            [SIGNED_OPENTUI_PATH]: env[SIGNED_OPENTUI_PATH],
             INLINED_SOCKET_CLI_VERSION: SEA_VERSION,
             INLINED_SOCKET_CLI_LEGACY_BUILD: 'false',
             INLINED_SOCKET_CLI_SENTRY_BUILD: 'false',
@@ -1139,6 +1143,23 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         payload: Awaited<ReturnType<typeof stageNodeRuntime>>
       }>
     ).value
+    let openTuiSignature
+    if (signedOpenTui) {
+      const { binary } = seaNativeToolPaths('opentui', target[0])
+      const stagedLibrary = path.join(stage, binary)
+      const sha256 = await digestFile(stagedLibrary)
+      if (sha256 !== (await digestFile(signedOpenTui))) {
+        throw new Error(
+          'The staged OpenTUI library does not match the signed copy.',
+        )
+      }
+      openTuiSignature = {
+        id: 'opentui',
+        file: binary,
+        sha256,
+        teamId: verifyAppleLibrarySignature(stagedLibrary),
+      }
+    }
     const patchPaths = seaNativeToolPaths('socket-patch', target[0])
     if (socketPatch) {
       await fs.writeFile(
@@ -1351,6 +1372,9 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         })),
       )),
     ]
+    if (openTuiSignature) {
+      payloads.push(openTuiSignature)
+    }
     if (socketPatch) {
       payloads.push({
         id: 'socket-patch',

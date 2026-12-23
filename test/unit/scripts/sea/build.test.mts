@@ -1373,7 +1373,9 @@ describe('Node runtime payload staging', () => {
     try {
       const executable = path.join(root, 'node-source')
       const stage = path.join(root, 'stage')
-      const bytes = Buffer.from('native Node runtime bytes')
+      // Include a short final chunk in the streamed digest.
+      const bytes = Buffer.alloc(128 * 1024 + 1, 0x61)
+      bytes[bytes.length - 1] = 0x62
       await fs.writeFile(executable, bytes)
 
       const result = await stageNodeRuntime(stage, 'linux', executable)

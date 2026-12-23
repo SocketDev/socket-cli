@@ -526,6 +526,10 @@ jobs:
         if: matrix.target != 'linux-x64-musl'
         env:
           NODE_OPTIONS: ${{ runner.os == 'macOS' && '--max-old-space-size=4096' || '' }}
+          SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: &mac_signature_required ${{ !inputs.dry-run && runner.os == 'macOS' && '1' || '0' }}
+          APPLE_TEAM_ID: &mac_signing_team ${{ !inputs.dry-run && runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: &mac_signing_certificate ${{ !inputs.dry-run && runner.os == 'macOS' && secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12 || '' }}
+          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: &mac_signing_password ${{ !inputs.dry-run && runner.os == 'macOS' && secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS || '' }}
         shell: bash
         run: pnpm test:sea
 
@@ -533,10 +537,10 @@ jobs:
         if: matrix.target != 'linux-x64-musl'
         shell: bash
         env:
-          SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: ${{ !inputs.dry-run && runner.os == 'macOS' && '1' || '0' }}
-          APPLE_TEAM_ID: ${{ !inputs.dry-run && runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: ${{ !inputs.dry-run && runner.os == 'macOS' && secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12 || '' }}
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: ${{ !inputs.dry-run && runner.os == 'macOS' && secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS || '' }}
+          SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: *mac_signature_required
+          APPLE_TEAM_ID: *mac_signing_team
+          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: *mac_signing_certificate
+          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: *mac_signing_password
         run: pnpm pack:native platform --out "$RUNNER_TEMP/platform"
 
       - name: Exercise the installed native CLI
