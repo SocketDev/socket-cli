@@ -12,6 +12,10 @@ import constants from '../../../src/constants.mts'
 import { createLocalhostTls } from '../../lib/native/localhost-tls.mts'
 import { spawnSocketCli } from '../../utils.mts'
 
+// Allow Git and the native CLI 20 seconds each to finish on busy Windows runners.
+const subprocessTimeoutMs = 20_000
+// Give the test 10 more seconds for setup, process exit, and assertions.
+const testTimeoutMs = 30_000
 const reportUrl = 'https://socket.dev/dashboard/org/team/sbom/head'
 const diff = {
   id: 'diff',
@@ -37,6 +41,9 @@ const diff = {
 
 let directory: string
 let cwd: string
+let sourcePr: Awaited<ReturnType<typeof createSourceOnlyPR>>
+let cliController: AbortController
+let runningCli: ReturnType<typeof spawnSocketCli> | undefined
 let api: ReturnType<typeof createServer>
 let apiBaseUrl: string
 let certPath: string
@@ -106,9 +113,12 @@ beforeAll(async () => {
     throw new Error('Expected a loopback TCP port')
   }
   apiBaseUrl = `https://127.0.0.1:${address.port}/v0/`
+  sourcePr = await createSourceOnlyPR(path.join(directory, 'source-only'))
 }, 60_000)
 
 beforeEach(async () => {
+  cliController = new AbortController()
+  runningCli = undefined
   cwd = await fs.mkdtemp(path.join(directory, 'repo-'))
   calls.length = 0
   scenario = undefined
@@ -116,6 +126,9 @@ beforeEach(async () => {
   uploads = []
 })
 afterEach(async () => {
+  // Wait for the native process to release its working directory on Windows.
+  cliController.abort()
+  await runningCli
   await fs.rm(cwd, { recursive: true, force: true })
 })
 afterAll(async () => {
@@ -133,7 +146,7 @@ function read(file: string) {
 }
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}) {
-  return spawnSocketCli(
+  runningCli = spawnSocketCli(
     constants.binCliPath,
     [
       ...args,
@@ -159,8 +172,11 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}) {
         SSL_CERT_FILE: certPath,
         ...env,
       },
+      signal: cliController.signal,
+      timeout: subprocessTimeoutMs,
     },
   )
+  return runningCli
 }
 
 it.each([
@@ -213,6 +229,7 @@ it.each([
       'GET /orgs/team/diff-scans/diff',
     ])
   },
+  testTimeoutMs,
 )
 
 async function createManifestPR() {
@@ -221,7 +238,8 @@ async function createManifestPR() {
   return prEnv('a'.repeat(40), 'b'.repeat(40))
 }
 
-async function createSourceOnlyPR() {
+async function createSourceOnlyPR(cwd: string) {
+  await fs.mkdir(cwd)
   const git = (...args: string[]) =>
     execFileSync(
       'git',
@@ -236,7 +254,7 @@ async function createSourceOnlyPR() {
         'core.hooksPath=',
         ...args,
       ],
-      { cwd, encoding: 'utf8' },
+      { cwd, encoding: 'utf8', timeout: subprocessTimeoutMs },
     ).trim()
   git('init', '-q')
   await fs.writeFile(path.join(cwd, 'package.json'), '{}')
@@ -247,7 +265,12 @@ async function createSourceOnlyPR() {
   git('add', 'index.js')
   git('commit', '-qm', 'Change source')
   const head = git('rev-parse', 'HEAD')
-  return { base, env: prEnv(base, head) }
+  return { base, directory: cwd, env: prEnv(base, head) }
+}
+
+async function copySourceOnlyPR() {
+  await fs.cp(sourcePr.directory, cwd, { recursive: true })
+  return sourcePr
 }
 
 function prEnv(base: string, head: string) {
@@ -269,7 +292,7 @@ it.each(python.cases)(
     scenario = entry
     const skipped = entry.name === 'skip'
     const env = skipped
-      ? (await createSourceOnlyPR()).env
+      ? (await copySourceOnlyPR()).env
       : await createManifestPR()
     const result = await run(
       [
@@ -339,18 +362,23 @@ it.each(python.cases)(
       await expect(read('link.txt')).rejects.toMatchObject({ code: 'ENOENT' })
     }
   },
+  testTimeoutMs,
 )
 
-it('fails on a source-only PR when the chosen base has no scan', async () => {
-  const { base, env } = await createSourceOnlyPR()
-  const result = await run(
-    ['ci', '--json-format', 'python-v1', '--base-commit-sha', base],
-    env,
-  )
-  expect(result.code, result.stderr + result.stdout).toBe(3)
-  expect(JSON.parse(result.stdout)).toMatchObject({
-    comparison_status: 'incomplete',
-    error: { cause: expect.stringContaining(base) },
-  })
-  expect(calls).toEqual(['GET /orgs/team/full-scans'])
-})
+it(
+  'fails on a source-only PR when the chosen base has no scan',
+  { timeout: testTimeoutMs },
+  async () => {
+    const { base, env } = await copySourceOnlyPR()
+    const result = await run(
+      ['ci', '--json-format', 'python-v1', '--base-commit-sha', base],
+      env,
+    )
+    expect(result.code, result.stderr + result.stdout).toBe(3)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      comparison_status: 'incomplete',
+      error: { cause: expect.stringContaining(base) },
+    })
+    expect(calls).toEqual(['GET /orgs/team/full-scans'])
+  },
+)

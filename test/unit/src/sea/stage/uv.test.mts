@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { deflateRawSync, gzipSync } from 'node:zlib'
+import { gzipSync } from 'node:zlib'
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -20,6 +20,7 @@ import {
   stageUv,
   validateBinary,
 } from '../../../../../src/sea/stage/uv.mts'
+import { zipArchive } from '../../../../utils/zip-fixture.mts'
 
 const tarExecutable = 'uv-x86_64-unknown-linux-gnu/uv'
 const zipExecutable = 'uv-x86_64-pc-windows-msvc/uv.exe'
@@ -62,51 +63,6 @@ function tarEntry(
 
 function tarArchive(...entries: Buffer[]): Buffer {
   return gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]))
-}
-
-function crc32(bytes: Buffer): number {
-  let crc = 0xffffffff
-  for (const byte of bytes) {
-    crc ^= byte
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0
-}
-
-function zipEntry(name: string, bytes: Buffer, method: 0 | 8 = 0): Buffer {
-  const compressed = method === 0 ? bytes : deflateRawSync(bytes)
-  const checksum = crc32(bytes)
-  const nameBytes = Buffer.from(name)
-  const local = Buffer.alloc(30 + nameBytes.length)
-  local.writeUInt32LE(0x04034b50, 0)
-  local.writeUInt16LE(20, 4)
-  local.writeUInt16LE(method, 8)
-  local.writeUInt32LE(checksum, 14)
-  local.writeUInt32LE(compressed.length, 18)
-  local.writeUInt32LE(bytes.length, 22)
-  local.writeUInt16LE(nameBytes.length, 26)
-  nameBytes.copy(local, 30)
-  const central = Buffer.alloc(46 + nameBytes.length)
-  central.writeUInt32LE(0x02014b50, 0)
-  central.writeUInt16LE(20, 4)
-  central.writeUInt16LE(20, 6)
-  central.writeUInt16LE(method, 10)
-  central.writeUInt32LE(checksum, 16)
-  central.writeUInt32LE(compressed.length, 20)
-  central.writeUInt32LE(bytes.length, 24)
-  central.writeUInt16LE(nameBytes.length, 28)
-  central.writeUInt32LE(0x80000000, 38)
-  nameBytes.copy(central, 46)
-  const centralOffset = local.length + compressed.length
-  const end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50, 0)
-  end.writeUInt16LE(1, 8)
-  end.writeUInt16LE(1, 10)
-  end.writeUInt32LE(central.length, 12)
-  end.writeUInt32LE(centralOffset, 16)
-  return Buffer.concat([local, compressed, central, end])
 }
 
 describe('uv tar archive executable validation', () => {
@@ -251,7 +207,7 @@ describe('uv ZIP archive executable validation', () => {
     for (const method of [0, 8] as const) {
       expect(
         readZipExecutable(
-          zipEntry(zipExecutable, executable, method),
+          zipArchive([zipExecutable, executable, method]),
           zipExecutable,
         ),
       ).toEqual(executable)
@@ -274,14 +230,14 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects unsafe paths listed in the ZIP central directory', () => {
-    const archive = zipEntry('../outside/uv.exe', Buffer.from('uv'))
+    const archive = zipArchive(['../outside/uv.exe', Buffer.from('uv')])
     expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
       'unsafe path',
     )
   })
 
   it('rejects payload bytes that do not match the ZIP checksum', () => {
-    const archive = zipEntry(zipExecutable, Buffer.from('uv'))
+    const archive = zipArchive([zipExecutable, Buffer.from('uv')])
     archive[30 + Buffer.byteLength(zipExecutable)] ^= 1
     expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
       'size or CRC does not match',
@@ -289,7 +245,7 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects encrypted executable entries', () => {
-    const archive = zipEntry(zipExecutable, Buffer.from('uv'))
+    const archive = zipArchive([zipExecutable, Buffer.from('uv')])
     const centralOffset = 30 + Buffer.byteLength(zipExecutable) + 2
     archive.writeUInt16LE(1, 6)
     archive.writeUInt16LE(1, centralOffset + 8)
@@ -299,7 +255,7 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects symbolic links in the ZIP central directory', () => {
-    const archive = zipEntry(zipExecutable, Buffer.from('uv'))
+    const archive = zipArchive([zipExecutable, Buffer.from('uv')])
     const centralOffset = archive.readUInt32LE(archive.length - 6)
     archive.writeUInt32LE((0xa000 << 16) >>> 0, centralOffset + 38)
     expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
@@ -308,14 +264,14 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects ZIP entries with mismatched local headers or data outside the archive', () => {
-    const mismatch = zipEntry(zipExecutable, Buffer.from('uv'))
+    const mismatch = zipArchive([zipExecutable, Buffer.from('uv')])
     const centralOffset = mismatch.readUInt32LE(mismatch.length - 6)
     mismatch.writeUInt16LE(8, centralOffset + 10)
     expect(() => readZipExecutable(mismatch, zipExecutable)).toThrow(
       'local and central entry headers differ',
     )
 
-    const outOfBounds = zipEntry(zipExecutable, Buffer.from('uv'))
+    const outOfBounds = zipArchive([zipExecutable, Buffer.from('uv')])
     const outOfBoundsCentral = outOfBounds.readUInt32LE(outOfBounds.length - 6)
     outOfBounds.writeUInt32LE(0xfffffff0, outOfBoundsCentral + 42)
     expect(() => readZipExecutable(outOfBounds, zipExecutable)).toThrow(
@@ -324,7 +280,7 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects a deflated payload that cannot be safely decompressed', () => {
-    const archive = zipEntry(zipExecutable, Buffer.from('uv'), 8)
+    const archive = zipArchive([zipExecutable, Buffer.from('uv'), 8])
     archive[30 + Buffer.byteLength(zipExecutable)] = 0xff
     expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
       'could not be decompressed safely',
@@ -332,7 +288,7 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects ZIP entries with unsupported methods, split disks, and non-regular modes', () => {
-    const unsupportedMethod = zipEntry(zipExecutable, Buffer.from('uv'))
+    const unsupportedMethod = zipArchive([zipExecutable, Buffer.from('uv')])
     const unsupportedCentral = unsupportedMethod.readUInt32LE(
       unsupportedMethod.length - 6,
     )
@@ -341,14 +297,14 @@ describe('uv ZIP archive executable validation', () => {
       'unsupported encoding',
     )
 
-    const splitDisk = zipEntry(zipExecutable, Buffer.from('uv'))
+    const splitDisk = zipArchive([zipExecutable, Buffer.from('uv')])
     const splitDiskCentral = splitDisk.readUInt32LE(splitDisk.length - 6)
     splitDisk.writeUInt16LE(1, splitDiskCentral + 34)
     expect(() => readZipExecutable(splitDisk, zipExecutable)).toThrow(
       'unsupported encoding',
     )
 
-    const nonRegular = zipEntry(zipExecutable, Buffer.from('uv'))
+    const nonRegular = zipArchive([zipExecutable, Buffer.from('uv')])
     const nonRegularCentral = nonRegular.readUInt32LE(nonRegular.length - 6)
     nonRegular.writeUInt32LE((0x4000 << 16) >>> 0, nonRegularCentral + 38)
     expect(() => readZipExecutable(nonRegular, zipExecutable)).toThrow(
@@ -357,7 +313,7 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects malformed central directories and duplicate executable entries', () => {
-    const malformedDirectory = zipEntry(zipExecutable, Buffer.from('uv'))
+    const malformedDirectory = zipArchive([zipExecutable, Buffer.from('uv')])
     const centralOffset = malformedDirectory.readUInt32LE(
       malformedDirectory.length - 6,
     )
@@ -366,7 +322,7 @@ describe('uv ZIP archive executable validation', () => {
       'malformed central directory',
     )
 
-    const entry = zipEntry(zipExecutable, Buffer.from('uv'))
+    const entry = zipArchive([zipExecutable, Buffer.from('uv')])
     const localLength = 30 + Buffer.byteLength(zipExecutable) + 2
     const centralLength = 46 + Buffer.byteLength(zipExecutable)
     const local = entry.subarray(0, localLength)
@@ -393,14 +349,14 @@ describe('uv ZIP archive executable validation', () => {
   it('requires the Windows executable even when the ZIP contains its companion', () => {
     expect(() =>
       readZipExecutable(
-        zipEntry('uvx.exe', Buffer.from('companion')),
+        zipArchive(['uvx.exe', Buffer.from('companion')]),
         zipExecutable,
       ),
     ).toThrow('missing')
   })
 
   it('rejects an executable whose compressed bytes overlap the central directory', () => {
-    const archive = zipEntry(zipExecutable, Buffer.from('uv'))
+    const archive = zipArchive([zipExecutable, Buffer.from('uv')])
     const central = archive.readUInt32LE(archive.length - 6)
     archive.writeUInt32LE(3, central + 20)
     expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
@@ -409,14 +365,17 @@ describe('uv ZIP archive executable validation', () => {
   })
 
   it('rejects ZIP entries that are not part of the pinned uv package', () => {
-    const archive = zipEntry('README.txt', Buffer.from('not the executable'))
+    const archive = zipArchive([
+      'README.txt',
+      Buffer.from('not the executable'),
+    ])
     expect(() => readZipExecutable(archive, zipExecutable)).toThrow(
       'unexpected entry',
     )
   })
 
   it('rejects inconsistent ZIP central directory lengths and out-of-bounds data', () => {
-    const wrongDirectoryLength = zipEntry(zipExecutable, Buffer.from('uv'))
+    const wrongDirectoryLength = zipArchive([zipExecutable, Buffer.from('uv')])
     const centralOffset = wrongDirectoryLength.readUInt32LE(
       wrongDirectoryLength.length - 6,
     )
@@ -425,7 +384,7 @@ describe('uv ZIP archive executable validation', () => {
       readZipExecutable(wrongDirectoryLength, zipExecutable),
     ).toThrow('central directory size does not match')
 
-    const dataOutOfBounds = zipEntry(zipExecutable, Buffer.from('uv'))
+    const dataOutOfBounds = zipArchive([zipExecutable, Buffer.from('uv')])
     const dataCentral = dataOutOfBounds.readUInt32LE(dataOutOfBounds.length - 6)
     dataOutOfBounds.writeUInt32LE(0xffffffff, dataCentral + 20)
     expect(() => readZipExecutable(dataOutOfBounds, zipExecutable)).toThrow(
