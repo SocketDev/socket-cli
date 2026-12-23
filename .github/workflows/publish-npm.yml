@@ -2,7 +2,7 @@ name: Publish to npm registry
 
 # Release process for v1.x and the configured Socket prerelease. Stable v1.x
 # prepares both versions and stages three stable packages, the native launcher,
-# and five platform packages.
+# and the native platform packages.
 #
 #   1. The source package stays private at 0.0.0. Prepared versions live in
 #      socket.publish. User-facing notes accrue under CHANGELOG's Unreleased
@@ -465,6 +465,7 @@ jobs:
       darwin-arm64: ${{ steps.receipt.outputs.darwin-arm64 }}
       linux-arm64: ${{ steps.receipt.outputs.linux-arm64 }}
       linux-x64: ${{ steps.receipt.outputs.linux-x64 }}
+      linux-x64-musl: ${{ steps.receipt.outputs.linux-x64-musl }}
       win32-arm64: ${{ steps.receipt.outputs.win32-arm64 }}
       win32-x64: ${{ steps.receipt.outputs.win32-x64 }}
     strategy:
@@ -475,6 +476,7 @@ jobs:
             '[{"os":"macos-15","target":"darwin-arm64"}]' ||
             '[{"os":"macos-15","target":"darwin-arm64"},
               {"os":"ubuntu-24.04","target":"linux-x64"},
+              {"os":"ubuntu-24.04","target":"linux-x64-musl"},
               {"os":"ubuntu-24.04-arm","target":"linux-arm64"},
               {"os":"windows-2025","target":"win32-x64"},
               {"os":"windows-11-arm","target":"win32-arm64"}]') }}
@@ -501,7 +503,10 @@ jobs:
 
       - *release-tools
 
-      - *install-dependencies
+      - name: Install dependencies
+        if: matrix.target != 'linux-x64-musl'
+        shell: bash
+        run: pnpm install --frozen-lockfile --loglevel error
 
       - name: Download the verified launcher
         shell: bash
@@ -514,15 +519,18 @@ jobs:
         run: node .github/scripts/download-release-artifacts.mts
 
       - name: Build JavaScript for the shared tests
+        if: matrix.target != 'linux-x64-musl'
         run: pnpm run build:dist:src
 
       - name: Build and test the SEA
+        if: matrix.target != 'linux-x64-musl'
         env:
           NODE_OPTIONS: ${{ runner.os == 'macOS' && '--max-old-space-size=4096' || '' }}
         shell: bash
         run: pnpm test:sea
 
       - name: Pack verified platform binary
+        if: matrix.target != 'linux-x64-musl'
         shell: bash
         env:
           SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: ${{ !inputs.dry-run && runner.os == 'macOS' && '1' || '0' }}
@@ -532,12 +540,51 @@ jobs:
         run: pnpm pack:native platform --out "$RUNNER_TEMP/platform"
 
       - name: Exercise the installed native CLI
+        if: matrix.target != 'linux-x64-musl'
         shell: bash
         env:
           VERSION: ${{ needs.verify.outputs.native-version }}
           TARGET: ${{ matrix.target }}
         run: |
           PKG=socket node .github/scripts/smoke-test-tarball.mts
+
+      - name: Build and test the native platform package on Alpine
+        if: matrix.target == 'linux-x64-musl'
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.native-version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/platform"
+          mounts=(
+            --mount "type=bind,src=$PWD,dst=/source,readonly"
+            --mount "type=bind,src=$RUNNER_TEMP/launcher,dst=/release/launcher,readonly"
+            --mount "type=bind,src=$RUNNER_TEMP/platform,dst=/release/platform"
+          )
+          docker run --rm "${mounts[@]}" --workdir /workspace \
+            --env CI=true --env OPENTUI_LIBC=musl \
+            --env RUNNER_OS=Linux --env RUNNER_ARCH=X64 --env RUNNER_TEMP=/release \
+            --env GITHUB_PATH=/release/tool-path --env VERSION --env TARGET \
+            alpine:3.23@sha256:644c1ad8fc45cc581ab1b5ea7ec1bebc9b037fd4801ad697ca124deb3f9c9332 \
+            sh -ec '
+              apk add --no-cache bash build-base ca-certificates curl git jq libatomic openssl python3 tar xz zip
+              # The bundler moves directories to the trash. Keep both on the container filesystem.
+              cp -a /source/. .
+              git config --global --add safe.directory /workspace
+              bash scripts/setup/release-tools.sh
+              # Each entry takes priority over the last, as on the runner.
+              while IFS= read -r dir; do PATH="$dir:$PATH"; done < "$GITHUB_PATH"
+              export PATH
+              pnpm install --frozen-lockfile --loglevel error
+              # node-pty ships glibc binaries. The terminal tests need a musl build.
+              node_prefix="$(dirname "$(dirname "$(command -v node)")")"
+              npm_config_build_from_source=true npm_config_nodedir="$node_prefix" pnpm rebuild node-pty
+              pnpm run build:dist:src
+              pnpm test:sea
+              pnpm pack:native platform --out "$RUNNER_TEMP/platform"
+              PKG=socket node .github/scripts/smoke-test-tarball.mts
+            '
 
       - name: Upload tested platform package
         id: upload

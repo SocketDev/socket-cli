@@ -7,8 +7,10 @@ import { promisify } from 'node:util'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { nativeTarget } from '../../../src/sea/paths/native-tools.mts'
+
 const run = promisify(execFile)
-const name = `@socketsecurity/socket-cli-${process.platform}-${process.arch}`
+const name = `@socketsecurity/socket-cli-${nativeTarget(process.platform, process.arch)}`
 const version = '2.1.0-rc.0'
 describe('installed native launcher', () => {
   let root: string

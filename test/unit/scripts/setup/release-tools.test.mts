@@ -24,6 +24,9 @@ it.skipIf(needsShellTools).each([
   await mkdir(path.join(root, '.config'))
   const script = path.join(root, 'scripts/setup/release-tools.sh')
   await copyFile('scripts/setup/release-tools.sh', script)
+  await writeFile(path.join(root, 'getconf'), '#!/bin/sh\nexit 0\n', {
+    mode: 0o755,
+  })
   await writeFile(path.join(root, 'src/sea/.node-version'), '27.0.0\n')
   await writeFile(
     path.join(root, '.config/release-tools.json'),
@@ -94,6 +97,9 @@ it.skipIf(needsShellTools).each([
   await mkdir(path.join(root, '.config'))
   const script = path.join(root, 'scripts/setup/release-tools.sh')
   await copyFile('scripts/setup/release-tools.sh', script)
+  await writeFile(path.join(root, 'getconf'), '#!/bin/sh\nexit 0\n', {
+    mode: 0o755,
+  })
   await writeFile(path.join(root, 'src/sea/.node-version'), '27.0.0\n')
   await writeFile(
     path.join(root, '.config/release-tools.json'),

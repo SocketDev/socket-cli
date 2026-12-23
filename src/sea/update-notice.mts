@@ -5,6 +5,8 @@ import path from 'node:path'
 
 import semver from 'semver'
 
+import { nativeTarget } from './paths/native-tools.mts'
+
 const repository = 'https://github.com/SocketDev/socket-cli/releases'
 const releasesApi = 'https://api.github.com/repos/SocketDev/socket-cli/releases'
 export const nativeUpdateCheckArg = '--socket-internal-refresh-native-update'
@@ -21,7 +23,11 @@ function isNativeRc(version: string): boolean {
   )
 }
 
-export function nativeUpdateAsset(platform: NodeJS.Platform, arch: string) {
+export function nativeUpdateAsset(
+  platform: NodeJS.Platform,
+  arch: string,
+  libc?: 'glibc' | 'musl',
+) {
   if (arch !== 'arm64' && arch !== 'x64') {
     return undefined
   }
@@ -29,7 +35,8 @@ export function nativeUpdateAsset(platform: NodeJS.Platform, arch: string) {
     return `socket-win32-${arch}.exe`
   }
   if (platform === 'linux' || (platform === 'darwin' && arch === 'arm64')) {
-    return `socket-${platform}-${arch}`
+    const target = nativeTarget(platform, arch, libc)
+    return target === 'linux-arm64-musl' ? undefined : `socket-${target}`
   }
   return undefined
 }

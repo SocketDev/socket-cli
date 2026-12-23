@@ -1,12 +1,13 @@
 type Asset = { key: string; source: string }
 
-/** The Linux SEA uses the glibc runtime and the unsuffixed OpenTUI package. */
 export function selectOpenTuiLibrary(
   assets: readonly Asset[],
-  target: { platform: string; arch: string },
+  target: { platform: string; arch: string; libc?: 'glibc' | 'musl' },
   filename: string,
 ) {
-  const expected = `@opentui/core-${target.platform}-${target.arch}/${filename}`
+  const libcSuffix =
+    target.platform === 'linux' && target.libc === 'musl' ? '-musl' : ''
+  const expected = `@opentui/core-${target.platform}-${target.arch}${libcSuffix}/${filename}`
   let library: Asset | undefined
   for (const asset of assets) {
     const { key } = asset

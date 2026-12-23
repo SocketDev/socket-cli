@@ -30,6 +30,18 @@ export function seaNativeToolPaths(id: SeaNativeTool, platform: string) {
   }
 }
 
+export function nativeTarget(
+  platform: string,
+  arch: string,
+  libc = platform === 'linux' && process.platform === 'linux'
+    ? detectLinuxLibc()
+    : undefined,
+): string {
+  return platform === 'linux' && libc === 'musl'
+    ? `${platform}-${arch}-musl`
+    : `${platform}-${arch}`
+}
+
 export function detectLinuxLibc(): 'glibc' | 'musl' {
   const { header } = process.report.getReport() as {
     header?: { glibcVersionRuntime?: string }

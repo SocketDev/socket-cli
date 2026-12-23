@@ -1394,51 +1394,58 @@ describe('Node runtime payload staging', () => {
     }
   })
 
-  it('verifies, extracts, and atomically caches the pinned Node runtime', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-pinned-node-'))
-    const archiveBytes = Buffer.from('verified pinned Node archive')
-    const archiveName = `node-v${NODE_VERSION}-linux-x64.tar.gz`
-    const archiveHash = createHash('sha256').update(archiveBytes).digest('hex')
-    const download = async () => archiveBytes
-    const archivePins = { [archiveName]: archiveHash }
-    let cachedDownloadCount = 0
-    const cachedDownload = async (_url, _options, fetchBytes) => {
-      cachedDownloadCount += 1
-      return await fetchBytes()
-    }
-    const extract = async ({ owned }: { owned: string }) => {
-      await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
-      await fs.writeFile(path.join(owned, 'bin/node'), 'node executable')
-      await fs.writeFile(path.join(owned, 'LICENSE'), 'Node license')
-    }
+  it.each(['linux-x64', 'linux-x64-musl'])(
+    'verifies, extracts, and atomically caches the pinned Node runtime for %s',
+    async target => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-pinned-node-'))
+      const archiveBytes = Buffer.from('verified pinned Node archive')
+      const archiveName = `node-v${NODE_VERSION}-${target}.tar.gz`
+      const archiveHash = createHash('sha256')
+        .update(archiveBytes)
+        .digest('hex')
+      const download = async () => archiveBytes
+      const archivePins = { [archiveName]: archiveHash }
+      let cachedDownloadCount = 0
+      const cachedDownload = async (_url, _options, fetchBytes) => {
+        cachedDownloadCount += 1
+        return await fetchBytes()
+      }
+      const extract = async ({ owned }: { owned: string }) => {
+        await fs.mkdir(path.join(owned, 'bin'), { recursive: true })
+        await fs.writeFile(path.join(owned, 'bin/node'), 'node executable')
+        await fs.writeFile(path.join(owned, 'LICENSE'), 'Node license')
+      }
 
-    try {
-      const first = await pinnedNode('linux-x64', {
-        cacheRoot: path.join(root, 'cache'),
-        archivePins,
-        download,
-        cachedDownload,
-        extract,
-      })
-      expect(first.temporaryDirectory).toBeUndefined()
-      await expect(fs.readFile(first.executable, 'utf8')).resolves.toBe(
-        'node executable',
-      )
-      expect(await fs.readFile(first.licenseFile, 'utf8')).toBe('Node license')
+      try {
+        const first = await pinnedNode(target, {
+          cacheRoot: path.join(root, 'cache'),
+          archivePins,
+          download,
+          cachedDownload,
+          extract,
+        })
+        expect(first.temporaryDirectory).toBeUndefined()
+        await expect(fs.readFile(first.executable, 'utf8')).resolves.toBe(
+          'node executable',
+        )
+        expect(await fs.readFile(first.licenseFile, 'utf8')).toBe(
+          'Node license',
+        )
 
-      const second = await pinnedNode('linux-x64', {
-        cacheRoot: path.join(root, 'cache'),
-        archivePins,
-        download,
-        cachedDownload,
-        extract,
-      })
-      expect(second).toEqual(first)
-      expect(cachedDownloadCount).toBe(2)
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
-    }
-  })
+        const second = await pinnedNode(target, {
+          cacheRoot: path.join(root, 'cache'),
+          archivePins,
+          download,
+          cachedDownload,
+          extract,
+        })
+        expect(second).toEqual(first)
+        expect(cachedDownloadCount).toBe(2)
+      } finally {
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    },
+  )
 
   it.skipIf(
     process.platform !== 'win32' &&

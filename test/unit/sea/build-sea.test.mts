@@ -51,22 +51,27 @@ describe('SEA build arguments', () => {
 })
 
 describe('SEA lockfile metadata', () => {
-  it('pins all eight Node archives for the current SEA version', async () => {
+  it('pins the Node archives for every native release target', async () => {
     const version = await readSeaNodeVersion()
     const { node } = JSON.parse(
       await readFile(path.join(root, '.config/release-tools.json'), 'utf8'),
     ) as { node: Record<string, string> }
-    expect(Object.keys(node)).toHaveLength(8)
     const sums = Object.entries(node)
       .map(([name, hash]) => `${hash}  ${name}`)
       .join('\n')
     expect(nodeArchivePins(version, sums)).toEqual(node)
-    const archive = `node-v${version}-linux-x64.tar.gz`
-    const line = `${node[archive]}  ${archive}`
-    expect(() => nodeArchivePins(version, sums.replace(line, ''))).toThrow(
-      archive,
-    )
-    expect(() => nodeArchivePins(version, `${sums}\n${line}`)).toThrow(archive)
+    for (const archive of [
+      `node-v${version}-linux-x64-musl.tar.gz`,
+      `node-v${version}.tar.xz`,
+    ]) {
+      const line = `${node[archive]}  ${archive}`
+      expect(() => nodeArchivePins(version, sums.replace(line, ''))).toThrow(
+        archive,
+      )
+      expect(() => nodeArchivePins(version, `${sums}\n${line}`)).toThrow(
+        archive,
+      )
+    }
   })
 
   it('converts only canonical sha512 SRI values to cache-key hex', () => {

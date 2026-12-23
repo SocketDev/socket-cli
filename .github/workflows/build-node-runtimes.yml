@@ -1,0 +1,200 @@
+name: Build Node runtimes
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Choose which runtime to prepare
+        type: choice
+        default: all
+        options:
+          - all
+          - darwin-x64
+          - linux-arm64-musl
+
+permissions: {}
+
+concurrency:
+  group: node-runtime-build-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-intel:
+    name: Build Node for Intel macOS
+    if: >-
+      github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x' &&
+      (inputs.target == 'all' || inputs.target == 'darwin-x64')
+    runs-on: macos-15-intel
+    env:
+      TARGET: darwin-x64
+    timeout-minutes: 210
+    permissions: &build-permissions
+      contents: read
+      packages: read
+    outputs: &build-outputs
+      target: ${{ steps.lookup.outputs.target }}
+      exists: ${{ steps.lookup.outputs.exists }}
+      version: ${{ steps.lookup.outputs.version }}
+      archive: ${{ steps.build.outputs.archive }}
+      artifact: ${{ steps.build.outputs.artifact }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps: &build-steps
+      - name: Check the version tag
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin="$(gh api "repos/$GITHUB_REPOSITORY/contents/src/sea/.node-version?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json')"
+          version="v$pin"
+          package="socket-cli-node-$TARGET"
+          endpoint="orgs/socketdev/packages/container/$package"
+          error="$(mktemp "$RUNNER_TEMP/node-ghcr-error.XXXXXXXX")"
+          exists=false
+          if gh api "$endpoint" > /dev/null 2> "$error"; then
+            tags="$(gh api --paginate "$endpoint/versions" --jq '.[].metadata.container.tags[]')"
+            if grep -Fxq -- "$version" <<< "$tags"; then
+              exists=true
+              printf 'Using existing GHCR archive: ghcr.io/socketdev/%s:%s\n' "$package" "$version" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          elif ! grep -Eq '^gh: .* \(HTTP 404\)$' "$error"; then
+            cat "$error" >&2
+            exit 1
+          fi
+          printf 'exists=%s\nversion=%s\ntarget=%s\n' "$exists" "$version" "$TARGET" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout source
+        if: steps.lookup.outputs.exists == 'false'
+        run: |
+          git init -q
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+
+      - name: Prepare and test the pinned runtime
+        if: steps.lookup.outputs.exists == 'false'
+        id: build
+        env:
+          VERSION: ${{ steps.lookup.outputs.version }}
+        run: |
+          source_sha=$(jq -er --arg name "node-$VERSION.tar.xz" '.node[$name]' .config/release-tools.json)
+          archive="node-$VERSION-$TARGET.tgz"
+          output="$RUNNER_TEMP/node-runtime"
+          mkdir -p "$output"
+
+          case "$TARGET" in
+            darwin-x64)
+              export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+              export MACOSX_DEPLOYMENT_TARGET=13.5
+              xcodebuild -version
+              bash scripts/sea/build-node-runtime.sh "$TARGET" "$VERSION" "$output" "$source_sha"
+              ;;
+            linux-arm64-musl)
+              # The pinned Alpine image has both architectures. Run it natively.
+              docker run --rm --mount "type=bind,src=$PWD/scripts/sea,dst=/scripts,readonly" \
+                --mount "type=bind,src=$output,dst=/output" \
+                alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+                sh -ec '
+                  apk add --no-cache bash build-base ca-certificates cargo curl linux-headers perl python3 xz zip
+                  bash /scripts/build-node-runtime.sh "$1" "$2" /output "$3"
+                ' sh "$TARGET" "$VERSION" "$source_sha"
+              ;;
+            *)
+              echo "Unknown Node runtime target: $TARGET" >&2
+              exit 1
+              ;;
+          esac
+
+          checksum="$(shasum -a 256 "$output/$archive" | cut -d ' ' -f 1)"
+          {
+            printf 'archive=%s\n' "$archive"
+            printf 'artifact=native-node-%s-%s\n' "$TARGET" "$GITHUB_RUN_ATTEMPT"
+            printf 'sha256=%s\n' "$checksum"
+          } >> "$GITHUB_OUTPUT"
+          printf 'Runtime archive SHA-256: %s\n' "$checksum" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload tested runtime
+        if: steps.lookup.outputs.exists == 'false'
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: ${{ steps.build.outputs.artifact }}
+          path: ${{ runner.temp }}/node-runtime
+
+  build-alpine-arm:
+    name: Build Node for Alpine ARM64
+    if: >-
+      github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x' &&
+      (inputs.target == 'all' || inputs.target == 'linux-arm64-musl')
+    runs-on: ubuntu-24.04-arm
+    env:
+      TARGET: linux-arm64-musl
+    timeout-minutes: 210
+    permissions: *build-permissions
+    outputs: *build-outputs
+    steps: *build-steps
+
+  publish-intel:
+    name: Store Intel macOS runtime in GHCR
+    needs: build-intel
+    if: contains(needs.*.outputs.exists, 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: &publish-permissions
+      actions: read
+      packages: write
+    steps: &publish-steps
+      - name: Download the runtime from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ join(needs.*.outputs.artifact, '') }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "$ARTIFACT" --dir "$RUNNER_TEMP/node-runtime"
+
+      - name: Install ORAS
+        run: |
+          cd "$RUNNER_TEMP"
+          archive=oras_1.3.0_linux_amd64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/oras-project/oras/releases/download/v1.3.0/$archive"
+          printf '6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64  %s\n' \
+            "$archive" | sha256sum --check
+          tar -xzf "$archive" oras
+
+      - name: Publish the verified archive and record its digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ join(needs.*.outputs.archive, '') }}
+          SHA256: ${{ join(needs.*.outputs.sha256, '') }}
+          VERSION: ${{ join(needs.*.outputs.version, '') }}
+          TARGET: ${{ join(needs.*.outputs.target, '') }}
+        run: |
+          cd "$RUNNER_TEMP/node-runtime"
+          printf '%s  %s\n' "$SHA256" "$ARCHIVE" | sha256sum --check
+          oras="$RUNNER_TEMP/oras"
+          registry_config="$RUNNER_TEMP/oras-auth.json"
+          printf '%s' "$GH_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" \
+            --password-stdin --registry-config "$registry_config"
+
+          package="ghcr.io/socketdev/socket-cli-node-$TARGET"
+          result="$("$oras" push "$package:$VERSION" \
+            --registry-config "$registry_config" --format json \
+            --artifact-type application/vnd.socket.node-runtime.v1 \
+            --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+            "$ARCHIVE:application/gzip")"
+          digest="$(jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$result")"
+          printf "Pull the tested runtime with \`oras pull %s@%s\`.\n" "$package" "$digest" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+  publish-alpine-arm:
+    name: Store Alpine ARM64 runtime in GHCR
+    needs: build-alpine-arm
+    if: contains(needs.*.outputs.exists, 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *publish-permissions
+    steps: *publish-steps

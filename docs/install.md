@@ -18,7 +18,7 @@ Run `socket install completion`. Follow the steps it prints for your shell.
 The v2 Native Preview is a release candidate.
 
 - macOS on Apple silicon
-- Linux x64 (glibc)
+- Linux x64 with glibc or musl. On Alpine, install `libatomic` and `libstdc++`.
 - Linux ARM64 (glibc)
 - Windows x64
 - Windows ARM64

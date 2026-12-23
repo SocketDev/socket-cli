@@ -16,6 +16,10 @@ import { parseArgs } from 'node:util'
 import crossSpawn from 'cross-spawn'
 
 import { nativeOptionalDependencies, nativePackageName } from './packages.mts'
+import {
+  detectLinuxLibc,
+  nativeTarget,
+} from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
   persistNativeSigningReceipt,
@@ -55,8 +59,10 @@ async function main() {
     let manifest
     if (kind === 'platform') {
       const { arch, platform } = process
-      const name = nativePackageName(platform, arch)
-      const triple = `${platform === 'win32' ? 'win' : platform}-${arch}`
+      const libc = platform === 'linux' ? detectLinuxLibc() : undefined
+      const target = nativeTarget(platform, arch, libc)
+      const name = nativePackageName(target)
+      const triple = target.replace(/^win32-/u, 'win-')
       const source = path.resolve(values.sea ?? path.join(root, 'build/sea'))
       const receiptPath = path.join(source, `socket-${triple}.manifest.json`)
       const receiptText = await readFile(receiptPath, 'utf8')
@@ -104,7 +110,7 @@ async function main() {
         name,
         os: [platform],
         cpu: [arch],
-        ...(platform === 'linux' ? { libc: ['glibc'] } : {}),
+        ...(libc ? { libc: [libc] } : {}),
         files: [filename, 'manifest.json', 'signing.json'],
       }
     } else {

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 
+import { nativeTarget } from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
   persistNativeSigningReceipt,
@@ -37,7 +38,10 @@ type PackageMetadata = {
   version: string
 }
 const BUILD_DIR = path.join(ROOT, 'build/sea')
-const TRIPLE = `${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}`
+const TRIPLE = nativeTarget(process.platform, process.arch).replace(
+  /^win32-/u,
+  'win-',
+)
 const BUILT_BINARY = path.join(
   BUILD_DIR,
   `socket-${TRIPLE}${process.platform === 'win32' ? '.exe' : ''}`,

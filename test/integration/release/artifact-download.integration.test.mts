@@ -186,11 +186,10 @@ describe('verified release artifact download', () => {
     },
   )
 
-  it(
-    'collects the tested launcher and all five independently uploaded platform packages',
+  it.each(['2.1.1-rc.2', '2.1.1-rc.3'])(
+    'collects the launcher and every platform package shipped for %s',
     { timeout: 30_000 },
-    () => {
-      const version = '2.1.0-rc.0'
+    version => {
       const launcher = `socket-${version}.tgz`
       const fixture = downloadFixture([launcher], 'npm-native-launcher')
       const artifacts = JSON.parse(fixture.env.ARTIFACT_FIXTURES)
@@ -200,6 +199,7 @@ describe('verified release artifact download', () => {
         'darwin-arm64',
         'linux-arm64',
         'linux-x64',
+        ...(version === '2.1.1-rc.2' ? [] : ['linux-x64-musl']),
         'win32-arm64',
         'win32-x64',
       ].entries()) {

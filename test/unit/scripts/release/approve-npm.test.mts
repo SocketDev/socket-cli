@@ -167,6 +167,7 @@ describe('npm stage approval', () => {
       '@socketsecurity/socket-cli-darwin-arm64',
       '@socketsecurity/socket-cli-linux-arm64',
       '@socketsecurity/socket-cli-linux-x64',
+      '@socketsecurity/socket-cli-linux-x64-musl',
       '@socketsecurity/socket-cli-win32-arm64',
       '@socketsecurity/socket-cli-win32-x64',
     ])

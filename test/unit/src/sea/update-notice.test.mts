@@ -37,15 +37,17 @@ describe('native release notices', () => {
   it.each([
     ['darwin', 'arm64', 'socket-darwin-arm64'],
     ['darwin', 'x64', undefined],
-    ['linux', 'x64', asset],
-    ['linux', 'arm64', 'socket-linux-arm64'],
+    ['linux', 'x64', asset, 'glibc'],
+    ['linux', 'arm64', 'socket-linux-arm64', 'glibc'],
+    ['linux', 'x64', 'socket-linux-x64-musl', 'musl'],
+    ['linux', 'arm64', undefined, 'musl'],
     ['win32', 'x64', 'socket-win32-x64.exe'],
     ['win32', 'arm64', 'socket-win32-arm64.exe'],
     ['linux', 'ia32', undefined],
   ] as const)(
     'looks up the release asset for %s/%s',
-    (platform, arch, binary) => {
-      expect(nativeUpdateAsset(platform, arch)).toBe(binary)
+    (platform, arch, binary, libc) => {
+      expect(nativeUpdateAsset(platform, arch, libc)).toBe(binary)
     },
   )
 

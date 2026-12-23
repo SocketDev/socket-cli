@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 
+import { nativeTargetsForVersion } from '../../scripts/release/packages.mts'
+
 const { GITHUB_OUTPUT, GITHUB_REPOSITORY, NATIVE_VERSION, VERSION } =
   process.env
+const nativeTargets = NATIVE_VERSION ? nativeTargetsForVersion(NATIVE_VERSION) : []
 const versions = [VERSION, NATIVE_VERSION].filter(Boolean)
 const git = (...args: string[]) =>
   execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -134,8 +137,8 @@ if (refs.length) {
           (NATIVE_VERSION &&
             (!receipt(launcher) ||
               !platforms ||
-              Object.keys(platforms).length !== 5 ||
-              !Object.values(platforms).every(receipt)))
+              Object.keys(platforms).length !== nativeTargets.length ||
+              !nativeTargets.every(target => receipt(platforms[target]))))
         ) {
           throw new Error('Original upload receipts are unavailable.')
         }

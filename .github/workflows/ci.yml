@@ -564,9 +564,12 @@ jobs:
           PYTHON
 
       - name: Build and check the native executable
+        shell: bash
         env:
           NODE_OPTIONS: ${{ matrix.target == 'darwin-arm64' && '--max-old-space-size=4096' || '' }}
-        run: pnpm run build:sea
+        run: |
+          pnpm run build:dist:src
+          pnpm run build:sea
 
       - name: Save pinned SEA download cache
         if: success() && steps.sea-download-cache.outputs.cache-hit != 'true' && github.repository == 'SocketDev/socket-cli' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))

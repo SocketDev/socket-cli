@@ -78,7 +78,7 @@ overrides:
   "packageurl-js": "npm:@socketregistry/packageurl-js@1.7.1"
   "path-parse": "npm:@socketregistry/path-parse@^1.0.8"
   "postcss-selector-parser@>=7.0.0 <7.1.6": "7.2.1"
-  "rollup": "4.68.6"
+  "rollup": "4.68.9"
   "safe-buffer": "npm:@socketregistry/safe-buffer@^1.0.9"
   "safer-buffer": "npm:@socketregistry/safer-buffer@^1.0.10"
   "semver": "$semver"

@@ -119,7 +119,13 @@ Terminal images trim unused rows while preserving internal spacing. Each animati
 
 `socket sea smoke-test` verifies VFS integrity. It checks the bundled Node and uv versions and removes the extracted executables. Run `pnpm test:sea` for the native suite.
 
-The release workflow builds the five platform packages on their matching runners. Each runner installs the actual `socket` launcher tarball with its matching platform tarball in an empty consumer and runs help and version through the installed command. The launcher declares exact-version optional dependencies under `@socketsecurity/socket-cli-<platform>-<arch>`. Linux packages target glibc. The pinned Node release provides macOS arm64, Linux arm64/x64 and Windows arm64/x64 archives.
+The release workflow tests each platform package with the launcher from the same build.
+On Alpine x64, it checks the Node download against its SHA-256 pin and builds the CLI on Alpine.
+The launcher runs `@socketsecurity/socket-cli-linux-x64-musl`. The binary needs `libatomic` and `libstdc++`.
+
+Run **Build Node runtimes** to build Node for Intel Macs or Alpine ARM64.
+It skips versions already in GHCR and stores new builds there after testing them.
+This job does not ship the CLI for those platforms.
 
 Use the existing publish workflow. To rehearse from a v1 checkout, choose **publish**, **dry-run**, and release major **2**. To release, prepare and merge the RC version first. The publish job stages verified platform tarballs before the launcher under `rc-2.1.1`. Approve platform stage IDs first and the launcher last with `pnpm run approve:npm <stage-id>`.
 

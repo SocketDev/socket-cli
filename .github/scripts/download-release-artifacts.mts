@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
-import { nativeTargets, releaseBuildTarget, RELEASE_PACKAGES } from '../../scripts/release/packages.mts'
+import { nativeTargetsForVersion, releaseBuildTarget, RELEASE_PACKAGES } from '../../scripts/release/packages.mts'
 
 const execute = promisify(execFile)
 const maxBytes = 512 * 1024 * 1024
@@ -124,7 +124,7 @@ const packages = native ? [nativePackage] : RELEASE_PACKAGES.map(name => name.re
 const releases = [{ name: process.env['ROOT_ARTIFACT'] ?? 'npm-release-tarballs', receipt: required('ROOT_RECEIPT'), files: process.env['ROOT_ARTIFACT'] === 'release-bump' ? ['release.patch'] : packages.map(pkg => `${pkg}-${version}.tgz`) }]
 if (process.env['NATIVE_RECEIPTS'] !== undefined) {
   const receipts = JSON.parse(process.env['NATIVE_RECEIPTS'])
-  const targets = native ? nativeTargets : []
+  const targets = native ? nativeTargetsForVersion(version) : []
   if (!receipts || typeof receipts !== 'object' || Array.isArray(receipts) ||
     Object.keys(receipts).length !== targets.length || !targets.every(target => Object.hasOwn(receipts, target))) {
     throw new Error('Platform upload receipts do not match the release track.')

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { expect, it } from 'vitest'
 
 import { readNativeTestEnvironment } from '../../../scripts/test/native/harness.mts'
+import { nativeTarget } from '../../../src/sea/paths/native-tools.mts'
 
 it('ships only the target OpenTUI library in the v2 RC SEA', async () => {
   const { appVersion, binary, stage } = readNativeTestEnvironment()
@@ -37,6 +38,6 @@ it('ships only the target OpenTUI library in the v2 RC SEA', async () => {
       return match ? [match[1]] : []
     }),
   )
-  expect([...targets]).toEqual([`${process.platform}-${process.arch}`])
+  expect([...targets]).toEqual([nativeTarget(process.platform, process.arch)])
   expect(JSON.stringify(manifest.thirdPartyNotices)).not.toMatch(/blessed/iu)
 })

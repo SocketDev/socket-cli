@@ -305,14 +305,31 @@ describe('v1 release workflow contract', () => {
     }
   })
 
-  it('builds the host JavaScript before running shared native tests', () => {
+  it('builds and tests each native package before the install check', () => {
     const steps = workflow.jobs['native-packages'].steps
-    const build = steps.findIndex(
-      step => step.run === 'pnpm run build:dist:src',
+    const commands = [
+      'pnpm run build:dist:src',
+      'pnpm test:sea',
+      'pnpm pack:native platform --out "$RUNNER_TEMP/platform"',
+      'PKG=socket node .github/scripts/smoke-test-tarball.mts',
+    ]
+    for (const operator of ['==', '!=']) {
+      const lines = steps
+        .filter(
+          step => step.if === `matrix.target ${operator} 'linux-x64-musl'`,
+        )
+        .flatMap(step => step.run?.split('\n').map(line => line.trim()) ?? [])
+      expect(lines.filter(line => commands.includes(line))).toEqual(commands)
+    }
+  })
+
+  it('only shares Apple credentials with the pack step', () => {
+    const steps = workflow.jobs['native-packages'].steps.filter(step =>
+      Object.keys(step.env ?? {}).some(key => key.startsWith('APPLE_')),
     )
-    const tests = steps.findIndex(step => step.run === 'pnpm test:sea')
-    expect(build).toBeGreaterThan(-1)
-    expect(tests).toBeGreaterThan(build)
+    expect(steps.map(step => step.run)).toEqual([
+      'pnpm pack:native platform --out "$RUNNER_TEMP/platform"',
+    ])
   })
 
   it('limits the release bump patch to version metadata and the installer pin', () => {
@@ -754,6 +771,7 @@ describe('v1 release workflow contract', () => {
         'darwin-arm64',
         'linux-arm64',
         'linux-x64',
+        'linux-x64-musl',
         'win32-arm64',
         'win32-x64',
       ]
@@ -834,6 +852,7 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
               // The check writes the missing package list for staging to read.
               RUNNER_TEMP: directory,
               BOOTSTRAP_AVAILABLE: 'true',
+              NATIVE_VERSION: native,
             },
           })
           expect(check.status, check.stderr).toBe(0)

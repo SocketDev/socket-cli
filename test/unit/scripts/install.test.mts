@@ -72,7 +72,7 @@ describe.skipIf(process.platform === 'win32')('native shell installer', () => {
     writeFileSync(
       path.join(fixture, 'bin', 'uname'),
       `#!/bin/sh
-case "$1" in -s) echo "$SOCKET_TEST_PLATFORM" ;; -m) echo arm64 ;; esac
+case "$1" in -s) echo "$SOCKET_TEST_PLATFORM" ;; -m) echo "$SOCKET_TEST_ARCH" ;; esac
 `,
       { mode: 0o755 },
     )
@@ -88,10 +88,10 @@ if [ "$url" = "$SOCKET_TEST_CURL_FAIL_URL" ]; then
   exit 6
 fi
 case "$url" in
-  '${relayUrl}') source=latest ;;
+  '${relayUrl}'|https://install.socket.dev/cli/latest/socket-linux-x64-musl) source=latest ;;
   '${releaseApi}/tags/v${pin}') source=release ;;
   '${releaseApi}/tags/v${SEA_VERSION}') source=fallback ;;
-  '${releasesUrl}'/download/*/'${asset}') source=binary ;;
+  '${releasesUrl}'/download/*/'${asset}'|'${releasesUrl}'/download/*/socket-linux-x64-musl) source=binary ;;
   *) exit 1 ;;
 esac
 cp "$fixture/$source" "$3"
@@ -105,6 +105,7 @@ if [ "$source" = latest ]; then cat "$fixture/status"; fi
   afterEach(() => rmSync(fixture, { force: true, recursive: true }))
 
   function runInstaller({
+    arch = 'arm64',
     failUrl = '',
     platform = 'Darwin',
     useSystemPath = true,
@@ -125,6 +126,7 @@ if [ "$source" = latest ]; then cat "$fixture/status"; fi
         SOCKET_INSTALL_DIR: path.dirname(installed),
         SOCKET_TEST_CURL_FAIL_URL: failUrl,
         SOCKET_TEST_PLATFORM: platform,
+        SOCKET_TEST_ARCH: arch,
         fixture,
       },
     })
@@ -136,6 +138,38 @@ if [ "$source" = latest ]; then cat "$fixture/status"; fi
     expect(result.stdout).toContain('Installed Socket CLI ' + latest)
     expect(readFileSync(installed, 'utf8')).toBe(binary)
     expect(statSync(installed).mode & 0o111).toBe(0o111)
+  })
+
+  it.each([
+    ['x86_64', 'musl libc', ''],
+    ['arm64', 'musl libc', 'Linux ARM64 requires glibc.'],
+    ['x86_64', 'unknown', 'Could not detect glibc or musl'],
+  ])('checks Linux %s with %s before downloading', (arch, libc, error) => {
+    const bin = path.join(fixture, 'bin')
+    writeFileSync(path.join(bin, 'getconf'), '#!/bin/sh\nexit 1\n', {
+      mode: 0o755,
+    })
+    writeFileSync(
+      path.join(bin, 'ldd'),
+      `#!/bin/sh\necho "${libc}" >&2\nexit 1\n`,
+      {
+        mode: 0o755,
+      },
+    )
+    const name = 'socket-linux-x64-musl'
+    writeRelease('latest', latest, { assets: [{ ...uploadedAsset, name }] })
+    const result = runInstaller({ arch, platform: 'Linux' })
+    if (error) {
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(error)
+      expect(readFileSync(downloads, 'utf8')).toBe('')
+    } else {
+      expect(result.status, result.stderr).toBe(0)
+      expect(readFileSync(downloads, 'utf8')).toContain(
+        `/download/v${latest}/${name}`,
+      )
+      expect(readFileSync(installed, 'utf8')).toBe(binary)
+    }
   })
 
   it('refreshes completion after a verified upgrade', () => {
@@ -191,6 +225,7 @@ if [ "$source" = latest ]; then cat "$fixture/status"; fi
       'curl',
       'Install curl with sudo apt-get install curl and retry.',
     ],
+    ['apk', 'jq', 'Install jq with sudo apk add jq and retry.'],
     ['dnf', 'jq', 'Install jq with sudo dnf install jq and retry.'],
     ['yum', 'curl', 'Install curl with sudo yum install curl and retry.'],
     ['zypper', 'jq', 'Install jq with sudo zypper install jq and retry.'],
