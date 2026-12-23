@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 interface DownloadStep {
+  env?: Record<string, string>
   name?: string
   run?: string
 }
@@ -118,28 +119,43 @@ afterEach(() => {
   }
 })
 
-const collect = (steps: DownloadStep[]) =>
-  steps.find(step => step.name === 'Download verified tarballs')
+function runDownloadSteps(
+  steps: DownloadStep[],
+  downloadName: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const loader = steps.find(step => step.env?.['WORKFLOW_FILES'])
+  const downloadStep = steps.find(step => step.name === downloadName)
+  if (!loader?.run || !downloadStep?.run) {
+    throw new Error(`Missing workflow steps for ${downloadName}`)
+  }
+  return spawnSync(
+    'bash',
+    ['-e', '-c', [loader.run, downloadStep.run].join('\n')],
+    {
+      cwd: env['RUNNER_TEMP'],
+      env: { ...env, WORKFLOW_FILES: loader.env?.['WORKFLOW_FILES'] },
+      encoding: 'utf8',
+    },
+  )
+}
 
 describe('verified release artifact download', () => {
   it('downloads only the original Mac upload for a notarization retry', () => {
     const version = '2.1.0-rc.0'
     const filename = `socketsecurity-socket-cli-darwin-arm64-${version}.tgz`
     const fixture = downloadFixture([filename], 'native-darwin-arm64')
-    const step = workflow.jobs.notarize.steps.find(
-      step => step.name === 'Download the signed Mac package by receipt',
-    )!
-    const result = spawnSync('bash', ['-c', step.run!], {
-      cwd: fixture.env.RUNNER_TEMP,
-      env: {
+    const result = runDownloadSteps(
+      workflow.jobs.notarize.steps,
+      'Download the signed Mac package by receipt',
+      {
         ...fixture.env,
         ARTIFACT_RUN: fixture.env.GITHUB_RUN_ID,
         GITHUB_RUN_ID: '999',
         ROOT_ARTIFACT: 'native-darwin-arm64',
         VERSION: version,
       },
-      encoding: 'utf8',
-    })
+    )
     expect(result.status, result.stderr).toBe(0)
     expect(readdirSync(fixture.destination)).toEqual([filename])
   })
@@ -220,26 +236,27 @@ describe('verified release artifact download', () => {
     },
   )
 
-  it('collects the stable tarballs without a checkout in rehearsal and staging', () => {
-    const fixture = downloadFixture()
-    const step = collect(workflow.jobs.publish.steps)!
-    expect(collect(workflow.jobs.rehearse.steps)).toEqual(step)
-    const result = spawnSync('bash', ['-c', step.run!], {
-      cwd: fixture.env.RUNNER_TEMP,
-      env: {
-        ...fixture.env,
-        ARTIFACT_RUN: fixture.env.GITHUB_RUN_ID,
-        NATIVE_VERSION: '',
-      },
-      encoding: 'utf8',
-    })
-    expect(result.status, result.stderr).toBe(0)
-    const stable = path.join(fixture.destination, 'stable')
-    expect(readdirSync(stable).sort()).toEqual([...filenames].sort())
-    expect(readFileSync(path.join(stable, filenames[0]!), 'utf8')).toBe(
-      'verified package bytes',
-    )
-  })
+  it.each(['rehearse', 'publish'] as const)(
+    'collects the stable tarballs without a checkout in %s',
+    job => {
+      const fixture = downloadFixture()
+      const result = runDownloadSteps(
+        workflow.jobs[job].steps,
+        'Download verified tarballs',
+        {
+          ...fixture.env,
+          ARTIFACT_RUN: fixture.env.GITHUB_RUN_ID,
+          NATIVE_VERSION: '',
+        },
+      )
+      expect(result.status, result.stderr).toBe(0)
+      const stable = path.join(fixture.destination, 'stable')
+      expect(readdirSync(stable).sort()).toEqual([...filenames].sort())
+      expect(readFileSync(path.join(stable, filenames[0]!), 'utf8')).toBe(
+        'verified package bytes',
+      )
+    },
+  )
 
   it('refuses altered archive bytes', () => {
     const fixture = downloadFixture()

@@ -231,6 +231,24 @@ jobs:
           echo "::error::No merged release preparation for $RELEASE_LANE. Dispatch mode=release-pr for that lane and merge the PR before publishing." >&2
           exit 1
 
+      - name: Load release verification scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_FILES: |-
+            .github/scripts/verify-release.mts
+            scripts/release/packages.mts
+            scripts/release/native-sequence.mts
+            scripts/release/npm-history.mts
+            src/sea/manifest.mts
+            .github/scripts/reserved-release.mts
+        run: &load-workflow-files |
+          set -euo pipefail
+          while IFS= read -r file; do
+            mkdir -p "$RUNNER_TEMP/$(dirname "$file")"
+            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/$file"
+          done <<< "$WORKFLOW_FILES"
+
       - name: Find the original release artifacts for a retry
         id: reservation
         if: inputs.mode == 'publish' && inputs.dry-run == false
@@ -238,9 +256,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.release-source.outputs.version }}
           NATIVE_VERSION: ${{ steps.release-source.outputs.native-version }}
-        run: |
-          git show "$GITHUB_WORKFLOW_SHA:.github/scripts/reserved-release.mts" > "$RUNNER_TEMP/reserved-release.mts"
-          node "$RUNNER_TEMP/reserved-release.mts"
+        run: node "$RUNNER_TEMP/.github/scripts/reserved-release.mts"
 
       - name: Bind a fresh build to the dispatch commit
         if: inputs.mode == 'publish' && inputs.dry-run == false && steps.reservation.outputs.run == ''
@@ -264,13 +280,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/.github/scripts" "$RUNNER_TEMP/scripts/release"
-          for file in .github/scripts/verify-release.mts scripts/release/packages.mts; do
-            gh api "repos/$REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/$file"
-          done
-          node "$RUNNER_TEMP/.github/scripts/verify-release.mts" commit
+        run: node "$RUNNER_TEMP/.github/scripts/verify-release.mts" commit
 
       - &release-tools
         name: Install release toolchain
@@ -355,18 +365,15 @@ jobs:
           RESERVED_SHA: ${{ steps.reservation.outputs.run && steps.release-meta.outputs.sha || '' }}
         run: &check-native-sequence |
           set -euo pipefail
-          cd "$(mktemp -d "$RUNNER_TEMP/native-sequence.XXXXXX")"
-          for script in native-sequence npm-history packages; do
-            gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/$script.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$script.mts"
-          done
-          node --input-type=module -e 'import { verifyNativeSequence } from "./native-sequence.mts"; await verifyNativeSequence(process.env.NATIVE_VERSION, process.env.GITHUB_REPOSITORY, process.env.RESERVED_SHA)'
+          cd "$RUNNER_TEMP"
+          node --input-type=module -e 'import { verifyNativeSequence } from "./scripts/release/native-sequence.mts"; await verifyNativeSequence(process.env.NATIVE_VERSION, process.env.GITHUB_REPOSITORY, process.env.RESERVED_SHA)'
 
       - name: Restrict latest releases to v1.x
         if: ${{ inputs.dry-run == false && steps.release-meta.outputs.dist-tag == 'latest' }}
         env:
           REF: ${{ github.ref }}
         run: |
-          node .github/scripts/verify-release.mts latest-branch
+          node "$RUNNER_TEMP/.github/scripts/verify-release.mts" latest-branch
 
       - name: Refuse an already-published version
         if: inputs.mode == 'publish' && inputs.dry-run == false
@@ -518,6 +525,9 @@ jobs:
           node scripts/release/coana/fetch-archive.mts "$archive"
           printf 'SOCKET_SEA_COANA_ARCHIVE=%s\n' "$archive" >> "$GITHUB_ENV"
 
+      - name: Build JavaScript for the shared tests
+        run: pnpm run build:dist:src
+
       - name: Build and test the SEA
         env:
           NODE_OPTIONS: ${{ runner.os == 'macOS' && '--max-old-space-size=4096' || '' }}
@@ -589,6 +599,16 @@ jobs:
           fi
           "${setup[@]}"
 
+      - name: Load staging rehearsal scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_FILES: |-
+            .github/scripts/verify-release.mts
+            scripts/release/packages.mts
+            .github/scripts/download-release-artifacts.mts
+        run: *load-workflow-files
+
       - *verify-stage-tag
       - &collect-release
         name: Download verified tarballs
@@ -604,19 +624,14 @@ jobs:
         run: |
           set -euo pipefail
           export GITHUB_RUN_ID="$ARTIFACT_RUN"
-          # Run the verifier from the workflow revision in the checkout-free staging job.
-          mkdir -p "$RUNNER_TEMP/.github/scripts" "$RUNNER_TEMP/scripts/release"
-          for file in .github/scripts/download-release-artifacts.mts .github/scripts/verify-release.mts scripts/release/packages.mts; do
-            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/$file"
-          done
           if [[ -n "$VERSION" ]]; then
             env -u NATIVE_RECEIPTS DIST_DIRECTORY="$RUNNER_TEMP/dist/stable" \
-              node "$RUNNER_TEMP/.github/scripts/download-release-artifacts.mts"
+              node "${RELEASE_SCRIPT_ROOT:-$RUNNER_TEMP}/.github/scripts/download-release-artifacts.mts"
           fi
           if [[ -n "$NATIVE_VERSION" ]]; then
             VERSION="$NATIVE_VERSION" ROOT_RECEIPT="$NATIVE_ROOT_RECEIPT" \
               ROOT_ARTIFACT=npm-native-launcher DIST_DIRECTORY="$RUNNER_TEMP/dist/native" \
-              node "$RUNNER_TEMP/.github/scripts/download-release-artifacts.mts"
+              node "${RELEASE_SCRIPT_ROOT:-$RUNNER_TEMP}/.github/scripts/download-release-artifacts.mts"
           fi
 
       - &require-dist-tags
@@ -659,6 +674,16 @@ jobs:
       contents: read
     steps:
       - *checkout-free-release-tools
+      - name: Load Mac notarization scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_FILES: |-
+            .github/scripts/download-release-artifacts.mts
+            .github/scripts/notarize-macos.sh
+            scripts/release/packages.mts
+        run: *load-workflow-files
+
       - name: Download the signed Mac package by receipt
         shell: bash
         env:
@@ -668,14 +693,7 @@ jobs:
           ROOT_ARTIFACT: native-darwin-arm64
           VERSION: ${{ needs.verify.outputs.native-version }}
           DIST_DIRECTORY: ${{ runner.temp }}/mac
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir -p .github/scripts scripts/release
-          for file in .github/scripts/download-release-artifacts.mts .github/scripts/notarize-macos.sh scripts/release/packages.mts; do
-            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$file"
-          done
-          GITHUB_RUN_ID="$ARTIFACT_RUN" node .github/scripts/download-release-artifacts.mts
+        run: GITHUB_RUN_ID="$ARTIFACT_RUN" node "$RUNNER_TEMP/.github/scripts/download-release-artifacts.mts"
       - name: Submit to Apple and verify the notarization ticket
         shell: bash
         env:
@@ -696,6 +714,8 @@ jobs:
       attestations: write
       contents: read
       id-token: write
+    env:
+      RELEASE_SCRIPT_ROOT: ${{ github.workspace }}
     steps:
       - name: Checkout trusted workflow source
         shell: bash
@@ -723,10 +743,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NATIVE_VERSION: ${{ needs.verify.outputs.native-version }}
-        run: &prepare-native-downloads |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/native-assets.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/scripts/release/native-assets.mts"
-          node "$RUNNER_TEMP/scripts/release/native-assets.mts" prepare "$NATIVE_VERSION" "$RUNNER_TEMP/dist"
+        run: &prepare-native-downloads node "${RELEASE_SCRIPT_ROOT:-$RUNNER_TEMP}/scripts/release/native-assets.mts" prepare "$NATIVE_VERSION" "$RUNNER_TEMP/dist"
 
       - name: Attest the verified packages
         uses: ./.github/actions/attest-release
@@ -775,6 +792,22 @@ jobs:
 
     steps:
       - *checkout-free-release-tools
+      - name: Load publishing scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_FILES: |-
+            .github/scripts/verify-release.mts
+            scripts/release/packages.mts
+            scripts/release/native-sequence.mts
+            scripts/release/npm-history.mts
+            src/sea/manifest.mts
+            .github/scripts/download-release-artifacts.mts
+            .github/scripts/reserved-release.mts
+            scripts/release/native-assets.mts
+            scripts/release/provenance.mts
+        run: *load-workflow-files
+
       - *verify-stage-tag
       - *collect-release
 
@@ -797,9 +830,7 @@ jobs:
           EXPECTED_ROOT: ${{ needs.verify.outputs.receipt }}
           EXPECTED_LAUNCHER: ${{ needs.verify.outputs.native-receipt }}
           EXPECTED_PLATFORMS: ${{ toJSON(needs.native-packages.outputs) }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/reserved-release.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/reserved-release.mts"
-          node "$RUNNER_TEMP/reserved-release.mts"
+        run: node "$RUNNER_TEMP/.github/scripts/reserved-release.mts"
 
       - name: Check whether the reserved build includes native downloads
         id: native-downloads
@@ -839,10 +870,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD_SHA: ${{ needs.verify.outputs.sha }}
           BUILD_RUN: ${{ needs.verify.outputs.artifact-run || steps.retry.outputs.run || github.run_id }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/provenance.mts?ref=$GITHUB_WORKFLOW_SHA" -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/scripts/release/provenance.mts"
-          node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*
+        run: node "$RUNNER_TEMP/scripts/release/provenance.mts" retry "$GITHUB_REPOSITORY" "$BUILD_SHA" "$BUILD_RUN" "$RUNNER_TEMP"/dist/*/*
 
       - name: Recheck the native RC before reserving its tag
         shell: bash

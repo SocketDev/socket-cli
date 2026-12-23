@@ -7,6 +7,7 @@ import { describe, expect } from 'vitest'
 
 import constants, { FLAG_ID } from '../../../../../src/constants.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
+import { withLoopbackApi } from '../../../../utils/loopback-api.mts'
 import { cmdit, spawnSocketCli, testPath } from '../../../../utils.mts'
 
 const fixtureBaseDir = path.join(testPath, 'fixtures/commands/fix')
@@ -363,19 +364,36 @@ describeWithApiToken('socket fix (E2E tests)', async () => {
 
           expect(beforeLodashVersion).toBe('4.17.20')
 
-          const result = await spawnSocketCli(binCliPath, cmd, {
-            cwd: tempFixture.path,
-            env: getTestEnv(apiToken),
-          })
-          stdout = result.stdout
-          stderr = result.stderr
-          code = result.code
-
+          const requests = await withLoopbackApi(
+            [{ data: [{ ghsa_id: 'GHSA-35jh-r3h4-6jhm' }] }],
+            async githubApiUrl => {
+              const result = await spawnSocketCli(binCliPath, cmd, {
+                cwd: tempFixture.path,
+                env: {
+                  ...getTestEnv(apiToken),
+                  DISABLE_GITHUB_CACHE: '1',
+                  GITHUB_API_URL: githubApiUrl.replace(/\/$/u, ''),
+                },
+              })
+              stdout = result.stdout
+              stderr = result.stderr
+              code = result.code
+            },
+          )
           if (code !== 0) {
             logCommandOutput(code, stdout, stderr)
           }
 
           expect(code, 'should exit with code 0').toBe(0)
+
+          expect(requests).toEqual([
+            {
+              body: undefined,
+              method: 'GET',
+              path: '/v0/advisories',
+              query: { cve_id: 'CVE-2021-23337', per_page: '1' },
+            },
+          ])
 
           const afterPkg = await readPackageJson(tempFixture.path)
           const afterLodashVersion = afterPkg.dependencies?.['lodash']
