@@ -4,6 +4,10 @@ import { expect, it, vi } from 'vitest'
 
 import { reportLegend } from '../../../../src/utils/terminal/help/shortcuts.mts'
 
+function analyticsGroups() {
+  return reportLegend('analytics')
+}
+
 it.skipIf(!isBuiltin('node:ffi'))(
   'shows the save shortcut on hover and opens with a click or the shortcut',
   async () => {
@@ -49,7 +53,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
         { save, finish },
         {
           focus: () => list.focus(),
-          groups: () => reportLegend('analytics'),
+          groups: analyticsGroups,
         },
       )
       list.focus()
@@ -150,12 +154,11 @@ it.skipIf(!isBuiltin('node:ffi'))(
       picker.mockRestore()
       overlay.mockRestore()
     })
-    const groups = () => reportLegend('analytics')
     const footer = mountReportFooter(
       renderer,
       panel,
       { finish, save },
-      { action, back, groups },
+      { action, back, groups: analyticsGroups },
     )
     footer.refresh()
     await test.flush()
@@ -189,7 +192,8 @@ it.skipIf(!isBuiltin('node:ffi'))(
     mockInput.pressKey('q')
     expect(finish).toHaveBeenCalledOnce()
     expect(
-      mountReportFooter(renderer, panel, undefined, { groups }).row,
+      mountReportFooter(renderer, panel, undefined, { groups: analyticsGroups })
+        .row,
     ).toBeDefined()
   },
 )

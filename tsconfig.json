@@ -1,15 +1,16 @@
 {
   "extends": "./.config/tsconfig.base.json",
   "include": [
-    "src/**/*.mts",
+    "scripts/assets/codecs/**/*.mts",
     "scripts/check/**/*.mts",
     "scripts/ci/**/*.mts",
     "scripts/lib/**/*.mts",
     "scripts/paths/**/*.mts",
-    "scripts/release/**/*.mts",
     "scripts/refresh/snapshots/**/*.mts",
+    "scripts/release/**/*.mts",
     "scripts/setup/**/*.mts",
-    "scripts/utils/**/*.mts"
+    "scripts/utils/**/*.mts",
+    "src/**/*.mts"
   ],
   "exclude": [
     "src/**/*.test.mts",
