@@ -16,9 +16,9 @@ needs npm 10.8.2 or later.
 
 Run `socket install completion`. Follow the steps it prints for your shell.
 
-## Native Preview
+## v2 Native Preview
 
-The Native Preview is the v2 release candidate. The [standalone build](#standalone-downloads) runs without Node.js.
+The v2 Native Preview is a release candidate.
 
 - macOS on Apple silicon
 - Linux x64 (glibc)
