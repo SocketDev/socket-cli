@@ -494,6 +494,9 @@ it('builds the standalone page with importable editor and brush mounts', async (
   const help = await buildStandaloneHelp()
   expect(html).toContain('<title>Designer › Header</title>')
   expect(help).toContain('<title>Socket Help</title>')
+  expect(help).not.toContain('data-cmd="optimize"')
+  const deprecated = help.split('\n\n  Deprecated\n')[1]?.split('</pre>')[0]
+  expect(deprecated).toMatch(/socket optimize\s+Set package overrides\./u)
   const header = await previewHeader()
   expect(header).toContain('aria-label="Copy socket --help"')
   expect(header).toContain(

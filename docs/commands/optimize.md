@@ -1,5 +1,8 @@
 # `socket optimize`
 
+> [!CAUTION]
+> This command is deprecated.
+
 Add or update `@socketregistry` package overrides in the current project. The
 command requires a valid `package.json` and a nonempty lockfile. It updates
 the lockfile when needed.

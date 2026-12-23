@@ -212,7 +212,7 @@ export async function createHelpComparison(
       content: `
       #list { position:fixed;left:0;top:0;background:var(--console-bg);
         width:${width}px; --terminal-scroll-inset:0px; font-family:Menlo;
-        font-size:${cellFontSize}px; height:320px; max-height:none; }
+        font-size:${cellFontSize}px; height:288px; max-height:none; }
       #console { overflow:visible }
     `,
     })

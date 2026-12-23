@@ -93,9 +93,6 @@ describe('socket root command', async () => {
               socket fix            Fix vulnerable dependencies.
               socket patch          Apply certified patches.
 
-            Optimize deps
-              socket optimize       Optimize dependencies.
-
             Inspect packages
               socket package        Look up package scores.
               socket deps           Find packages in your org.
@@ -125,6 +122,7 @@ describe('socket root command', async () => {
             Deprecated
               socket npm            Use sfw npm.
               socket npx            Use sfw npx.
+              socket optimize       Set package overrides.
               socket wrapper        Use socket sfw on or off.
               socket raw-npm        Run npm without Socket checks.
               socket raw-npx        Run npx without Socket checks."

@@ -144,7 +144,6 @@ it.skipIf(!isBuiltin('node:ffi')).each(['dark', 'light'] as const)(
       for (const key of [
         'ARROW_DOWN',
         'ARROW_DOWN',
-        'ARROW_DOWN',
         'ARROW_RIGHT',
         'ARROW_DOWN',
         'RETURN',
