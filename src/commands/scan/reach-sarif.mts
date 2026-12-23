@@ -1,7 +1,7 @@
 import { createSarifReport } from './sarif.mts'
-import validateFacts from './validate-reach-facts.mts'
 import { InputError } from '../../utils/errors.mts'
 import { createPurlObject } from '../../utils/purl.mts'
+import { validateFacts } from '../../validation/index.mts'
 
 const potential = new Set([
   'error',
@@ -111,18 +111,19 @@ export function selectReachabilityInstances(
   data: unknown,
   filter: ReachFilter,
 ): Instance[] {
-  if (!validateFacts(data)) {
-    const issue = validateFacts.errors?.[0]
+  const result = validateFacts(data)
+  if (!result.valid) {
+    const issue = result.errors[0]
     const parts = issue?.instancePath.split('/').slice(1) ?? []
     if (issue?.keyword === 'required') {
-      parts.push(issue.params['missingProperty'])
+      parts.push(String(issue.params['missingProperty']))
     }
     throw new InputError(
       `Invalid reachability facts at ${parts.join('.') || 'root'}: Invalid input`,
     )
   }
   const instances: Instance[] = []
-  for (const comp of data.components) {
+  for (const comp of result.data.components) {
     if (!comp.vulnerabilities?.length) {
       continue
     }

@@ -1,8 +1,6 @@
-import { Ajv } from 'ajv'
+import { paths, rules } from './schema.mts'
 
-import { options, paths, rules } from './schema.mts'
-
-type LegacyConfig = {
+export type LegacyConfig = {
   ignore?: string[] | null
   issues?: Record<string, boolean> | null
   enabled: boolean | null
@@ -10,9 +8,8 @@ type LegacyConfig = {
   pullRequestAlertsEnabled: boolean | null
 }
 
-const flag = { type: 'boolean', nullable: true, default: true }
-export const ajv = new Ajv(options)
-export default ajv.compile<LegacyConfig>({
+const flag = { type: 'boolean', nullable: true }
+export default {
   type: 'object',
   properties: {
     ignore: { ...paths, nullable: true },
@@ -24,4 +21,4 @@ export default ajv.compile<LegacyConfig>({
   },
   minProperties: 1,
   additionalProperties: false,
-})
+}

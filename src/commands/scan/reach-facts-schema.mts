@@ -1,4 +1,4 @@
-import { Ajv } from 'ajv'
+export type ReachFacts = { components: Component[] }
 
 type Component = {
   id?: string
@@ -93,13 +93,9 @@ const component = {
   },
 }
 
-// Rollup ships only the generated function. Keep extra fields untouched.
-export const ajv = new Ajv({
-  allowUnionTypes: true,
-  code: { esm: true, source: true },
-})
-export default ajv.compile<{ components: Component[] }>({
+// Keep extra fields untouched.
+export default {
   type: 'object',
   required: ['components'],
   properties: { components: { type: 'array', items: component } },
-})
+}

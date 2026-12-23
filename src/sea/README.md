@@ -51,8 +51,9 @@ The build runs this check before it packs the binary. To check a saved
 staging folder, run `pnpm run check:codegen <stage-directory>`. The folder
 must contain `bootstrap.cjs`, `dist/`, `tools/cdxgen/`, and `tools/synp/`.
 
-The npm and native builds [precompile validators](../../scripts/rollup/validators.mjs)
-for `socket.yml` v1 and v2 and for reachability facts.
+The npm and native builds use [Ata](../../scripts/rollup/validators.mjs) to compile
+one bundle for `socket.yml` v1 and v2 and reachability facts. The CLI sets defaults
+and converts YAML values before the checks. It leaves reachability data as is.
 The [native build](../../scripts/sea/rollup-static-code.mjs) also uses OpenTUI’s
 built-in pack and unpack code. It skips OpenTUI’s unused syntax-highlighting
 worker, which runs code from a string. The lint rule rejects workers with
