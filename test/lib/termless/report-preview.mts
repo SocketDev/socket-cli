@@ -13,9 +13,7 @@ import {
   expectPreviewPixels,
   paintTerminal,
 } from './preview-pixels.mts'
-import { buildImagePreview } from '../../../scripts/refresh/header/image-preview.mts'
 import { buildReportPreviews } from '../../../scripts/refresh/header/report-preview.mjs'
-import { optimizeImages } from '../../../src/commands/optimize/images/optimize.mts'
 import { terminalScrollbar } from '../../../src/utils/terminal/help/palette.mts'
 import {
   panelGutter,
@@ -30,11 +28,7 @@ import { reportFixture } from '../native/tui-api.mts'
 import type { TestTerminal } from '@termless/core'
 import type { Locator } from 'playwright'
 
-async function openPreview(
-  terminal: TestTerminal,
-  html: string,
-  saveImages = false,
-) {
+async function openPreview(terminal: TestTerminal, html: string) {
   const browser = await chromium.launch({ channel: 'chrome' })
   onTestFinished(() => browser.close())
   const context = await browser.newContext({
@@ -45,15 +39,6 @@ async function openPreview(
   const page = await context.newPage()
   page.setDefaultTimeout(5000)
   await page.setContent(html)
-  if (saveImages) {
-    await page.evaluate(() => {
-      Object.defineProperty(globalThis, 'showDirectoryPicker', {
-        value: async () => ({}),
-      })
-    })
-    await page.locator('#save-all').click()
-    await page.locator('#save-all').waitFor({ state: 'hidden' })
-  }
   const command = await page.locator('.header-command b').innerText()
   const title = await page.locator('legend').innerText()
   const frame = terminal.findText('╭─ ' + title)
@@ -100,7 +85,7 @@ async function openPreview(
         position:fixed; top:0!important; bottom:auto!important; left:0!important; z-index:30;
         width:${width}px; height:${height}px; font:var(--report-text);
         margin:0; padding:0; border:0; border-radius:0; overflow:hidden;
-        &:not(#image-reason) { background:var(--console-bg) }
+        background:var(--console-bg)
         & pre { font:var(--report-text) }
         & .report-heading { margin-bottom:0 }
         & .report-grid { padding-block:0; border-bottom:0; border-radius:0 }
@@ -148,9 +133,7 @@ async function openPreview(
   }
   await pixels(
     '.report-footer',
-    flow === 'images' && !(await page.locator('#save-all').isVisible())
-      ? 'check-footer'
-      : 'footer',
+    'footer',
     terminal.cols - 2 * left,
     1,
     left,
@@ -331,170 +314,4 @@ export async function compareDashboard(
     expect(pane.replace(/\s/gu, '')).toContain(detail.replace(/\s/gu, ''))
   }
   return { csv, compareCharts }
-}
-
-async function openImagePreview(
-  terminal: TestTerminal,
-  folder: string,
-  saved = false,
-) {
-  const rows = (await optimizeImages(folder, false)).map(row => ({
-    ...row,
-    file: 'logos/' + path.basename(row.file),
-  }))
-  return await openPreview(
-    terminal,
-    await buildImagePreview(
-      rows,
-      async key => await readFile(path.join(folder, key + '.svg')),
-    ),
-    saved,
-  )
-}
-
-export async function compareImageReasons(
-  terminal: TestTerminal,
-  folder: string,
-) {
-  const { bodyRows, page, pixels, tableWidth } = await openImagePreview(
-    terminal,
-    folder,
-  )
-  // Leave one gap and the scrollbar outside the first page of rows.
-  await pixels(
-    '#image-table',
-    'issues',
-    tableWidth - 2 - terminalScrollbar.gutter,
-    bodyRows,
-  )
-  const dialog = page.getByRole('dialog')
-  const table = () =>
-    terminal.screen
-      .getText()
-      .split('\n')
-      .map(line => line.split('│')[1] ?? '')
-  async function check(
-    status: 'error' | 'skipped',
-    symbol: string,
-    file: string,
-    above: boolean,
-  ) {
-    const row = page.getByRole('option').filter({ hasText: file })
-    const icon = row.locator('[data-status="' + status + '"]')
-    const lines = table()
-    const index = lines.findIndex(line => line.includes(file))
-    expect(index, file).toBeGreaterThan(0)
-    // Count the left border, and avoid the duplicate name in the details pane.
-    const col = lines[index]!.indexOf(symbol) + 1
-    expect(col).toBeGreaterThan(0)
-    await row.click({ position: { x: 12, y: 8 } })
-    terminal.click(lines[index]!.indexOf(file) + 1, index)
-    await terminal.waitForStable(100)
-    expect(await dialog.isVisible()).toBe(false)
-    expect(table()[index]).toContain('•')
-    const before = table()
-    const view = page.locator('#image-rows')
-    await icon.hover()
-    const original = await view.screenshot()
-    await icon.click()
-    terminal.click(col, index)
-    const message = await dialog.innerText()
-    expect(before.join('')).not.toContain(message)
-    const anchor = (await icon.boundingBox())!
-    const popup = (await dialog.boundingBox())!
-    expect(popup.x + popup.width / 2).toBeCloseTo(
-      anchor.x + anchor.width / 2,
-      0,
-    )
-    expect(above ? popup.y + popup.height : popup.y).toBeCloseTo(
-      above ? anchor.y : anchor.y + anchor.height,
-      0,
-    )
-    expect((await view.screenshot()).equals(original)).toBe(false)
-    const line = index + (above ? -1 : 1)
-    await expect.poll(() => table()[line]).toContain(message)
-    const start = table()[line]!.indexOf(message) + 1
-    expect(Math.abs(start + message.length / 2 - col)).toBeLessThanOrEqual(1)
-    await pixels('#image-reason', status, message.length, 1, start, line)
-    await page.keyboard.press('Escape')
-    terminal.press('Escape')
-    await expect.poll(table).toEqual(before)
-    expect(await dialog.isVisible()).toBe(false)
-    await icon.hover()
-    expect((await view.screenshot()).equals(original)).toBe(true)
-  }
-  await check('error', '✖', 'broken.svg', false)
-  terminal.press('ArrowUp')
-  await terminal.waitFor('text31.svg')
-  await page.keyboard.press('ArrowUp')
-  await check('skipped', '⏭', 'text31.svg', true)
-}
-
-export async function compareImages(
-  terminal: TestTerminal,
-  folder: string,
-  saved = false,
-) {
-  const { firstRow, page, pixels, sideLeft, sideWidth, tableWidth } =
-    await openImagePreview(terminal, folder, saved)
-  const headings = page.locator('#headings')
-  const size = page.locator('#image-preview-size')
-  async function compareRows(state: string) {
-    // Termless writes a space for the trailing cell of the wide disk icon.
-    const screen = terminal.screen.getText().replaceAll('💾 ', '💾')
-    const header = await headings.innerText()
-    expect(screen).toContain(header)
-    const lines = screen.split('\n')
-    const start = lines.findIndex(line => line.includes(header))
-    const labels = await page.getByRole('option').allTextContents()
-    for (const [index, label] of labels.entries()) {
-      expect(lines[start + 1 + index]).toContain(label.trimEnd())
-    }
-    const selected = page.locator('.report-row[aria-selected=true]')
-    expect(screen).toContain('• ' + (await selected.textContent())!.trimEnd())
-    await pixels('#image-table', state, tableWidth - 1, labels.length + 1)
-  }
-  if (saved) {
-    const link = terminal.findText('csv 💾')!
-    terminal.type('\x1b[<35;' + (link.col + 1) + ';' + (link.row + 1) + 'M')
-    await terminal.waitFor('Click to save CSV')
-    await expect
-      .poll(() => terminal.cell(link.row, link.col).underline)
-      .toBe('dotted')
-  }
-  await compareRows(saved ? 'saved' : 'table')
-  await pixels(
-    '#image-preview-size',
-    'size',
-    sideWidth,
-    1,
-    sideLeft,
-    firstRow + 1,
-  )
-  expect(terminal.screen.getText()).toContain(await size.innerText())
-  await Promise.all(
-    (await headings.locator('button').all()).map(
-      async button =>
-        await compareInk(terminal, button, await button.innerText()),
-    ),
-  )
-  return {
-    async zoomOut() {
-      await page.keyboard.press('-')
-      expect(terminal.screen.getText()).toContain(await size.innerText())
-      await pixels(
-        '#image-preview-size',
-        'zoomed',
-        sideWidth,
-        1,
-        sideLeft,
-        firstRow + 1,
-      )
-      await page.keyboard.press('+')
-    },
-    async sort() {
-      await headings.getByText('Savings').click()
-      await compareRows('sorted')
-    },
-  }
 }

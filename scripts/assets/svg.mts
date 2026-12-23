@@ -1,9 +1,9 @@
-import { svgCandidate } from '../../src/commands/optimize/images/codecs/svg.mts'
+import { svgCandidate } from './codecs/svg.mts'
 
 export {
   minifySvg,
   needsOriginalMarkup,
-} from '../../src/commands/optimize/images/codecs/svg.mts'
+} from './codecs/svg.mts'
 
 export async function optimizeSvgAsset(source: Buffer): Promise<Buffer> {
   const candidate = svgCandidate(source)

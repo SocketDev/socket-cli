@@ -12,7 +12,7 @@ import {
   isSimplePng,
   samePngDisplayMetadata,
 } from './png-format.mts'
-import { cachedDownload } from '../../../../sea/download-cache.mts'
+import { cachedDownload } from '../../../src/sea/download-cache.mts'
 
 const version = '10.2.1'
 

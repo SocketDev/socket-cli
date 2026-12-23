@@ -38,8 +38,7 @@ function withBackground(bytes: Buffer) {
   return Buffer.concat([bytes.subarray(0, 33), chunk, bytes.subarray(33)])
 }
 
-const load = () =>
-  import('../../../../../src/commands/optimize/images/codecs/oxipng.mts')
+const load = () => import('../../../../../scripts/assets/codecs/oxipng.mts')
 const extractor = vi.mocked(execFileSync)
 const download = vi.mocked(cachedDownload)
 

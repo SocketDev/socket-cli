@@ -1018,6 +1018,7 @@ it.each([
 it('supplies the current native report header to the renderer', () => {
   vi.stubEnv('SOCKET_SEA_BUILD', 'true')
   vi.stubEnv('CI', undefined)
+  vi.stubEnv('TERM', 'xterm-256color')
   onTestFinished(() => vi.unstubAllEnvs())
   const stderr = vi
     .spyOn(process, 'stderr', 'get')

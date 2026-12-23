@@ -11,7 +11,6 @@ import {
   vi,
 } from 'vitest'
 
-import { imageTable } from '../../../../src/commands/optimize/images/report.mts'
 import { copyFeedbackMs } from '../../../../src/utils/terminal/header/art.mts'
 import { screenTitles } from '../../../../src/utils/terminal/screen-titles.mts'
 
@@ -466,71 +465,6 @@ describe.skipIf(!isBuiltin('node:ffi'))('OpenTUI screens', () => {
     )
     test.mockInput.pressKey('q')
     await expect(selection).resolves.toBeUndefined()
-  })
-  it('keeps image preview and save controls usable after a resize', async ({
-    onTestFinished,
-  }) => {
-    await using test = await createScreen(115, 30)
-    const table = imageTable(
-      [
-        {
-          file: 'logo.svg',
-          before: 100,
-          after: 75,
-          status: 'preview',
-          message: 'Verified pixels',
-        },
-      ],
-      false,
-      '.',
-      'interactive',
-    )
-    const source = vi.fn(async () => ({
-      width: 1,
-      height: 1,
-      originalWidth: 12,
-      originalHeight: 12,
-      data: Uint8Array.of(220, 50, 105, 255),
-    }))
-    let finishUpdate!: (value: typeof table) => void
-    const pending = new Promise<typeof table>(resolve => {
-      finishUpdate = resolve
-    })
-    const update = vi.fn(() => pending)
-    const { SelectRenderable } = await import('@opentui/core')
-    const picker = vi
-      .spyOn(
-        await import('../../../../src/sea/save-picker.mts'),
-        'pickDestination',
-      )
-      .mockResolvedValue('/tmp')
-    onTestFinished(() => picker.mockRestore())
-    const report = ui.showImageReport(table, save, source, update)
-    await test.waitForFrame(frame => frame.includes('logo.svg'))
-    expect(source).toHaveBeenCalledWith('logo.svg')
-    test.resize(56, 22)
-    await test.waitForFrame(frame => frame.includes('12 × 12'))
-    test.renderer.emit('theme_mode', 'light')
-    const nodes = [test.renderer.root]
-    let list: InstanceType<typeof SelectRenderable> | undefined
-    while (nodes.length && !list) {
-      const node = nodes.pop()!
-      for (const child of node.getChildren()) {
-        if (child instanceof SelectRenderable) {
-          list = child
-          break
-        }
-        nodes.push(child)
-      }
-    }
-    expect(list).toBeDefined()
-    await test.mockMouse.moveTo(list!.x + 2, list!.y + 1)
-    test.mockInput.pressEnter()
-    await expect.poll(() => update.mock.calls.length).toBe(1)
-    test.mockInput.pressKey('q')
-    await expect(report).resolves.toBeUndefined()
-    finishUpdate(table)
-    await pending
   })
   it('sets and restores the terminal title when a report has a graphics header', async ({
     onTestFinished,

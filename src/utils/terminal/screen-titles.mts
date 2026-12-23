@@ -7,7 +7,6 @@ export const screenTitles = {
   analytics: 'Socket Analytics',
   auditLog: 'Socket Audit Log',
   threatFeed: 'Socket Threat Feed',
-  images: 'Socket Optimize Images',
 } as const
 
 export type ScreenTitle = (typeof screenTitles)[keyof typeof screenTitles]

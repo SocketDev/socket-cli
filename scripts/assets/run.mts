@@ -5,12 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 import { optimizeSvgAsset } from './svg.mts'
-import { optimizeLosslessPng } from '../../src/commands/optimize/images/codecs/oxipng.mts'
-import {
-  PngQualityError,
-  isSlimdeerPng,
-} from '../../src/commands/optimize/images/codecs/png-format.mts'
-import { writeAssetAtomically } from '../../src/commands/optimize/images/codecs/write.mts'
+import { optimizeLosslessPng } from './codecs/oxipng.mts'
+import { PngQualityError, isSlimdeerPng } from './codecs/png-format.mts'
+import { writeAssetAtomically } from './codecs/write.mts'
 import { sheetUrl } from '../../src/utils/terminal/header/sheet.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'

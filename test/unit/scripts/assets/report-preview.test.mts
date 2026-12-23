@@ -7,7 +7,6 @@ import { chromium } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 
 import { buildStandaloneHelp } from '../../../../scripts/refresh/header/help-preview.mts'
-import { buildImagePreview } from '../../../../scripts/refresh/header/image-preview.mts'
 import { servePreviews } from '../../../../scripts/test/preview-server.mts'
 
 import type { Locator } from 'playwright'
@@ -418,15 +417,11 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     viewport: { width: 1728, height: 839 },
     reducedMotion: 'reduce',
   })
-  const [help, images, reports] = await Promise.all([
+  const [help, reports] = await Promise.all([
     buildStandaloneHelp(),
-    buildImagePreview(),
     reportsReady,
   ])
-  const pages = new Map([
-    ['/help', help],
-    ['/optimize/images', images],
-  ])
+  const pages = new Map([['/help', help]])
   for (const { html, name } of reports) {
     pages.set('/' + name, html)
   }
@@ -494,7 +489,7 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     const shortcuts = await keys.locator('span').allTextContents()
     expect(shortcuts[0]).toBe('↑↓ Move')
     expect(shortcuts.at(-1)).toBe('q/esc Quit')
-    if (path === '/analytics' || path === '/optimize/images') {
+    if (path === '/analytics') {
       expect(shortcuts[1]).toBe('+/- Zoom')
     }
     const content = frame.locator('legend + *')
@@ -552,11 +547,7 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     expect(await bounds()).toEqual(full)
     const toggle = page.locator('#version-toggle')
     const command =
-      path === '/help'
-        ? 'socket --help'
-        : path === '/optimize/images'
-          ? 'socket optimize --images'
-          : 'socket ' + path.slice(1)
+      path === '/help' ? 'socket --help' : 'socket ' + path.slice(1)
     const title = await frame.locator('legend').innerText()
     expect(await toggle.textContent()).toBe('ver2')
     expect(await metadata.innerText()).toContain(command)
@@ -574,8 +565,6 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     expect(await frame.isVisible()).toBe(false)
     if (path === '/help') {
       expect(await output.innerText()).toContain('Deprecated')
-    } else if (path === '/optimize/images') {
-      expect(await output.innerText()).toContain('Use --csv')
     } else {
       const image = output.getByRole('img', {
         name: 'socket ' + path.slice(1) + ' in npm v1',

@@ -1,7 +1,5 @@
 /* global document, matchMedia */
-import { mountImages } from './image-preview.mjs'
 import { mountPreviewCsv, reportShortcut } from './preview-csv.mjs'
-import { mac } from './preview-legend.mjs'
 import { mountCommandPreview } from './preview-size.mjs'
 import { createAlertBars } from '../../../src/utils/terminal/analytics-bars.mts'
 import {
@@ -15,39 +13,20 @@ const content = view.querySelector('[role="listbox"], .analytics-content')
 const detail = view.querySelector('#report-detail, #detail')
 const rows = [...content.querySelectorAll('[role="option"]')]
 const charts = view.dataset.report === 'analytics'
-const kind = charts ? 'analytics' : table ? 'table' : 'images'
+const kind = charts ? 'analytics' : 'table'
 let index = 0
 let fullDetails = false
-let imageAction
-const shortcuts = () =>
-  reportLegend(fullDetails ? 'details' : kind, mac, imageAction)
-function setImageAction(action) {
-  if (action !== imageAction) {
-    imageAction = action
-    legend.refresh(shortcuts())
-  }
-}
+const shortcuts = () => reportLegend(fullDetails ? 'details' : kind)
 const target = () => (fullDetails ? detail : content)
 const csv = mountPreviewCsv(target, shortcuts)
 const { legend } = csv
-const images =
-  kind === 'images'
-    ? mountImages({
-        csv,
-        onZoom: zoom,
-        rows,
-        select,
-        setAction: setImageAction,
-      })
-    : undefined
 const analytics = charts ? mountCharts() : undefined
 
 function zoom(direction) {
   if (csv.editing) {
     return
   }
-  const report = images ?? analytics
-  report.zoom(direction)
+  analytics?.zoom(direction)
   legend.feedback.press(direction > 0 ? 'plus' : 'minus')
   content.focus({ preventScroll: true })
 }
@@ -121,7 +100,6 @@ function select(next) {
     detail.append(part)
   }
   detail.scrollTop = 0
-  images?.select(index)
   if (document.activeElement === content) {
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
@@ -140,7 +118,6 @@ function reset() {
   if (fullDetails) {
     showDetails(false)
   }
-  images?.reset()
   csv.close()
   if (analytics) {
     analytics.show()
@@ -162,9 +139,6 @@ content.addEventListener('click', event => {
       return
     }
     select(rows.indexOf(row))
-    if (event.target.closest('[data-image-action]')) {
-      images?.activate()
-    }
   }
   content.focus({ preventScroll: true })
 })
@@ -188,12 +162,7 @@ document.addEventListener('keydown', event => {
   ) {
     target().focus({ preventScroll: true })
   }
-  if (images?.handle(event)) {
-    event.preventDefault()
-    return
-  }
   if (csv.handle(event)) {
-    images?.cancel()
     return
   }
   if (analytics && reportShortcut(event, 'a')) {
@@ -230,7 +199,7 @@ document.addEventListener('keydown', event => {
     }
     // A new selection can rebuild the shortcuts.
     legend.feedback.press(key.slice(5))
-  } else if (direction && (analytics || images)) {
+  } else if (direction && analytics) {
     zoom(direction)
   } else {
     return

@@ -71,7 +71,7 @@ import {
   mapGleamPhase,
   replayIssue,
 } from '../../../../../scripts/refresh/header/timing.mts'
-import { assertSamePngPixels } from '../../../../../src/commands/optimize/images/codecs/oxipng.mts'
+import { assertSamePngPixels } from '../../../../../scripts/assets/codecs/oxipng.mts'
 import {
   canCropSheet,
   compactPng as compactPreview,

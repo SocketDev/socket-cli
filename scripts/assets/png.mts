@@ -12,7 +12,7 @@ import {
   PngQualityError,
   isSimplePng,
   samePngDisplayMetadata,
-} from '../../src/commands/optimize/images/codecs/png-format.mts'
+} from './codecs/png-format.mts'
 
 import type { Image } from '@blazediff/ssim'
 

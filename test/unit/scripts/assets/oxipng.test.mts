@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import { oxipngRelease } from '../../../../src/commands/optimize/images/codecs/oxipng.mts'
+import { oxipngRelease } from '../../../../scripts/assets/codecs/oxipng.mts'
 
 it.each([
   ['linux', 'arm64', 'aarch64-unknown-linux-musl'],

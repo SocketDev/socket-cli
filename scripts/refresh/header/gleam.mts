@@ -23,8 +23,8 @@ import {
   unicodeBlockMotion,
 } from './motion-asset.mts'
 import { animationTiming, mapGleamPhase, replayIssue } from './timing.mts'
-import { optimizeLosslessPng } from '../../../src/commands/optimize/images/codecs/oxipng.mts'
-import { writeAssetAtomically } from '../../../src/commands/optimize/images/codecs/write.mts'
+import { optimizeLosslessPng } from '../../assets/codecs/oxipng.mts'
+import { writeAssetAtomically } from '../../assets/codecs/write.mts'
 import {
   type GleamColors,
   canCropSheet,

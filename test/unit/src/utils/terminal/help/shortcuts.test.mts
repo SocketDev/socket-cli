@@ -33,40 +33,21 @@ it('keeps navigation first and exits last on every screen', () => {
     'Quit',
   ])
   expect(actions(helpLegend(false, false))).toEqual(['Move', 'Page', 'Quit'])
-  expect(actions(reportLegend('analytics', true))).toEqual([
-    'Move',
-    'Zoom',
-    'Quit',
-  ])
-  expect(actions(reportLegend('images', true))).toEqual([
-    'Move',
-    'Zoom',
-    'Quit',
-  ])
-  expect(actions(reportLegend('table', true))).toEqual([
-    'Move',
-    'Details',
-    'Quit',
-  ])
-  expect(actions(reportLegend('details', true))).toEqual([
-    'Move',
-    'Back',
-    'Quit',
-  ])
+  expect(actions(reportLegend('analytics'))).toEqual(['Move', 'Zoom', 'Quit'])
+  expect(actions(reportLegend('table'))).toEqual(['Move', 'Details', 'Quit'])
+  expect(actions(reportLegend('details'))).toEqual(['Move', 'Back', 'Quit'])
 })
 
 it('omits controls that have no action', () => {
-  expect(reportLegend('empty', true).map(group => group.action)).toEqual([
-    'Quit',
-  ])
+  expect(reportLegend('empty').map(group => group.action)).toEqual(['Quit'])
 })
 
 it.each([
   [true, '↵'],
   [false, 'Enter'],
 ])('shares the login navigation and quit labels (Mac: %s)', (mac, enter) => {
-  const [move] = reportLegend('table', mac)
-  const [quit] = reportLegend('empty', mac)
+  const [move] = reportLegend('table')
+  const [quit] = reportLegend('empty')
   expect(loginLegend(mac, 'choose')).toEqual([
     move,
     { action: 'Open browser', keys: { enter } },

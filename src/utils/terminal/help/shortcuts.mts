@@ -82,19 +82,11 @@ export function shortcutFeedback(show: (key: string) => void, duration = 500) {
 }
 
 export function reportLegend(
-  kind: 'analytics' | 'table' | 'details' | 'images' | 'empty',
-  mac: boolean,
-  action?: 'save' | 'check',
+  kind: 'analytics' | 'table' | 'details' | 'empty',
 ): LegendGroup[] {
   const groups: LegendGroup[] = kind === 'empty' ? [] : [move]
-  if (kind === 'images' || kind === 'analytics') {
+  if (kind === 'analytics') {
     groups.push(zoom)
-  }
-  if (kind === 'images' && action) {
-    groups.push({
-      action: action === 'save' ? 'Save' : 'Recheck',
-      keys: { enter: helpShortcuts(mac).enter },
-    })
   }
   if (kind === 'table') {
     groups.push(details)

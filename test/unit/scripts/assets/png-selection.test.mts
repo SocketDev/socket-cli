@@ -3,10 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { optimizePerceptualPng } from '../../../../scripts/assets/png.mts'
 import { optimizeAsset } from '../../../../scripts/assets/run.mts'
-import { optimizeLosslessPng } from '../../../../src/commands/optimize/images/codecs/oxipng.mts'
-import { PngQualityError } from '../../../../src/commands/optimize/images/codecs/png-format.mts'
+import { optimizeLosslessPng } from '../../../../scripts/assets/codecs/oxipng.mts'
+import { PngQualityError } from '../../../../scripts/assets/codecs/png-format.mts'
 
-vi.mock('../../../../src/commands/optimize/images/codecs/oxipng.mts', () => ({
+vi.mock('../../../../scripts/assets/codecs/oxipng.mts', () => ({
   optimizeLosslessPng: vi.fn(),
 }))
 vi.mock('../../../../scripts/assets/png.mts', () => ({

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -31,14 +31,11 @@ describeTuiSnapshots(
 
 // Match the native preview checks on the macOS runner with Chrome.
 it.skipIf(process.platform !== 'darwin')(
-  'matches v1 help and images to the built npm CLI',
+  'matches v1 help to the built npm CLI',
   async () => {
     const { chromium } = await import('playwright')
     const { buildStandaloneHelp } = await import(
       '../../scripts/refresh/header/help-preview.mts'
-    )
-    const { buildImagePreview } = await import(
-      '../../scripts/refresh/header/image-preview.mts'
     )
     const { servePreviews } = await import(
       '../../scripts/test/preview-server.mts'
@@ -47,27 +44,8 @@ it.skipIf(process.platform !== 'darwin')(
       await mkdtemp(path.join(tmpdir(), 'socket-npm-preview-')),
     )
     onTestFinished(() => rm(cwd, { recursive: true, force: true }))
-    const svg = Buffer.from(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
-    )
-    await writeFile(path.join(cwd, 'a.svg'), svg)
-    const images = await buildImagePreview(
-      [
-        {
-          file: 'logos/a.svg',
-          before: svg.length,
-          after: svg.length,
-          status: 'unchanged',
-          message: 'No smaller verified file.',
-        },
-      ],
-      async () => svg,
-    )
     const origin = await servePreviews(
-      new Map([
-        ['/help', await buildStandaloneHelp()],
-        ['/images', images],
-      ]),
+      new Map([['/help', await buildStandaloneHelp()]]),
     )
     const browser = await chromium.launch({ channel: 'chrome' })
     onTestFinished(() => browser.close())
@@ -111,7 +89,6 @@ it.skipIf(process.platform !== 'darwin')(
       )
     }
     await compare('/help', '--help')
-    await compare('/images', 'optimize', '--images')
   },
   30_000,
 )

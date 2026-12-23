@@ -64,6 +64,8 @@
 !/scripts/coverage-badge.mts
 !/scripts/assets/
 !/scripts/assets/*.mts
+!/scripts/assets/codecs/
+!/scripts/assets/codecs/*.mts
 !/scripts/babel/
 !/scripts/build-package-matrix.mts
 !/scripts/check/
@@ -123,8 +125,6 @@
 !/src/commands/npx/
 !/src/commands/oops/
 !/src/commands/optimize/
-!/src/commands/optimize/images/
-!/src/commands/optimize/images/**
 !/src/commands/optimize/package-managers/
 !/src/commands/optimize/package-managers/**
 !/src/commands/optimize/sea/
@@ -878,7 +878,6 @@
 !/src/sea/licenses/core-third-party/drawille-canvas-blessed-contrib-0.1.3-MIT.txt
 !/src/sea/licenses/core-third-party/npmcli-agent-3.0.0-ISC.txt
 !/src/sea/licenses/core-third-party/npmcli-agent-4.0.0-ISC.txt
-!/src/sea/licenses/core-third-party/resvg-wasm-2.6.2-MPL-2.0.txt
 !/src/sea/licenses/core-third-party/sigstore-verify-3.1.1-Apache-2.0.txt
 !/src/sea/licenses/core-third-party/x256-0.0.2-MIT.txt
 !/src/sea/licenses/socket-patch-MIT.txt
