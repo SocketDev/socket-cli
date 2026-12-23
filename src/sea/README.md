@@ -67,15 +67,9 @@ it writes a package to the app. It leaves the rest in the binary.
 
 ### Coana
 
-Every SEA release ships the same Coana core. Coana checks the OS before it runs. Its scan tools work on Linux and macOS.
-
-Coana checks the cache first. It gets Spar when a reachability scan needs it. It gets the facts tools for JVM and .NET SBOMs. The npm v1.x CLI gets the core when it needs a copy.
-
-For a local build, set `SOCKET_SEA_COANA_ARCHIVE` to the pinned release’s `cli.tar.gz`. The build checks its size and hash against `package.json`. Local builds can skip the archive. Coana commands need it.
-
-The release job gets the pinned archive from the Socket API. It uses the
-same Socket org and CI token as the reachability tests.
-
+Socket downloads Coana the first time a command needs it and reuses the
+download for the rest of that run. Coana fetches Spar for reachability scans
+and the facts tools for JVM and .NET SBOMs as needed.
 ## Manifest
 
 Each successful build writes a manifest beside the executable. It records the target, Socket and Node versions, file digests, bundled tools, third-party notices, and available capabilities. Read the manifest's `capabilities` and notice `obligations` before using a bundled tool. The npm prerelease package uses the `rc-2.1.1` dist-tag; it does not use `latest` or `next`.

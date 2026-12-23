@@ -18,10 +18,6 @@ export type CoanaArtifacts = {
   version: string
 }
 
-export function coanaArchiveUrl(sha256: string): string {
-  return `${COANA_BUCKET_URL}objects/${sha256}.tar.gz`
-}
-
 export function coanaArtifactsRequest(org: string, version: string) {
   return {
     path: `orgs/${encodeURIComponent(org)}/coana-cli/artifacts`,

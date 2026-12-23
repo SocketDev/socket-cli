@@ -29,7 +29,6 @@ import constants, {
   SOCKET_CLI_API_TOKEN_VARIABLES,
 } from '../../constants.mts'
 import { coanaCliWrapperPath } from '../../paths/coana.mts'
-import { hasEmbeddedCoana, withEmbeddedCoana } from '../../sea/coana.mts'
 import {
   cleanupBundledTool,
   getBundledTool,
@@ -477,17 +476,6 @@ export async function spawnCoana(
   const spinner = silence ? undefined : suppliedSpinner
   const localPath = process.env['SOCKET_CLI_COANA_LOCAL_PATH']
   const runningInSea = isSea()
-  const requestedVersion = coanaVersion || COANA_CLI_VERSION
-  const useEmbedded =
-    runningInSea &&
-    !localPath &&
-    semver.valid(requestedVersion) === COANA_CLI_VERSION
-  if (useEmbedded && !hasEmbeddedCoana()) {
-    return {
-      ok: false,
-      message: 'This Socket CLI build is missing the Coana core.',
-    }
-  }
   let apiToken: string | undefined
   try {
     apiToken = await resolveDefaultApiToken()
@@ -535,18 +523,19 @@ export async function spawnCoana(
   let coana: ResolvedCoana = { atLeast: () => true }
   let coanaLabel = `The local Coana at ${localPath}`
   if (!scriptPath) {
-    let version = COANA_CLI_VERSION
-    if (!useEmbedded) {
-      const coanaDir = await getCoanaCliDir(requestedVersion, org, {
+    const coanaDir = await getCoanaCliDir(
+      coanaVersion || COANA_CLI_VERSION,
+      org,
+      {
         silence,
         spinner,
-      })
-      if (!coanaDir.ok) {
-        return coanaDir
-      }
-      version = coanaDir.data.version
-      scriptPath = coanaCliWrapperPath(coanaDir.data.dir)
+      },
+    )
+    if (!coanaDir.ok) {
+      return coanaDir
     }
+    const { dir, version } = coanaDir.data
+    scriptPath = coanaCliWrapperPath(dir)
     if (minimumVersion && semver.lt(version, minimumVersion)) {
       return {
         ok: false,
@@ -562,12 +551,6 @@ export async function spawnCoana(
   let nodePath: string | undefined
   const spawnedAtMs = Date.now()
   try {
-    if (!scriptPath) {
-      const result = await withEmbeddedCoana((node, wrapper) =>
-        spawn(node, [wrapper, ...args], { cwd, env, spinner, stdio }),
-      )
-      return { ok: true, data: String(result.stdout) }
-    }
     // A local path may name a native binary.
     const isBinary = !scriptPath.endsWith('.js') && !scriptPath.endsWith('.mjs')
     const executable = isBinary

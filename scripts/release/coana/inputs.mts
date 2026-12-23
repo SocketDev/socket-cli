@@ -8,7 +8,6 @@ import {
 
 import type { Buffer } from 'node:buffer'
 
-export const COANA_CI_ORG = 'SocketDev'
 export const MANIFEST = 'package.json'
 export const METADATA = 'package.json socket.build.dependencies.coana'
 

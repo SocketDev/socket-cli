@@ -241,10 +241,6 @@ async function main(): Promise<number> {
     process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] = artifactsDir
     process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH'] = receiptPath
     const buildEnv = sanitizeNativeEnvironment(process.env)
-    const coanaArchive = process.env['SOCKET_SEA_COANA_ARCHIVE']
-    if (coanaArchive) {
-      buildEnv['SOCKET_SEA_COANA_ARCHIVE'] = coanaArchive
-    }
     let inputsSha256 = await fingerprintSeaBuildInputs(ROOT, buildEnv)
     if (await hasCurrentBuild(inputsSha256)) {
       console.log('Reusing the SEA build for the current inputs.')
