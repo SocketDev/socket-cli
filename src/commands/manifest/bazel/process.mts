@@ -114,49 +114,6 @@ export function isNodeScript(bin: string): boolean {
   }
 }
 
-const BATCH_METACHARACTERS = /[ !%^&()<>|"]/g
-
-function escapeBatchMetacharacters(value: string): string {
-  return value.replace(BATCH_METACHARACTERS, '^$&')
-}
-
-function escapeBatchArgument(value: string): string {
-  if (/[\r\n\0]/.test(value)) {
-    throw new InputError(
-      'Bazel batch launchers cannot accept arguments containing newlines or NUL characters. Use a native .exe launcher.',
-    )
-  }
-  const quoted = `"${value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
-  // Batch forwarding parses arguments twice, so protect each shell metacharacter twice.
-  return escapeBatchMetacharacters(escapeBatchMetacharacters(quoted))
-}
-
-function buildBazelProcessInvocation(
-  bin: string,
-  args: string[],
-  env: NodeJS.ProcessEnv,
-): { command: string; args: string[]; windowsVerbatimArguments: boolean } {
-  if (isNodeScript(bin)) {
-    return {
-      command: process.execPath,
-      args: [bin, ...args],
-      windowsVerbatimArguments: false,
-    }
-  }
-  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(bin)) {
-    const script = [
-      escapeBatchMetacharacters(bin),
-      ...args.map(escapeBatchArgument),
-    ].join(' ')
-    return {
-      command: getBazelEnvironmentValue(env, 'ComSpec') ?? 'cmd.exe',
-      args: ['/d', '/v:off', '/s', '/c', `"${script}"`],
-      windowsVerbatimArguments: true,
-    }
-  }
-  return { command: bin, args, windowsVerbatimArguments: false }
-}
-
 export class BazelTimeoutError extends Error {
   readonly stdout: string
   readonly stderr: string
@@ -218,17 +175,28 @@ export async function spawnBazel(
     throw makeAbortError(signal.reason)
   }
   const env = getBazelEnvironment(options.env)
-  const invocation = buildBazelProcessInvocation(bin, args, env)
+  if (
+    process.platform === 'win32' &&
+    /\.(?:cmd|bat)$/i.test(bin) &&
+    args.some(arg => /[\r\n\0]/.test(arg))
+  ) {
+    throw new InputError(
+      'Bazel batch launchers cannot accept arguments containing newlines or NUL characters. Use a native .exe launcher.',
+    )
+  }
+  const runWithNode = isNodeScript(bin)
   const controller = new AbortController()
-  const pending = spawn(invocation.command, invocation.args, {
-    ...options,
-    // A process group of its own lets a timeout or abort reach everything the launcher started.
-    detached: process.platform !== 'win32',
-    env,
-    shell: false,
-    signal: controller.signal,
-    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-  })
+  const pending = spawn(
+    runWithNode ? process.execPath : bin,
+    runWithNode ? [bin, ...args] : args,
+    {
+      ...options,
+      // A process group of its own lets a timeout or abort reach everything the launcher started.
+      detached: process.platform !== 'win32',
+      env,
+      signal: controller.signal,
+    },
+  )
   let timedOut = false
   let releaseTimer: NodeJS.Timeout | undefined
   const stop = () => {

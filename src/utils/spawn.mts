@@ -1,8 +1,8 @@
 import Stream from 'node:stream'
 
-import crossSpawn from 'cross-spawn'
-
+import { spawn as spawnProcess } from './spawn-platform.mts'
 import { spawnSync } from './spawn-sync.mts'
+import { stripAnsi } from './strings.mts'
 import constants from '../constants.mts'
 
 import type { Remap } from './objects.mts'
@@ -52,7 +52,9 @@ export type SpawnResult<Output = string, Extra = undefined> = Promise<
   SpawnStdioResult<Output, Extra>
 > & { process: ChildProcess; stdin: Stream.Writable | null }
 export type SpawnOptions = Remap<
-  BaseSpawnOptions & {
+  Omit<BaseSpawnOptions, 'shell' | 'windowsVerbatimArguments'> & {
+    shell?: never
+    windowsVerbatimArguments?: never
     spinner?: Spinner | undefined
     stdioString?: boolean | undefined
     stripAnsi?: boolean | undefined
@@ -77,9 +79,6 @@ export interface SpawnSyncReturns<T> {
   error?: Error | undefined
 }
 export type StdioType = IOType | 'ipc' | Array<IOType | 'ipc'>
-const ansiRegExp =
-  // eslint-disable-next-line no-control-regex -- The expression removes ANSI control codes.
-  /(?:\u001B\][\s\S]*?(?:\u0007|\u001B\\|\u009C)|[\u001B\u009B][[\]()#;?]*(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~])/g
 
 function isSpawnError(value: unknown): value is SpawnError {
   return (
@@ -109,17 +108,15 @@ function isStdioType(
   )
 }
 
-function stripAnsiFromSpawnResult<
-  T extends { stdout?: string | Buffer; stderr?: string | Buffer },
->(result: T): T {
-  const { stderr, stdout } = result
-  if (typeof stdout === 'string') {
-    result.stdout = stdout.replace(ansiRegExp, '')
+function collectOutput(stream: NodeJS.ReadableStream | null): Buffer[] | null {
+  if (!stream) {
+    return null
   }
-  if (typeof stderr === 'string') {
-    result.stderr = stderr.replace(ansiRegExp, '')
-  }
-  return result
+  const chunks: Buffer[] = []
+  stream.on('data', (chunk: Buffer | string) => {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  })
+  return chunks
 }
 
 function spawn<O extends SpawnOptions = SpawnOptions>(
@@ -139,10 +136,10 @@ function spawn<O extends SpawnOptions = SpawnOptions>(
   const { env, stdio, stdioString = true } = spawnOptions
   const wasSpinning = !!activeSpinner?.isSpinning
   const shouldStopSpinner =
-    wasSpinning && !isStdioType(stdio, 'ignore') && !isStdioType(stdio, 'pipe')
-  if (shouldStopSpinner) {
-    activeSpinner.stop()
-  }
+    wasSpinning &&
+    !isStdioType(stdio, 'ignore') &&
+    !isStdioType(stdio, 'pipe') &&
+    !isStdioType(stdio, 'overlapped')
   const childEnv = Object.assign(
     Object.create(null) as NodeJS.ProcessEnv,
     process.env,
@@ -151,88 +148,69 @@ function spawn<O extends SpawnOptions = SpawnOptions>(
   const normalizedOptions = {
     signal: abortSignal,
     ...spawnOptions,
-    // cross-spawn launches Windows command shims without a shell. Do not pass
-    // through shell=true because command and arguments can come from PATH or
-    // package-manager environment values.
+    // Let cross-spawn choose cmd.exe and quote arguments for Windows shims.
+    // Never pass a command from PATH to a caller-selected shell.
     shell: false,
     env: childEnv,
   } as BaseSpawnOptions
-  const child = crossSpawn(cmd, [...args], normalizedOptions)
-  const stdout: Buffer[] = []
-  const stderr: Buffer[] = []
-  const collect = (stream: NodeJS.ReadableStream | null, chunks: Buffer[]) => {
-    stream?.on('data', (chunk: Buffer | string) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-    })
+  // A rejected command can throw before a child exists. Keep the spinner running in that case.
+  const child = spawnProcess(cmd, args, normalizedOptions)
+  if (shouldStopSpinner) {
+    activeSpinner.stop()
   }
-  collect(child.stdout, stdout)
-  collect(child.stderr, stderr)
-  let resolvePromise!: (value: any) => void
-  let rejectPromise!: (reason: unknown) => void
-  let spawnPromise: any = new Promise((resolve, reject) => {
-    resolvePromise = resolve
-    rejectPromise = reject
-  })
-  spawnPromise.process = child
-  spawnPromise.stdin = child.stdin
-  const getOutput = (chunks: Buffer[], fd: 1 | 2) => {
-    const stdioValue = Array.isArray(spawnOptions.stdio)
-      ? spawnOptions.stdio[fd]
-      : spawnOptions.stdio
-    if (
-      stdioValue !== undefined &&
-      stdioValue !== 'pipe' &&
-      stdioValue !== null
-    ) {
+  const stdout = collectOutput(child.stdout)
+  const stderr = collectOutput(child.stderr)
+  const getOutput = (chunks: Buffer[] | null) => {
+    if (!chunks) {
       return null
     }
-    const output = Buffer.concat(chunks)
-    return stdioString ? output.toString().trim() : output
+    if (!stdioString) {
+      return Buffer.concat(chunks)
+    }
+    if (!chunks.length) {
+      return ''
+    }
+    const output = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks)
+    const text = output.toString().trim()
+    return shouldStripAnsi ? stripAnsi(text) : text
   }
   const getResult = (code: number | null, signal: NodeJS.Signals | null) => ({
     cmd,
     args,
     code,
     signal,
-    stdout: getOutput(stdout, 1),
-    stderr: getOutput(stderr, 2),
+    stdout: getOutput(stdout),
+    stderr: getOutput(stderr),
     ...extra,
   })
   const closeError = new Error('command failed')
-  child.on('error', error => {
-    Object.assign(error, {
-      cmd,
-      args,
-      signal: normalizedOptions.signal ?? null,
-      stdout: getOutput(stdout, 1),
-      stderr: getOutput(stderr, 2),
-      ...extra,
-    })
-    rejectPromise(error)
-  })
-  child.on('close', (code, signal) => {
-    if (code || signal) {
-      rejectPromise(Object.assign(closeError, getResult(code, signal)))
-    } else {
-      resolvePromise(getResult(code, signal))
-    }
-  })
-  const oldSpawnPromise = spawnPromise
-  if (shouldStripAnsi && stdioString) {
-    spawnPromise = spawnPromise
-      .then(stripAnsiFromSpawnResult)
-      .catch((error: unknown) => {
-        throw stripAnsiFromSpawnResult(
-          error as { stdout?: string | Buffer; stderr?: string | Buffer },
-        )
+  const pending = new Promise((resolve, reject) => {
+    child.on('error', error => {
+      Object.assign(error, {
+        cmd,
+        args,
+        signal: normalizedOptions.signal ?? null,
+        stdout: getOutput(stdout),
+        stderr: getOutput(stderr),
+        ...extra,
       })
-  }
-  if (shouldStopSpinner) {
-    spawnPromise = spawnPromise.finally(() => activeSpinner.start())
-  }
-  for (const key of Object.keys(oldSpawnPromise)) {
-    ;(spawnPromise as any)[key] = (oldSpawnPromise as any)[key]
-  }
+      reject(error)
+    })
+    child.on('close', (code, signal) => {
+      if (code || signal) {
+        reject(Object.assign(closeError, getResult(code, signal)))
+      } else {
+        resolve(getResult(code, signal))
+      }
+    })
+  })
+  const result = shouldStopSpinner
+    ? pending.finally(() => activeSpinner.start())
+    : pending
+  const spawnPromise = Object.assign(result, {
+    process: child,
+    stdin: child.stdin,
+  })
   return spawnPromise as SpawnResult<
     O extends { stdioString: false } ? Buffer : string,
     typeof extra

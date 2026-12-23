@@ -609,7 +609,6 @@ async function runCoanaFix(
           ...(showAffectedDirectDependencies
             ? ['--show-affected-direct-dependencies']
             : []),
-          ...fixConfig.unknownFlags,
         ],
         fixConfig.orgSlug,
         {
@@ -799,7 +798,6 @@ async function runCoanaFix(
             : []),
           '--output-file',
           tmpFile,
-          ...fixConfig.unknownFlags,
         ],
         fixConfig.orgSlug,
         {

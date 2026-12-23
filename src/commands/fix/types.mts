@@ -31,5 +31,4 @@ export type FixConfig = {
   showAffectedDirectDependencies: boolean
   silence: boolean
   spinner: Spinner | undefined
-  unknownFlags: string[]
 }

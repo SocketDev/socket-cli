@@ -3,9 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { brotliDecompressSync, gzipSync } from 'node:zlib'
 
-import { babel } from '@rollup/plugin-babel'
-import jsonPlugin from '@rollup/plugin-json'
-import { rollup } from 'rollup'
+import { rolldown } from 'rolldown'
 
 import { readHelpCatalog } from './help-commands.mts'
 import { previewFooter } from './preview-csv.mts'
@@ -114,21 +112,16 @@ export async function bundleHeaderClient(
     | 'login-preview.mjs'
     | 'report-frame.mjs',
 ) {
-  const bundle = await rollup({
+  const bundle = await rolldown({
     input: fileURLToPath(new URL(entry, import.meta.url)),
-    plugins: [
-      (jsonPlugin as unknown as typeof jsonPlugin.default)(),
-      babel({
-        babelHelpers: 'bundled',
-        babelrc: false,
-        configFile: false,
-        extensions: ['.mts'],
-        presets: ['@babel/preset-typescript'],
-      }),
-    ],
+    platform: 'browser',
+    experimental: { attachDebugInfo: 'none' },
   })
   try {
-    const { output } = await bundle.generate({ format: 'es' })
+    const { output } = await bundle.generate({
+      format: 'es',
+      codeSplitting: false,
+    })
     return output[0].code
   } finally {
     await bundle.close()

@@ -70,7 +70,6 @@
 !/scripts/assets/*.mts
 !/scripts/assets/codecs/
 !/scripts/assets/codecs/*.mts
-!/scripts/babel/
 !/scripts/build-package-matrix.mts
 !/scripts/check/
 !/scripts/check/*.mts
@@ -85,7 +84,7 @@
 !/scripts/refresh/
 !/scripts/refresh/**
 !/scripts/release/
-!/scripts/rollup/
+!/scripts/rolldown/
 !/scripts/sea/
 !/scripts/sea/**
 !/scripts/setup/
@@ -384,8 +383,6 @@
 !/pnpm-lock.yaml
 !/pnpm-workspace.yaml
 !/requirements.json
-!/scripts/babel/transform-set-proto-plugin.js
-!/scripts/babel/transform-url-parse-plugin.js
 !/scripts/check-commit-pii.js
 !/scripts/check.mts
 !/scripts/ci/cache-pnpm-store/
@@ -432,8 +429,8 @@
 !/scripts/release/version.mts
 !/scripts/release/update-node-pins.mts
 !/scripts/release/validate-npm-policy.mts
-!/scripts/rollup/socket-modify-plugin.js
-!/scripts/rollup/validators.mjs
+!/scripts/rolldown/socket-modify-plugin.js
+!/scripts/rolldown/validators.mjs
 !/scripts/test/native.mts
 !/scripts/lib/apple-signing.mts
 !/scripts/lib/digest-file.mts
@@ -851,6 +848,7 @@
 !/src/constants.mts
 !/src/constants/
 !/src/constants/**
+!/src/external/blessed-contrib/blessed.cjs
 !/src/external/blessed-contrib/lib/layout/grid.mjs
 !/src/external/blessed-contrib/lib/widget/charts/bar.mjs
 !/src/external/blessed-contrib/lib/widget/charts/line.mjs
@@ -1033,6 +1031,7 @@
 !/src/utils/socket-package-alert.mts
 !/src/utils/socket-url.mts
 !/src/utils/sorts.mts
+!/src/utils/spawn-platform.mts
 !/src/utils/spawn-sync.mts
 !/src/utils/spawn.mts
 !/src/utils/spec.mts
@@ -1102,7 +1101,6 @@
 /.env.precommit
 /.nvm/
 /.pnpm-store/
-/.rollup.cache/
 /.type-coverage/
 /build/
 /coverage/

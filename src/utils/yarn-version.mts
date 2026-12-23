@@ -1,6 +1,6 @@
 import { spawnSync } from './spawn-sync.mts'
 import { getYarnBinPath } from './yarn-paths.mts'
-import constants, { FLAG_VERSION, UTF8 } from '../constants.mts'
+import { FLAG_VERSION, UTF8 } from '../constants.mts'
 
 let _isYarnBerry: boolean | undefined
 export function isYarnBerry(): boolean {
@@ -9,10 +9,6 @@ export function isYarnBerry(): boolean {
       const yarnBinPath = getYarnBinPath()
       const result = spawnSync(yarnBinPath, [FLAG_VERSION], {
         encoding: UTF8,
-        // On Windows, yarn is often a .cmd file that requires shell execution.
-        // The local spawn helper handles this properly
-        // when shell is true.
-        shell: constants.WIN32,
       })
 
       if (result.status === 0 && result.stdout) {

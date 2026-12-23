@@ -1,14 +1,5 @@
-/*
- * Keep this as a root-level, builtin-only leaf. The distribution Rollup config
- * emits it separately because constants.js must not import the shared utils.js
- * chunk during startup.
- */
-import {
-  accessSync,
-  existsSync,
-  constants as fsConstants,
-  statSync,
-} from 'node:fs'
+// Use only built-ins here. The CLI reads these values before it loads the logger.
+import { accessSync, constants as fsConstants, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -403,19 +394,6 @@ const baseGetters = {
   NODE_VERSION: () => nodeVersion,
   nodeNoWarningsFlags: () => Object.freeze(noWarningsFlags),
   npmExecPath: realNpm,
-  npmRealExecPath: () => {
-    const npmPath = realNpm()
-    const nodeDirectory = path.dirname(process.execPath)
-    const candidates = [
-      path.join(nodeDirectory, 'node_modules/npm/bin/npm-cli.js'),
-      path.resolve(nodeDirectory, '../lib/node_modules/npm/bin/npm-cli.js'),
-      path.resolve(
-        path.dirname(npmPath),
-        '../lib/node_modules/npm/bin/npm-cli.js',
-      ),
-    ]
-    return candidates.find(existsSync) ?? npmPath
-  },
   pnpmExecPath: realPnpm,
   spinner: () => {
     const spinnerModule = require(
@@ -424,8 +402,7 @@ const baseGetters = {
       default?: import('../utils/spinner.mts').Spinner
       defaultSpinner?: import('../utils/spinner.mts').Spinner
     }
-    // Rollup's CommonJS output exposes this default export as `defaultSpinner`.
-    // Keep `default` for runtimes that preserve native ESM interop.
+    // Older builds exposed the spinner as defaultSpinner.
     const spinner = spinnerModule.default ?? spinnerModule.defaultSpinner
     if (!spinner) {
       throw new Error('The built Socket CLI spinner export is missing')

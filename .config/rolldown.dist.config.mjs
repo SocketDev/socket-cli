@@ -6,17 +6,14 @@ import os from 'node:os'
 import path from 'node:path'
 import util from 'node:util'
 
-import { babel as babelPlugin } from '@rollup/plugin-babel'
-import commonjsPlugin from '@rollup/plugin-commonjs'
-import jsonPlugin from '@rollup/plugin-json'
-import { nodeResolve } from '@rollup/plugin-node-resolve'
 import fastGlob from 'fast-glob'
 import trash from 'trash'
 
 import baseConfig, {
   EXTERNAL_PACKAGES,
   getBuildPackageName,
-} from './rollup.base.config.mjs'
+  nodeBuild,
+} from './rolldown.base.config.mjs'
 import constants from '../scripts/constants.js'
 import { isDirEmptySync } from '../scripts/lib/fs.js'
 import { hasKeys } from '../scripts/lib/objects.js'
@@ -26,25 +23,20 @@ import { escapeRegExp } from '../scripts/lib/regexps.js'
 import { naturalCompare } from '../scripts/lib/sorts.js'
 import { spawnAsync } from '../scripts/lib/spawn.js'
 import { generateBashCompletion } from '../scripts/refresh/completion.mts'
-import socketModifyPlugin from '../scripts/rollup/socket-modify-plugin.js'
-import { validators } from '../scripts/rollup/validators.mjs'
+import socketModifyPlugin from '../scripts/rolldown/socket-modify-plugin.js'
+import { validators } from '../scripts/rolldown/validators.mjs'
 import { NPM_DIST_ENTRY_POINTS } from '../scripts/sea/build/input-fingerprint.mts'
 import {
   includedModulesInventoryPlugin,
   writeCopiedPackageInventory,
-} from '../scripts/sea/rollup-provenance.mjs'
-import { seaStaticCode } from '../scripts/sea/rollup-static-code.mjs'
-import { seaWorkerTypeScript } from '../scripts/sea/rollup-workers.mts'
+} from '../scripts/sea/rolldown-provenance.mjs'
+import { seaStaticCode } from '../scripts/sea/rolldown-static-code.mjs'
 import { validateNativeBinary } from '../scripts/sea/stage/native-binary.mts'
 import {
   SIGNED_OPENTUI_PATH,
   resolveOpenTuiLibrary,
 } from '../scripts/sea/stage/opentui.mts'
-import {
-  getPackageName,
-  isBuiltin,
-  normalizeId,
-} from '../scripts/utils/packages.js'
+import { isBuiltin } from '../scripts/utils/packages.js'
 import { seaNativeToolPaths } from '../src/sea/paths/native-tools.mts'
 import {
   highlightsFilename,
@@ -61,13 +53,6 @@ const {
   INSTRUMENT_WITH_SENTRY,
   NODE_MODULES,
   NODE_MODULES_GLOB_RECURSIVE,
-  ROLLUP_EXTERNAL_SUFFIX,
-  SHADOW_NPM_BIN,
-  SHADOW_NPM_INJECT,
-  SHADOW_NPX_BIN,
-  SHADOW_PNPM_BIN,
-  SHADOW_YARN_BIN,
-  SLASH_NODE_MODULES_SLASH,
   SOCKET_CLI_BIN_NAME,
   SOCKET_CLI_BIN_NAME_ALIAS,
   SOCKET_CLI_NPM_BIN_NAME,
@@ -83,15 +68,12 @@ const {
   SOCKET_SEA_BUILD,
 } = constants
 
-const BLESSED = 'blessed'
 const BLESSED_CONTRIB = 'blessed-contrib'
-const FLAGS = 'flags'
 const LICENSE_MD = `LICENSE.md`
 const PACKAGE_URL = '@socketregistry/packageurl-js'
 const SENTRY_NODE = '@sentry/node'
 const SOCKET_DESCRIPTION = 'CLI for Socket.dev'
 const SOCKET_DESCRIPTION_WITH_SENTRY = `${SOCKET_DESCRIPTION}, includes Sentry error handling, otherwise identical to the regular \`${SOCKET_CLI_BIN_NAME}\` package`
-const UTILS = 'utils'
 const VENDOR = 'vendor'
 
 // A fresh regexp per call: socketModifyPlugin advances lastIndex, so a shared
@@ -194,11 +176,14 @@ async function copyExternalPackages() {
         filepaths.map(async p => {
           const relPath = relativeBlessedPath(p)
           const content = await fs.readFile(p, 'utf8')
-          const modded = content.replace(
+          const source = cwd === blessedPath ? addStrictMode(content) : content
+          const modded = source.replace(
             newBareBlessedRequireRegExp(),
             () => relPath,
           )
-          await fs.writeFile(p, modded, 'utf8')
+          if (modded !== content) {
+            await fs.writeFile(p, modded, 'utf8')
+          }
         }),
       )
     }),
@@ -206,32 +191,20 @@ async function copyExternalPackages() {
 }
 
 async function copyPackage(pkgName) {
-  const nmPath = path.join(constants.rootPath, NODE_MODULES)
-  const pkgDestPath = path.join(constants.externalPath, pkgName)
-  const pkgNmPath = path.join(nmPath, pkgName)
-  // Copy entire package folder over to dist with dereference to follow symlinks.
-  await fs.cp(pkgNmPath, pkgDestPath, { recursive: true, dereference: true })
-  // Add 'use strict' directive to js files.
-  const jsFiles = await fastGlob.glob(['**/*.js'], {
-    absolute: true,
-    cwd: pkgDestPath,
-    ignore: [NODE_MODULES_GLOB_RECURSIVE],
-  })
-  await Promise.all(
-    jsFiles.map(async p => {
-      const content = await fs.readFile(p, 'utf8')
-      // Start by trimming the hashbang.
-      const hashbang = /^#!.*(?:\r?\n)*/.exec(content)?.[0] ?? ''
-      let trimmed = content.slice(hashbang.length).trimStart()
-      // Then, trim "use strict" directive.
-      const useStrict =
-        /^(['"])use strict\1;?(?:\r?\n)*/.exec(trimmed)?.[0] ?? ''
-      trimmed = trimmed.slice(useStrict.length).trimStart()
-      // Add back hashbang and add "use strict" directive.
-      const modded = `${hashbang.trim()}${hashbang ? os.EOL : ''}${useStrict.trim() || "'use strict'"}${os.EOL}${os.EOL}${trimmed}`
-      await fs.writeFile(p, modded, 'utf8')
-    }),
-  )
+  const source = path.join(constants.rootPath, NODE_MODULES, pkgName)
+  const destination = path.join(constants.externalPath, pkgName)
+  await fs.cp(source, destination, { recursive: true, dereference: true })
+}
+
+function addStrictMode(content) {
+  // Start by trimming the hashbang.
+  const hashbang = /^#!.*(?:\r?\n)*/.exec(content)?.[0] ?? ''
+  let trimmed = content.slice(hashbang.length).trimStart()
+  // Then, trim "use strict" directive.
+  const useStrict = /^(['"])use strict\1;?(?:\r?\n)*/.exec(trimmed)?.[0] ?? ''
+  trimmed = trimmed.slice(useStrict.length).trimStart()
+  // Add back hashbang and add "use strict" directive.
+  return `${hashbang.trim()}${hashbang ? os.EOL : ''}${useStrict.trim() || "'use strict'"}${os.EOL}${os.EOL}${trimmed}`
 }
 
 async function updatePackageJson(buildEnv) {
@@ -364,7 +337,7 @@ function resetBin(bin) {
       SOCKET_CLI_PNPM_BIN_NAME,
       SOCKET_CLI_YARN_BIN_NAME,
     ]),
-    "Update the rollup Legacy and Sentry build's .bin to match the default build.",
+    "Update the rolldown Legacy and Sentry build's .bin to match the default build.",
   )
   return newBin
 }
@@ -377,23 +350,18 @@ function resetDependencies(deps) {
 function seaOpenTuiConfig(root, dist, source) {
   const outputRoot = path.join(dist, 'opentui')
   return {
+    ...nodeBuild,
     input: path.join(source, 'sea/opentui.mts'),
     output: {
       dir: outputRoot,
       entryFileNames: 'prompt.mjs',
-      inlineDynamicImports: true,
+      codeSplitting: false,
       format: 'es',
     },
     external: isBuiltin,
     plugins: [
       seaStaticCode,
-      nodeResolve({
-        exportConditions: ['node', 'browser'],
-        preferBuiltins: true,
-      }),
-      jsonPlugin(),
-      commonjsPlugin(),
-      seaWorkerTypeScript(),
+
       includedModulesInventoryPlugin({
         root,
         bundleId: 'opentui',
@@ -433,11 +401,21 @@ function seaOpenTuiConfig(root, dist, source) {
 }
 
 export default async () => {
-  const { ENV: buildEnv, configPath, distPath, rootPath, srcPath } = constants
+  const { ENV: buildEnv, distPath, rootPath, srcPath } = constants
   // npm packaging and native SEA builds both set the published-build flag.
   // Keep source maps for debugging ordinary dist builds.
   const sourcemap = !buildEnv[INLINED_SOCKET_CLI_PUBLISHED_BUILD]
   const seaBuild = buildEnv[SOCKET_SEA_BUILD]
+  const groups = [{ name: VENDOR, test: /[\\/]node_modules[\\/]/u }]
+  if (!seaBuild) {
+    // The npm launcher reads the Node flags before it starts the CLI.
+    // Keep the rest of vendor.js in the child process.
+    groups.unshift({
+      name: 'launcher',
+      test: /[\\/]node_modules[\\/](?:meow|cross-spawn)[\\/]/u,
+      priority: 1,
+    })
+  }
   const nmPath = normalizePath(path.join(rootPath, NODE_MODULES))
   const packageUrlSource = await fs.realpath(path.join(nmPath, PACKAGE_URL))
   const packageUrlDestination = path.join(distPath, 'packageurl-js')
@@ -447,37 +425,22 @@ export default async () => {
   )}`
   // The unscoped name resolves to the same package through the pnpm override.
   const copiedImports = new Set([PACKAGE_URL, 'packageurl-js'])
-  const constantsSrcPath = normalizePath(path.join(srcPath, 'constants.mts'))
-  const externalSrcPath = normalizePath(path.join(srcPath, 'external'))
-  const blessedContribSrcPath = normalizePath(
-    path.join(externalSrcPath, BLESSED_CONTRIB),
-  )
-  const flagsSrcPath = normalizePath(path.join(srcPath, 'flags.mts'))
-  const shadowNpmBinSrcPath = normalizePath(
-    path.join(srcPath, 'shadow/npm/bin.mts'),
-  )
-  const shadowNpmInjectSrcPath = normalizePath(
-    path.join(srcPath, 'shadow/npm/inject.mts'),
-  )
-  const shadowNpxBinSrcPath = normalizePath(
-    path.join(srcPath, 'shadow/npx/bin.mts'),
-  )
-  const shadowPnpmBinSrcPath = normalizePath(
-    path.join(srcPath, 'shadow/pnpm/bin.mts'),
-  )
-  const shadowYarnBinSrcPath = normalizePath(
-    path.join(srcPath, 'shadow/yarn/bin.mts'),
-  )
-  const utilsSrcPath = normalizePath(path.join(srcPath, UTILS))
+  const blessedContribSrcPath = path.join(srcPath, 'external', BLESSED_CONTRIB)
 
   return [
     ...(seaBuild ? [seaOpenTuiConfig(rootPath, distPath, srcPath)] : []),
     // Bundle <root>/src/ entry point files and output to <root>/dist/.
     baseConfig({
       buildEnv,
+      // Constants and the spinner expose both named and default exports.
+      checks: { mixedExports: false },
       copiedImports,
       input: {
         cli: `${srcPath}/cli.mts`,
+        // These files are loaded by path at startup. Keep their names and exports stable.
+        flags: `${srcPath}/flags.mts`,
+        spinner: `${srcPath}/utils/spinner.mts`,
+        utils: `${srcPath}/utils/logger.mts`,
         [CONSTANTS]: `${srcPath}/constants.mts`,
         ...(seaBuild
           ? {}
@@ -498,47 +461,14 @@ export default async () => {
           dir: path.relative(rootPath, distPath),
           chunkFileNames: '[name].js',
           entryFileNames: '[name].js',
+          // The package manager wrappers call require() directly.
           exports: 'auto',
           externalLiveBindings: false,
           format: 'cjs',
           paths(id) {
             return copiedImports.has(id) ? packageUrlPath : id
           },
-          manualChunks(id_) {
-            const id = normalizeId(id_)
-            switch (id) {
-              case constantsSrcPath:
-                return CONSTANTS
-              case normalizePath(path.join(srcPath, 'constants/runtime.mts')):
-                return 'runtime-constants'
-              case normalizePath(path.join(utilsSrcPath, 'env.mts')):
-                return 'env-helpers'
-              case normalizePath(path.join(utilsSrcPath, 'spawn-sync.mts')):
-                return 'spawn-sync'
-              case normalizePath(path.join(utilsSrcPath, 'spinner.mts')):
-                return 'spinner'
-              case flagsSrcPath:
-                return FLAGS
-              case shadowNpmBinSrcPath:
-                return SHADOW_NPM_BIN
-              case shadowNpmInjectSrcPath:
-                return SHADOW_NPM_INJECT
-              case shadowNpxBinSrcPath:
-                return SHADOW_NPX_BIN
-              case shadowPnpmBinSrcPath:
-                return SHADOW_PNPM_BIN
-              case shadowYarnBinSrcPath:
-                return SHADOW_YARN_BIN
-              default:
-                if (id.startsWith(`${utilsSrcPath}/`)) {
-                  return UTILS
-                }
-                if (id.includes(SLASH_NODE_MODULES_SLASH)) {
-                  return VENDOR
-                }
-                return null
-            }
-          },
+          codeSplitting: { groups },
           sourcemap,
           sourcemapDebugIds: sourcemap,
         },
@@ -551,6 +481,7 @@ export default async () => {
         // require('../external/blessed/lib/widgets/screen')
         ...(seaBuild ? [] : EXTERNAL_PACKAGES).map(n =>
           socketModifyPlugin({
+            sourcemap,
             find: new RegExp(
               `(?<=require[$\\w]*(?:\\.resolve)?\\(["'])${escapeRegExp(n)}(?=(?:\\/[^"']+)?["']\\))`,
               'g',
@@ -558,19 +489,8 @@ export default async () => {
             replace: id => `../external/${id}`,
           }),
         ),
-        // Replace require.resolve('node-gyp/bin/node-gyp.js') with
-        // require('./constants.js').npmNmNodeGypPath.
-        socketModifyPlugin({
-          find: /require[$\w]*\.resolve\(["']node-gyp\/bin\/node-gyp.js["']\)/g,
-          replace: "require('./constants.js').npmNmNodeGypPath",
-        }),
-        // Replace resolve(__dirname, '../lib/node-gyp-bin') with
-        // require('./constants.js').npmNmNodeGypPath.
-        socketModifyPlugin({
-          find: /resolve\(__dirname,\s*["']\.\.\/lib\/node-gyp-bin["']\)/g,
-          replace: "require('./constants.js').npmNmNodeGypPath",
-        }),
         {
+          name: 'socket-dist-files',
           async writeBundle() {
             await Promise.all([
               copyInitGradle(),
@@ -604,75 +524,73 @@ export default async () => {
         },
       ],
     }),
-    // Bundle <root>/src/external/blessed-contrib/ files and output to
-    // <root>/external/blessed-contrib/.
-    ...(seaBuild
-      ? []
-      : await fastGlob.glob(['**/*.mjs'], {
-          absolute: true,
-          cwd: blessedContribSrcPath,
-        })
-    ).map(filepath => {
-      const relPath = `${path.relative(srcPath, filepath).slice(0, -4 /*.mjs*/)}.js`
-      const relParts = relPath.split(path.sep)
-      if (relParts[0] !== 'external') {
+    ...(seaBuild ? [] : [await widgetConfig(blessedContribSrcPath)]),
+  ]
+}
+
+// Build the widgets together so the charts share one copy of the canvas code.
+async function widgetConfig(source) {
+  const dir = constants.blessedContribPath
+  const files = await fastGlob.glob(['**/*.mjs'], {
+    absolute: true,
+    cwd: source,
+  })
+  const input = Object.fromEntries(
+    files.sort().map(file => {
+      const name = normalizePath(path.relative(source, file))
+      if (name.startsWith('../') || path.isAbsolute(name)) {
         throw new Error(
-          `Unexpected Blessed source path outside src/external: ${filepath}`,
+          `Unexpected Blessed source path outside src/external: ${file}`,
         )
       }
-      const outputFile = path.join(constants.externalPath, ...relParts.slice(1))
-      return {
-        input: filepath,
-        output: [
-          {
-            file: outputFile,
-            exports: 'auto',
-            externalLiveBindings: false,
-            format: 'cjs',
-            inlineDynamicImports: true,
-            sourcemap: false,
-          },
-        ],
-        external(rawId) {
-          const id = normalizeId(rawId)
-          const pkgName = getPackageName(
-            id,
-            path.isAbsolute(id) ? nmPath.length + 1 : 0,
-          )
-          return (
-            pkgName === BLESSED ||
-            rawId.endsWith(ROLLUP_EXTERNAL_SUFFIX) ||
-            isBuiltin(rawId)
-          )
-        },
-        plugins: [
-          // Runs after copyExternalPackages() and overwrites what it rewired.
-          socketModifyPlugin({
-            find: newBareBlessedRequireRegExp(),
-            replace: () => relativeBlessedPath(outputFile),
-          }),
-          nodeResolve({
-            exportConditions: ['node'],
-            extensions: ['.mjs', '.js', '.json'],
-            preferBuiltins: true,
-          }),
-          jsonPlugin(),
-          commonjsPlugin({
-            defaultIsModuleExports: true,
-            extensions: ['.cjs', '.js'],
-            ignoreDynamicRequires: true,
-            ignoreGlobal: true,
-            ignoreTryCatch: true,
-            strictRequires: true,
-          }),
-          babelPlugin({
-            babelHelpers: 'runtime',
-            babelrc: false,
-            configFile: path.join(configPath, 'babel.config.js'),
-            extensions: ['.js', '.cjs', '.mjs'],
-          }),
-        ],
-      }
+      return [name.slice(0, -4), file]
     }),
-  ]
+  )
+  return {
+    ...nodeBuild,
+    input,
+    resolve: {
+      ...nodeBuild.resolve,
+      alias: { blessed$: path.join(source, 'blessed.cjs') },
+    },
+    output: [
+      {
+        dir,
+        entryFileNames: '[name].js',
+        chunkFileNames: 'lib/[name].js',
+        exports: 'auto',
+        externalLiveBindings: false,
+        format: 'cjs',
+      },
+    ],
+    external(id) {
+      return id.startsWith('blessed/') || isBuiltin(id)
+    },
+    plugins: [
+      {
+        name: 'socket-terminal-compat',
+        transform: {
+          filter: {
+            id: /[\\/]node_modules[\\/](?:ansi-term|drawille(?:-canvas)?-blessed-contrib)[\\/]index\.js$/u,
+          },
+          handler(code) {
+            // Strict mode rejects octal escapes. Drawille also uses the old Buffer constructor.
+            return code
+              .replaceAll('\\033[', '\\x1B[')
+              .replace(
+                'new Buffer(width*height/8)',
+                'Buffer.alloc(width*height/8)',
+              )
+          },
+        },
+      },
+      socketModifyPlugin({
+        find: newBareBlessedRequireRegExp(),
+        replace(_id, chunk) {
+          return relativeBlessedPath(path.join(dir, chunk.fileName))
+        },
+        sourcemap: false,
+      }),
+    ],
+  }
 }

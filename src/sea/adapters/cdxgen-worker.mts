@@ -53,7 +53,7 @@ tls.TLSSocket.prototype.connect = denied
 globalThis.fetch = denied
 syncBuiltinESMExports()
 
-// Rollup stages the API alongside this worker. Load it after setting up the worker.
+// Rolldown stages the API alongside this worker. Load it after setting up the worker.
 await writeCdxgenNpmBom(request, async () => {
   const cdxgenEntrypoint = './lib/cli/index.js'
   const { createNodejsBom } = (await import(cdxgenEntrypoint)) as {

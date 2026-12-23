@@ -125,10 +125,6 @@ export default async function shadowYarnBin(
         ...spawnEnv,
       },
       stdio,
-      // On Windows, yarn is often a .cmd file that requires shell execution.
-      // The local spawn helper handles this properly
-      // when shell is true.
-      shell: constants.WIN32,
     },
     extra,
   )

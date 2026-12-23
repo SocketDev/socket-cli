@@ -408,7 +408,7 @@ type StageSocketPatchOptions = {
 type StageCdxgenOptions = {
   packageRoot?: string
   repositoryRoot?: string
-  runRollup?: (args: {
+  runRolldown?: (args: {
     packageRoot: string
     payloadRoot: string
   }) => Promise<void>
@@ -459,12 +459,19 @@ export async function stageCdxgenApi(
 
   const payloadRoot = path.join(stage, 'tools/cdxgen')
   await fs.mkdir(payloadRoot, { recursive: true })
-  if (options.runRollup) {
-    await options.runRollup({ packageRoot, payloadRoot })
+  if (options.runRolldown) {
+    await options.runRolldown({ packageRoot, payloadRoot })
   } else {
     await run(
       'pnpm',
-      ['exec', 'rollup', '-c', '.config/rollup.cdxgen-sea.config.mjs'],
+      [
+        'exec',
+        'rolldown',
+        '--configLoader',
+        'native',
+        '-c',
+        '.config/rolldown.cdxgen-sea.config.mjs',
+      ],
       {
         SEA_CDXGEN_INPUT: path.join(packageRoot, 'lib/cli/index.js'),
         SEA_CDXGEN_OUTPUT: payloadRoot,
@@ -474,7 +481,9 @@ export async function stageCdxgenApi(
   const entrypoint = path.join(payloadRoot, 'lib/cli/index.js')
   const entryStat = await fs.stat(entrypoint).catch(() => undefined)
   if (!entryStat?.isFile() || entryStat.size === 0) {
-    throw new Error('Rollup did not produce the embedded cdxgen API entrypoint')
+    throw new Error(
+      'Rolldown did not produce the embedded cdxgen API entrypoint',
+    )
   }
   const noticeInventoryPath = path.join(payloadRoot, 'THIRD-PARTY-NOTICES.json')
   const noticeInventoryStat = await fs
@@ -482,7 +491,7 @@ export async function stageCdxgenApi(
     .catch(() => undefined)
   if (!noticeInventoryStat?.isFile() || noticeInventoryStat.size === 0) {
     throw new Error(
-      'Rollup did not produce the cdxgen third-party notice inventory',
+      'Rolldown did not produce the cdxgen third-party notice inventory',
     )
   }
   const noticeInventory = JSON.parse(
@@ -515,13 +524,13 @@ export async function stageCdxgenApi(
     .sort((left, right) => left.path.localeCompare(right.path))
   const sourceInventoryPath = path.join(
     payloadRoot,
-    'ROLLUP-SOURCE-INVENTORY.json',
+    'ROLLDOWN-SOURCE-INVENTORY.json',
   )
   const sourceInventoryBytes = await fs
     .readFile(sourceInventoryPath)
     .catch(() => undefined)
   if (!sourceInventoryBytes) {
-    throw new Error('Rollup did not produce the cdxgen source hash inventory')
+    throw new Error('Rolldown did not produce the cdxgen source hash inventory')
   }
   const sourceInventory = JSON.parse(sourceInventoryBytes.toString('utf8')) as {
     verification?: string
@@ -1076,7 +1085,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
           signal,
         ),
       ),
-      // Rollup writes dist while native payloads are staged.
+      // Rolldown writes dist while native payloads are staged.
       prepare('CLI bundle', () =>
         (mainOptions.run ?? run)(
           'pnpm',
@@ -1088,9 +1097,11 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
             '-f',
             '.env.local',
             '--',
-            'rollup',
+            'rolldown',
+            '--configLoader',
+            'native',
             '-c',
-            '.config/rollup.dist.config.mjs',
+            '.config/rolldown.dist.config.mjs',
           ],
           {
             SOCKET_SEA_BUILD: 'true',
@@ -1279,7 +1290,14 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     }
     await (mainOptions.run ?? run)(
       'pnpm',
-      ['exec', 'rollup', '-c', '.config/rollup.sea.config.mjs'],
+      [
+        'exec',
+        'rolldown',
+        '--configLoader',
+        'native',
+        '-c',
+        '.config/rolldown.sea.config.mjs',
+      ],
       {
         SEA_BOOTSTRAP: path.join(SEA_DIRECTORY, 'bootstrap.mts'),
         SEA_OUTPUT: bootstrap,
@@ -1402,9 +1420,9 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       declaredLockIntegrity: cdxgenApi.declaredLockIntegrity,
       sourceVerification: 'unverified',
       sourceVerificationReason:
-        'The frozen lockfile SRI is recorded as declared metadata. Installed Rollup module hashes are provided separately and are not authenticated against the locked tarballs or generated bundle bytes.',
+        'The frozen lockfile SRI is recorded as declared metadata. Installed Rolldown module hashes are provided separately and are not authenticated against the locked tarballs or generated bundle bytes.',
       sourceInventory: {
-        file: 'tools/cdxgen/ROLLUP-SOURCE-INVENTORY.json',
+        file: 'tools/cdxgen/ROLLDOWN-SOURCE-INVENTORY.json',
         sha256: cdxgenApi.sourceInventorySha256,
         moduleCount: cdxgenApi.sourceModuleCount,
       },

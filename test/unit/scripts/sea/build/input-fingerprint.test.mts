@@ -39,10 +39,10 @@ it.each([
   '.config/release-tools.json',
   '.config/oxlint-plugin/index.mjs',
   '.config/oxlint-plugin/rules/no-dynamic-codegen.mjs',
-  'scripts/rollup/validators.mjs',
+  'scripts/rolldown/validators.mjs',
   'scripts/sea/build/check/codegen.mjs',
   'scripts/sea/build.mts',
-  'scripts/sea/rollup-static-code.mjs',
+  'scripts/sea/rolldown-static-code.mjs',
   'scripts/sea/stage/uv-pins.json',
   'scripts/paths/uv.mts',
 ])('invalidates a build when %s changes', async file => {
@@ -72,8 +72,8 @@ it('reuses the same inputs after changes to npm-only entry points and test files
   const config = path.join(root, '.config')
   await mkdir(config)
   await writeFile(
-    path.join(config, 'rollup.sea.config.mjs'),
-    'new Rollup config',
+    path.join(config, 'rolldown.sea.config.mjs'),
+    'new Rolldown config',
   )
   expect(await fingerprintSeaBuildInputs(root, {})).not.toBe(original)
 })

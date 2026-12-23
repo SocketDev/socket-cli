@@ -5,13 +5,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import url from 'node:url'
 
-import commonjsPlugin from '@rollup/plugin-commonjs'
-import jsonPlugin from '@rollup/plugin-json'
-import { nodeResolve } from '@rollup/plugin-node-resolve'
-
 import { readPnpmLock } from '../scripts/sea/pnpm-lock.mts'
-import { seaStaticCode } from '../scripts/sea/rollup-static-code.mjs'
-import { seaWorkerTypeScript } from '../scripts/sea/rollup-workers.mts'
+import { seaStaticCode } from '../scripts/sea/rolldown-static-code.mjs'
 
 const root = path.resolve(
   path.dirname(url.fileURLToPath(import.meta.url)),
@@ -186,7 +181,7 @@ function thirdPartyNoticePlugin() {
             package: null,
             verification: 'unverified',
             verificationReason:
-              'No package metadata root was found for this Rollup module.',
+              'No package metadata root was found for this Rolldown module.',
           })
           continue
         }
@@ -278,14 +273,14 @@ function thirdPartyNoticePlugin() {
 
       const inventory = {
         schemaVersion: 1,
-        generator: 'rollup-module-closure',
+        generator: 'rolldown-module-closure',
         packages: [],
         unmappedModuleCount: unmappedModuleCount.count,
         obligations: [],
       }
       const sourceInventory = {
         schemaVersion: 1,
-        generator: 'rollup-module-source-hashes',
+        generator: 'rolldown-module-source-hashes',
         lockfile: {
           path: 'pnpm-lock.yaml',
           lockfileVersion: lock.lockfileVersion,
@@ -301,18 +296,18 @@ function thirdPartyNoticePlugin() {
       const sourceInventorySha256 = sha256(Buffer.from(sourceInventoryJson))
       this.emitFile({
         type: 'asset',
-        fileName: 'ROLLUP-SOURCE-INVENTORY.json',
+        fileName: 'ROLLDOWN-SOURCE-INVENTORY.json',
         source: sourceInventoryJson,
       })
       inventory.sourceInventory = {
-        path: 'tools/cdxgen/ROLLUP-SOURCE-INVENTORY.json',
+        path: 'tools/cdxgen/ROLLDOWN-SOURCE-INVENTORY.json',
         sha256: sourceInventorySha256,
         moduleCount: sourceModules.size,
         verification: 'unverified',
       }
       if (unmappedModuleCount.count > 0) {
         inventory.obligations.push({
-          code: 'unmapped-rollup-modules',
+          code: 'unmapped-rolldown-modules',
           count: unmappedModuleCount.count,
           message:
             'Some bundled node_modules modules could not be mapped to package metadata.',
@@ -493,12 +488,17 @@ function thirdPartyNoticePlugin() {
   }
 }
 
+const worker = path.join(root, 'src/sea/adapters/cdxgen-worker.mts')
+
 export default {
+  platform: 'node',
+  experimental: { attachDebugInfo: 'none' },
+  transform: { target: 'node24' },
   input: {
     'lib/cli/index':
       process.env.SEA_CDXGEN_INPUT ||
       path.join(root, 'node_modules/@cyclonedx/cdxgen/lib/cli/index.js'),
-    'sea-worker': path.join(root, 'src/sea/adapters/cdxgen-worker.mts'),
+    'sea-worker': worker,
   },
   output: {
     dir:
@@ -508,13 +508,22 @@ export default {
     chunkFileNames: 'lib/cli/chunks/[name]-[hash].js',
     assetFileNames: 'lib/cli/assets/[name]-[hash][extname]',
   },
-  external: id => id.startsWith('node:'),
   plugins: [
+    {
+      name: 'socket-cdxgen-entry',
+      resolveId(id, importer) {
+        // Keep the import relative to the staged worker, even in the SEA archive.
+        if (
+          id === './lib/cli/index.js' &&
+          importer &&
+          path.normalize(importer) === worker
+        ) {
+          return { id, external: true }
+        }
+        return null
+      },
+    },
     seaStaticCode,
-    seaWorkerTypeScript(),
-    nodeResolve({ preferBuiltins: true, exportConditions: ['node'] }),
-    jsonPlugin(),
-    commonjsPlugin(),
     thirdPartyNoticePlugin(),
   ],
 }

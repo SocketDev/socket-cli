@@ -5,11 +5,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import url from 'node:url'
 
-import commonjsPlugin from '@rollup/plugin-commonjs'
-import { nodeResolve } from '@rollup/plugin-node-resolve'
-
-import { seaStaticCode } from '../scripts/sea/rollup-static-code.mjs'
-import { seaWorkerTypeScript } from '../scripts/sea/rollup-workers.mts'
+import { seaStaticCode } from '../scripts/sea/rolldown-static-code.mjs'
 
 const root = path.resolve(
   path.dirname(url.fileURLToPath(import.meta.url)),
@@ -133,7 +129,7 @@ function noticesPlugin() {
 
       const inventory = {
         schemaVersion: 1,
-        generator: 'rollup-module-closure',
+        generator: 'rolldown-module-closure',
         packages: [],
         obligations: [],
       }
@@ -193,6 +189,9 @@ function noticesPlugin() {
 }
 
 export default {
+  platform: 'node',
+  experimental: { attachDebugInfo: 'none' },
+  transform: { target: 'node24' },
   input:
     process.env.SEA_SYNP_INPUT ||
     path.join(root, 'src/sea/adapters/synp-worker.mts'),
@@ -217,11 +216,5 @@ export default {
       'util',
       'worker_threads',
     ].includes(id),
-  plugins: [
-    seaStaticCode,
-    seaWorkerTypeScript(),
-    nodeResolve({ preferBuiltins: true, exportConditions: ['node'] }),
-    commonjsPlugin(),
-    noticesPlugin(),
-  ],
+  plugins: [seaStaticCode, noticesPlugin()],
 }
