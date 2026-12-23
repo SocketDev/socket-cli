@@ -85,7 +85,7 @@ async function openPreview(terminal: TestTerminal, html: string) {
         position:fixed; top:0!important; bottom:auto!important; left:0!important; z-index:30;
         width:${width}px; height:${height}px; font:var(--report-text);
         margin:0; padding:0; border:0; border-radius:0; overflow:hidden;
-        background:var(--console-bg)
+        background:var(--console-bg);
         & pre { font:var(--report-text) }
         & .report-heading { margin-bottom:0 }
         & .report-grid { padding-block:0; border-bottom:0; border-radius:0 }
