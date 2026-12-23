@@ -3,7 +3,6 @@ export const saveIcon = '💾'
 
 export const reportLabels = {
   details: 'Details',
-  imagePreview: 'Image preview',
   export: 'csv ' + saveIcon,
 }
 

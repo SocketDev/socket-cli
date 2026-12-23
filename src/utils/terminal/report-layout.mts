@@ -24,8 +24,6 @@ export const reportNameShare = 0.52
 export const reportPanePercent = 36
 export const reportPaneGap = 2
 export const reportPaneHeight = {
-  images: 50,
-  imageDetails: 60,
   table: 45,
 } as const
 
@@ -42,16 +40,7 @@ export function reportLayout(columns: number) {
     sideWidth,
     tableWidth,
     hasDate: tableWidth >= 54,
-    compactImages: tableWidth < 60,
   }
-}
-
-// Keep the active metric, status and file together on narrow screens.
-export function imageReportLine(
-  cells: readonly string[],
-  columns: readonly number[],
-) {
-  return columns.map(column => cells[column]).join('  ')
 }
 
 export function reportTableRows(

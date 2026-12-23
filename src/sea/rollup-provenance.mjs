@@ -34,15 +34,6 @@ const curatedLegalDocuments = {
         'Copyright holder is inferred from the npm author field (GitHub Inc.); no published copyright notice or year was found.',
     },
   ],
-  '@resvg/resvg-wasm@2.6.2': [
-    {
-      filename: 'resvg-wasm-2.6.2-MPL-2.0.txt',
-      kind: 'license',
-      sourcePath: 'LICENSE (upstream resvg-js root file at package gitHead)',
-      source:
-        'https://github.com/thx/resvg-js/blob/9ca058462ac529120c8cc84ddcd6fef644cc5406/LICENSE',
-    },
-  ],
   '@sigstore/verify@3.1.1': [
     {
       filename: 'sigstore-verify-3.1.1-Apache-2.0.txt',
@@ -134,7 +125,6 @@ const curatedLegalDocuments = {
 const coreThirdPartyPackageIds = new Set([
   '@npmcli/agent@3.0.0',
   '@npmcli/agent@4.0.0',
-  '@resvg/resvg-wasm@2.6.2',
   '@sigstore/verify@3.1.1',
   'x256@0.0.2',
   'ansi-term@0.0.2',

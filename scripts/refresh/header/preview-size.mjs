@@ -178,12 +178,7 @@ function mountPreviewSize(name, animateLogo, list) {
     )
     terminal.style.setProperty('--header-padding', padding + 'lh')
     if (name !== 'help' && name !== 'analytics') {
-      const { compactImages, hasDate, sideBySide } = reportLayout(
-        sizes.columns.current,
-      )
-      if (name === 'images') {
-        terminal.toggleAttribute('data-compact-images', compactImages)
-      }
+      const { hasDate, sideBySide } = reportLayout(sizes.columns.current)
       terminal.toggleAttribute('data-wide', sideBySide)
       terminal.toggleAttribute('data-hide-date', !hasDate)
     }

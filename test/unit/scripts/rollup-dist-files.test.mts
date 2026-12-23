@@ -351,12 +351,3 @@ it('stages the native OpenTUI library, digest and provenance together', async ()
     }),
   ])
 })
-
-it('puts bundled image codecs in a separate chunk', async () => {
-  const configs = await createDistConfig()
-  const core = configs.find(config => typeof config.input === 'object')
-  const output = Array.isArray(core?.output) ? core.output[0] : core?.output
-  expect(output?.manualChunks?.('/repo/node_modules/svgo/browser.js')).toBe(
-    'image-codecs',
-  )
-})

@@ -531,7 +531,7 @@
     --report-text: clamp(12px, 1.36cqi, 16px) / 1.45 var(--mono);
     color: var(--console-text);
   }
-  :is(.report-body, .image-report-body) {
+  .report-body {
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -540,7 +540,7 @@
     gap: 0.5lh;
     font: var(--report-text);
   }
-  :is(.report-details, #image-preview) {
+  .report-details {
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -548,11 +548,11 @@
     border-block-start: 1px solid var(--console-rule);
     padding-block-start: 0.5lh;
   }
-  &[data-wide] :is(.report-body, .image-report-body) {
+  &[data-wide] .report-body {
     flex-direction: row;
     gap: 1ch;
   }
-  &[data-wide] :is(.report-details, #image-preview) {
+  &[data-wide] .report-details {
     flex: 0 1 var(--pane-width);
     max-height: none;
     border-block-start: 0;
@@ -563,8 +563,7 @@
     position: relative;
     cursor: pointer;
   }
-  #view:not([data-keyboard]) .report-row:not(.report-grid)[aria-selected="false"]:hover::before,
-  [data-report="images"] .report-row[aria-selected="true"]::before {
+  #view:not([data-keyboard]) .report-row:not(.report-grid)[aria-selected="false"]:hover::before {
     content: "•" / "";
     position: absolute;
     left: 1ch;

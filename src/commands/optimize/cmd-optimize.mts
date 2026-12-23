@@ -3,7 +3,6 @@ import path from 'node:path'
 import { handleOptimize } from './handle-optimize.mts'
 import { isSeaBuild } from '../../build-target.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
-import { errorMessage } from '../../utils/errors.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -19,7 +18,7 @@ import type {
 
 export const CMD_NAME = 'optimize'
 
-const description = 'Optimize dependencies or shrink PNG and SVG files'
+const description = 'Optimize dependencies with @socketregistry overrides'
 
 const hidden = false
 
@@ -41,18 +40,6 @@ async function run(
     flags: {
       ...commonFlags,
       ...outputFlags,
-      images: {
-        type: 'boolean',
-        description: 'Preview PNG and SVG savings in a file or folder',
-      },
-      write: {
-        type: 'boolean',
-        description: 'Write smaller images after checking every pixel',
-      },
-      csv: {
-        type: 'string',
-        description: 'Save the image report to a new .csv file',
-      },
       listOverrides: {
         type: 'boolean',
         default: false,
@@ -79,9 +66,8 @@ async function run(
     help: (command, config) => `
     Usage
       $ ${command} [options] [CWD=.]
-      $ ${command} --images [path] [--write] [--csv report.csv]
 
-    API Token Requirements (dependencies only)
+    API Token Requirements
       ${getFlagApiRequirementsOutput(`${parentName}:${CMD_NAME}`)}
 
     Options
@@ -90,8 +76,6 @@ async function run(
     Examples
       $ ${command}
       $ ${command} ./path/to/project --pin
-      $ ${command} --images ./assets
-      $ ${command} --images logo.png --write --csv report.csv
   `,
   }
 
@@ -101,6 +85,18 @@ async function run(
     importMeta,
     parentName,
   })
+
+  // An old image command must never fall through to dependency changes.
+  const removedFlag = ['images', 'image', 'write', 'csv'].find(flag =>
+    Object.hasOwn(cli.flags, flag),
+  )
+  if (removedFlag) {
+    process.exitCode = 1
+    logger.fail(
+      `--${removedFlag} is no longer supported. Socket Optimize updates package overrides.`,
+    )
+    return
+  }
 
   const dryRun = !!cli.flags['dryRun']
 
@@ -112,47 +108,6 @@ async function run(
   cwd = path.resolve(process.cwd(), cwd)
 
   const outputKind = getOutputKind(json, markdown)
-
-  const { csv, images, listOverrides, prune, write } = cli.flags
-  if (images || write || csv !== undefined) {
-    try {
-      if (!images) {
-        throw new Error('Use --images with --write or --csv.')
-      }
-      if (pin || prod || prune || listOverrides || cli.input.length > 1) {
-        throw new Error(
-          'Use --images with one file or folder and no dependency flags.',
-        )
-      }
-      if (write && cli.input.length !== 1) {
-        throw new Error(
-          'Choose a file or folder to write. Use . for the current folder.',
-        )
-      }
-      if (dryRun && write) {
-        throw new Error('Choose either --dry-run or --write.')
-      }
-      if (
-        csv !== undefined &&
-        (typeof csv !== 'string' || !/\.csv$/iu.test(csv))
-      ) {
-        throw new Error('Use --csv with a new .csv file path.')
-      }
-      const { runImageCommand } = await import('./images/command.mts')
-      await runImageCommand(
-        cwd,
-        Boolean(write),
-        csv,
-        outputKind,
-        cli.flags['spinner'] !== false,
-        dryRun,
-      )
-    } catch (error) {
-      process.exitCode = 1
-      logger.fail(errorMessage(error))
-    }
-    return
-  }
 
   await handleOptimize({
     cwd,

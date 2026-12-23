@@ -35,7 +35,6 @@ import {
   previewMatchesDesign,
   renderDesignerPreview,
 } from './help-preview.mts'
-import { buildImagePreview } from './image-preview.mts'
 import { buildLoginPreview } from './login-preview.mts'
 import {
   headerMotionFingerprint,
@@ -204,7 +203,6 @@ if (isMainModule(import.meta.url)) {
     options: {
       output: { type: 'string' },
       'help-output': { type: 'string' },
-      'images-output': { type: 'string' },
       serve: { type: 'boolean' },
     },
   })
@@ -227,11 +225,7 @@ if (isMainModule(import.meta.url)) {
       ),
   )
   const directory = path.dirname(help)
-  const images = reportPage(directory, 'optimize', '--images')
   const login = reportPage(directory, 'login')
-  if (values['images-output']) {
-    images.file = path.resolve(values['images-output'])
-  }
   async function writePage(target: string, build: () => Promise<string>) {
     await mkdir(path.dirname(target), { recursive: true })
     await writeFile(target, await build())
@@ -239,10 +233,9 @@ if (isMainModule(import.meta.url)) {
   await Promise.all([
     writePage(file, buildLogoEditor),
     writePage(help, buildStandaloneHelp),
-    writePage(images.file, buildImagePreview),
     writePage(login.file, buildLoginPreview),
   ])
-  const reports = [images, login]
+  const reports = [login]
   if (isBuiltin('node:ffi')) {
     const { buildReportPreviews } = await import('./report-preview.mjs')
     const previews = await buildReportPreviews()

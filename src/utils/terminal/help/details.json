@@ -72,9 +72,6 @@
     "-V, --version": "Print version"
   },
   "optimize": {
-    "--csv": "Save the image report to a new .csv file",
-    "--images": "Preview PNG and SVG savings",
-    "--write": "Write smaller images after pixel checks",
     "--list-overrides": "List Socket-owned pnpm overrides",
     "--pin": "Pin overrides to the latest versions",
     "--prod": "Override production deps only",

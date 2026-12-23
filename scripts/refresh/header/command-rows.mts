@@ -9,7 +9,7 @@ import { chromium } from 'playwright'
 import sharp from 'sharp'
 
 import { buildStandaloneHelp } from './help-preview.mts'
-import { optimizeLosslessPng } from '../../../src/commands/optimize/images/codecs/oxipng.mts'
+import { optimizeLosslessPng } from '../../assets/codecs/oxipng.mts'
 
 const reference = new URL('../../../test/fixtures/help/', import.meta.url)
 const assets = new URL(

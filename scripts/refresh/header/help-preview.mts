@@ -229,8 +229,6 @@ const terminalStyles = `
   --pane-gap: ${reportPaneGap}ch;
   --pane-width: ${reportPanePercent}%;
   --table-height: ${reportPaneHeight.table}%;
-  --image-height: ${reportPaneHeight.images}%;
-  --image-detail-height: ${reportPaneHeight.imageDetails}%;
   --scrollbar-gutter: ${terminalScrollbar.gutter}ch;
   --scrollbar-thumb: ${terminalScrollbar.thumb};
   --scrollbar-track: ${terminalScrollbar.track};`

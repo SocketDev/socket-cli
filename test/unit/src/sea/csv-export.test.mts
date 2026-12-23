@@ -36,7 +36,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       const panel = new BoxRenderable(renderer.root.ctx, { height: '100%' })
       renderer.root.add(panel)
       const list = new SelectRenderable(renderer.root.ctx, {
-        options: [{ name: 'Image', description: '' }],
+        options: [{ name: 'Alert', description: '' }],
         height: 2,
       })
       panel.add(list)
@@ -49,7 +49,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
         { save, finish },
         {
           focus: () => list.focus(),
-          groups: () => reportLegend('images', mac),
+          groups: () => reportLegend('analytics'),
         },
       )
       list.focus()
@@ -150,7 +150,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       picker.mockRestore()
       overlay.mockRestore()
     })
-    const groups = () => reportLegend('images', process.platform === 'darwin')
+    const groups = () => reportLegend('analytics')
     const footer = mountReportFooter(
       renderer,
       panel,

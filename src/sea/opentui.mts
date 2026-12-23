@@ -32,13 +32,7 @@ import { reportShortcut } from './help/modifiers.mts'
 import { mountHelp } from './help/panel.mts'
 import { watchPointer } from './help/pointer.mts'
 import { watchHelpResize } from './help/resize.mts'
-import {
-  mountImageActions,
-  mountImagePreview,
-  mountImageReason,
-} from './image-preview.mts'
 import { mountLoginPanel } from './login.mts'
-import { pickDestination } from './save-picker.mts'
 import {
   mountReportList,
   terminalScrollOptions,
@@ -56,14 +50,9 @@ import {
   panelInset,
 } from '../utils/terminal/help/resize.mts'
 import { reportLegend } from '../utils/terminal/help/shortcuts.mts'
-import {
-  defaultImageSort,
-  nextImageSort,
-} from '../utils/terminal/image-report.mts'
 import { reportLabels } from '../utils/terminal/report-actions.mts'
 import { reportText } from '../utils/terminal/report-csv.mts'
 import {
-  imageReportLine,
   reportLayout,
   reportNameShare,
   reportPaneGap,
@@ -77,16 +66,10 @@ import { isMac, isSshSession } from '../utils/terminal/session.mts'
 import type { CsvExport, CsvWriter } from './csv-export.mts'
 import type { LoginOutcome, SignIn } from './login.mts'
 import type { Appearance } from './screen.mts'
-import type { ImagePreviewSource } from '../commands/optimize/images/preview.mts'
-import type {
-  ImageTable,
-  UpdateImage,
-} from '../commands/optimize/images/report.mts'
 import type { AlertBar } from '../utils/terminal/analytics-bars.mts'
 import type { AnalyticsSeverity } from '../utils/terminal/analytics-palette.mts'
 import type { getHelpLogo } from '../utils/terminal/header/render.mts'
 import type { HelpSection } from '../utils/terminal/help/commands.mts'
-import type { ImageAction } from '../utils/terminal/image-report.mts'
 import type { TableReportTitle } from '../utils/terminal/report-layout.mts'
 import type { ScreenTitle } from '../utils/terminal/screen-titles.mts'
 import type {
@@ -762,7 +745,7 @@ export function mountAnalyticsDashboard(
   let zoomed = false
   const updateLegend = mountReportFooter(renderer, panel, csv, {
     focus: () => chartArea.focus(),
-    groups: () => reportLegend('analytics', isMac),
+    groups: () => reportLegend('analytics'),
     palette: () => colors,
   })
   const layout = (width: number) => {
@@ -902,7 +885,7 @@ export function mountNativeTable(
     addText(panel, '(no results)')
     let colors = helpPalette[theme.appearance ?? renderer.themeMode ?? 'dark']
     const footer = mountReportFooter(renderer, panel, csv, {
-      groups: () => reportLegend('empty', isMac),
+      groups: () => reportLegend('empty'),
       palette: () => colors,
     })
     watchTheme(
@@ -943,35 +926,27 @@ function addReportRows(
   detailAt: (index: number) => string,
   csv: CsvExport | undefined,
   table?: { title: TableReportTitle; rows: string[][] },
-  images?: {
-    table: ImageTable
-    source: ImagePreviewSource
-    update?: UpdateImage | undefined
-  },
 ) {
-  const kind = table ? 'table' : 'images'
   let colors = helpPalette[theme.appearance ?? renderer.themeMode ?? 'dark']
   const palette = () => colors
   const ctx = renderer.root.ctx
-  const body =
-    table || images
-      ? new BoxRenderable(ctx, {
-          flexDirection: 'column',
-          flexGrow: 1,
-          flexShrink: 1,
-          minHeight: 0,
-        })
-      : panel
-  const tablePane =
-    table || images
-      ? new BoxRenderable(ctx, {
-          flexDirection: 'column',
-          flexGrow: 1,
-          flexShrink: 1,
-          minHeight: 2,
-          minWidth: 0,
-        })
-      : panel
+  const body = table
+    ? new BoxRenderable(ctx, {
+        flexDirection: 'column',
+        flexGrow: 1,
+        flexShrink: 1,
+        minHeight: 0,
+      })
+    : panel
+  const tablePane = table
+    ? new BoxRenderable(ctx, {
+        flexDirection: 'column',
+        flexGrow: 1,
+        flexShrink: 1,
+        minHeight: 2,
+        minWidth: 0,
+      })
+    : panel
   const detailPane = table
     ? new BoxRenderable(ctx, {
         flexDirection: 'column',
@@ -980,21 +955,13 @@ function addReportRows(
         minWidth: 0,
       })
     : panel
-  if (table || images) {
+  if (table) {
     panel.add(body)
     body.add(tablePane)
   }
   if (table) {
     body.add(detailPane)
   }
-  const preview =
-    images &&
-    mountImagePreview(renderer, body, images.source, palette, direction => {
-      if (list.focused) {
-        preview?.zoom(direction)
-        legend.press(direction > 0 ? 'plus' : 'minus')
-      }
-    })
   const view = table && reportTableLayout[table.title]
   const listTitle =
     table && view
@@ -1012,148 +979,16 @@ function addReportRows(
   )
   const list = createSelect()
   list.options = rowOptions(rows)
-  let compact = false
-  const start = () => (images ? images.table.statusOffset(compact) : 0)
-  let selectedAction: ImageAction | undefined
-  const paint = mountReportList(
-    tablePane,
-    list,
-    palette,
-    images
-      ? {
-          start,
-          cell(index, hover) {
-            const model = images.table
-            const cell = model.rows[index]?.[3]
-            if (!cell) {
-              return undefined
-            }
-            let label = cell.trimEnd()
-            if (hover) {
-              // Keep the icon under the pointer when its hint appears.
-              const hint = model.hint(index)
-              const text = label + ' ' + (hint === 'skipped' ? 'skip' : hint)
-              if (text.length <= cell.length + 1) {
-                label = text
-              }
-            }
-            const status = model.status(index)
-            const color =
-              status === 'error'
-                ? terminalColors.error
-                : status === 'skipped'
-                  ? terminalColors.warning
-                  : status === 'unchanged'
-                    ? terminalColors.label
-                    : colors.shortcut
-            return {
-              label,
-              color,
-            }
-          },
-          click(index, cell) {
-            reasonDialog?.close()
-            if (!cell) {
-              return
-            }
-            if (images.table.explains(index)) {
-              reasonDialog?.explain(index, cell)
-            } else if (images.table.action(index) === 'save') {
-              void actions?.activate()
-            }
-          },
-        }
-      : undefined,
+  const paint = mountReportList(tablePane, list, palette)
+  const label = addText(
+    detailPane,
+    view ? view.details : reportLabels.details,
+    colors.accent,
   )
-  const label = preview
-    ? undefined
-    : addText(
-        detailPane,
-        view ? view.details : reportLabels.details,
-        colors.accent,
-      )
-  const detail = addText(
-    preview?.pane ?? detailPane,
-    detailAt(0),
-    terminalColors.text,
-  )
-  setProp(
-    detail,
-    'maxHeight',
-    table ? '100%' : reportPaneHeight.imageDetails + '%',
-  )
+  const detail = addText(detailPane, detailAt(0), terminalColors.text)
+  setProp(detail, 'maxHeight', '100%')
   setProp(detail, 'flexShrink', 1)
   setProp(detail, 'overflow', 'hidden')
-  function drawImages(state: NonNullable<typeof images>, model: ImageTable) {
-    const source = state.table.order[list.getSelectedIndex()]
-    const selected = source === undefined ? 0 : model.order.indexOf(source)
-    state.table = model
-    reasonDialog?.refresh()
-    const columns = model.columns(compact)
-    list.options = rowOptions(
-      model.rows.map(row => imageReportLine(row, columns)),
-    )
-    // OpenTUI emits selectionChanged even when the row stays in place.
-    list.setSelectedIndex(selected)
-  }
-  const actions =
-    images?.update &&
-    preview &&
-    mountImageActions(
-      renderer,
-      preview.pane,
-      list,
-      () => images.table,
-      async (index, action) => {
-        const source = images.table.order[index]!
-        const folder =
-          action === 'check' ? undefined : await pickDestination(renderer)
-        if (renderer.isDestroyed || (action !== 'check' && !folder)) {
-          return
-        }
-        const next = await images.update!(source, action, folder)
-        if (renderer.isDestroyed) {
-          return
-        }
-        panel.title = ' ' + screenTitles.images + ' · ' + next.summary + ' '
-        drawImages(
-          images,
-          images.table.sort ? next.sorted(images.table.sort) : next,
-        )
-        const selected = list.getSelectedIndex()
-        // Saving a copy leaves the preview intact. Re-read only after a
-        // recheck or a failed save, when the source itself may have changed.
-        const affected =
-          action === 'all' || images.table.order[selected] === source
-        if (
-          affected &&
-          (action === 'check' || images.table.explains(selected))
-        ) {
-          preview.select(images.table.file(selected), true)
-        }
-      },
-      next => {
-        if (selectedAction !== next) {
-          selectedAction = next
-          legend.refresh()
-        }
-      },
-    )
-  const reasonDialog =
-    images &&
-    mountImageReason(
-      renderer,
-      tablePane,
-      headings as TextRenderable,
-      list,
-      () => images.table,
-      () => compact,
-      column =>
-        drawImages(
-          images,
-          images.table.sorted(nextImageSort(images.table.sort, column)),
-        ),
-    )
   const full =
     table && csv
       ? new ScrollBoxRenderable(ctx, {
@@ -1169,8 +1004,7 @@ function addReportRows(
     detailPane.add(full)
   }
   let expanded = false
-  const groups = () =>
-    reportLegend(expanded ? 'details' : kind, isMac, selectedAction)
+  const groups = () => reportLegend(expanded ? 'details' : 'table')
   const showDetails =
     full &&
     fullDetail &&
@@ -1194,24 +1028,14 @@ function addReportRows(
       legend.refresh(groups())
     })
   function layout(width: number) {
-    const { compactImages, hasDate, sideBySide, sideWidth, tableWidth } =
-      reportLayout(width)
+    const { hasDate, sideBySide, sideWidth, tableWidth } = reportLayout(width)
     const wide = sideBySide && !expanded
-    const pane = preview?.pane ?? detailPane
+    const pane = detailPane
     body.flexDirection = wide ? 'row' : 'column'
     pane.width = wide ? sideWidth : '100%'
     pane.paddingLeft = wide ? reportPaneGap : 0
     pane.borderColor = terminalColors.rule
     pane.border = wide ? ['left'] : expanded ? [] : ['top']
-    if (preview && images) {
-      if (compact !== compactImages) {
-        compact = compactImages
-        drawImages(images, images.table)
-      }
-      pane.height = wide ? '100%' : `${reportPaneHeight.images}%`
-      pane.marginLeft = wide ? 1 : 0
-      return
-    }
     if (table && view) {
       pane.flexGrow = expanded ? 1 : 0
       pane.maxHeight = wide || expanded ? '100%' : `${reportPaneHeight.table}%`
@@ -1240,36 +1064,22 @@ function addReportRows(
       list.options = rowOptions(table.rows.map(format))
     }
   }
-  if (table || images) {
+  if (table) {
     layout(renderer.width)
     renderer.on('resize', layout)
     renderer.once('destroy', () => renderer.off('resize', layout))
   }
-  if (images) {
-    preview?.select(images.table.file(0))
-  }
   list.on(SelectRenderableEvents.SELECTION_CHANGED, (index: number) => {
-    actions?.select(index)
-    setProp(
-      detail,
-      'content',
-      stripVTControlCharacters((images?.table.detail ?? detailAt)(index)),
-    )
-    preview?.select(images?.table.file(index))
+    setProp(detail, 'content', stripVTControlCharacters(detailAt(index)))
   })
   if (showDetails) {
     list.on(SelectRenderableEvents.ITEM_SELECTED, () => showDetails(true))
   }
   const legend = mountReportFooter(renderer, panel, csv, {
-    action: actions?.all,
     focus: () => (expanded && full ? full : list).focus(),
-    onPress: preview?.press,
     palette,
     groups,
     back() {
-      if (reasonDialog?.close()) {
-        return true
-      }
       if (!expanded) {
         return false
       }
@@ -1277,12 +1087,10 @@ function addReportRows(
       return true
     },
   })
-  actions?.select(list.getSelectedIndex())
   watchReportKeys(
     renderer,
     legend,
     () => list.focused || Boolean(full?.focused),
-    preview?.zoom,
   )
   paint()
   watchTheme(
@@ -1294,13 +1102,9 @@ function addReportRows(
       }
       if (!table) {
         setProp(headings, 'fg', colors.accent)
-        reasonDialog?.refresh()
       }
       if (label) {
         setProp(label, 'fg', colors.accent)
-      }
-      if (preview) {
-        preview.refresh()
       }
       paint()
       legend.refresh()
@@ -1309,60 +1113,4 @@ function addReportRows(
   )
   list.focus()
   return list
-}
-
-export function mountImageReport(
-  report: ImageTable,
-  save: CsvWriter,
-  finish: () => void,
-  command: string,
-  theme: Appearance = {},
-  source?: ImagePreviewSource,
-  header?: ReportHeader,
-  update?: UpdateImage,
-) {
-  const table = report.sorted(defaultImageSort)
-  const renderer = useRenderer()
-  const { panel, screen } = screenPanel(
-    renderer,
-    screenTitles.images + ' · ' + table.summary,
-    command,
-    header,
-  )
-  addReportRows(
-    renderer,
-    panel,
-    theme,
-    table.headers.join('  '),
-    table.rows.map(row => row.join('  ')),
-    table.detail,
-    { save, finish, report: 'images' },
-    undefined,
-    source && { table, source, update },
-  )
-  return screen as unknown as JSX.Element
-}
-
-export async function showImageReport(
-  table: ImageTable,
-  save: CsvWriter,
-  source: ImagePreviewSource,
-  update: UpdateImage,
-  command = currentCommand() + ' --images',
-) {
-  return await showReportScreen(
-    screenTitles.images,
-    command,
-    (finish, theme, header) =>
-      mountImageReport(
-        table,
-        save,
-        finish,
-        command,
-        theme,
-        source,
-        header,
-        update,
-      ),
-  )
 }

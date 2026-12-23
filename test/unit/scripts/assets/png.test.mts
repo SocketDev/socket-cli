@@ -12,7 +12,7 @@ import {
   isSimplePng,
   isSlimdeerPng,
   samePngDisplayMetadata,
-} from '../../../../src/commands/optimize/images/codecs/png-format.mts'
+} from '../../../../scripts/assets/codecs/png-format.mts'
 
 function chunk(type: string, bytes: Buffer) {
   const chunk = Buffer.alloc(bytes.length + 12)

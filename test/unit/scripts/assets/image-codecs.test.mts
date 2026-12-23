@@ -5,21 +5,13 @@ import path from 'node:path'
 import { encodePng } from '@termless/core'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 
-import {
-  isSlimdeerPng,
-  pngSkipReason,
-} from '../../../../../src/commands/optimize/images/codecs/png-format.mts'
-import { readImageSource } from '../../../../../src/commands/optimize/images/codecs/read.mts'
+import { pngSkipReason } from '../../../../scripts/assets/codecs/png-format.mts'
+import { readImageSource } from '../../../../scripts/assets/codecs/read.mts'
 import {
   checkSvg,
   needsOriginalMarkup,
-} from '../../../../../src/commands/optimize/images/codecs/svg.mts'
-import {
-  saveImageCopy,
-  writeAssetAtomically,
-} from '../../../../../src/commands/optimize/images/codecs/write.mts'
-import { optimizeImages } from '../../../../../src/commands/optimize/images/optimize.mts'
-import { imageThumbnail } from '../../../../../src/commands/optimize/images/preview.mts'
+} from '../../../../scripts/assets/codecs/svg.mts'
+import { writeAssetAtomically } from '../../../../scripts/assets/codecs/write.mts'
 
 vi.mock('node:fs/promises', async original => ({
   ...(await original<typeof fs>()),
@@ -35,14 +27,6 @@ const svg = (inside: string) =>
       '</svg>',
   )
 
-function markedPng(type: string, data: Buffer) {
-  const chunk = Buffer.alloc(data.length + 12)
-  chunk.writeUInt32BE(data.length)
-  chunk.write(type, 4)
-  data.copy(chunk, 8)
-  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)])
-}
-
 async function directory(
   onTestFinished: Parameters<Parameters<typeof it>[1]>[0]['onTestFinished'],
 ) {
@@ -54,59 +38,6 @@ async function directory(
 }
 
 afterEach(() => vi.restoreAllMocks())
-
-it.each(['pngdeer', 'slimdeer'])(
-  'recognizes a %s marker only at its recorded size',
-  name => {
-    expect(
-      isSlimdeerPng(
-        markedPng('tEXt', Buffer.from('Software\0' + name + ' ' + png.length)),
-      ),
-    ).toBe(true)
-    expect(
-      isSlimdeerPng(markedPng('tEXt', Buffer.from('Software\0' + name + ' 0'))),
-    ).toBe(false)
-  },
-)
-
-it('rejects a truncated PNG and skips unsupported PNG features', async ({
-  onTestFinished,
-}) => {
-  expect(() => pngSkipReason(png.subarray(0, -2), true)).toThrow(
-    'Incomplete PNG',
-  )
-  const root = await directory(onTestFinished)
-  const file = path.join(root, 'logo.png')
-  const highDepth = Buffer.from(png)
-  highDepth[24] = 16
-  await fs.writeFile(file, highDepth)
-  expect(await optimizeImages(file, false)).toMatchObject([
-    {
-      status: 'skipped',
-      message: expect.stringContaining('16-bit'),
-    },
-  ])
-  const animated = markedPng('acTL', Buffer.alloc(8))
-  expect(pngSkipReason(animated, true)).toContain('animated')
-  await expect(imageThumbnail(animated)).resolves.toBeUndefined()
-  const huge = Buffer.from(png)
-  huge.writeUInt32BE(40_000_001, 16)
-  await fs.writeFile(file, huge)
-  expect(await optimizeImages(file, true)).toMatchObject([
-    {
-      status: 'skipped',
-      message: expect.stringContaining('40 million'),
-    },
-  ])
-  await expect(imageThumbnail(huge)).resolves.toBeUndefined()
-  const invalid = path.join(root, 'logo.txt')
-  await fs.writeFile(invalid, png)
-  await expect(optimizeImages(invalid, true)).rejects.toThrow('Choose a PNG')
-  await expect(imageThumbnail(png)).resolves.toMatchObject({
-    width: 1,
-    height: 1,
-  })
-})
 
 it.each([
   [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'no viewBox'],
@@ -177,27 +108,12 @@ it.each(['identity', 'short', 'growth'] as const)(
   },
 )
 
-it('rejects bad save paths and cleans up a partially written destination', async ({
+it('checks the source before an atomic replacement', async ({
   onTestFinished,
 }) => {
   const root = await directory(onTestFinished)
-  await expect(
-    saveImageCopy(root, path.join('..', 'logo.png'), png),
-  ).rejects.toThrow('inside the source')
-  const failure = Object.assign(new Error('disk full'), { code: 'ENOSPC' })
-  vi.spyOn(fs, 'mkdir').mockRejectedValueOnce(failure)
-  await expect(
-    saveImageCopy(root, path.join('nested', 'logo.png'), png),
-  ).rejects.toBe(failure)
-  const open = vi.spyOn(fs, 'open').mockRejectedValueOnce(failure)
-  await expect(saveImageCopy(root, 'logo.png', png)).rejects.toBe(failure)
-  open.mockRestore()
   const file = path.join(root, 'logo.png')
-  const handle = await fs.open(file, 'wx')
-  vi.spyOn(handle, 'writeFile').mockRejectedValueOnce(failure)
-  vi.spyOn(fs, 'open').mockResolvedValueOnce(handle)
-  await expect(saveImageCopy(root, 'logo.png', png)).rejects.toBe(failure)
-  await expect(fs.access(file)).rejects.toMatchObject({ code: 'ENOENT' })
+  const failure = Object.assign(new Error('disk full'), { code: 'ENOSPC' })
   const stat = vi.spyOn(fs, 'stat').mockRejectedValueOnce(failure)
   await expect(writeAssetAtomically(file, png)).rejects.toBe(failure)
   stat.mockRestore()
@@ -214,24 +130,6 @@ it('rejects a PNG whose declared chunk extends past the input', () => {
   const truncated = Buffer.from(png)
   truncated.writeUInt32BE(10_000, 8)
   expect(() => pngSkipReason(truncated, true)).toThrow('Incomplete PNG')
-})
-
-it('optimizes a supported PNG with the PNG worker', async ({
-  onTestFinished,
-}) => {
-  const oxipng = await import(
-    '../../../../../src/commands/optimize/images/codecs/oxipng.mts'
-  )
-  const worker = vi
-    .spyOn(oxipng, 'optimizeLosslessPng')
-    .mockResolvedValueOnce(png)
-  const root = await directory(onTestFinished)
-  const file = path.join(root, 'logo.png')
-  await fs.writeFile(file, png)
-  expect(await optimizeImages(file, false)).toMatchObject([
-    { status: 'unchanged' },
-  ])
-  expect(worker).toHaveBeenCalledWith(png)
 })
 
 it('keeps original markup when a structural element observes the input', () => {

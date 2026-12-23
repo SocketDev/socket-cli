@@ -70,7 +70,6 @@ Run these from the repo root with the repo's development Node and pnpm.
 | Command | What it does |
 | --- | --- |
 | `pnpm run logo:serve` | Serve all previews with Portless. |
-| `pnpm run preview:images` | Open the sample image report in OpenTUI with the pinned Node 27. |
 | `pnpm run logo:edit` | Build standalone HTML in `build/designer` and `build/preview/command`. |
 | `pnpm run snapshots:header-gleam` | Rebuild the art, timing data, masks and cached highlights. |
 | `pnpm run snapshots:header-gleam --check` | Fail if generated art is stale. |
@@ -79,8 +78,8 @@ Run these from the repo root with the repo's development Node and pnpm.
 Open [Socket CLI](https://socket-cli.localhost) and click the menu at the top left.
 
 - **Designers** let you edit the art. Pick [Header](https://socket-cli.localhost/designer/header.html).
-- **Mockups** show what the CLI prints. Pick [`socket --help`](https://socket-cli.localhost/preview/command/help.html)
-  or expand `socket optimize` and pick [`--images`](https://socket-cli.localhost/preview/command/optimize/images.html).
+- **Mockups** show what the CLI prints. Pick [`socket --help`](https://socket-cli.localhost/preview/command/help.html).
+
   Try [`socket login`](https://socket-cli.localhost/preview/command/login.html)
   to see the sign-in choices and a sample browser approval.
   To add a command preview, follow the [mockup skill](../.claude/skills/create-cli-mockup/SKILL.md).
@@ -109,12 +108,6 @@ Mockups start at 132 columns or less to fit the window. Drag an edge to
 resize one. Each saves its own size. Click **Reset terminal size** to
 restore the default for that mockup.
 
-Preview paths follow the command. For example, `socket optimize --images`
-maps to `/preview/command/optimize/images.html`.
-
-Use ↑ and ↓ to pick an image. Click **💾** or **all images** and pick a folder.
-Both mockups mark the samples as saved until you start over. They write no images.
-The native CLI saves smaller copies in the folder you picked.
 A second Socket process opens the system dialog with Node 27 FFI.
 It uses AppKit on Mac, the common file dialog on Windows, and GTK 3 on Linux.
 Closing the dialog returns the path or an empty result if you cancel.
