@@ -4,11 +4,6 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Changed
-- Updated the Coana CLI to v `15.16.8`.
-
 ## [1.27.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.0) - 2026-12-22
 
 ### Added
@@ -19,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - CLI reports keep the main command and select flag names. The CLI and Sentry also scrub more tokens from text and nested fields.
+- Updated the Coana CLI to v `15.16.8`.
 
 ### Security
 
