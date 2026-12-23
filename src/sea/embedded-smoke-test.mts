@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { promisify } from 'node:util'
-
-import { withEmbeddedCoana } from './coana.mts'
 import { cleanupBundledTool, getBundledTool } from './runtime.mts'
 import { digestVfs } from './vfs-digest.mts'
 
 export type SeaSmokeTest = {
   digest: string
-  coanaVersion?: string
   nodeVersion?: string
   sfwVersion?: string
   uvVersion?: string
@@ -31,12 +27,6 @@ export async function smokeTestEmbeddedArchive(
     seaSmokeTest.digest,
     'Embedded VFS differs from build inputs',
   )
-  if (seaSmokeTest.coanaVersion) {
-    const { stdout } = await withEmbeddedCoana((node, wrapper) =>
-      promisify(execFile)(node, [wrapper, '--version'], { timeout: 15_000 }),
-    )
-    assert.equal(stdout.trim(), seaSmokeTest.coanaVersion)
-  }
   if (seaSmokeTest.sfwVersion) {
     const versions = await Promise.all([
       readBundledVersion('sfw'),

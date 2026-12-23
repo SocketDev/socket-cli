@@ -32,7 +32,6 @@ import {
 } from './paths/native-tools.mts'
 import { findLockedPackageIntegrity } from './pnpm-lock.mts'
 import { updateSeaReadmeVersion } from './readme-version.mts'
-import { stageCoana } from './stage/coana.mts'
 import { validateNativeBinary } from './stage/native-binary.mts'
 import { stageOverrides } from './stage/overrides.mts'
 import { stageSfw } from './stage/sfw.mts'
@@ -906,7 +905,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     version?: string
     dependencies?: Record<string, string>
     devDependencies?: Record<string, string>
-    socket?: { build?: { dependencies?: { coana?: unknown } } }
   }
   const socketPatchVersion =
     packageJson.dependencies?.['@socketsecurity/socket-patch']
@@ -973,7 +971,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       recursive: true,
     })
 
-    const coanaArchive = env['SOCKET_SEA_COANA_ARCHIVE']
     const cdxgenVersion = packageJson.devDependencies?.['@cyclonedx/cdxgen']
     const synpVersion = packageJson.devDependencies?.['synp']
     const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
@@ -1095,15 +1092,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
           },
         ),
       ),
-      prepare('Coana core', () =>
-        coanaArchive
-          ? stageCoana(
-              stage,
-              coanaArchive,
-              packageJson.socket?.build?.dependencies?.coana,
-            )
-          : undefined,
-      ),
     ] as const
     const prepResults = await Promise.allSettled(prepTasks)
     if (prepErrors.length > 0) {
@@ -1143,11 +1131,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         licenseFile: string
         payload: Awaited<ReturnType<typeof stageNodeRuntime>>
       }>
-    ).value
-    const coana = (
-      prepResults[7] as PromiseFulfilledResult<
-        Awaited<ReturnType<typeof stageCoana>> | undefined
-      >
     ).value
     const patchPaths = seaNativeToolPaths('socket-patch', target[0])
     if (socketPatch) {
@@ -1216,7 +1199,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
     const capabilities = createSeaCapabilities({
       triple,
       hasCdxgen: true,
-      hasCoanaCore: Boolean(coana),
       hasSynp: true,
       hasSocketPatch: Boolean(socketPatch),
       hasUv: true,
@@ -1276,7 +1258,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
         SEA_SMOKE_TEST: JSON.stringify({
           digest: (mainOptions.digestVfs ?? digestVfs)(stage, archivePaths),
           nodeVersion: NODE_VERSION,
-          coanaVersion: coana?.version,
           sfwVersion: sfwPayload.version,
           uvVersion: uvPayload?.version,
         }),
@@ -1446,9 +1427,6 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       entrypoint: 'tools/synp/bin/synp.js',
       sha256: synpPayload.integrity,
     })
-    if (coana) {
-      payloads.push(coana)
-    }
     payloads.push(sfwPayload, freePayload, overrides)
     payloads.push({
       id: 'uv',

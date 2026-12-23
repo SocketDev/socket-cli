@@ -24,7 +24,6 @@ The two builds have their own versions under `socket.publish` in
 | File or tool | Job |
 | --- | --- |
 | Node | Runs Socket and provides a Node tool for Coana. |
-| Coana core | Checks platform support and runs reachability and facts commands. |
 | OpenTUI library | Draws the menu and reads keys and mouse clicks. |
 | Socket Patch | Applies fixes with `socket patch`. |
 | `sfw-free` and `sfw` | Check package installs. |
@@ -32,8 +31,8 @@ The two builds have their own versions under `socket.publish` in
 | cdxgen and Synp | JS tools that list packages from lockfiles. |
 
 The build writes a manifest next to the app. Check it for the exact
-versions and hashes. Coana fetches its tools as needed. Python, Java, .NET and
-package managers run from your system.
+versions and hashes. Socket downloads Coana on first use. Coana fetches its own
+tools as needed. Python, Java, .NET and package managers run from your system.
 
 ### Run Socket Firewall
 

@@ -23,14 +23,8 @@ vi.mock('node:module', async importOriginal => {
 })
 
 import { nativeCompletionRefreshArg } from '../../../../src/paths/completion.mts'
-import { hasEmbeddedCoana } from '../../../../src/sea/coana.mts'
 import { smokeTestEmbeddedArchive } from '../../../../src/sea/embedded-smoke-test.mts'
 import { SEA_CAPABILITIES_PATH } from '../../../../src/sea/paths/archive.mts'
-import {
-  COANA_CORE_FILES,
-  SEA_COANA_DIRECTORY,
-  SEA_COANA_ENTRYPOINT,
-} from '../../../../src/sea/paths/coana.mts'
 import { seaNativeToolPaths } from '../../../../src/sea/paths/native-tools.mts'
 import {
   assertEmbeddedToolAvailable,
@@ -105,12 +99,6 @@ describe('standalone SEA runtime adapters', () => {
     await expect(runtime.getBundledTool('node')).rejects.toThrow(
       'only in the standalone Socket build',
     )
-  })
-
-  it('detects the bundled Coana entrypoint when present in the archive', async () => {
-    expect(hasEmbeddedCoana()).toBe(false)
-    await writeFixture(SEA_COANA_ENTRYPOINT, 'export {}')
-    expect(hasEmbeddedCoana()).toBe(true)
   })
 
   it('requires an available standalone VFS root and confines resolved paths to it', () => {
@@ -404,10 +392,7 @@ describe('standalone SEA runtime adapters', () => {
         await Promise.all(
           (
             [
-              [
-                'node',
-                'if [ "$1" = "--version" ]; then echo v27.0.0; else echo 7.0.0; fi',
-              ],
+              ['node', 'echo v27.0.0'],
               ['sfw', 'echo socket-firewall 4.0.0'],
               ['sfw-free', 'echo socket-firewall-free 4.0.0'],
               ['uv', 'echo uv 0.9.0'],
@@ -422,18 +407,9 @@ describe('standalone SEA runtime adapters', () => {
             )
           }),
         )
-        await writeFixture(
-          path.join(SEA_COANA_DIRECTORY, COANA_CORE_FILES[0]),
-          '',
-        )
-        await writeFixture(
-          path.join(SEA_COANA_DIRECTORY, COANA_CORE_FILES[1]),
-          '',
-        )
         const entrypoint = path.join(archive, 'main.cjs')
         await fs.writeFile(entrypoint, '// SEA bootstrap')
         await smokeTestEmbeddedArchive(archive, entrypoint, {
-          coanaVersion: '7.0.0',
           digest: digestVfs(archive, ['tools']),
           nodeVersion: '27.0.0',
           sfwVersion: '4.0.0',

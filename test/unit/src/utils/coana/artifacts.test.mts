@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 
 import {
-  coanaArchiveUrl,
   coanaArtifactsRequest,
   parseCoanaArtifacts,
 } from '../../../../../src/utils/coana/artifacts.mts'
@@ -9,12 +8,6 @@ import {
 const version = '15.16.7'
 const url = 'https://example.invalid/coana.tar.gz'
 const sha256 = 'a'.repeat(64)
-
-it('builds the URL of the pinned object without a signature', () => {
-  expect(coanaArchiveUrl(sha256)).toBe(
-    `https://storage.googleapis.com/socket-coana-cli/objects/${sha256}.tar.gz`,
-  )
-})
 
 it('encodes the org in the path and passes the version spec as data', () => {
   expect(coanaArtifactsRequest('org/name', '^15.0.0')).toEqual({

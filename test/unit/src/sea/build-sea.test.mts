@@ -660,52 +660,6 @@ describe('SEA build arguments and pinned artifact metadata', () => {
     expect(await fs.readdir(output)).toEqual([])
   })
 
-  it('records the pinned Coana core in the standalone manifest when included', async () => {
-    const { options, output } = await createBuildFixture()
-    const archive = path.join(options.repositoryRoot, 'coana-core.tgz')
-    const data = gzipSync(
-      Buffer.concat([
-        tarEntry('cli.mjs', Buffer.from('export {}')),
-        tarEntry('cli-wrapper.mjs', Buffer.from('export {}')),
-        Buffer.alloc(1024),
-      ]),
-    )
-    const pin = {
-      sha256: createHash('sha256').update(data).digest('hex'),
-      size: data.length,
-      version: '15.16.0',
-    }
-    const packagePath = path.join(options.repositoryRoot, 'package.json')
-    const manifest = JSON.parse(await fs.readFile(packagePath, 'utf8'))
-    manifest.socket = { build: { dependencies: { coana: pin } } }
-    await Promise.all([
-      fs.writeFile(packagePath, JSON.stringify(manifest)),
-      fs.writeFile(archive, data),
-    ])
-
-    await main({
-      ...options,
-      env: { ...process.env, SOCKET_SEA_COANA_ARCHIVE: archive },
-    })
-
-    const manifestName = (await fs.readdir(output)).find(name =>
-      name.endsWith('.json'),
-    )
-    expect(manifestName).toBeDefined()
-    const release = JSON.parse(
-      await fs.readFile(path.join(output, manifestName!), 'utf8'),
-    )
-    expect(release.payloads).toContainEqual(
-      expect.objectContaining({
-        id: 'coana-core',
-        archiveSha256: pin.sha256,
-        archiveSize: pin.size,
-        entrypoint: 'tools/coana/cli-wrapper.mjs',
-        version: pin.version,
-      }),
-    )
-  })
-
   it('reports malformed installed metadata before locking or staging artifacts', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-main-metadata-'))
     const output = path.join(root, 'out')

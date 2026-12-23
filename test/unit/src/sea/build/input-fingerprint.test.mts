@@ -67,7 +67,7 @@ it('reuses the same inputs after changes to npm-only entry points and test files
   expect(await fingerprintSeaBuildInputs(root, {})).not.toBe(original)
 })
 
-it('detects changes to the tracked override executable mode and optional Coana archive', async () => {
+it('detects changes to the tracked override executable mode', async () => {
   const root = await fixture()
   const overrides = path.join(root, 'src/commands/optimize/packages/npm/widget')
   await mkdir(overrides, { recursive: true })
@@ -82,12 +82,4 @@ it('detects changes to the tracked override executable mode and optional Coana a
   })
   const executable = await fingerprintSeaBuildInputs(root, {})
   expect(executable).not.toBe(original)
-
-  const archive = path.join(root, 'coana.tar.gz')
-  await writeFile(archive, 'archive one')
-  const env = { SOCKET_SEA_COANA_ARCHIVE: archive }
-  const withArchive = await fingerprintSeaBuildInputs(root, env)
-  expect(withArchive).not.toBe(executable)
-  await writeFile(archive, 'archive two')
-  expect(await fingerprintSeaBuildInputs(root, env)).not.toBe(withArchive)
 })

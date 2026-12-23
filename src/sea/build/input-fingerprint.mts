@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, promises as fs, statSync } from 'node:fs'
+import { existsSync, promises as fs, statSync } from 'node:fs'
 import path from 'node:path'
 
 import fastGlob from 'fast-glob'
@@ -28,7 +28,6 @@ const BUILD_FILES = [
   'scripts/utils/**/*',
   'scripts/rollup/**/*',
   'scripts/refresh/completion.mts',
-  'scripts/release/coana/**/*',
   'package.json',
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
@@ -92,13 +91,6 @@ export async function fingerprintSeaBuildInputs(
     )
     for (const digest of digests) {
       fingerprint.update(JSON.stringify(digest))
-    }
-  }
-  const coanaArchive = env['SOCKET_SEA_COANA_ARCHIVE']
-  if (coanaArchive) {
-    fingerprint.update('coana')
-    for await (const chunk of createReadStream(coanaArchive)) {
-      fingerprint.update(chunk)
     }
   }
   return fingerprint.digest('hex')
