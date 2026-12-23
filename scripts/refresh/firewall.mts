@@ -1,8 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 
 import { firewallRepos } from '../../src/paths/firewall.mts'
-import pins from '../../src/sea/stage/sfw-pins.json' with { type: 'json' }
 import { isMainModule } from '../lib/is-main-module.mts'
+import pins from '../sea/stage/sfw-pins.json' with { type: 'json' }
 
 type Release = {
   tag_name: string
@@ -58,7 +58,7 @@ export async function firewallPins(version: string, request = fetch) {
 if (isMainModule(import.meta.url)) {
   const data = await firewallPins(process.argv[2] ?? '')
   await writeFile(
-    new URL('../../src/sea/stage/sfw-pins.json', import.meta.url),
+    new URL('../sea/stage/sfw-pins.json', import.meta.url),
     JSON.stringify(data, null, 2) + '\n',
   )
 }

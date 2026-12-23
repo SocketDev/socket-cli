@@ -37,13 +37,12 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 
-import config from '@socketsecurity/config'
-
 import { debugConfig, debugDir, debugFn } from './debug.mts'
 import { EditableJson } from './editable-json.mts'
 import { errorMessage, isErrnoException } from './errors.mts'
 import { safeReadFileSync } from './fs.mts'
 import { logger } from './logger.mts'
+import { parseSocketConfig } from './socket-yml/parse.mts'
 import { naturalCompare } from './sorts.mts'
 import constants, {
   CONFIG_KEY_API_BASE_URL,
@@ -58,7 +57,7 @@ import constants, {
 } from '../constants.mts'
 
 import type { CResult } from '../types.mts'
-import type { SocketYml } from '@socketsecurity/config'
+import type { SocketYml } from './socket-yml/parse.mts'
 
 export interface LocalConfig {
   authType?: 'api-token' | 'oauth' | null | undefined
@@ -286,7 +285,7 @@ export function findSocketYmlSync(
           ok: true,
           data: {
             path: ymlPath,
-            parsed: config.parseSocketConfig(yml),
+            parsed: parseSocketConfig(yml),
           },
         }
       } catch (e) {
@@ -428,7 +427,7 @@ export function overrideConfigApiToken(apiToken: unknown) {
   if (apiToken === undefined) {
     // SOCKET_CLI_NO_API_TOKEN: operate with no token and lock the config to
     // read-only so nothing is persisted for this run.
-    _cachedConfig = { ...config } as LocalConfig
+    _cachedConfig = {}
     _configFromFlag = true
     return
   }

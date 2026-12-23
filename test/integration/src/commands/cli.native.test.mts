@@ -5,6 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { terminalSnapshotPaths } from '../../../../scripts/paths/terminal-tests.mts'
 import {
+  CDXGEN_FIXTURE_OUTPUT,
+  assertCdxgenFixtureOutput,
+  writeCdxgenFixture,
+} from '../../../../scripts/sea/build/cdxgen-fixture.mts'
+import {
   captureFlow,
   createNativeTerminalFixture,
   readNativeTestEnvironment,
@@ -19,11 +24,6 @@ import {
   FLAG_DRY_RUN,
   FLAG_HELP,
 } from '../../../../src/constants.mts'
-import {
-  CDXGEN_FIXTURE_OUTPUT,
-  assertCdxgenFixtureOutput,
-  writeCdxgenFixture,
-} from '../../../../src/sea/build/cdxgen-fixture.mts'
 import { additionalFirewallCommands } from '../../../../src/sea/firewall.mts'
 import { discoverNativeCommandPaths } from '../../../lib/native/command-inventory.mts'
 import {

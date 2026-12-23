@@ -597,6 +597,14 @@ describe('utils/config', () => {
       expect(isConfigFromFlag()).toBe(true)
     })
 
+    it('clears cached settings when API tokens are disabled', () => {
+      overrideCachedConfig('{"apiToken":"test-token","defaultOrg":"example"}')
+      expect(getConfigValueOrUndef('defaultOrg')).toBe('example')
+      overrideConfigApiToken(undefined)
+      expect(getConfigValueOrUndef('apiToken')).toBeUndefined()
+      expect(getConfigValueOrUndef('defaultOrg')).toBeUndefined()
+    })
+
     it('locks configuration to empty values after an invalid override', () => {
       resetConfigForTesting()
 

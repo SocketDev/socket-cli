@@ -5,7 +5,6 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 
-import { fingerprintSeaBuildInputs } from '../../src/sea/build/input-fingerprint.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
   persistNativeSigningReceipt,
@@ -18,6 +17,7 @@ import {
   nativeTestArtifactsRoot,
 } from '../paths/terminal-tests.mts'
 import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
+import { fingerprintSeaBuildInputs } from '../sea/build/input-fingerprint.mts'
 
 import type { ScriptMeta } from '../lib/run-main.mts'
 import type { SpawnSyncOptions } from 'node:child_process'

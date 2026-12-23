@@ -5,9 +5,9 @@ import path from 'node:path'
 import synp from 'synp'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { writeCdxgenFixture } from '../../../../../scripts/sea/build/cdxgen-fixture.mts'
 import { validateCdxgenNpmProject } from '../../../../../src/sea/adapters/cdxgen-npm-project.mts'
 import { convertSynpProject } from '../../../../../src/sea/adapters/synp-project.mts'
-import { writeCdxgenFixture } from '../../../../../src/sea/build/cdxgen-fixture.mts'
 
 let root: string
 let project: string

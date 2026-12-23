@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { writeCdxgenFixture } from '../../../../../src/sea/build/cdxgen-fixture.mts'
+import { writeCdxgenFixture } from '../../../../../scripts/sea/build/cdxgen-fixture.mts'
 
 const worker = vi.hoisted(() => ({
   socketIpc: undefined as unknown,

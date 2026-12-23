@@ -26,7 +26,7 @@ import type {
 import type { BuildTool } from './scripts/build-tool.mts'
 import type { PURL_Type } from '../../utils/ecosystem.mts'
 import type { SocketJson } from '../../utils/socket-json.mts'
-import type { SocketYml } from '@socketsecurity/config'
+import type { SocketYml } from '../../utils/socket-yml/parse.mts'
 
 const BUILD_FILE_MATCHERS = new Map(
   BUILD_TOOLS.map(tool => {

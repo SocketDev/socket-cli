@@ -13,7 +13,7 @@ import {
 import { normalizePath } from './path.mts'
 import constants, { NODE_MODULES, NPM } from '../constants.mts'
 
-import type { SocketYml } from '@socketsecurity/config'
+import type { SocketYml } from './socket-yml/parse.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
 
 export function findBinPathDetailsSync(binName: string): {

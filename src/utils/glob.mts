@@ -14,7 +14,7 @@ import { isNonEmptyString } from './strings.mts'
 import { NODE_MODULES, PNPM } from '../constants.mts'
 
 import type { Agent } from './package-environment.mts'
-import type { SocketYml } from '@socketsecurity/config'
+import type { SocketYml } from './socket-yml/parse.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
 import type { Options as GlobOptions } from 'fast-glob'
 

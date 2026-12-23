@@ -14,11 +14,13 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 
+import pins from '../../../../scripts/sea/stage/uv-pins.json' with {
+  type: 'json',
+}
 import {
   installUvForCi,
   uvSetupRelease,
 } from '../../../../scripts/setup/uv.mts'
-import pins from '../../../../src/sea/stage/uv-pins.json' with { type: 'json' }
 
 const directories: string[] = []
 

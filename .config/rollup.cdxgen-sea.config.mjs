@@ -9,8 +9,9 @@ import commonjsPlugin from '@rollup/plugin-commonjs'
 import jsonPlugin from '@rollup/plugin-json'
 import { nodeResolve } from '@rollup/plugin-node-resolve'
 
-import { readPnpmLock } from '../src/sea/pnpm-lock.mts'
-import { seaWorkerTypeScript } from '../src/sea/rollup-workers.mts'
+import { readPnpmLock } from '../scripts/sea/pnpm-lock.mts'
+import { seaStaticCode } from '../scripts/sea/rollup-static-code.mjs'
+import { seaWorkerTypeScript } from '../scripts/sea/rollup-workers.mts'
 
 const root = path.resolve(
   path.dirname(url.fileURLToPath(import.meta.url)),
@@ -509,6 +510,7 @@ export default {
   },
   external: id => id.startsWith('node:'),
   plugins: [
+    seaStaticCode,
     seaWorkerTypeScript(),
     nodeResolve({ preferBuiltins: true, exportConditions: ['node'] }),
     jsonPlugin(),

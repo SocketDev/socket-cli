@@ -82,6 +82,8 @@
 !/scripts/refresh/**
 !/scripts/release/
 !/scripts/rollup/
+!/scripts/sea/
+!/scripts/sea/**
 !/scripts/setup/
 !/scripts/test/
 !/scripts/test/coana/
@@ -179,10 +181,6 @@
 !/test/unit/src/sea/update-notice.test.mts
 !/src/sea/analytics-chart.mts
 !/src/sea/adapters/
-!/src/sea/build/
-!/src/sea/build/cdxgen-fixture.mts
-!/src/sea/stage/
-!/src/sea/stage/**
 !/src/sea/download-cache.mts
 !/src/sea/capabilities.mts
 !/src/sea/licenses/
@@ -230,6 +228,7 @@
 !/test/unit/sea/build-sea.test.mts
 !/test/utils/
 !/test/utils/sea.mts
+!/test/utils/sarif.mts
 !/test/unit/sea/download-bytes.test.mts
 !/test/unit/sea/download-cache.test.mts
 !/test/unit/sea/pnpm-lock.test.mts
@@ -428,6 +427,7 @@
 !/scripts/release/update-node-pins.mts
 !/scripts/release/validate-npm-policy.mts
 !/scripts/rollup/socket-modify-plugin.js
+!/scripts/rollup/validators.mjs
 !/scripts/test/native.mts
 !/scripts/lib/apple-signing.mts
 !/scripts/test/integration.mts
@@ -799,6 +799,7 @@
 !/src/commands/scan/perform-reachability-analysis.test.mts
 !/src/commands/scan/reach-advisories.mts
 !/src/commands/scan/reach-sarif.mts
+!/src/commands/scan/validate-reach-facts.mts
 !/src/commands/scan/reach-advisories.test.mts
 !/src/commands/scan/reachability-flags.mts
 !/src/commands/scan/reachability-flags.test.mts
@@ -860,10 +861,8 @@
 !/src/sea/adapters/synp.mts
 !/src/sea/bootstrap.mts
 !/src/sea/embedded-smoke-test.mts
-!/src/sea/build-sea.mts
 !/src/sea/help/
 !/src/sea/help/*.mts
-!/src/sea/readme-version.mts
 !/src/sea/.node-version
 !/src/sea/node-version.mts
 !/src/sea/paths/
@@ -880,15 +879,7 @@
 !/src/sea/licenses/core-third-party/sigstore-verify-3.1.1-Apache-2.0.txt
 !/src/sea/licenses/core-third-party/x256-0.0.2-MIT.txt
 !/src/sea/licenses/socket-patch-MIT.txt
-!/src/sea/build/input-fingerprint.mts
-!/src/sea/build/lock.mts
-!/src/sea/build/publish.mts
-!/src/sea/build/smoke-test.mts
-!/src/sea/rollup-provenance.mjs
-!/src/sea/rollup-workers.mts
-!/src/sea/pnpm-lock.mts
 !/src/sea/runtime.mts
-!/src/sea/download-bytes.mts
 !/src/sea/vfs-digest.mts
 !/src/sea/manifest.mts
 !/src/sea/version.mts
@@ -938,6 +929,8 @@
 !/src/utils/color-or-markdown.mts
 !/src/utils/completion.mts
 !/src/utils/config.mts
+!/src/utils/socket-yml/
+!/src/utils/socket-yml/*.mts
 !/src/utils/config.test.mts
 !/src/utils/cve-to-ghsa.mts
 !/src/utils/debug.mts

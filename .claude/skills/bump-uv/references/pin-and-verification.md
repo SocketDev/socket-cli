@@ -1,7 +1,7 @@
 # Check the uv files
 
-1. Get the release from the repo named in `src/sea/stage/uv-pins.json`.
-   Set `version`. The code in `src/paths/uv.mts` builds the URLs from it.
+1. Get the release from the repo named in `scripts/sea/stage/uv-pins.json`.
+   Set `version`. The code in `scripts/paths/uv.mts` builds the URLs from it.
 2. For each entry in `targets`, check the archive name and the path to
    the tool inside it. Set `sha256` from that archive. Never guess a
    hash or copy one from a different target.

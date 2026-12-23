@@ -1,13 +1,13 @@
 ---
 name: bump-uv
-description: Updates uv. Use it to set the version or file hashes in src/sea/stage/uv-pins.json.
+description: Updates uv. Use it to set the version or file hashes in scripts/sea/stage/uv-pins.json.
 ---
 
 # Update uv
 
 1. Check that `$ARGUMENTS` names one exact release. Ask if it's missing.
 2. [Check the files for each target](references/pin-and-verification.md).
-   Update `src/sea/stage/uv-pins.json`.
+   Update `scripts/sea/stage/uv-pins.json`.
 3. Run the tests. Build for each target you can test.
 
 ```sh

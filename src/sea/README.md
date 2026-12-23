@@ -41,6 +41,23 @@ The builder gets files in parallel. If a step fails, it stops the other download
 
 The builder caches downloads in `~/.cache/socket-sea/downloads` and checks each cache hit against its pinned digest.
 
+### Check for dynamic code
+
+The native build fails if the [lint rule](../../.config/oxlint-plugin/rules/no-dynamic-codegen.mjs)
+finds `eval`, `new Function`, or similar calls in the bootstrap, CLI,
+OpenTUI, or the `cdxgen` and `synp` workers. There are no exceptions.
+
+The build runs this check before it packs the binary. To check a saved
+staging folder, run `pnpm run check:codegen <stage-directory>`. The folder
+must contain `bootstrap.cjs`, `dist/`, `tools/cdxgen/`, and `tools/synp/`.
+
+The npm and native builds [precompile validators](../../scripts/rollup/validators.mjs)
+for `socket.yml` v1 and v2 and for reachability facts.
+The [native build](../../scripts/sea/rollup-static-code.mjs) also uses OpenTUI’s
+built-in pack and unpack code. It skips OpenTUI’s unused syntax-highlighting
+worker, which runs code from a string. The lint rule rejects workers with
+`eval: true`.
+
 ## Embedded tools
 
 See [what ships in each build](../../dev/README.md#what-ships).
@@ -52,7 +69,7 @@ The build embeds `socket-patch` and `uv` when a verified payload exists for the 
 
 The bundled `cdxgen` generates SBOMs from npm lockfile v3 and Yarn Classic projects. Yarn Classic needs an existing `node_modules` directory for Synp. The manifest records source verification and third-party notices.
 
-Rollup creates a notice inventory from each bundled dependency graph. Some pinned packages omit their license text from npm; exact package-version entries in `.config/rollup.cdxgen-sea.config.mjs` and `src/sea/rollup-provenance.mjs` supply the missing text. A dependency bump cannot reuse a mismatched entry, so the inventory records a missing-text obligation. README files are not used as license text or shipped as notice documents.
+Rollup creates a notice inventory from each bundled dependency graph. Some pinned packages omit their license text from npm; exact package-version entries in `.config/rollup.cdxgen-sea.config.mjs` and `scripts/sea/rollup-provenance.mjs` supply the missing text. A dependency bump cannot reuse a mismatched entry, so the inventory records a missing-text obligation. README files are not used as license text or shipped as notice documents.
 
 Python and JVM runtimes and the .NET SDK remain external.
 

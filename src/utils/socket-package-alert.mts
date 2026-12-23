@@ -44,8 +44,8 @@ import type {
   CveProps,
 } from './alert/artifact.mts'
 import type { PURL_Type } from './ecosystem.mts'
+import type { SocketYml } from './socket-yml/parse.mts'
 import type { Spinner } from './spinner.mts'
-import type { SocketYml } from '@socketsecurity/config'
 
 export const ALERT_SEVERITY_COLOR = createEnum({
   critical: 'magenta',

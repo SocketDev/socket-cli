@@ -21,12 +21,12 @@ Read the full list of changes. Look for changes to SEA, the virtual file
 system (VFS), and calls to system code (FFI). Follow the linked change
 if the note is vague. Check where Socket uses it before you claim a benefit.
 Check that Node still supports the `--build-sea` flag and the `vfsArchive`
-setting used by [the builder](../../../../src/sea/build-sea.mts).
+setting used by [the builder](../../../../scripts/sea/build.mts).
 
 ## Check the downloads
 
 Match `nativeTargets` in `scripts/release/packages.mts` to `TARGETS` in
-`src/sea/build-sea.mts`. Windows packages use `win32`. Node files use `win`.
+`scripts/sea/build.mts`. Windows packages use `win32`. Node files use `win`.
 Check both the app build and `scripts/setup/release-tools.sh`.
 
 | System | App build | Runner setup |
