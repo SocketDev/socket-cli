@@ -4,7 +4,6 @@
 
 - [Upgrade packages with known flaws](fix.md).
 - [Apply or undo a patch](patch/README.md).
-- [Set package overrides](optimize.md).
 
 ## Scan and report
 
@@ -20,3 +19,12 @@
 
 - [Set up Socket Firewall](../cli-reference.md#socket-firewall).
 - [Check packages with npm](npm.md) or [run them with npx](npx.md).
+
+## Deprecated commands
+
+- [`socket npm` in v1](npm.md)
+- [`socket npx` in v1](npx.md)
+- [`socket optimize`](optimize.md)
+- [`socket wrapper`](../cli-reference.md#socket-wrapper)
+- [`socket raw-npm`](npm.md#socket-raw-npm)
+- [`socket raw-npx`](npx.md#socket-raw-npx)

@@ -9,9 +9,6 @@ install command again. Tools like [fnm](https://github.com/Schniz/fnm),
 [mise](https://mise.jdx.dev/), and [nvm](https://github.com/nvm-sh/nvm)
 can keep separate sets of tools for each version.
 
-For npm projects, [`socket optimize`](commands/optimize.md#update-dependencies)
-needs npm 10.8.2 or later.
-
 ## Bash tab completion
 
 Run `socket install completion`. Follow the steps it prints for your shell.

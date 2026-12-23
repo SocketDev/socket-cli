@@ -67,6 +67,22 @@ Enterprise. Socket does not pass your saved login to `sfw`.
 This mode does not wrap Maven, Gradle, or Poetry.
 [Check Firewall support for your tool](https://github.com/SocketDev/firewall-release/wiki#support-matrix).
 
+### `socket sfw on`
+
+Adds aliases that run npm and npx through Socket Firewall. In v1, put `sfw` on
+your `PATH` first. Open a new Bash or Zsh session to use the aliases.
+
+### `socket sfw off`
+
+Removes the npm and npx aliases. Open a new Bash or Zsh session to use npm
+and npx without those aliases.
+
+### `socket wrapper`
+
+> [!CAUTION]
+> This command is deprecated. Use [`socket sfw on`](#socket-sfw-on) or
+> [`socket sfw off`](#socket-sfw-off).
+
 ## Settings
 
 Use `projectIgnorePaths` in a version 2 [`socket.yml`](https://docs.socket.dev/docs/socket-yml)

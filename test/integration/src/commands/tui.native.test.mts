@@ -458,7 +458,7 @@ async function openGraphicHelp(height = 30, theme?: 'light' | 'dark') {
     vi.unstubAllEnvs()
   }
   await terminal.waitFor('▼ Scan project', 10_000)
-  await terminal.waitFor('Optimize deps')
+  await terminal.waitFor('Inspect packages')
   if (theme) {
     terminal.type(theme === 'light' ? '\x1b[?997;2n' : '\x1b[?997;1n')
     const heading = terminal.findText('▼ Scan project')!
@@ -567,7 +567,7 @@ it.skipIf(process.platform !== 'darwin')(
     expect(terminal.findText('socket --help')).toMatchObject({ col: 42 })
     const first = terminal.findText('Scan project')!
     const second = terminal.findText('Fix vulns')!
-    const third = terminal.findText('Optimize deps')!
+    const third = terminal.findText('Inspect packages')!
     const scan = terminal.findText('▶ socket scan')!
     const ci = terminal.findText('▶ socket ci')!
     expect(scan.col - terminal.findText('▼ Scan project')!.col).toBe(2)
@@ -817,7 +817,7 @@ it('browses command flags with the keyboard and mouse without running the comman
   const terminal = await openInteractiveHelp(24)
   await terminal.waitFor('⇄ Expand')
   await terminal.waitFor('↵ Details')
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     terminal.press('ArrowDown')
   }
   await terminal.waitFor('▶ socket deps')
@@ -851,7 +851,7 @@ it('browses command flags with the keyboard and mouse without running the comman
   await terminal.waitFor('▶ socket deps')
   terminal.press('ArrowLeft')
   terminal.press('ArrowUp')
-  await terminal.waitFor('▼ Optimize deps')
+  await terminal.waitFor('▼ Fix vulns')
   await quitTerminal(terminal)
 })
 
@@ -1050,8 +1050,8 @@ it('keeps exactly one help category open during mouse and keyboard navigation', 
   await terminal.waitFor('socket patch')
   expect(terminal.screen.getText()).not.toContain('socket ci')
   terminal.press('ArrowDown')
-  await terminal.waitFor('│ ▼ Optimize deps')
-  await terminal.waitFor('socket optimize')
+  await terminal.waitFor('│ ▼ Inspect packages')
+  await terminal.waitFor('socket package')
   // Fix vulns moved under the stationary pointer as the accordion reflowed.
   const previous = terminal.findText('Fix vulns')!
   expect(terminal.cell(previous.row, previous.col).bg).toMatchObject(
@@ -1060,21 +1060,21 @@ it('keeps exactly one help category open during mouse and keyboard navigation', 
   expect(terminal.screen.getText()).not.toContain('socket patch')
   terminal.press('ArrowUp')
   await terminal.waitFor('socket patch')
-  expect(terminal.screen.getText()).not.toContain('socket optimize')
+  expect(terminal.screen.getText()).not.toContain('socket package')
   terminal.press('ArrowDown')
-  await terminal.waitFor('socket optimize')
+  await terminal.waitFor('socket package')
   terminal.press('Enter')
   await terminal.waitForStable(150)
-  expect(terminal.screen.getText()).toContain('│ ▼ Optimize deps')
-  expect(terminal.screen.getText()).toContain('socket optimize')
-  const heading = terminal.findText('Optimize deps')!
+  expect(terminal.screen.getText()).toContain('│ ▼ Inspect packages')
+  expect(terminal.screen.getText()).toContain('socket package')
+  const heading = terminal.findText('Inspect packages')!
   const background = terminal.cell(heading.row, heading.col).bg
   terminal.mouseDown(heading.col, heading.row)
-  await terminal.waitFor('socket optimize')
+  await terminal.waitFor('socket package')
   terminal.mouseMove(heading.col + 7, heading.row + 1)
   terminal.mouseUp(heading.col + 7, heading.row + 1)
   await terminal.waitForStable(150)
-  const body = terminal.findText('socket optimize')!
+  const body = terminal.findText('socket package')!
   expect(terminal.cell(heading.row, heading.col + 1).bg).toEqual(background)
   expect(terminal.cell(body.row, body.col).bg).not.toEqual(background)
   await quitTerminal(terminal)
@@ -1105,7 +1105,7 @@ it('prints the full list of commands when help is piped', async () => {
     expect(firewall).toContain(`socket ${command} `)
     expect(deprecated).not.toContain(`socket ${command} `)
   }
-  for (const command of ['wrapper', 'raw-npm', 'raw-npx']) {
+  for (const command of ['optimize', 'wrapper', 'raw-npm', 'raw-npx']) {
     expect(deprecated).toContain(`socket ${command} `)
   }
   expect(stdout).not.toContain('SOCKET_CLI_GITHUB_TOKEN')

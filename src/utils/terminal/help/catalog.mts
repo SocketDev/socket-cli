@@ -17,9 +17,6 @@ const sharedCommands = {
     fix: 'Fix vulnerable dependencies.',
     patch: 'Apply certified patches.',
   },
-  'Optimize deps': {
-    optimize: 'Optimize dependencies.',
-  },
   'Inspect packages': {
     package: 'Look up package scores.',
     deps: 'Find packages in your org.',
@@ -65,6 +62,7 @@ export function helpCatalogForBuild(native: boolean) {
 export function deprecatedHelpCommands(native: boolean) {
   return {
     ...(native ? {} : { npm: 'Use sfw npm.', npx: 'Use sfw npx.' }),
+    optimize: 'Set package overrides.',
     wrapper: 'Use socket sfw on or off.',
     'raw-npm': 'Run npm without Socket checks.',
     'raw-npx': 'Run npx without Socket checks.',
