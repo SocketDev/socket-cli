@@ -78,6 +78,28 @@ describe('outputDiffScan strict blocking', () => {
     vi.unstubAllGlobals()
   })
 
+  it('uses the report links from the server and prints a plain ID without a link', async () => {
+    const url = 'https://reports.example.org/scan?q=1&b=2#details'
+    const data = {
+      diff_scan: {
+        ...diff.diff_scan,
+        before_full_scan: { id: 'before', html_url: url },
+        html_url: 'https://reports.example.org/diff#view',
+      },
+    }
+    await outputDiffScan({ ok: true, data } as never, {
+      depth: 0,
+      file: '',
+      outputKind: 'markdown',
+      strictBlocking: false,
+    })
+    expect(logger.log).toHaveBeenCalledWith(`- [before](${url})`)
+    expect(logger.log).toHaveBeenCalledWith('- after')
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('(https://reports.example.org/diff#view)'),
+    )
+  })
+
   it('keeps the blocking verdict when the SARIF filter leaves no results', async () => {
     await outputDiffScan(
       { ok: true, data: diff },
@@ -173,7 +195,7 @@ describe('outputDiffScan strict blocking', () => {
       {
         blocking: true,
         incomplete: false,
-        reportUrl: '',
+        reportUrl: null,
       },
       expect.any(Object),
     )
@@ -275,7 +297,7 @@ describe('outputDiffScan strict blocking', () => {
       {
         blocking: false,
         incomplete: true,
-        reportUrl: '',
+        reportUrl: null,
       },
       expect.any(Object),
     )

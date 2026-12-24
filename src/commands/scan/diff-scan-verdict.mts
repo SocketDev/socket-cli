@@ -1,3 +1,4 @@
+import { reportUrl } from './report-url.mts'
 import { isRecord } from '../../utils/objects.mts'
 
 import type { DiffScanData } from './fetch-diff-scan.mts'
@@ -93,6 +94,6 @@ export function getDiffScanVerdict(
       !incomplete &&
       getDiffScanBlocking(diffScan, strictBlocking),
     incomplete,
-    reportUrl: diffScan?.html_url ?? null,
+    reportUrl: reportUrl(diffScan?.html_url),
   }
 }

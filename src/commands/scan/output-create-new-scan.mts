@@ -5,6 +5,7 @@ import {
   type PythonDiffJsonContext,
   createPythonDiffJsonFailure,
 } from './python-diff-json.mts'
+import { reportLink, reportUrl } from './report-url.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -107,6 +108,7 @@ export async function outputCreateNewScan(
     setCiExitCode('api')
   }
 
+  const htmlReportUrl = reportUrl(result.data.html_report_url)
   if (outputKind === 'markdown') {
     logger.log('# Create New Scan')
     logger.log('')
@@ -118,7 +120,7 @@ export async function outputCreateNewScan(
     }
     if (result.data.id) {
       logger.log(
-        `A [new Scan](${result.data.html_report_url}) was created with ID: ${result.data.id}`,
+        `A ${reportLink('new Scan', htmlReportUrl)} was created with ID: ${result.data.id}`,
       )
       logger.log('')
     } else {
@@ -136,7 +138,6 @@ export async function outputCreateNewScan(
   logger.log('')
   logger.success('Scan completed successfully!')
 
-  const htmlReportUrl = result.data.html_report_url
   if (htmlReportUrl) {
     logger.log(`View report at: ${terminalLink(htmlReportUrl, htmlReportUrl)}`)
   } else {
@@ -144,6 +145,7 @@ export async function outputCreateNewScan(
   }
 
   if (
+    htmlReportUrl &&
     interactive &&
     (await confirm(
       {
@@ -153,7 +155,7 @@ export async function outputCreateNewScan(
       { spinner },
     ))
   ) {
-    await open(`${result.data.html_report_url}`)
+    await open(htmlReportUrl)
   }
 
   if (wasSpinning) {

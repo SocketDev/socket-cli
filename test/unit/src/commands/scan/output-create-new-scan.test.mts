@@ -173,6 +173,25 @@ describe('outputCreateNewScan reachability fallback', () => {
     expect(logger.log).toHaveBeenCalledWith('No report available.')
   })
 
+  it.each([
+    '',
+    'file:///tmp/test',
+    'https://user@example.com/',
+    'https://example.org/\u001b[31m',
+  ])('omits an unusable report URL %s', async html_report_url => {
+    vi.mocked(confirm).mockClear()
+    const result = {
+      ok: true,
+      data: { ...SCAN_DATA, html_report_url },
+    } as const
+    await outputCreateNewScan(result, { interactive: true })
+    await outputCreateNewScan(result, { outputKind: 'markdown' })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(logged.join(' ')).toContain(
+      'A new Scan was created with ID: scan-id',
+    )
+  })
+
   it('opens a report only after interactive confirmation', async () => {
     vi.mocked(confirm).mockResolvedValue(true)
     await outputCreateNewScan(
