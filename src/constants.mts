@@ -167,6 +167,7 @@ export type ENV = Remap<
       SOCKET_CLI_CONFIG: string
       SOCKET_CLI_GIT_USER_EMAIL: string
       SOCKET_CLI_GIT_USER_NAME: string
+      SOCKET_CLI_GITHUB_API_URL: string
       SOCKET_CLI_GITHUB_TOKEN: string
       SOCKET_CLI_NO_API_TOKEN: boolean
       SOCKET_CLI_NPM_PATH: string
@@ -471,17 +472,6 @@ const LAZY_ENV = () => {
       return undefined
     }
   }
-  const socketJson = (() => {
-    try {
-      return JSON.parse(
-        readFileSync(path.join(process.cwd(), SOCKET_JSON), 'utf8'),
-      ) as {
-        defaults?: { scan?: { github?: { githubApiUrl?: string } } }
-      }
-    } catch {
-      return undefined
-    }
-  })()
   const GITHUB_TOKEN = envAsString(env['GITHUB_TOKEN'])
   const INLINED_SOCKET_CLI_PUBLISHED_BUILD = envAsBoolean(
     process.env['INLINED_SOCKET_CLI_PUBLISHED_BUILD'],
@@ -652,10 +642,7 @@ const LAZY_ENV = () => {
       'github-actions[bot]',
     // Change the base URL for GitHub REST API calls.
     // https://docs.github.com/en/rest
-    SOCKET_CLI_GITHUB_API_URL:
-      envAsString(env['SOCKET_CLI_GITHUB_API_URL']) ||
-      socketJson?.defaults?.scan?.github?.githubApiUrl ||
-      'https://api.github.com',
+    SOCKET_CLI_GITHUB_API_URL: envAsString(env['SOCKET_CLI_GITHUB_API_URL']),
     // A classic GitHub personal access token with the "repo" scope or a
     // fine-grained access token with at least read/write permissions set for
     // "Contents" and "Pull Request".

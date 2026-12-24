@@ -1,9 +1,13 @@
 import path from 'node:path'
 
+import {
+  DEFAULT_GITHUB_API_URL,
+  resolveGithubApiUrl,
+} from './github-api-url-trust.mts'
 import { handleCreateGithubScan } from './handle-create-github-scan.mts'
 import { outputScanGithub } from './output-scan-github.mts'
 import { suggestOrgSlug } from './suggest-org-slug.mts'
-import constants from '../../constants.mts'
+import constants, { SOCKET_JSON } from '../../constants.mts'
 import {
   commonFlags,
   interactiveDescription,
@@ -27,8 +31,6 @@ import type {
 } from '../../utils/meow-with-subcommands.mts'
 
 export const CMD_NAME = 'github'
-
-const DEFAULT_GITHUB_URL = 'https://api.github.com'
 
 const description = 'Create a scan for given GitHub repo'
 
@@ -65,7 +67,7 @@ async function run(
       },
       githubApiUrl: {
         type: 'string',
-        description: `Base URL of the GitHub API (default: ${DEFAULT_GITHUB_URL})`,
+        description: `Base URL of the GitHub API (default: ${DEFAULT_GITHUB_API_URL})`,
       },
       interactive: {
         type: 'boolean',
@@ -89,6 +91,11 @@ async function run(
         default: '',
         description: 'List repos with commas, pick from a prompt or use --all.',
       },
+      trustSocketJson: {
+        type: 'boolean',
+        default: false,
+        description: `Use the GitHub API URL from ${SOCKET_JSON}. Off by default. Only use with trusted repos.`,
+      },
     },
     help: (command, config) => `
     Usage
@@ -108,6 +115,12 @@ async function run(
     GitHub for file access.
 
     You can use \`socket scan setup\` to configure certain repo flag defaults.
+
+    A ${SOCKET_JSON} that sets \`githubApiUrl\` to a host other than
+    ${DEFAULT_GITHUB_API_URL} is refused unless you pass --trust-socket-json,
+    because the CLI sends your GitHub token to that host. Pass
+    --github-api-url or set SOCKET_CLI_GITHUB_API_URL to use a GitHub
+    Enterprise Server without trusting ${SOCKET_JSON}.
 
     Options
       ${getFlagListOutput(config.flags)}
@@ -142,9 +155,8 @@ async function run(
 
   const dryRun = !!cli.flags['dryRun']
 
-  let { all, githubApiUrl, orgGithub, repos } = cli.flags as {
+  let { all, orgGithub, repos } = cli.flags as {
     all: boolean | undefined
-    githubApiUrl: string
     orgGithub: string
     repos: string
   }
@@ -154,25 +166,37 @@ async function run(
   // If given path is absolute then cwd should not affect it.
   cwd = path.resolve(process.cwd(), cwd)
 
+  const sockJson = readOrDefaultSocketJson(cwd)
+  const outputKind = getOutputKind(json, markdown)
+
+  const apiUrlResult = resolveGithubApiUrl({
+    cliValue: cli.flags['githubApiUrl'],
+    cwd,
+    envValue: constants.ENV.SOCKET_CLI_GITHUB_API_URL,
+    socketJson: sockJson,
+    trustSocketJson: Boolean(cli.flags['trustSocketJson']),
+  })
+  if (!apiUrlResult.ok) {
+    process.exitCode = 1
+    await outputScanGithub(apiUrlResult, outputKind)
+    return
+  }
+  const { githubApiUrl } = apiUrlResult.data
+  if (apiUrlResult.data.source === 'socket.json') {
+    logger.info(`Using default --github-api-url from ${SOCKET_JSON}`)
+  }
+
   let { 0: orgSlug } = await determineOrgSlug(
     String(orgFlag || ''),
     interactive,
     dryRun,
   )
-  const sockJson = readOrDefaultSocketJson(cwd)
 
   if (all === undefined) {
     if (sockJson.defaults?.scan?.github?.all !== undefined) {
       all = sockJson.defaults?.scan?.github?.all
     } else {
       all = false
-    }
-  }
-  if (!githubApiUrl) {
-    if (sockJson.defaults?.scan?.github?.githubApiUrl !== undefined) {
-      githubApiUrl = sockJson.defaults.scan.github.githubApiUrl
-    } else {
-      githubApiUrl = DEFAULT_GITHUB_URL
     }
   }
   if (!all && !repos) {
@@ -190,8 +214,6 @@ async function run(
   // must come from data we already know. Don't error on missing api token yet.
   // If the api-token is not set, ignore it for the sake of suggestions.
   const hasSocketApiToken = hasDefaultApiToken()
-
-  const outputKind = getOutputKind(json, markdown)
 
   // If the current cwd is unknown and is used as a repo slug anyways, we will
   // first need to register the slug before we can use it.

@@ -117,28 +117,65 @@ it('checks credentials for actual scans and allows dry runs without them', async
   expect(handleCreateGithubScan).not.toHaveBeenCalled()
 })
 
-it('uses the saved GitHub API URL in the scan request', async () => {
+async function writeSavedGithubApiUrl(githubApiUrl: string) {
   await writeFile(
     path.join(cwd, 'socket.json'),
     JSON.stringify({
       defaults: {
         scan: {
-          github: {
-            all: true,
-            githubApiUrl: 'https://example.invalid/api/v3',
-            orgGithub: 'saved-fixture',
-          },
+          github: { all: true, githubApiUrl, orgGithub: 'saved-fixture' },
         },
       },
     }),
   )
-  await run('--github-token=synthetic')
+}
+
+it('reports a refused API URL before looking up an organization', async () => {
+  await writeSavedGithubApiUrl('https://example.invalid/api/v3')
+  await cmdScanGithub.run(
+    [cwd, '--interactive', '--github-token=synthetic'],
+    import.meta,
+    { parentName: 'socket scan' },
+  )
+  expect(determineOrgSlug).not.toHaveBeenCalled()
+  expect(suggestOrgSlug).not.toHaveBeenCalled()
+  expect(handleCreateGithubScan).not.toHaveBeenCalled()
+  expect(process.exitCode).toBe(1)
+  expect(logger.fail).toHaveBeenCalledWith(
+    expect.stringContaining('--trust-socket-json'),
+  )
+})
+
+it('uses the saved GitHub API URL with --trust-socket-json', async () => {
+  await writeSavedGithubApiUrl('https://example.invalid/api/v3')
+  await run('--github-token=synthetic', '--trust-socket-json')
   expect(handleCreateGithubScan).toHaveBeenCalledWith(
     expect.objectContaining({
       all: true,
       githubApiUrl: 'https://example.invalid/api/v3',
       orgGithub: 'saved-fixture',
     }),
+  )
+})
+
+it('prefers the command-line GitHub API URL over socket.json', async () => {
+  await writeSavedGithubApiUrl('https://example.invalid/api/v3')
+  await run(
+    '--github-token=synthetic',
+    '--github-api-url=https://ghes.example.invalid/api/v3',
+  )
+  expect(handleCreateGithubScan).toHaveBeenCalledWith(
+    expect.objectContaining({
+      githubApiUrl: 'https://ghes.example.invalid/api/v3',
+    }),
+  )
+})
+
+it('accepts a saved GitHub API URL that names api.github.com', async () => {
+  await writeSavedGithubApiUrl('https://api.github.com')
+  await run('--github-token=synthetic')
+  expect(handleCreateGithubScan).toHaveBeenCalledWith(
+    expect.objectContaining({ githubApiUrl: 'https://api.github.com' }),
   )
 })
 
