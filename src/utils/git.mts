@@ -410,43 +410,41 @@ export async function gitEnsureIdentity(
   cwd = process.cwd(),
 ): Promise<void> {
   const stdioPipeOptions: SpawnOptions = { cwd }
-  const identEntries: Array<[string, string]> = [
-    ['user.email', email],
-    ['user.name', name],
-  ]
-  await Promise.all(
-    identEntries.map(async ({ 0: prop, 1: value }) => {
-      let configValue
+  async function ensureSetting(prop: string, value: string): Promise<void> {
+    let configValue
+    try {
+      // Will throw with exit code 1 if the config property is not set.
+      const gitConfigResult = await spawn(
+        'git',
+        ['config', '--get', prop],
+        stdioPipeOptions,
+      )
+      configValue = gitConfigResult.stdout
+    } catch (e) {
+      // Expected when config property is not set.
+      debugDir('inspect', {
+        message: `Git config property not set: ${prop}`,
+        error: e,
+      })
+    }
+    if (configValue !== value) {
+      const stdioIgnoreOptions: SpawnOptions = {
+        cwd,
+        stdio: isDebug('stdio') ? 'inherit' : 'ignore',
+      }
       try {
-        // Will throw with exit code 1 if the config property is not set.
-        const gitConfigResult = await spawn(
-          'git',
-          ['config', '--get', prop],
-          stdioPipeOptions,
-        )
-        configValue = gitConfigResult.stdout
+        await spawn('git', ['config', prop, value], stdioIgnoreOptions)
       } catch (e) {
-        // Expected when config property is not set.
-        debugDir('inspect', {
-          message: `Git config property not set: ${prop}`,
-          error: e,
-        })
+        debugFn('warn', `Failed to set git config: ${prop}`)
+        debugDir('warn', e)
+        debugDir('inspect', { value })
       }
-      if (configValue !== value) {
-        const stdioIgnoreOptions: SpawnOptions = {
-          cwd,
-          stdio: isDebug('stdio') ? 'inherit' : 'ignore',
-        }
-        try {
-          await spawn('git', ['config', prop, value], stdioIgnoreOptions)
-        } catch (e) {
-          debugFn('warn', `Failed to set git config: ${prop}`)
-          debugDir('warn', e)
-          debugDir('inspect', { value })
-        }
-      }
-    }),
-  )
+    }
+  }
+
+  // Both writes need the same .git/config lock.
+  await ensureSetting('user.email', email)
+  await ensureSetting('user.name', name)
 }
 
 export async function gitLocalBranchExists(
