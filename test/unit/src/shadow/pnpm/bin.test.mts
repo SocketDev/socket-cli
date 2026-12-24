@@ -1,4 +1,4 @@
-import { existsSync, promises as fs } from 'node:fs'
+import { promises as fs } from 'node:fs'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,7 +13,11 @@ vi.mock('node:fs', async importOriginal => {
     ...actual,
     existsSync: vi.fn(),
     promises: {
-      readFile: vi.fn(),
+      readFile: vi.fn(async () => {
+        throw Object.assign(new Error('File not found'), { code: 'ENOENT' })
+      }),
+      rm: vi.fn(async () => {}),
+      writeFile: vi.fn(async () => {}),
     },
   }
 })
@@ -22,19 +26,18 @@ vi.mock('node:fs', async importOriginal => {
 const mockInstallPnpmLinks = vi.hoisted(() => vi.fn())
 const mockSpawn = vi.hoisted(() => vi.fn())
 const mockGetAlertsMapFromPurls = vi.hoisted(() => vi.fn())
-const mockGetAlertsMapFromPnpmLockfile = vi.hoisted(() => vi.fn())
+const mockExtractPurlsFromPnpmLockfile = vi.hoisted(() => vi.fn())
 const mockParsePnpmLockfile = vi.hoisted(() => vi.fn())
 const mockReadPnpmLockfile = vi.hoisted(() => vi.fn())
 const mockLogAlertsMap = vi.hoisted(() => vi.fn())
-const mockExistsSync = vi.hoisted(() => vi.fn())
 const mockResolvePublicApiToken = vi.hoisted(() => vi.fn())
 
 vi.mock('../../../../../src/utils/alerts-map.mts', () => ({
-  getAlertsMapFromPnpmLockfile: mockGetAlertsMapFromPnpmLockfile,
   getAlertsMapFromPurls: mockGetAlertsMapFromPurls,
 }))
 
 vi.mock('../../../../../src/utils/pnpm.mts', () => ({
+  extractPurlsFromPnpmLockfile: mockExtractPurlsFromPnpmLockfile,
   parsePnpmLockfile: mockParsePnpmLockfile,
   readPnpmLockfile: mockReadPnpmLockfile,
 }))
@@ -92,7 +95,7 @@ describe('shadowPnpm', () => {
 
     // Default mock implementations
     mockInstallPnpmLinks.mockResolvedValue('/usr/bin/pnpm')
-    mockSpawn.mockReturnValue({
+    mockSpawn.mockImplementation((_command, args: string[]) => ({
       process: {
         send: vi.fn(),
         on: vi.fn(),
@@ -101,16 +104,15 @@ describe('shadowPnpm', () => {
         cb({
           success: true,
           code: 0,
-          stdout: '',
+          stdout: args[0] === 'config' ? '{}' : args[0] === 'list' ? '[]' : '',
           stderr: '',
         }),
       ),
-    })
+    }))
     mockGetAlertsMapFromPurls.mockResolvedValue(new Map())
     mockReadPnpmLockfile.mockResolvedValue('lockfile content')
     mockParsePnpmLockfile.mockReturnValue({ importers: {} })
-    mockGetAlertsMapFromPnpmLockfile.mockResolvedValue(new Map())
-    mockExistsSync.mockReturnValue(false)
+    mockExtractPurlsFromPnpmLockfile.mockResolvedValue([])
     mockResolvePublicApiToken.mockResolvedValue('public-token')
 
     // Mock process.env
@@ -181,70 +183,245 @@ describe('shadowPnpm', () => {
     )
   })
 
-  it('should skip scanning for install without lockfile', async () => {
-    mockExistsSync.mockReturnValue(false)
+  it('resolves without scripts before scanning install', async () => {
+    mockExtractPurlsFromPnpmLockfile.mockResolvedValueOnce([
+      'pkg:npm/example@1.0.1',
+    ])
 
-    await shadowPnpm(['install'])
+    await shadowPnpm(['install', '--filter', 'app'], {
+      env: { SOCKET_CLI_API_TOKEN: 'test-token', PNPM_HOME: 'test-pnpm-home' },
+    })
 
-    expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
-  })
-
-  it('scans an existing pnpm lockfile before continuing install', async () => {
-    vi.mocked(existsSync).mockReturnValue(true)
-
-    const spinner = new Spinner().start()
-    try {
-      await shadowPnpm(['install'], { spinner })
-      expect(spinner.isSpinning).toBe(true)
-    } finally {
-      spinner.stop()
-    }
-
-    expect(mockReadPnpmLockfile).toHaveBeenCalledWith(
-      expect.stringContaining('pnpm-lock.yaml'),
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      2,
+      '/usr/bin/pnpm',
+      ['install', '--filter', 'app', '--lockfile-only', '--ignore-scripts'],
+      expect.objectContaining({
+        env: expect.objectContaining({
+          PNPM_HOME: 'test-pnpm-home',
+          SOCKET_CLI_API_TOKEN: undefined,
+        }),
+        stdio: 'pipe',
+      }),
     )
-    expect(mockParsePnpmLockfile).toHaveBeenCalledWith('lockfile content')
-    expect(mockGetAlertsMapFromPnpmLockfile).toHaveBeenCalledWith(
-      { importers: {} },
+    expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+      ['pkg:npm/example@1.0.1'],
       expect.objectContaining({
         nothrow: true,
         filter: { actions: ['error', 'monitor', 'warn'] },
       }),
     )
-    expect(mockSpawn).toHaveBeenCalled()
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/pnpm',
+      ['install', '--filter', 'app', '--frozen-lockfile'],
+      expect.anything(),
+      undefined,
+    )
   })
 
-  it('reports lockfile risks and requests a failing exit before installing', async () => {
+  it('resolves install-test as install so tests do not run early', async () => {
+    await shadowPnpm(['it'])
+
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      2,
+      '/usr/bin/pnpm',
+      ['install', '--lockfile-only', '--ignore-scripts'],
+      expect.anything(),
+    )
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/pnpm',
+      ['install-test', '--frozen-lockfile'],
+      expect.anything(),
+      undefined,
+    )
+  })
+
+  it('materializes an add without treating its save flags as install flags', async () => {
+    await shadowPnpm(['add', 'example', '-D', '--save-exact', '--offline'])
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/pnpm',
+      ['install', '--offline', '--frozen-lockfile'],
+      expect.anything(),
+      undefined,
+    )
+  })
+
+  it('installs from the resolved lockfile after an interactive update', async () => {
+    await shadowPnpm([
+      'update',
+      'example',
+      '-i',
+      '--latest',
+      '--filter',
+      'demo',
+      '--prod',
+      '--offline',
+      '--ignore-scripts',
+      '-C',
+      'test',
+    ])
+
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      2,
+      '/usr/bin/pnpm',
+      [
+        'update',
+        'example',
+        '-i',
+        '--latest',
+        '--filter',
+        'demo',
+        '--prod',
+        '--offline',
+        '--ignore-scripts',
+        '-C',
+        'test',
+        '--lockfile-only',
+        '--ignore-scripts',
+      ],
+      expect.objectContaining({ stdio: 'inherit' }),
+    )
+    expect(mockSpawn).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/pnpm',
+      [
+        'install',
+        '--filter',
+        'demo',
+        '--prod',
+        '--offline',
+        '--ignore-scripts',
+        '-C',
+        'test',
+        '--frozen-lockfile',
+      ],
+      expect.anything(),
+      undefined,
+    )
+  })
+
+  it('reports resolved risks and exits before installing', async () => {
     const previousExitCode = process.exitCode
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
       throw new Error('exit intercepted')
     })
     const alerts = new Map([['pkg:npm/example', [{ action: 'error' }]]])
-    vi.mocked(existsSync).mockReturnValue(true)
-    mockGetAlertsMapFromPnpmLockfile.mockResolvedValueOnce(alerts)
+    mockExtractPurlsFromPnpmLockfile.mockResolvedValueOnce([
+      'pkg:npm/example@1.0.1',
+    ])
+    mockGetAlertsMapFromPurls.mockResolvedValueOnce(alerts)
     try {
-      await shadowPnpm(['install'], { cwd: new URL('.', import.meta.url) })
+      await expect(
+        shadowPnpm(['update'], { cwd: new URL('.', import.meta.url) }),
+      ).rejects.toThrow('exit intercepted')
       expect(exit).toHaveBeenCalledWith(1)
       expect(mockLogAlertsMap).toHaveBeenCalledWith(alerts, {
         hideAt: 'middle',
         output: process.stderr,
       })
+      expect(mockSpawn).toHaveBeenCalledTimes(2)
     } finally {
       process.exitCode = previousExitCode
       exit.mockRestore()
     }
   })
 
-  it('continues install when pnpm lockfile reading fails', async () => {
-    vi.mocked(existsSync).mockReturnValue(true)
-    mockReadPnpmLockfile.mockRejectedValueOnce(new Error('unreadable lockfile'))
+  it('does not install when the resolved lockfile cannot be read', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    mockParsePnpmLockfile.mockReturnValue(null)
+    try {
+      await expect(shadowPnpm(['install'])).rejects.toThrow('exit intercepted')
+      expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+      expect(mockSpawn).toHaveBeenCalledTimes(2)
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
+  })
+
+  it('restores the project when a resolved lockfile cannot be inspected', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    mockExtractPurlsFromPnpmLockfile.mockRejectedValueOnce(
+      new Error('Invalid package data'),
+    )
+    try {
+      await expect(shadowPnpm(['install'])).rejects.toThrow('exit intercepted')
+      expect(fs.rm).toHaveBeenCalled()
+      expect(mockSpawn).toHaveBeenCalledTimes(2)
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
+  })
+
+  it('continues when the resolved lockfile cannot be read and risks are accepted', async () => {
+    process.env.SOCKET_CLI_ACCEPT_RISKS = '1'
+    mockParsePnpmLockfile.mockReturnValue(null)
 
     await expect(shadowPnpm(['install'])).resolves.toHaveProperty(
       'spawnPromise',
     )
 
-    expect(mockGetAlertsMapFromPnpmLockfile).not.toHaveBeenCalled()
-    expect(mockSpawn).toHaveBeenCalled()
+    expect(mockSpawn).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not start resolution if a file cannot be read', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    vi.mocked(fs.readFile).mockRejectedValueOnce(
+      Object.assign(new Error('Permission denied'), { code: 'EACCES' }),
+    )
+    try {
+      await expect(shadowPnpm(['install'])).rejects.toThrow('exit intercepted')
+      expect(mockSpawn).toHaveBeenCalledTimes(1)
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
+  })
+
+  it('stops after a failed restore even when risks are accepted', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    process.env.SOCKET_CLI_ACCEPT_RISKS = '1'
+    mockParsePnpmLockfile.mockReturnValue(null)
+    vi.mocked(fs.rm).mockRejectedValueOnce(new Error('Permission denied'))
+    try {
+      await expect(shadowPnpm(['install'])).rejects.toThrow('exit intercepted')
+      expect(mockSpawn).toHaveBeenCalledTimes(2)
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
+  })
+
+  it('does not install global updates it cannot scan', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    try {
+      await expect(shadowPnpm(['update', '--global'])).rejects.toThrow(
+        'exit intercepted',
+      )
+      expect(mockSpawn).not.toHaveBeenCalled()
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
   })
 
   it('should exit with code 1 when risks are found', async () => {
@@ -436,13 +613,16 @@ describe('shadowPnpm', () => {
       vi.unstubAllEnvs()
     }
 
-    const spawnOptions = mockSpawn.mock.calls[0]?.[2]
-    expect(spawnOptions.env).toMatchObject({
-      SOCKET_CLI_API_TOKEN: undefined,
-      SOCKET_CLI_CONFIG: undefined,
-      SOCKET_SECURITY_API_KEY: undefined,
-    })
-    const send = mockSpawn.mock.results[0]?.value.process.send
+    // Check every pnpm call, including resolution and the final install.
+    for (const [, , spawnOptions] of mockSpawn.mock.calls) {
+      expect(spawnOptions.env).toMatchObject({
+        SOCKET_CLI_API_TOKEN: undefined,
+        SOCKET_CLI_CONFIG: undefined,
+        SOCKET_SECURITY_API_KEY: undefined,
+      })
+    }
+    const send = mockSpawn.mock.results.at(-1)?.value.process.send
+    expect(send).toHaveBeenCalledOnce()
     const messages = JSON.stringify(send.mock.calls)
     expect(messages).not.toContain('user-token')
     expect(messages).not.toContain('proxy.example.test')
