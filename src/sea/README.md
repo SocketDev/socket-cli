@@ -27,9 +27,11 @@ The CLI already runs on Node. SEA keeps that runtime and uses Node's VFS to embe
 pnpm build:sea
 ```
 
-The native CLI runs on Node <!-- socket-sea-node-version:start -->`v27.0.0-alpha.0.4.0`<!-- socket-sea-node-version:end -->.
+The native CLI runs on Node <!-- socket-sea-node-version:start -->`v27.0.0-alpha.0.5.0`<!-- socket-sea-node-version:end -->.
 The build and release jobs check each Node archive against its SHA-256 hash in `.config/release-tools.json`. A missing hash or a mismatch stops the job before it unpacks the file. When staging a release built before these pins were added, the job can use the workflow revision’s pin for the same archive.
 Use `/bump-sea-node <version>` to update Node. It checks Node’s signature on `SHASUMS256.txt` before it saves the new hashes. Use `/bump-socket` to prepare a CLI release.
+
+When the Node version changes on `v1.x`, [Build Node runtimes](../../.github/workflows/build-node-runtimes.yml) checks for Intel Mac and Alpine Arm64 builds. It makes and tests any missing build. It saves each new build to GitHub Container Registry (ghcr).
 
 Release and native-build jobs use this same Node version. They install the pnpm and npm versions pinned in `.config/release-tools.json`. pnpm packs the tarballs, installs them in a clean consumer for smoke testing, and stages them for release. The native smoke test installs the launcher and its matching platform tarball offline.
 

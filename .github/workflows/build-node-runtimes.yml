@@ -1,6 +1,10 @@
 name: Build Node runtimes
 
 on:
+  push:
+    branches: [v1.x]
+    paths:
+      - src/sea/.node-version
   workflow_dispatch:
     inputs:
       target:
@@ -16,7 +20,8 @@ permissions: {}
 
 concurrency:
   group: node-runtime-build-${{ github.ref }}
-  cancel-in-progress: false
+  # A manual build must not replace a queued version bump.
+  queue: max
 
 defaults:
   run:
@@ -27,7 +32,7 @@ jobs:
     name: Build Node for Intel macOS
     if: >-
       github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x' &&
-      (inputs.target == 'all' || inputs.target == 'darwin-x64')
+      (github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'darwin-x64')
     runs-on: macos-15-intel
     env:
       TARGET: darwin-x64
@@ -50,6 +55,10 @@ jobs:
         run: |
           pin="$(gh api "repos/$GITHUB_REPOSITORY/contents/src/sea/.node-version?ref=$GITHUB_SHA" \
             -H 'Accept: application/vnd.github.raw+json')"
+          if [[ ! "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+            echo 'Expected one Node version in src/sea/.node-version.' >&2
+            exit 1
+          fi
           version="v$pin"
           package="socket-cli-node-$TARGET"
           endpoint="orgs/socketdev/packages/container/$package"
@@ -127,7 +136,7 @@ jobs:
     name: Build Node for Alpine ARM64
     if: >-
       github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x' &&
-      (inputs.target == 'all' || inputs.target == 'linux-arm64-musl')
+      (github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'linux-arm64-musl')
     runs-on: ubuntu-24.04-arm
     env:
       TARGET: linux-arm64-musl
