@@ -433,6 +433,7 @@
 !/scripts/rollup/validators.mjs
 !/scripts/test/native.mts
 !/scripts/lib/apple-signing.mts
+!/scripts/lib/digest-file.mts
 !/scripts/test/integration.mts
 !/scripts/update.mts
 !/scripts/utils/fs.js

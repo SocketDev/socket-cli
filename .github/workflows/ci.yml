@@ -563,27 +563,18 @@ jobs:
                       print(''.join(row.itertext()).rstrip())
           PYTHON
 
-      - name: Build and check the native executable
+      - name: Build JavaScript for the shared tests
         shell: bash
         env:
           NODE_OPTIONS: ${{ matrix.target == 'darwin-arm64' && '--max-old-space-size=4096' || '' }}
-        run: |
-          pnpm run build:dist:src
-          pnpm run build:sea
-
-      - name: Save pinned SEA download cache
-        if: success() && steps.sea-download-cache.outputs.cache-hit != 'true' && github.repository == 'SocketDev/socket-cli' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))
-        uses: ./.github/actions/cache-downloads
-        with:
-          mode: save
-          path: ~/.cache/socket-sea/downloads/v1/blobs
-          key: *sea_downloads_key
+        run: pnpm run build:dist:src
 
       - name: Run shared CLI integration, end-to-end, and native tests
         shell: bash
         env:
           SFW_CUSTOM_REGISTRIES: *fixture_registries
           SOCKET_CLI_NATIVE_TEST_ARTIFACTS: build/native-test-artifacts/${{ matrix.target }}
+          NODE_OPTIONS: ${{ matrix.target == 'darwin-arm64' && '--max-old-space-size=4096' || '' }}
           APPLE_DEVELOPER_ID_IDENTITY: ${{ matrix.target == 'darwin-arm64' && github.event_name != 'pull_request' && github.repository == 'SocketDev/socket-cli' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-')) && secrets.APPLE_DEVELOPER_ID_IDENTITY || '' }}
           APPLE_TEAM_ID: ${{ matrix.target == 'darwin-arm64' && github.event_name != 'pull_request' && github.repository == 'SocketDev/socket-cli' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-')) && secrets.APPLE_TEAM_ID || '' }}
           APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: ${{ matrix.target == 'darwin-arm64' && github.event_name != 'pull_request' && github.repository == 'SocketDev/socket-cli' && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-')) && secrets.APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12 || '' }}
@@ -595,6 +586,14 @@ jobs:
           rm -rf "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
           mkdir -p "$SOCKET_CLI_NATIVE_TEST_ARTIFACTS"
           pnpm run test:sea
+
+      - name: Save pinned SEA download cache
+        if: success() && steps.sea-download-cache.outputs.cache-hit != 'true' && github.repository == 'SocketDev/socket-cli' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/v1.x' || github.ref == 'refs/heads/feat/v1x-node27-sea-vfs-socket' || startsWith(github.ref, 'refs/heads/test/native-terminal-validation-'))
+        uses: ./.github/actions/cache-downloads
+        with:
+          mode: save
+          path: ~/.cache/socket-sea/downloads/v1/blobs
+          key: *sea_downloads_key
 
       - *cancel_workflow_on_failure
 

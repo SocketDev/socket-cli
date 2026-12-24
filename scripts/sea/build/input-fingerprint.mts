@@ -5,6 +5,9 @@ import path from 'node:path'
 
 import fastGlob from 'fast-glob'
 
+import { SIGNED_OPENTUI_PATH } from '../stage/opentui.mts'
+import { digestFile } from '../../lib/digest-file.mts'
+
 export const NPM_DIST_ENTRY_POINTS = {
   'npm-cli': 'npm-cli.mts',
   'npx-cli': 'npx-cli.mts',
@@ -64,6 +67,11 @@ export async function fingerprintSeaBuildInputs(
   fingerprint.update(
     JSON.stringify([env['VITEST'] ?? '', dotenv?.mtimeMs, dotenv?.ctimeMs]),
   )
+  const signedLibrary = env[SIGNED_OPENTUI_PATH]
+  if (signedLibrary) {
+    const digest = await digestFile(signedLibrary)
+    fingerprint.update(JSON.stringify([SIGNED_OPENTUI_PATH, digest]))
+  }
   const overrideRoot = path.join(root, OVERRIDES)
   if (existsSync(overrideRoot)) {
     // The archive uses the index's file set and executable bits, and working-tree contents.

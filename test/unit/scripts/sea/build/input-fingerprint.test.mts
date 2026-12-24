@@ -6,6 +6,7 @@ import path from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 
 import { fingerprintSeaBuildInputs } from '../../../../../scripts/sea/build/input-fingerprint.mts'
+import { SIGNED_OPENTUI_PATH } from '../../../../../scripts/sea/stage/opentui.mts'
 
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sea-build-inputs-'))
@@ -92,4 +93,21 @@ it('detects changes to the tracked override executable mode', async () => {
   })
   const executable = await fingerprintSeaBuildInputs(root, {})
   expect(executable).not.toBe(original)
+})
+
+it('tracks signed OpenTUI bytes independently of the temporary path', async () => {
+  const root = await fixture()
+  const original = await fingerprintSeaBuildInputs(root, {})
+  const library = path.join(root, 'libopentui.dylib')
+  const env = { [SIGNED_OPENTUI_PATH]: library }
+  await writeFile(library, 'signed library')
+  const signed = await fingerprintSeaBuildInputs(root, env)
+  expect(signed).not.toBe(original)
+  const copy = path.join(root, 'copied.dylib')
+  await writeFile(copy, 'signed library')
+  expect(
+    await fingerprintSeaBuildInputs(root, { [SIGNED_OPENTUI_PATH]: copy }),
+  ).toBe(signed)
+  await writeFile(library, 'other signed library')
+  expect(await fingerprintSeaBuildInputs(root, env)).not.toBe(signed)
 })

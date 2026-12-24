@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import {
   chmod,
   copyFile,
@@ -22,9 +20,11 @@ import {
 } from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
+  assertOpenTuiSigningTeam,
   persistNativeSigningReceipt,
   prepareNativeTestBinary,
 } from '../lib/apple-signing.mts'
+import { digestFile } from '../lib/digest-file.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import { throwRejectedResults } from '../lib/throw-rejected-results.mts'
@@ -76,11 +76,7 @@ async function main() {
         ),
         staged,
       )
-      const digest = createHash('sha256')
-      for await (const chunk of createReadStream(staged)) {
-        digest.update(chunk)
-      }
-      const sourceSha256 = digest.digest('hex')
+      const sourceSha256 = await digestFile(staged)
       if (
         receipt.application?.name !== 'socket' ||
         receipt.application.version !== SEA_VERSION ||
@@ -97,6 +93,7 @@ async function main() {
         binaryPath: staged,
         sourceSha256,
       })
+      assertOpenTuiSigningTeam(receipt.payloads, signing)
       const writes = await Promise.allSettled([
         persistNativeSigningReceipt(signing, path.join(stage, 'signing.json')),
         writeFile(path.join(stage, 'manifest.json'), receiptText),

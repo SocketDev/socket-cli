@@ -109,7 +109,7 @@ SOCKET_CLI_NATIVE_TEST_ARTIFACTS=build/native-test-artifacts/run-1 pnpm test:sea
 node scripts/test/terminal-report.mts --artifacts build/native-test-artifacts/run-1 --output build/native-test-artifacts/run-1/index.html
 ```
 
-Choose a fresh run directory each time; it stores checkpoint PNG/SVG files, the animation, and signing receipt. On macOS, configured Developer ID credentials sign the staged binary; CI exposes signing secrets only on trusted pushes.
+Choose a fresh run directory each time; it stores checkpoint PNG/SVG files, the animation, and signing receipt. When Apple Developer ID credentials are set, `pnpm test:sea` signs OpenTUI before bundling it and signs the CLI before running tests. Both use the same Apple Team ID. CI shares signing secrets only with trusted runs.
 
 Terminal images trim unused rows while preserving internal spacing. Each animation uses a shared height across its checkpoints.
 
@@ -138,6 +138,6 @@ Once each package exists, configure trusted staging for subsequent releases:
 
 For a trial, run **Publish to npm registry** on `v1.x`. Pick **notarize-macos** and turn off **dry-run**. This builds the current Mac CLI and sends it to Apple. It does not tag or publish a release. Leave **dry-run** on to build without signing or sending anything to Apple.
 
-Every native release checks the signed Mac package before it can stage on npm. Retries use the same package. The protected job needs `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. It waits up to 20 minutes for Apple, then checks the bare executable’s online notarization ticket with `codesign`. See the run summary for the file hash, submission ID and Apple’s verdict. Use `xcrun notarytool log <id>` with release credentials for the full log.
+Every native release checks that the Mac CLI and its OpenTUI library have signatures from our Apple team before it can stage on npm. Retries use the same package. If that package is missing the OpenTUI signature, prepare a new RC. The protected job needs `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. It waits up to 20 minutes for Apple, then checks the bare executable’s online notarization ticket with `codesign`. See the run summary for the file hash, submission ID and Apple’s verdict. Use `xcrun notarytool log <id>` with release credentials for the full log.
 
 Before launch, use a browser to download `socket-darwin-arm64` on a stock Mac with Gatekeeper on. Check that `xattr -p com.apple.quarantine socket-darwin-arm64` prints a value. Run `chmod +x socket-darwin-arm64`, then `./socket-darwin-arm64 --version` and a command that opens an OpenTUI prompt. Keep the Mac online for the first run. A bare binary cannot carry a stapled ticket.

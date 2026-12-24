@@ -20,10 +20,31 @@ function runTrial(scenario: string) {
     const pkg = path.join(dir, 'package')
     mkdirSync(pkg)
     writeFileSync(path.join(pkg, 'socket'), 'fixture')
+    const sourceSha256 = 'a'.repeat(64)
+    const openTui = {
+      id: 'opentui',
+      file: 'dist/opentui/libopentui.dylib',
+      sha256: scenario === 'opentui-digest' ? 'invalid' : 'b'.repeat(64),
+      teamId: scenario === 'opentui-team' ? 'OTHERTEAM1' : 'ABCDEFGHIJ',
+    }
+    writeFileSync(
+      path.join(pkg, 'manifest.json'),
+      JSON.stringify({
+        payloads: [
+          {
+            id: 'socket-vfs',
+            sha256:
+              scenario === 'different-manifest' ? 'c'.repeat(64) : sourceSha256,
+          },
+          ...(scenario === 'old-artifact' ? [] : [openTui]),
+        ],
+      }),
+    )
     writeFileSync(
       path.join(pkg, 'signing.json'),
       JSON.stringify({
         mode: 'developer-id',
+        sourceSha256,
         stagedSha256: createHash('sha256')
           .update(scenario === 'digest' ? 'old' : 'fixture')
           .digest('hex'),
@@ -42,7 +63,7 @@ function runTrial(scenario: string) {
   '--verify --strict socket') ;;
   '--display --verbose=4 socket')
     echo 'Authority=Developer ID Application: Fixture' >&2
-    echo 'TeamIdentifier=fixture' >&2 ;;
+    echo 'TeamIdentifier=ABCDEFGHIJ' >&2 ;;
   '--verify --strict --check-notarization socket')
     jq -e '.status == "Accepted"' status.json >/dev/null
     jq -e '.status == "Accepted"' log.json >/dev/null
@@ -82,7 +103,7 @@ esac`,
           RUNNER_TEMP: dir,
           GITHUB_STEP_SUMMARY: summary,
           APPLE_ID: 'fixture@example.invalid',
-          APPLE_TEAM_ID: 'fixture',
+          APPLE_TEAM_ID: 'ABCDEFGHIJ',
           APPLE_APP_SPECIFIC_PASSWORD:
             scenario === 'missing' ? '' : 'never-print',
           SCENARIO: scenario,
@@ -106,6 +127,18 @@ describe.skipIf(process.platform === 'win32')(
       expect(result.receipt).toContain(id)
       expect(result.receipt).toContain('"status":"Accepted"')
       expect(result.receipt).toContain('Apple notarization ticket verified')
+    })
+
+    it.each([
+      'old-artifact',
+      'opentui-team',
+      'opentui-digest',
+      'different-manifest',
+    ])('rejects %s before submitting to Apple', scenario => {
+      const result = runTrial(scenario)
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain('Prepare a new RC')
+      expect(result.receipt).toBe('')
     })
 
     it.each([

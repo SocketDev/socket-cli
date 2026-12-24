@@ -18,6 +18,7 @@
     "../scripts/paths/**/*.mts",
     "../scripts/assets/**/*.mts",
     "../scripts/sea/build/input-fingerprint.mts",
+    "../scripts/sea/stage/opentui.mts",
     "../src/sea/paths/archive.mts",
     "../src/sea/paths/native-tools.mts",
     "../src/utils/terminal/report-actions.mts",

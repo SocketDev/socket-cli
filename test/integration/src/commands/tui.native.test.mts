@@ -1,11 +1,18 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { expect, it, vi } from 'vitest'
+import fastGlob from 'fast-glob'
+import { expect, it, onTestFinished, vi } from 'vitest'
 
-import { createNativeTerminalFixture } from '../../../../scripts/test/native/harness.mts'
+import { verifyAppleLibrarySignature } from '../../../../scripts/lib/apple-signing.mts'
+import {
+  createNativeTerminalFixture,
+  readNativeTestEnvironment,
+} from '../../../../scripts/test/native/harness.mts'
 import { REDACTED } from '../../../../src/constants/redaction.mts'
 import { type Ffi, bindings } from '../../../../src/sea/dialog/ffi.mts'
 import { createSystemAppearanceReader } from '../../../../src/utils/terminal/appearance.mts'
@@ -429,7 +436,11 @@ it('shimmers while the audit request is pending and stops when the table opens',
   }
 }, 30_000)
 
-async function openGraphicHelp(height = 30, theme?: 'light' | 'dark') {
+async function openGraphicHelp(
+  height = 30,
+  theme?: 'light' | 'dark',
+  temp?: string,
+) {
   const { cwd, terminal } = await createNativeTerminalFixture(
     height,
     process.env,
@@ -443,6 +454,7 @@ async function openGraphicHelp(height = 30, theme?: 'light' | 'dark') {
       cwd,
       env: {
         ...openTuiTerminalEnv,
+        ...(temp && { TMPDIR: temp }),
         FORCE_COLOR: '3',
         VITEST: '',
         SOCKET_CLI_CONFIG: '{}',
@@ -551,7 +563,35 @@ it.skipIf(process.platform !== 'darwin')(
 it.skipIf(process.platform !== 'darwin')(
   'shows help while OpenTUI animates the graphic logo',
   async () => {
-    const terminal = await openGraphicHelp()
+    const temp = await mkdtemp(path.join(os.tmpdir(), 'opentui-help-'))
+    onTestFinished(() => rm(temp, { recursive: true, force: true }))
+    const terminal = await openGraphicHelp(undefined, undefined, temp)
+    const libraries = await fastGlob('socket-cli-sea-*/libopentui.dylib', {
+      cwd: temp,
+    })
+    expect(libraries).toHaveLength(1)
+    const library = path.join(temp, libraries[0]!)
+    const { binary: staged, stage } = readNativeTestEnvironment()
+    const receiptPath = process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH']!
+    const [receiptText, manifestText] = await Promise.all([
+      readFile(receiptPath, 'utf8'),
+      readFile(
+        path.join(stage, `${path.parse(staged).name}.manifest.json`),
+        'utf8',
+      ),
+    ])
+    if (JSON.parse(receiptText).mode === 'developer-id') {
+      const { payloads } = JSON.parse(manifestText) as {
+        payloads: Array<{ id: string; sha256?: string; teamId?: string }>
+      }
+      const payload = payloads.find(({ id }) => id === 'opentui')
+      expect(payload).toBeDefined()
+      expect(verifyAppleLibrarySignature(library)).toBe(payload?.teamId)
+      const digest = createHash('sha256')
+        .update(await readFile(library))
+        .digest('hex')
+      expect(digest).toBe(payload?.sha256)
+    }
     const light = (await createSystemAppearanceReader()?.()) === 'light'
     const rows = terminal.screen.getText().split('\n')
     expect(rows.filter(line => line.includes('╭'))).toHaveLength(1)

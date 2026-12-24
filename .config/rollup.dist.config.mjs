@@ -36,16 +36,16 @@ import {
 import { seaStaticCode } from '../scripts/sea/rollup-static-code.mjs'
 import { seaWorkerTypeScript } from '../scripts/sea/rollup-workers.mts'
 import { validateNativeBinary } from '../scripts/sea/stage/native-binary.mts'
-import { selectOpenTuiLibrary } from '../scripts/sea/stage/opentui.mts'
+import {
+  SIGNED_OPENTUI_PATH,
+  resolveOpenTuiLibrary,
+} from '../scripts/sea/stage/opentui.mts'
 import {
   getPackageName,
   isBuiltin,
   normalizeId,
 } from '../scripts/utils/packages.js'
-import {
-  detectLinuxLibc,
-  seaNativeToolPaths,
-} from '../src/sea/paths/native-tools.mts'
+import { seaNativeToolPaths } from '../src/sea/paths/native-tools.mts'
 import {
   highlightsFilename,
   highlightsUrl,
@@ -402,26 +402,16 @@ function seaOpenTuiConfig(root, dist, source) {
       {
         name: 'socket-sea-opentui-library',
         async writeBundle() {
-          const { getNodeAssets } = await import('@opentui/core/node-assets')
           const { binary, digest } = seaNativeToolPaths(
             'opentui',
             process.platform,
           )
           const filename = path.basename(binary)
-          const target = {
-            platform: process.platform,
-            arch: process.arch,
-            ...(process.platform === 'linux'
-              ? { libc: detectLinuxLibc() }
-              : {}),
-          }
-          const asset = selectOpenTuiLibrary(
-            getNodeAssets(target),
-            target,
-            filename,
+          const asset = await resolveOpenTuiLibrary()
+          const bytes = await fs.readFile(
+            process.env[SIGNED_OPENTUI_PATH] || asset.source,
           )
-          const bytes = await fs.readFile(asset.source)
-          validateNativeBinary(bytes, target.platform, target.arch, 'OpenTUI')
+          validateNativeBinary(bytes, process.platform, process.arch, 'OpenTUI')
           await fs.writeFile(path.join(outputRoot, filename), bytes)
           await fs.writeFile(
             path.join(outputRoot, path.basename(digest)),

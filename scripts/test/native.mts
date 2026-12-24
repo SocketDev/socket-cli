@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,9 +7,12 @@ import process from 'node:process'
 import { nativeTarget } from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
+  appleSigningRequested,
+  assertOpenTuiSigningTeam,
   persistNativeSigningReceipt,
   prepareNativeTestBinary,
 } from '../lib/apple-signing.mts'
+import { digestFile } from '../lib/digest-file.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import {
@@ -19,6 +21,10 @@ import {
 } from '../paths/terminal-tests.mts'
 import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
 import { fingerprintSeaBuildInputs } from '../sea/build/input-fingerprint.mts'
+import {
+  SIGNED_OPENTUI_PATH,
+  signOpenTuiLibrary,
+} from '../sea/stage/opentui.mts'
 
 import type { ScriptMeta } from '../lib/run-main.mts'
 import type { SpawnSyncOptions } from 'node:child_process'
@@ -27,7 +33,13 @@ type NativeManifest = {
   buildInputsSha256?: string
   application: { name: string; version: string }
   target: { triple: string }
-  payloads: Array<{ id: string; sha256?: string; version?: string }>
+  payloads: Array<{
+    id: string
+    sha256?: string
+    version?: string
+    teamId?: string
+    file?: string
+  }>
   capabilities: { available: string[] }
 }
 
@@ -133,9 +145,7 @@ async function verifyArtifact(
   if (!executablePayload?.sha256) {
     throw new Error('Native manifest does not record the executable digest')
   }
-  const executableDigest = createHash('sha256')
-    .update(await fs.readFile(binaryPath))
-    .digest('hex')
+  const executableDigest = await digestFile(binaryPath)
   if (executableDigest !== executablePayload.sha256) {
     throw new Error('Native executable digest does not match its manifest')
   }
@@ -245,6 +255,19 @@ async function main(): Promise<number> {
     process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] = artifactsDir
     process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH'] = receiptPath
     const buildEnv = sanitizeNativeEnvironment(process.env)
+    const signingEnv = {
+      ...process.env,
+      ...(requireSignature
+        ? { SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: '1' }
+        : {}),
+    }
+    delete buildEnv[SIGNED_OPENTUI_PATH]
+    if (process.platform === 'darwin' && appleSigningRequested(signingEnv)) {
+      buildEnv[SIGNED_OPENTUI_PATH] = await signOpenTuiLibrary(
+        stageDir,
+        signingEnv,
+      )
+    }
     let inputsSha256 = await fingerprintSeaBuildInputs(ROOT, buildEnv)
     if (await hasCurrentBuild(inputsSha256)) {
       console.log('Reusing the SEA build for the current inputs.')
@@ -272,17 +295,12 @@ async function main(): Promise<number> {
     const sourceDigest = manifest.payloads.find(
       payload => payload.id === 'socket-vfs',
     )!.sha256!
-    const signingEnv = {
-      ...process.env,
-      ...(requireSignature
-        ? { SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: '1' }
-        : {}),
-    }
     const receipt = await prepareNativeTestBinary({
       binaryPath,
       sourceSha256: sourceDigest,
       env: signingEnv,
     })
+    assertOpenTuiSigningTeam(manifest.payloads, receipt)
     await persistNativeSigningReceipt(receipt, receiptPath)
 
     process.env['SOCKET_CLI_NATIVE_TEST_BINARY'] = binaryPath

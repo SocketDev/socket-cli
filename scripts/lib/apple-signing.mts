@@ -1,8 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+
+import { digestFile } from './digest-file.mts'
+import { seaNativeToolPaths } from '../../src/sea/paths/native-tools.mts'
 
 import type { SpawnSyncOptions } from 'node:child_process'
 
@@ -54,10 +57,6 @@ const run: Runner = (command, args, options = {}) => {
     ...(result.error ? { error: result.error } : {}),
   }
 }
-const digest = async (file: string) =>
-  createHash('sha256')
-    .update(await fs.readFile(file))
-    .digest('hex')
 const genericFailure = (
   command: string,
   args: readonly string[],
@@ -98,18 +97,88 @@ function safeCodesignFailure(
   )
 }
 
+export function appleSigningRequested(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    env['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE'] === '1' ||
+      env['APPLE_DEVELOPER_ID_IDENTITY']?.trim() ||
+      env['APPLE_TEAM_ID']?.trim() ||
+      env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12'] ||
+      env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS'],
+  )
+}
+
+export function verifyAppleLibrarySignature(
+  file: string,
+  runner: Runner = run,
+): string {
+  const display = ['--display', '--verbose=4', file]
+  const result = runner('codesign', display)
+  genericFailure('codesign', display, result)
+  const evidence = `${result.stdout}
+${result.stderr}`
+  const team = evidence.match(/^TeamIdentifier=([A-Z0-9]{10})$/m)?.[1]
+  if (!team || !/^Authority=Developer ID Application: .+$/m.test(evidence)) {
+    throw new Error(
+      'OpenTUI needs an Apple Developer ID Application signature.',
+    )
+  }
+  const requirement = [
+    '--verify',
+    '--strict',
+    `-R=anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`,
+    file,
+  ]
+  const verification = runner('codesign', requirement)
+  if (verification.error || verification.status !== 0) {
+    throw new Error(
+      'Could not verify the Apple Developer ID signature on OpenTUI.',
+    )
+  }
+  return team
+}
+
+export function assertOpenTuiSigningTeam(
+  payloads: ReadonlyArray<{
+    id: string
+    teamId?: string
+    file?: string
+    sha256?: string
+  }>,
+  signing: SigningReceipt,
+): void {
+  if (signing.mode !== 'developer-id') {
+    return
+  }
+  const libraries = payloads.filter(payload => payload.id === 'opentui')
+  const [library] = libraries
+  if (
+    libraries.length !== 1 ||
+    !signing.teamId ||
+    library?.teamId !== signing.teamId ||
+    library.file !== seaNativeToolPaths('opentui', 'darwin').binary ||
+    typeof library.sha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(library.sha256)
+  ) {
+    throw new Error(
+      'Expected one OpenTUI library with a valid path and hash, signed by the same Apple team as Socket. Run pnpm test:sea before packaging.',
+    )
+  }
+}
+
 export async function prepareNativeTestBinary(options: {
   binaryPath: string
   sourceSha256: string
   platform?: string
+  kind?: 'library'
   env?: NodeJS.ProcessEnv
   runner?: Runner
 }): Promise<SigningReceipt> {
   const { binaryPath, sourceSha256 } = options
+  const library = options.kind === 'library'
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const runner = options.runner ?? run
-  if ((await digest(binaryPath)) !== sourceSha256) {
+  if ((await digestFile(binaryPath)) !== sourceSha256) {
     throw new Error('Staged native binary changed before signing.')
   }
   const identity = env['APPLE_DEVELOPER_ID_IDENTITY']?.trim()
@@ -117,7 +186,8 @@ export async function prepareNativeTestBinary(options: {
   const certificate = env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12']
   const password = env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS']
   const configured = Boolean(identity || teamId || certificate || password)
-  const required = env['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE'] === '1'
+  const required =
+    library || env['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE'] === '1'
   if (configured && (!teamId || !certificate?.trim() || !password?.trim())) {
     throw new Error(
       'Apple signing credentials are incomplete (APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12, APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS, and APPLE_TEAM_ID are required).',
@@ -159,7 +229,7 @@ export async function prepareNativeTestBinary(options: {
       delete commandEnv[key]
     }
   }
-  const invoke = (command: string, args: string[]) =>
+  const invoke = (command: string, args: readonly string[]) =>
     runner(command, args, {
       env: commandEnv,
       timeout: 120_000,
@@ -176,18 +246,20 @@ export async function prepareNativeTestBinary(options: {
     await fs.writeFile(p12Path, Buffer.from(certificate!, 'base64'), {
       mode: 0o600,
     })
-    await fs.writeFile(
-      entitlementsPath,
-      [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-        '<plist version="1.0"><dict>',
-        '<key>com.apple.security.cs.allow-jit</key><true/>',
-        '<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>',
-        '</dict></plist>',
-      ].join('\n'),
-      { mode: 0o600 },
-    )
+    if (!library) {
+      await fs.writeFile(
+        entitlementsPath,
+        [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+          '<plist version="1.0"><dict>',
+          '<key>com.apple.security.cs.allow-jit</key><true/>',
+          '<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>',
+          '</dict></plist>',
+        ].join('\n'),
+        { mode: 0o600 },
+      )
+    }
     const originalListArgs = ['list-keychains', '-d', 'user']
     const originalList = invoke('security', originalListArgs)
     genericFailure('security', originalListArgs, originalList)
@@ -282,8 +354,7 @@ export async function prepareNativeTestBinary(options: {
       keychain,
       '--options',
       'runtime',
-      '--entitlements',
-      entitlementsPath,
+      ...(!library ? ['--entitlements', entitlementsPath] : []),
       '--timestamp',
       binaryPath,
     ]
@@ -297,41 +368,48 @@ export async function prepareNativeTestBinary(options: {
         teamId!,
       ])
     }
-    const verifyArgs = ['--verify', '--strict', binaryPath]
-    genericFailure('codesign', verifyArgs, invoke('codesign', verifyArgs))
-    const displayArgs = [
-      '--display',
-      '--verbose=4',
-      '--entitlements',
-      ':-',
-      binaryPath,
-    ]
-    const display = invoke('codesign', displayArgs)
-    genericFailure('codesign', displayArgs, display)
-    const evidence = `${display.stdout}\n${display.stderr}`
-    authority =
-      evidence.match(/^Authority=(Developer ID Application: .+)$/m)?.[1] ?? ''
-    const signedTeam = evidence.match(/^TeamIdentifier=(.+)$/m)?.[1]
-    const runtime = /^CodeDirectory .*flags=.*\(.*runtime.*\)/m.test(evidence)
-    const hasJit =
-      /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\s*\/>/.test(
-        evidence,
-      )
-    const hasUnsignedMemory =
-      /<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>\s*<true\s*\/>/.test(
-        evidence,
-      )
-    if (
-      /^Signature=adhoc$/m.test(evidence) ||
-      authority !== selected.name ||
-      signedTeam !== teamId ||
-      !runtime ||
-      !hasJit ||
-      !hasUnsignedMemory
-    ) {
-      throw new Error(
-        'Native binary does not have the configured hardened Developer ID Application signature.',
-      )
+    if (library) {
+      if (verifyAppleLibrarySignature(binaryPath, invoke) !== teamId) {
+        throw new Error('OpenTUI was signed by the wrong Apple team.')
+      }
+      authority = selected.name
+    } else {
+      const verifyArgs = ['--verify', '--strict', binaryPath]
+      genericFailure('codesign', verifyArgs, invoke('codesign', verifyArgs))
+      const displayArgs = [
+        '--display',
+        '--verbose=4',
+        '--entitlements',
+        ':-',
+        binaryPath,
+      ]
+      const display = invoke('codesign', displayArgs)
+      genericFailure('codesign', displayArgs, display)
+      const evidence = `${display.stdout}\n${display.stderr}`
+      authority =
+        evidence.match(/^Authority=(Developer ID Application: .+)$/m)?.[1] ?? ''
+      const signedTeam = evidence.match(/^TeamIdentifier=(.+)$/m)?.[1]
+      const runtime = /^CodeDirectory .*flags=.*\(.*runtime.*\)/m.test(evidence)
+      const hasJit =
+        /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\s*\/>/.test(
+          evidence,
+        )
+      const hasUnsignedMemory =
+        /<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>\s*<true\s*\/>/.test(
+          evidence,
+        )
+      if (
+        /^Signature=adhoc$/m.test(evidence) ||
+        authority !== selected.name ||
+        signedTeam !== teamId ||
+        !runtime ||
+        !hasJit ||
+        !hasUnsignedMemory
+      ) {
+        throw new Error(
+          'Native binary does not have the configured hardened Developer ID Application signature.',
+        )
+      }
     }
   } catch (error) {
     signingError = error instanceof Error ? error : new Error(String(error))
@@ -390,7 +468,7 @@ export async function prepareNativeTestBinary(options: {
   return {
     mode: 'developer-id',
     sourceSha256,
-    stagedSha256: await digest(binaryPath),
+    stagedSha256: await digestFile(binaryPath),
     teamId: teamId!,
     authority,
   }

@@ -263,16 +263,23 @@ it('refuses to fix files outside the worktree configured by Git', async () => {
     const worktree = path.join(directory, 'worktree')
     await mkdir(root)
     await mkdir(worktree)
-    await spawn('git', ['init'], { cwd: root })
-    await writeFile(path.join(root, 'package.json'), '{}')
-    await spawn('git', ['config', 'commit.gpgsign', 'false'], { cwd: root })
-    expect(
-      await gitCommit('Add project', ['package.json'], {
-        cwd: root,
-        email: 'socket@example.test',
-        user: 'Socket Test',
-      }),
-    ).toBe(true)
+    await spawn('git', ['init', '--template='], { cwd: root })
+    // The guard only needs a valid HEAD. Keep fixture setup out of gitCommit.
+    await spawn(
+      'git',
+      [
+        '-c',
+        'user.email=socket@example.test',
+        '-c',
+        'user.name=Socket Test',
+        'commit',
+        '--allow-empty',
+        '--no-gpg-sign',
+        '-m',
+        'Initialize fixture',
+      ],
+      { cwd: root },
+    )
     await spawn('git', ['config', 'core.worktree', worktree], { cwd: root })
 
     const run = vi.fn()
