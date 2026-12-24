@@ -229,7 +229,8 @@ export function formatSlackMessage(
   ]
   for (const finding of findings.slice(0, MAX_FINDINGS)) {
     const name = escapeMrkdwn(
-      `${finding.ecosystem}/${finding.packageName}@${finding.version}`,
+      finding.purl?.replace(/^pkg:/u, '').replaceAll('%40', '@') ||
+        `${finding.ecosystem}/${finding.packageName}@${finding.version}`,
     )
     const advisory = finding.advisoryId
       ? ` · ${escapeMrkdwn(finding.advisoryId)}`
@@ -237,7 +238,7 @@ export function formatSlackMessage(
     const url = safeLink(finding.url)
     const link = url ? `<${url}|${name}>` : name
     const source = finding.introducedBy?.length
-      ? ` · Introduced by ${escapeMrkdwn(finding.introducedBy.map(([name, version]) => `${name}@${version}`).join(', '))}`
+      ? ` · Introduced by ${escapeMrkdwn(finding.introducedBy.map(([source]) => source).join(', '))}`
       : ''
     const manifests = finding.manifests
       ? ` · Manifest ${escapeMrkdwn(finding.manifests)}`
