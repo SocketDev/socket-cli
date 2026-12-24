@@ -9,8 +9,10 @@ import { cmdScanSetup } from '../../../../../src/commands/scan/cmd-scan-setup.mt
 import { setupScanConfig } from '../../../../../src/commands/scan/setup-scan-config.mts'
 import { suggestBranchSlug } from '../../../../../src/commands/scan/suggest_branch_slug.mts'
 import { DRY_RUN_BAILING_NOW } from '../../../../../src/constants.mts'
+import * as gitUtils from '../../../../../src/utils/git.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 import { input, select } from '../../../../../src/utils/prompts.mts'
+import * as processUtils from '../../../../../src/utils/spawn.mts'
 
 vi.mock(import('../../../../../src/utils/prompts.mts'), async original => ({
   ...(await original()),
@@ -48,11 +50,35 @@ async function readConfig() {
   return JSON.parse(await readFile(configPath, 'utf8'))
 }
 
-it.each(['no', 'yes'])(
-  'uses Git defaults and persists the report choice %s',
-  async report => {
-    git('init', '-q', '-b', 'main')
-    git('remote', 'add', 'origin', 'https://github.com/example/example-app.git')
+it.each([
+  { source: 'Git', report: 'no' },
+  { source: 'socket.json', report: 'yes' },
+])(
+  'uses $source defaults and persists the report choice $report',
+  async ({ report, source }) => {
+    const origin = vi.spyOn(gitUtils, 'getRepoInfo')
+    if (source === 'socket.json') {
+      await writeConfig({
+        defaults: {
+          scan: {
+            create: {
+              repo: 'example-app',
+              workspace: 'example',
+              branch: 'main',
+              report: false,
+            },
+          },
+        },
+      })
+    } else {
+      git('init', '-q', '-b', 'main')
+      git(
+        'remote',
+        'add',
+        'origin',
+        'https://github.com/example/example-app.git',
+      )
+    }
     vi.mocked(select)
       .mockResolvedValueOnce('create')
       .mockResolvedValueOnce('yes')
@@ -65,6 +91,11 @@ it.each(['no', 'yes'])(
 
     expect(await setupScanConfig(cwd)).toMatchObject({ ok: true })
 
+    if (source === 'socket.json') {
+      expect(origin).not.toHaveBeenCalled()
+    } else {
+      expect(origin).toHaveBeenCalledExactlyOnceWith(cwd)
+    }
     expect(input).toHaveBeenNthCalledWith(
       3,
       expect.objectContaining({ default: 'main' }),
@@ -84,6 +115,39 @@ it.each(['no', 'yes'])(
     })
   },
 )
+
+it('checks a missing origin once and never shares it with the next setup', async () => {
+  const origin = vi
+    .spyOn(gitUtils, 'getRepoInfo')
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce({ repo: 'test..app', owner: 'test..org' })
+  vi.mocked(select).mockResolvedValue('create')
+  vi.mocked(input)
+    .mockResolvedValueOnce('app')
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce('app')
+    .mockResolvedValueOnce(undefined)
+  await setupScanConfig(cwd)
+  expect(origin).toHaveBeenCalledOnce()
+  expect(input).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ default: 'socket-default-repository' }),
+  )
+  expect(input).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ default: '' }),
+  )
+  await setupScanConfig(cwd)
+  expect(origin).toHaveBeenCalledTimes(2)
+  expect(input).toHaveBeenNthCalledWith(
+    3,
+    expect.objectContaining({ default: 'test_app' }),
+  )
+  expect(input).toHaveBeenNthCalledWith(
+    4,
+    expect.objectContaining({ default: 'test_org' }),
+  )
+})
 
 it('clears optional scan defaults and preserves other command settings', async () => {
   const github = { orgGithub: 'example' }
@@ -178,16 +242,23 @@ it('keeps the existing file when the user declines to write changes', async () =
     data: { canceled: true },
   })
   expect(await readConfig()).toEqual(existing)
+  expect(logger.log).not.toHaveBeenCalledWith(
+    expect.stringContaining('Writing socket.json'),
+  )
 })
 
 it.each(['create', 'github', ''])(
   'cancels %j before writing when a response is missing',
   async command => {
+    const origin = vi
+      .spyOn(gitUtils, 'getRepoInfo')
+      .mockResolvedValue(undefined)
     vi.mocked(select).mockResolvedValueOnce(command)
     expect(await setupScanConfig(cwd)).toEqual({
       ok: true,
       data: { canceled: true },
     })
+    expect(origin).toHaveBeenCalledTimes(command === 'create' ? 1 : 0)
     await expect(readFile(configPath, 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     })
@@ -229,6 +300,13 @@ it.each([
         scan: { create: { repo: 'persisted', workspace: 'original' } },
       },
     }
+    // Exercise the fallback without searching for local and remote branches
+    // in a temporary directory that deliberately has no Git repository.
+    const origin = vi.spyOn(gitUtils, 'getRepoInfo')
+    vi.spyOn(gitUtils, 'gitBranch').mockResolvedValue(undefined)
+    const fallback = vi
+      .spyOn(gitUtils, 'detectDefaultBranch')
+      .mockResolvedValue('main')
     await writeConfig(initial)
     vi.mocked(select).mockResolvedValueOnce(command)
     for (const choice of choices) {
@@ -241,6 +319,10 @@ it.each([
       ok: true,
       data: { canceled: true },
     })
+    expect(origin).not.toHaveBeenCalled()
+    expect(fallback).toHaveBeenCalledTimes(
+      command === 'create' && prompts.length >= 3 ? 1 : 0,
+    )
     expect(await readConfig()).toEqual(initial)
   },
 )
@@ -274,11 +356,21 @@ it.each([
 ] as const)(
   'offers the current branch and distinct default %s when the user chooses %j',
   async (defaultBranch, choice, expected, values) => {
-    git('init', '-q', '-b', 'feature')
-    vi.stubEnv('GIT_DIR', path.join(cwd, '.git'))
+    const branch = vi.spyOn(processUtils, 'spawn').mockResolvedValue({
+      cmd: 'git',
+      args: ['branch', '--show-current'],
+      code: 0,
+      signal: null,
+      stderr: '',
+      stdout: 'feature\n',
+    })
     vi.mocked(select).mockResolvedValueOnce(choice)
 
     await expect(suggestBranchSlug(defaultBranch)).resolves.toBe(expected)
+    expect(branch).toHaveBeenCalledExactlyOnceWith('git', [
+      'branch',
+      '--show-current',
+    ])
     expect(select).toHaveBeenCalledWith(
       expect.objectContaining({
         choices: values.map(value => expect.objectContaining({ value })),

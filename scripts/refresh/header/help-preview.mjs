@@ -51,6 +51,9 @@ function savePosition() {
         hash: window.location.hash,
         section: section.firstElementChild.textContent,
         command: section.querySelector('[data-cmd][open]')?.dataset.cmd,
+        focusedSection: heads.includes(focusedSummary)
+          ? focusedSummary.textContent
+          : undefined,
         focusedCommand: focusedSummary?.parentElement.dataset.cmd,
         keyboard: list.hasAttribute('data-keyboard'),
         scrollTop,
@@ -96,7 +99,9 @@ function openHelp(position) {
   }
   list.toggleAttribute('data-keyboard', Boolean(position?.keyboard))
   focusedSummary =
-    (focused ?? (!position && expanded))?.firstElementChild ?? heading
+    (focused ?? (!position && expanded))?.firstElementChild ??
+    heads.find(head => head.textContent === position?.focusedSection) ??
+    heading
   focusedSummary.focus({
     preventScroll: true,
     focusVisible: Boolean(position?.keyboard),
@@ -156,7 +161,13 @@ list.addEventListener(
   true,
 )
 view.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.altKey || e.metaKey || !e.target.matches('summary')) {
+  if (
+    e.isComposing ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    !e.target.matches('summary')
+  ) {
     return
   }
   const shortcut = e.key.replace(/^Arrow/u, '').toLowerCase()
@@ -180,11 +191,8 @@ view.addEventListener('keydown', e => {
       return
     }
     const index = heads.indexOf(e.target)
-    const next = heads[index + (down ? 1 : -1)]
-    if (next) {
-      next.parentElement.open = true
-      next.focus()
-    }
+    // Keep the open section in place until the user confirms the move.
+    heads[index + (down ? 1 : -1)]?.focus()
   } else if (e.key === 'ArrowRight') {
     e.preventDefault()
     item.open = true

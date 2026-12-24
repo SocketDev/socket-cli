@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const animateHelpHeader = vi.hoisted(() => vi.fn(async () => false))
 const mockMeow = vi.hoisted(() => vi.fn())
+const mockDebugLog = vi.hoisted(() => vi.fn())
 const mockBrowseHelp = vi.hoisted(() => vi.fn())
 const mockWithNativeUi = vi.hoisted(() => vi.fn())
 const mockLogger = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ vi.mock('../../../../src/utils/config.mts', () => ({
 }))
 vi.mock('../../../../src/utils/logger.mts', () => ({ logger: mockLogger }))
 vi.mock('../../../../src/utils/debug.mts', () => ({
+  debugLog: mockDebugLog,
   isDebug: vi.fn(() => false),
 }))
 vi.mock('../../../../src/utils/sdk.mts', () => ({
@@ -975,15 +977,18 @@ it('labels forced configuration and disabled API tokens in the terminal banner',
 })
 
 it.each([
-  [true, false],
-  [false, false],
-  [false, true],
+  [true, false, false],
+  [true, false, true],
+  [false, false, false],
+  [false, true, false],
 ])(
-  'uses native terminal help and falls back to text or animation (shown=%s, animation=%s)',
-  async (shown, animation) => {
+  'uses native terminal help and falls back to text or animation (shown=%s, animation=%s, graphics=%s)',
+  async (shown, animation, graphic) => {
     const stderr = vi.spyOn(process, 'stderr', 'get').mockReturnValue(
       Object.create(process.stderr, {
-        columns: { value: 96 },
+        columns: { value: 164 },
+        hasColors: { value: () => graphic },
+        rows: { value: 54 },
         isTTY: { value: true },
       }),
     )
@@ -999,6 +1004,10 @@ it.each([
     vi.stubEnv('SOCKET_SEA_BUILD', 'true')
     vi.stubEnv('CI', undefined)
     vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('TERM_PROGRAM', graphic ? 'iTerm.app' : undefined)
+    vi.stubEnv('TERM_PROGRAM_VERSION', '3.7.9')
+    vi.stubEnv('STY', undefined)
+    vi.stubEnv('TMUX', undefined)
     vi.stubEnv('NO_COLOR', undefined)
     vi.stubEnv('NO_MOTION', animation ? undefined : '1')
     constants.ENV.VITEST = !animation
@@ -1010,7 +1019,13 @@ it.each([
       }
       return await use({ browseHelp: mockBrowseHelp })
     })
-    mockBrowseHelp.mockResolvedValueOnce(true)
+    mockBrowseHelp.mockImplementation((_sections, _header, graphics) => {
+      // Repaint the same missing style twice before leaving the screen.
+      graphics?.selection(1, 2, 80, '#123456')
+      graphics?.selection(1, 2, 80, '#123456')
+      expect(mockDebugLog).not.toHaveBeenCalled()
+      return true
+    })
     try {
       await meowWithSubcommands({
         argv: ['--help'],
@@ -1025,7 +1040,15 @@ it.each([
       if (animation) {
         expect(animateHelpHeader).toHaveBeenCalledOnce()
       }
-      if (shown) {
+      if (graphic) {
+        expect(mockDebugLog).toHaveBeenCalledExactlyOnceWith(
+          'notice',
+          'Skipped Help artwork for %s',
+          '#123456/',
+        )
+        expect(process.exitCode).toBe(0)
+      } else if (shown) {
+        expect(mockDebugLog).not.toHaveBeenCalled()
         expect(mockBrowseHelp).toHaveBeenCalledWith(
           expect.any(Array),
           expect.any(String),

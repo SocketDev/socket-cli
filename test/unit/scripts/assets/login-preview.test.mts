@@ -1,15 +1,36 @@
 /// <reference lib="dom" />
-/* global DOMParser, document, getComputedStyle, HTMLElement, window */
-import { readFile } from 'node:fs/promises'
+/* global document, getComputedStyle, HTMLElement, window */
 import { isBuiltin } from 'node:module'
 
-import { chromium } from 'playwright'
-import { expect, it, onTestFinished, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import { buildLoginPreview } from '../../../../scripts/refresh/header/login-preview.mts'
 import { servePreviews } from '../../../../scripts/test/preview-server.mts'
+import { testFrames } from '../../../../scripts/test/termless/renderer.mts'
+import { createPreviewBrowser } from '../../../lib/termless/preview-browser.mts'
+import {
+  capturedRows,
+  checkMintFocus,
+  checkStartChoice,
+} from '../../../lib/termless/preview-choices.mts'
 
 import type { Locator, Page } from 'playwright'
+
+const openPage = createPreviewBrowser()
+const loginPreview = buildLoginPreview()
+
+const rowFill = (row: Locator) =>
+  row.evaluate(element => {
+    const style = getComputedStyle(element)
+    const pane = element.parentElement!
+    const surface = pane.querySelector('.preview-choice-surface')!
+    return pane.querySelector('#login-continue:not([hidden])')
+      ? getComputedStyle(surface).backgroundColor
+      : style.backgroundColor
+  })
+
+const textColor = (locator: Locator) =>
+  locator.evaluate(element => getComputedStyle(element).color)
 
 // The button posts the result and closes its own tab. Chrome can report
 // that close before Playwright finishes the click. Require both the close
@@ -33,25 +54,12 @@ async function finishApproval(button: Locator) {
 // Compare the four visible lines with the real npm prompt, including the
 // cursor, the indent on the other choice and the hint that goes away on move.
 async function compareNpmLogin(page: Page, scope: 'read' | 'scan') {
-  const svg = await readFile(
-    new URL(
-      '../../../snapshots/termless/tui.npm.login-access.' + scope + '.svg',
-      import.meta.url,
-    ),
-    'utf8',
-  )
-  const { captured, lines, tops } = await page
+  const captured = (
+    await capturedRows(page, 'tui.npm.login-access.' + scope)
+  ).filter(Boolean)
+  const { lines, tops } = await page
     .locator('#login-prompt')
-    .evaluate((prompt, source) => {
-      const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
-      const captured = [...doc.querySelectorAll('text')]
-        .map(row =>
-          [...row.querySelectorAll('tspan')]
-            .map(span => span.textContent)
-            .join('')
-            .trimEnd(),
-        )
-        .filter(Boolean)
+    .evaluate(prompt => {
       const question = prompt.querySelector<HTMLElement>('#login-question')!
       const rows = [...prompt.querySelectorAll<HTMLElement>('[role="radio"]')]
       const visible = rows.flatMap(row =>
@@ -82,8 +90,8 @@ async function compareNpmLogin(page: Page, scope: 'read' | 'scan') {
             question.offsetHeight,
         ),
       )
-      return { captured, lines, tops }
-    }, svg)
+      return { lines, tops }
+    })
   expect(lines).toEqual(captured)
   expect(tops).toEqual([0, 1, 2, 3])
 }
@@ -95,11 +103,14 @@ async function compareLoginScreen(page: Page, appearance: 'dark' | 'light') {
   const { BoxRenderable } = await import('@opentui/core')
   const { createTestRenderer } = await import('@opentui/core/testing')
   const { mountLoginPanel } = await import('../../../../src/sea/login.mts')
+  const pipeListeners = process.listeners('SIGPIPE')
   await using native = await createTestRenderer({
+    ...testFrames,
     width: 100,
     height: 26,
     useMouse: true,
   })
+  expect(process.listeners('SIGPIPE')).toEqual(pipeListeners)
   const panel = new BoxRenderable(native.renderer.root.ctx, {
     width: '100%',
     height: '100%',
@@ -140,7 +151,12 @@ async function compareLoginScreen(page: Page, appearance: 'dark' | 'light') {
     expect(span!.text.includes('❯ ')).toBe(chosen)
     const [fg, bg] = await row.evaluate(element => {
       const style = getComputedStyle(element)
-      return [style.color, style.backgroundColor]
+      const pane = element.parentElement!
+      const surface = pane.querySelector('.preview-choice-surface')!
+      const fill = pane.querySelector('#login-continue:not([hidden])')
+        ? getComputedStyle(surface).backgroundColor
+        : style.backgroundColor
+      return [style.color, fill]
     })
     expect(rgb(span!.fg.toInts())).toBe(fg)
     expect(rgb(span!.bg.toInts())).toBe(bg)
@@ -215,9 +231,7 @@ async function compareLoginScreen(page: Page, appearance: 'dark' | 'light') {
 }
 
 it('uses the shared themes, focus, and legend in the login choices', async () => {
-  const url = await servePreviews(new Map([['/', await buildLoginPreview()]]))
-  const browser = await chromium.launch({ channel: 'chrome' })
-  onTestFinished(() => browser.close())
+  const url = await servePreviews(new Map([['/', await loginPreview]]))
 
   const checks = [
     { colorScheme: 'dark', background: 'rgb(41, 32, 46)' },
@@ -225,7 +239,7 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
   ] as const
   await Promise.all(
     checks.map(async ({ background, colorScheme }) => {
-      const page = await browser.newPage({
+      const page = await openPage({
         colorScheme,
         reducedMotion: 'reduce',
         viewport: { width: colorScheme === 'light' ? 540 : 1200, height: 720 },
@@ -249,33 +263,22 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
           name: 'Upload and compare scans',
         })
         const openBrowser = page.getByRole('button', {
-          name: 'Open browser',
+          name: 'Continue in browser',
           exact: true,
         })
         const questionBox = (await page
           .locator('#login-question')
           .boundingBox())!
         const choicesBox = (await choices.boundingBox())!
-        const actionBox = (await openBrowser.boundingBox())!
         expect(choicesBox.y - questionBox.y - questionBox.height).toBeCloseTo(
           questionBox.height / 2,
           1,
         )
-        expect(actionBox.y - choicesBox.y - choicesBox.height).toBeCloseTo(
-          questionBox.height,
-          1,
-        )
-        const rowStyle = (row: Locator) =>
-          row.evaluate(element => {
-            const style = getComputedStyle(element)
-            return [style.backgroundColor, style.outlineOffset]
-          })
+        await checkStartChoice(readOnly, 'Continue in browser')
         expect(await readOnly.getAttribute('aria-checked')).toBe('true')
         await readOnly.focus()
-        expect(await rowStyle(readOnly)).toEqual([background, '-2px'])
+        expect(await rowFill(readOnly)).toBe(background)
         const marker = readOnly.locator('.preview-choice-mark')
-        const textColor = (locator: Locator) =>
-          locator.evaluate(element => getComputedStyle(element).color)
         const mint = 'rgb(146, 219, 210)'
         const selected = await textColor(readOnly)
         expect(selected).not.toBe(mint)
@@ -285,28 +288,34 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         const scanMarker = scans.locator('.preview-choice-mark')
         await page.mouse.down()
         expect(await textColor(scans)).toBe(selected)
-        expect((await rowStyle(scans))[0]).toBe(
+        expect(await rowFill(scans)).toBe(
           colorScheme === 'light' ? 'rgb(58, 74, 88)' : 'rgb(75, 62, 84)',
         )
-        expect((await rowStyle(readOnly))[0]).toBe(background)
+        expect(await rowFill(readOnly)).toBe(background)
         expect(await readOnly.getAttribute('aria-checked')).toBe('true')
         expect(await marker.isVisible()).toBe(true)
         expect(await scanMarker.isVisible()).toBe(false)
         await page.mouse.move(2, 2)
         await page.mouse.up()
         expect(await readOnly.getAttribute('aria-checked')).toBe('true')
-        expect((await rowStyle(scans))[0]).toBe('rgba(0, 0, 0, 0)')
+        expect(await rowFill(scans)).toBe('rgba(0, 0, 0, 0)')
         await scans.click()
         expect(await scanMarker.isVisible()).toBe(true)
         expect(await marker.isVisible()).toBe(false)
         await scans.press('ArrowUp')
         await readOnly.press('ArrowDown')
+        expect(
+          await page.locator('.keys [data-pressed]').getAttribute('data-key'),
+        ).toBe('down')
         expect(await scans.getAttribute('aria-checked')).toBe('true')
-        expect(await rowStyle(scans)).toEqual([background, '-2px'])
+        expect(await rowFill(scans)).toBe(background)
+        await checkMintFocus(
+          scans.locator('..').locator('.preview-choice-surface'),
+        )
         expect(await textColor(scans.locator('.preview-choice-mark'))).toBe(
           selected,
         )
-        expect(await openBrowser.boundingBox()).toEqual(actionBox)
+        await checkStartChoice(scans, 'Continue in browser')
         const actionStyle = () =>
           openBrowser.evaluate(element => {
             const style = getComputedStyle(element)
@@ -342,6 +351,9 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         expect(await scans.isDisabled()).toBe(true)
         expect(await readOnly.isDisabled()).toBe(true)
         expect(await scanMarker.innerText()).toBe('✓')
+        const confirmed = (await scans.boundingBox())!
+        const muted = (await readOnly.boundingBox())!
+        expect(confirmed.height).toBeGreaterThan(muted.height)
         expect(await textColor(scans)).toBe(selected)
         await readOnly.hover()
         const lockedRows = await choices.getByRole('radio').evaluateAll(rows =>
@@ -507,7 +519,7 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         await reset.click()
         expect(await readOnly.getAttribute('aria-checked')).toBe('true')
         expect(await marker.innerText()).toBe('❯')
-        expect((await rowStyle(readOnly))[0]).toBe(background)
+        expect(await rowFill(readOnly)).toBe(background)
         const [readOnlyTab] = await Promise.all([
           page.waitForEvent('popup'),
           openBrowser.click(),
@@ -522,16 +534,12 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         )
         await page.locator('#login-result-text').waitFor()
         expect(await page.locator('#login-result-text').textContent()).toBe(
-          '✓ Signed in to acme-corp (read).',
+          '✓ Signed in to acme-corp.',
         )
         expect(await textColor(org)).toBe(selected)
-        const access = page.locator('#login-result-text .login-muted')
-        expect(await textColor(access)).toBe(
-          await textColor(page.locator('#login-result-hint')),
+        expect((await readOnly.boundingBox())!.height).toBeGreaterThan(
+          (await scans.boundingBox())!.height,
         )
-        expect(
-          await access.evaluate(el => getComputedStyle(el).fontWeight),
-        ).toBe('400')
         expect(await page.locator('#login-result-hint').textContent()).toBe(
           'Change privileges. Run socket login again.',
         )
@@ -563,9 +571,9 @@ it('uses the shared themes, focus, and legend in the login choices', async () =>
         })
         await openBrowser.click()
         await page.getByRole('button', { name: 'Authorize' }).click()
-        await page.getByText('✓ Signed in to acme-corp (read).').waitFor()
+        await page.getByText('✓ Signed in to acme-corp.').waitFor()
 
-        const pasted = await browser.newPage({
+        const pasted = await openPage({
           colorScheme,
           reducedMotion: 'reduce',
         })
@@ -602,10 +610,8 @@ const buttonStyle = (button: Locator) =>
   })
 
 it('switches between npm and native without changing access or starting a second sign-in', async () => {
-  const url = await servePreviews(new Map([['/', await buildLoginPreview()]]))
-  const browser = await chromium.launch({ channel: 'chrome' })
-  onTestFinished(() => browser.close())
-  const page = await browser.newPage({
+  const url = await servePreviews(new Map([['/', await loginPreview]]))
+  const page = await openPage({
     viewport: { width: 420, height: 640 },
     reducedMotion: 'reduce',
     colorScheme: 'dark',
@@ -683,3 +689,27 @@ it('switches between npm and native without changing access or starting a second
   expect(await read.isVisible()).toBe(false)
   expect(await scans.isVisible()).toBe(true)
 }, 15000)
+
+it('can wait for an access choice before showing the browser action', async () => {
+  const url = await servePreviews(new Map([['/', await loginPreview]]))
+  const page = await openPage({ reducedMotion: 'reduce' })
+  await page.goto(url + '#pick')
+  const action = page.getByRole('button', { name: 'Continue in browser' })
+  const choices = page.getByRole('radio')
+  expect(await page.getByRole('radio', { checked: true }).count()).toBe(0)
+  expect(await action.isVisible()).toBe(false)
+  expect(await page.locator('.keys').innerText()).toContain('Select')
+  await choices.first().press('Enter')
+  expect(await page.locator('.keys').innerText()).toContain(
+    'Continue in browser',
+  )
+  await checkStartChoice(choices.first(), 'Continue in browser')
+  await choices.last().click()
+  await checkStartChoice(choices.last(), 'Continue in browser')
+  expect(page.context().pages()).toHaveLength(1)
+  const [approval] = await Promise.all([
+    page.waitForEvent('popup'),
+    action.press('Enter'),
+  ])
+  expect(new URL(approval.url()).hash).toMatch(/^#scan=/u)
+}, 15_000) // Allow time for Chrome to start and open the approval tab on CI.

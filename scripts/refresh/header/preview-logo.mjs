@@ -2,12 +2,11 @@
 /* global OffscreenCanvas, document, matchMedia, Image, requestAnimationFrame, cancelAnimationFrame */
 import {
   compactPng,
+  createHeaderPlayback,
   frameSchedule,
-  gleamCycle,
+  headerCrops,
   headerFps,
-  headerLayers,
-  particleCrops,
-  spriteCrop,
+  headerTiming,
 } from '../../../src/utils/terminal/header/art.mts'
 import { logoGleamColors } from '../../../src/utils/terminal/header/block-logo.mts'
 import {
@@ -23,13 +22,18 @@ export function mountPreviewLogo(
   { repeatGleam = false } = {},
 ) {
   const layout = JSON.parse(logo.dataset.layout)
+  const { cycleMs, duration } = headerTiming(layout)
   const context = logo.getContext('2d')
   const masks = {}
+  let maskFrames = 0
   async function loadMasks() {
     const data = document.getElementById('header-masks')
-    const blocks = JSON.parse(data.textContent)
+    const blocks = data.dataset.src
+      ? await (await fetch(data.dataset.src, { mode: 'same-origin' })).json()
+      : JSON.parse(data.textContent)
     data.remove()
     const { frameCount, framesPerBlock } = blocks
+    maskFrames = frameCount
     await Promise.all(
       ['shield', 'word'].map(async part => {
         if (!layout.light[part]) {
@@ -56,21 +60,15 @@ export function mountPreviewLogo(
   }
   // Keep the light separate from the moving dots. Once a strip has been
   // painted, the browser can composite it directly on every later sweep.
-  const offscreen =
-    typeof OffscreenCanvas !== 'undefined' &&
-    OffscreenCanvas.prototype.transferToImageBitmap &&
-    new OffscreenCanvas(1, layout.height).getContext('2d')
-  const pixels = offscreen || document.createElement('canvas').getContext('2d')
-  if (pixels) {
-    pixels.canvas.height = layout.height
-  }
   const strips = { shield: [], word: [] }
-  let keepImages = repeatGleam && !!offscreen
+  let pixels
+  let keepImages = false
   let source
 
   function lightParticles(position, part, frame) {
     const { height, light, width } = layout
-    if (!pixels || !masks[part] || frame < layout.loopFrame) {
+    const index = frame - layout.loopFrame
+    if (!masks[part] || index < 0 || index >= maskFrames) {
       return
     }
     // A display change can pair this particle frame with a new light.
@@ -85,9 +83,26 @@ export function mountPreviewLogo(
     if (!strip) {
       return
     }
-    const mask = masks[part](frame - layout.loopFrame, strip.stride * height)
+    // Allocate the scratch canvas only for the first visible strip.
+    if (pixels === undefined) {
+      const offscreen =
+        typeof OffscreenCanvas !== 'undefined' &&
+        OffscreenCanvas.prototype.transferToImageBitmap &&
+        new OffscreenCanvas(strip.width, height).getContext('2d')
+      keepImages = repeatGleam && !!offscreen
+      pixels = offscreen || document.createElement('canvas').getContext('2d')
+      if (pixels && !offscreen) {
+        pixels.canvas.height = height
+      }
+    }
+    if (!pixels) {
+      return
+    }
+    const mask = masks[part](index, strip.stride * height)
     if (source?.width !== strip.width) {
-      pixels.canvas.width = strip.width
+      if (pixels.canvas.width !== strip.width) {
+        pixels.canvas.width = strip.width
+      }
       source = pixels.createImageData(strip.width, height)
     }
     if (!paintStrip(mask, strip, height, logoGleamColors, source.data)) {
@@ -112,14 +127,19 @@ export function mountPreviewLogo(
     context.drawImage(pixels.canvas, strip.left, 0)
   }
   let sheet = new Image()
+  let ready = false
   let compact = !!layout.compact
   let upgrading = false
   function sheetSource(full) {
     const data = document.getElementById('header-sheet')
-    const png = data.textContent
     if (full) {
       data.remove()
     }
+    const url = full ? data.dataset.full : data.dataset.compact
+    if (url) {
+      return url
+    }
+    const png = data.textContent
     return (
       'data:image/png;base64,' + (full ? png : compactPng(png, layout.compact))
     )
@@ -154,7 +174,11 @@ export function mountPreviewLogo(
       pausedAt = performance.now()
       cancelAnimationFrame(animation)
     } else if (!paused && pausedAt !== undefined) {
-      pauseTime += performance.now() - pausedAt
+      const pausedMs = performance.now() - pausedAt
+      pauseTime += pausedMs
+      if (openedAt !== undefined) {
+        openedAt += pausedMs
+      }
       pausedAt = undefined
       if (nextFrame) {
         animation = requestAnimationFrame(nextFrame)
@@ -197,25 +221,32 @@ export function mountPreviewLogo(
     ) {
       return
     }
-    if (!sheet.naturalWidth) {
+    if (!ready) {
       if (!sheet.src) {
-        sheet.addEventListener('load', animateLogo, { once: true })
-        void loadMasks().catch(() => {
+        // Fetch both in parallel. A cached PNG can beat the mask file.
+        const loaded = loadMasks().catch(() => {
           /* Keep the base animation on older browsers. */
         })
+        sheet.addEventListener(
+          'load',
+          async () => {
+            await loaded
+            ready = true
+            animateLogo()
+          },
+          { once: true },
+        )
         sheet.src = sheetSource(!compact)
       }
       return
     }
-    const { height, loopStartMs, width } = layout
-
-    const duration = layout.frameEnds[layout.loopFrame - 1] ?? 0
-    const { cycleMs } = gleamCycle(duration, layout.periods)
+    const { height, width } = layout
+    const advanceFrame = createHeaderPlayback()
     const begin = performance.now()
     openedAt ??= begin
-    let previous
-    let lastOverlay
-    let previousCrop
+    // The first paint covers the whole canvas. Later paints can restore
+    // just the part of the word covered by the previous light strip.
+    let previousCrop = { offset: 0, width }
     let lastTime = begin
     let fps = compact ? 60 : headerFps
     let schedule = frameSchedule(layout, fps)
@@ -250,22 +281,17 @@ export function mountPreviewLogo(
       const phase = repeatGleam
         ? elapsed % cycleMs
         : Math.max(0, now - openedAt)
-      const tick = headerLayers(
-        schedule.frameEnds,
-        schedule.loopFrame,
-        elapsed,
-        phase,
-      )
-      const frame = schedule.source(tick.base)
-      const overlay = schedule.source(tick.overlay)
-      if (frame !== previous || overlay !== lastOverlay) {
-        const tracks = particleCrops(layout, elapsed + (loopStartMs ?? 0))
-        const base = tracks?.shield ?? spriteCrop(layout, frame)
-        const { left, top, width: tile } = base
-        // Restore only the previous sweep under stationary letters. The
-        // first paint and moving letters still need the whole wordmark.
-        const word = tracks?.word
-        const fullWord = word || previous === undefined || layout.light.word
+      const tick = advanceFrame(schedule, elapsed, phase)
+      if (tick.changed) {
+        const overlay = schedule.source(tick.overlay)
+        const { gleam, shield, shieldFrame, word, wordFrame } = headerCrops(
+          layout,
+          schedule.source(tick.base),
+          overlay,
+          elapsed,
+        )
+        const { left, top, width: tile } = shield
+        const fullWord = word || layout.light.word
         if (tile < width && (fullWord || previousCrop)) {
           const start = fullWord ? tile : Math.max(tile, previousCrop.offset)
           const end = fullWord
@@ -291,26 +317,26 @@ export function mountPreviewLogo(
         context.drawImage(sheet, left, top, tile, height, 0, 0, tile, height)
         if (overlay >= 0) {
           const position = layout.light.positions[overlay]
-          const crop = spriteCrop(layout, overlay)
-          previousCrop = crop
-          context.drawImage(
-            sheet,
-            crop.left,
-            crop.top,
-            crop.width,
-            height,
-            crop.offset,
-            0,
-            crop.width,
-            height,
-          )
-          lightParticles(position, 'shield', tracks?.shield.index ?? frame)
-          lightParticles(position, 'word', tracks?.word.index ?? frame)
+          // The particles light up before the first visible sweep tile.
+          if (gleam) {
+            previousCrop = gleam
+            context.drawImage(
+              sheet,
+              gleam.left,
+              gleam.top,
+              gleam.width,
+              height,
+              gleam.offset,
+              0,
+              gleam.width,
+              height,
+            )
+          }
+          lightParticles(position, 'shield', shieldFrame)
+          lightParticles(position, 'word', wordFrame)
         }
-        previous = frame
-        lastOverlay = overlay
       }
-      if (frame < 0 && overlay < 0 && !(repeatGleam && duration)) {
+      if (tick.base < 0 && tick.overlay < 0 && !(repeatGleam && duration)) {
         return
       }
       animation = requestAnimationFrame(paint)

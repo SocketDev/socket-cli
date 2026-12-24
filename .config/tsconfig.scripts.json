@@ -34,6 +34,8 @@
     "../src/utils/sorts.mts",
     "../src/utils/terminal/session.mts",
     "../src/utils/terminal/login.mts",
+    "../src/utils/terminal/choices.mts",
+    "../src/utils/terminal/scan-setup.mts",
     "../src/utils/terminal/screen-titles.mts",
     "../src/utils/terminal/report-csv.mts",
     "../src/utils/terminal/header/*.mts",

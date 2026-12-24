@@ -17,7 +17,7 @@ export type LoginAccess = (typeof loginChoices)[number]['value']
 export const loginLabels = {
   title: 'Sign in to Socket',
   question: 'Access level?',
-  open: 'Open browser',
+  open: 'Continue in browser',
   waiting: 'Waiting for approval…',
   keepOpen: 'Keep this terminal open.',
   cancel: 'Cancel',

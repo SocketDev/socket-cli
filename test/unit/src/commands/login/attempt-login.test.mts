@@ -217,9 +217,7 @@ describe('attemptLogin', () => {
     expect(mocks.beginOAuthLogin).toHaveBeenCalledWith(
       expect.objectContaining({ scanAccess: false }),
     )
-    expect(mocks.logger.success).toHaveBeenCalledWith(
-      'Signed in to acme (read).',
-    )
+    expect(mocks.logger.success).toHaveBeenCalledWith('Signed in to acme.')
     expect(mocks.logger.log).toHaveBeenCalledWith(
       'Change privileges. Run socket login again.',
     )
@@ -291,6 +289,9 @@ describe('attemptLogin', () => {
       await attemptLogin(undefined, undefined, false, false)
 
       expect(mocks.select).not.toHaveBeenCalled()
+      expect(mocks.logger.success).toHaveBeenCalledWith(
+        'Signed in to acme (read).',
+      )
       expect(mocks.logger.log).toHaveBeenCalledWith(
         'Open this link on this computer. Keep this command running:',
       )

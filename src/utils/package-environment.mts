@@ -41,6 +41,7 @@ import { readPackageJson } from './packages.mts'
 import { naturalCompare } from './sorts.mts'
 import { spawn } from './spawn.mts'
 import { isNonEmptyString } from './strings.mts'
+import { isSeaBuild } from '../build-target.mts'
 import constants, {
   FLAG_VERSION,
   PACKAGE_LOCK_JSON,
@@ -334,11 +335,10 @@ async function getAgentVersion(
   try {
     let stdout: string
 
-    // Some package manager "executables" may resolve to non-executable wrapper scripts
-    // (e.g. the extensionless `npm` shim on Windows). Resolve the underlying entrypoint
-    // and run it with Node when it is a JS file.
+    // In the native CLI, execPath is Socket. Running a JS entry point with
+    // it would report Socket's version. Let cross-spawn run the shim instead.
     let shouldRunWithNode: string | null = null
-    if (constants.WIN32) {
+    if (constants.WIN32 && !isSeaBuild()) {
       try {
         const resolved = resolveBinPathSync(agentExecPath)
         const ext = path.extname(resolved).toLowerCase()
@@ -363,15 +363,7 @@ async function getAgentVersion(
         )
       ).stdout
     } else {
-      stdout = (
-        await spawn(agentExecPath, [FLAG_VERSION], {
-          cwd,
-          // On Windows, package managers are often .cmd files that require shell execution.
-          // The local spawn helper handles this properly
-          // when shell is true.
-          shell: constants.WIN32,
-        })
-      ).stdout
+      stdout = (await spawn(agentExecPath, [FLAG_VERSION], { cwd })).stdout
     }
 
     result =

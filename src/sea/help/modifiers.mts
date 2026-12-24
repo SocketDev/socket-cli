@@ -1,3 +1,4 @@
+import { matchesReportShortcut } from '../../utils/terminal/report-actions.mts'
 import { isMac } from '../../utils/terminal/session.mts'
 
 import type { KeyEvent } from '@opentui/core'
@@ -7,11 +8,5 @@ export function reportShortcut(
   key: Pick<KeyEvent, 'name' | 'shift' | 'meta' | 'hyper' | 'super' | 'ctrl'>,
   name: 'a' | 's',
 ) {
-  return (
-    key.name === name &&
-    !key.shift &&
-    !key.meta &&
-    !key.hyper &&
-    (isMac ? key.super && !key.ctrl : key.ctrl && !key.super)
-  )
+  return matchesReportShortcut(key, name, isMac)
 }

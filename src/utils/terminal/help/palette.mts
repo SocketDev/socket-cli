@@ -26,6 +26,13 @@ export const terminalColors = {
 
 export const mint = hex(mintRgb)
 
+// Keep the Deprecated section and its commands neutral in both themes.
+export const deprecatedSelection = {
+  accent: terminalColors.description,
+  border: terminalColors.disabled,
+  fill: terminalColors.actionHover,
+} as const
+
 export const helpPalette = {
   dark: {
     accent: '#e3c1ff',
@@ -44,6 +51,26 @@ export const helpPalette = {
     shortcut: mint,
   },
 } as const
+
+// The browser captures one corner per distinct fill and outline. Keep the
+// native renderer, capture script and asset audit on this same list.
+export function helpRowStyles(
+  colors: (typeof helpPalette)[keyof typeof helpPalette],
+) {
+  return {
+    selected: [colors.fill, colors.border],
+    open: [colors.fill],
+    hover: [colors.hover],
+    focus: [undefined, colors.shortcut],
+    hoverFocus: [colors.hover, colors.shortcut],
+    deprecated: [deprecatedSelection.fill, deprecatedSelection.border],
+    deprecatedOpen: [deprecatedSelection.fill],
+  } as const
+}
+
+export function helpCornerKey(fill?: string, border?: string) {
+  return (fill ?? '') + '/' + (border ?? '')
+}
 
 export const terminalScrollbar = {
   gutter: 1,

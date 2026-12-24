@@ -3,19 +3,26 @@ import { mac, mountPreviewLegend } from './preview-legend.mjs'
 import {
   csvHint,
   csvName,
+  matchesReportShortcut,
 } from '../../../src/utils/terminal/report-actions.mts'
 
 export function reportShortcut(event, key) {
-  return (
-    event.key === key &&
-    !event.altKey &&
-    !event.shiftKey &&
-    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  // Browser Meta is Command. Kitty calls it Super.
+  return matchesReportShortcut(
+    {
+      name: event.key,
+      ctrl: event.ctrlKey,
+      super: event.metaKey,
+      meta: event.altKey,
+      shift: event.shiftKey,
+    },
+    key,
+    mac,
   )
 }
 
-export function mountPreviewCsv(focusTarget, groups) {
-  const legend = mountPreviewLegend(groups())
+export function mountPreviewCsv(focusTarget, groups, actions) {
+  const legend = mountPreviewLegend(groups(), actions)
   const hint = document.querySelector('#hint')
   const link = document.querySelector('#export')
   const download = document.querySelector('#download')

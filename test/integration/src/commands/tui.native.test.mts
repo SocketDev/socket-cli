@@ -21,6 +21,8 @@ import {
   headerRows,
   unicodeBlockArtwork,
 } from '../../../../src/utils/terminal/header/block-logo.mts'
+import { rootHelpCatalog } from '../../../../src/utils/terminal/help/catalog.mts'
+import { deprecatedSection } from '../../../../src/utils/terminal/help/commands.mts'
 import { createTuiApiFixture } from '../../../lib/native/tui-api.mts'
 import { createHelpComparison } from '../../../lib/termless/help-preview.mts'
 import { openTuiTerminalEnv } from '../../../lib/termless/opentui-env.mts'
@@ -486,6 +488,28 @@ async function openGraphicHelp(
 }
 
 it.skipIf(process.platform !== 'darwin')(
+  'opens Deprecated and its command in graphical Help without opening the error console',
+  async () => {
+    const terminal = await openGraphicHelp(54, 'dark')
+    const index = Object.keys(rootHelpCatalog).indexOf(deprecatedSection)
+    expect(index).toBeGreaterThan(0)
+    for (let i = 0; i < index; i++) {
+      terminal.press('ArrowDown')
+    }
+    terminal.press('Enter')
+    await terminal.waitFor('▼ Deprecated')
+    terminal.press('ArrowRight')
+    terminal.press('Enter')
+    await terminal.waitFor('▼ socket optimize')
+    await quitTerminal(terminal)
+    expect(terminal.output.getText()).not.toMatch(
+      /ERR_INVALID_ARG_TYPE|Console \(Focused\)/u,
+    )
+  },
+  15_000,
+)
+
+it.skipIf(process.platform !== 'darwin')(
   'switches hover halfway through a shared padding cell in iTerm',
   async () => {
     const terminal = await openGraphicHelp()
@@ -554,6 +578,7 @@ it.skipIf(process.platform !== 'darwin')(
     terminal.type(press + 'M' + press + 'm')
     await terminal.waitFor('Copied!')
     terminal.press('ArrowDown')
+    terminal.press('Enter')
     await terminal.waitFor('▼ Fix vulns')
     await quitTerminal(terminal)
   },
@@ -710,6 +735,7 @@ it.skipIf(process.platform !== 'darwin').each(['light', 'dark'] as const)(
     await terminal.waitFor('↑↓')
     const arrows = terminal.findText('↑↓')!
     terminal.press('ArrowDown')
+    terminal.press('Enter')
     await terminal.waitFor('▶ socket patch')
     await expect
       .poll(() => terminal.cell(arrows.row, arrows.col + 1).fg)
@@ -860,6 +886,7 @@ it('browses command flags with the keyboard and mouse without running the comman
   for (let i = 0; i < 2; i++) {
     terminal.press('ArrowDown')
   }
+  terminal.press('Enter')
   await terminal.waitFor('▶ socket deps')
   terminal.press('ArrowRight')
   const mint = { r: 146, g: 219, b: 210 }
@@ -891,6 +918,9 @@ it('browses command flags with the keyboard and mouse without running the comman
   await terminal.waitFor('▶ socket deps')
   terminal.press('ArrowLeft')
   terminal.press('ArrowUp')
+  await terminal.waitForStable(100)
+  expect(terminal.screen.getText()).toContain('▼ Inspect packages')
+  terminal.press('Enter')
   await terminal.waitFor('▼ Fix vulns')
   await quitTerminal(terminal)
 })
@@ -1086,10 +1116,17 @@ it('keeps exactly one help category open during mouse and keyboard navigation', 
   expect(shortcutColor()).toMatchObject(mint)
   await expectLightTheme(lightReport)
   terminal.press('ArrowDown')
+  const fix = terminal.findText('▶ Fix vulns')!
+  await expect
+    .poll(() => terminal.cell(fix.row, fix.col).fg)
+    .toMatchObject(mint)
+  expect(terminal.screen.getText()).toContain('socket ci')
+  terminal.press('Enter')
   await terminal.waitFor('│ ▼ Fix vulns')
   await terminal.waitFor('socket patch')
   expect(terminal.screen.getText()).not.toContain('socket ci')
   terminal.press('ArrowDown')
+  terminal.press('Enter')
   await terminal.waitFor('│ ▼ Inspect packages')
   await terminal.waitFor('socket package')
   // Fix vulns moved under the stationary pointer as the accordion reflowed.
@@ -1099,9 +1136,15 @@ it('keeps exactly one help category open during mouse and keyboard navigation', 
   )
   expect(terminal.screen.getText()).not.toContain('socket patch')
   terminal.press('ArrowUp')
+  await expect
+    .poll(() => terminal.cell(previous.row, previous.col).fg)
+    .toMatchObject(mint)
+  expect(terminal.screen.getText()).toContain('socket package')
+  terminal.press('Enter')
   await terminal.waitFor('socket patch')
   expect(terminal.screen.getText()).not.toContain('socket package')
   terminal.press('ArrowDown')
+  terminal.press('Enter')
   await terminal.waitFor('socket package')
   terminal.press('Enter')
   await terminal.waitForStable(150)
@@ -1145,6 +1188,8 @@ it('prints the full list of commands when help is piped', async () => {
     expect(firewall).toContain(`socket ${command} `)
     expect(deprecated).not.toContain(`socket ${command} `)
   }
+  expect(stdout.match(/socket optimize /gu)).toHaveLength(1)
+  expect(stdout.match(/^ {2}Deprecated$/gmu)).toHaveLength(1)
   for (const command of ['optimize', 'wrapper', 'raw-npm', 'raw-npx']) {
     expect(deprecated).toContain(`socket ${command} `)
   }

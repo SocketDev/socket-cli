@@ -4,11 +4,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { optimizeSvgAsset } from './svg.mts'
 import { optimizeLosslessPng } from './codecs/oxipng.mts'
 import { PngQualityError, isSlimdeerPng } from './codecs/png-format.mts'
 import { writeAssetAtomically } from './codecs/write.mts'
+import { optimizeSvgAsset } from './svg.mts'
 import { sheetUrl } from '../../src/utils/terminal/header/sheet.mts'
+import { checkHelpRows, helpRowsFile } from '../lib/help-rows.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
 import { runMain } from '../lib/run-main.mts'
 import { logoSource } from '../refresh/header/artwork.mts'
@@ -130,12 +131,12 @@ export async function runAssetCheck(args: string[]): Promise<number> {
   const requested = positionals.map(file =>
     path.relative(root, path.resolve(file)).split(path.sep).join('/'),
   )
-  const files = [...listImageAssets(root), headerSprites]
+  const files = [...listImageAssets(root), headerSprites, helpRowsFile]
   for (const name of requested) {
     if (
       !files.some(file => file === name || file.startsWith(name + '/') || !name)
     ) {
-      throw new Error(`No PNG or SVG assets found at ${name}.`)
+      throw new Error(`No image assets found at ${name}.`)
     }
   }
   const selected = files.filter(
@@ -146,10 +147,15 @@ export async function runAssetCheck(args: string[]): Promise<number> {
       ),
   )
   let checked = 0
+  if (selected.includes(helpRowsFile)) {
+    checked += 1
+    checkHelpRows()
+    console.log('Verified Help rows in both themes.')
+  }
   let changed = 0
   let failed = false
   for (const file of selected) {
-    if (headerAssets.has(file)) {
+    if (file === helpRowsFile || headerAssets.has(file)) {
       continue
     }
     try {

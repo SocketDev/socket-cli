@@ -53,11 +53,11 @@ plain move. We hide the tall bar and show the short one. If nothing moves,
 we can skip the write. A new width or color can need fresh pixels. After
 a screen clear, the terminal may need the image again.
 
-### Show a still logo first
+### Show the first frame
 
-1. Show the still logo with the menu. It costs 13,754 B. Moving it costs 46 B.
+1. Show the first frame with the menu. It costs 16,198 B. Moving it costs 46 B.
 2. Give the menu 32 ms to paint while we check the display. Start motion
-   once the sheet is ready. A still header skips the sheet.
+   once the sheet is ready. With motion off, we skip the sheet.
 3. For a command with a spinner, wait 600 ms for motion. A quick command
    can finish first. Local shared memory can get a 160 ms head start.
    Direct uploads wait for the first moving frame.
@@ -94,10 +94,10 @@ The old, scaled texture used 6.3 MB. These sizes can vary by display.
 
 | FPS | Time per frame | PNG used | Direct upload | Chunks |
 | ---: | ---: | ---: | ---: | ---: |
-| 15 | 66.7 ms | 1,695,290 B | 2,267,599 B | 552 |
-| 30 | 33.3 ms | 1,695,290 B | 2,267,599 B | 552 |
-| 60 | 16.7 ms | 1,489,490 B | 1,992,328 B | 485 |
-| 120 | 8.3 ms | 2,967,524 B | 3,969,293 B | 966 |
+| 15 | 66.7 ms | 1,754,454 B | 2,346,743 B | 572 |
+| 30 | 33.3 ms | 1,754,454 B | 2,346,743 B | 572 |
+| 60 | 16.7 ms | 1,518,911 B | 2,031,686 B | 495 |
+| 120 | 8.3 ms | 3,026,278 B | 4,047,893 B | 986 |
 
 **Why is 30 FPS bigger than 60 FPS?** Some frames at 30 FPS sit farther
 down the sheet. We have to read through those rows. The first upload is
@@ -114,7 +114,7 @@ frame past the cut. We keep the full sheet when a cut could lose a frame.
   terminal can show images.
 - **Shared memory.** On a local Mac with iTerm2 3.7.10 or later, the CLI
   can put the PNG in private memory that iTerm2 can open. At 60 FPS the
-  name and command take 57 B. Count the 1,489,490 B of PNG data too.
+  name and command take 57 B. Count the 1,518,911 B of PNG data too.
 - **Temp file.** If we can't share memory, the help menu can write a
   private PNG and send its path. We clean it up even if the menu closes.
 - **Retry.** If iTerm2 says no or stays quiet for 500 ms, the menu sends
@@ -148,14 +148,14 @@ Here’s the cost at 60 FPS over a direct link.
 | First five seconds | One upload per strip | One upload up front |
 | --- | ---: | ---: |
 | Extra bytes before motion | 0 B | 215,821 B |
-| Bytes during motion | 264,963 B | 32,202 B |
-| Total above the main sheet | 264,963 B | 248,023 B |
-| Busiest second during motion | 232,970 B | 11,092 B |
+| Bytes during motion | 264,963 B | 32,052 B |
+| Total above the main sheet | 264,963 B | 247,873 B |
+| Busiest second during motion | 232,970 B | 9,557 B |
 | Largest frame during motion | 5,919 B | 202 B |
 
 At 250 KB/s, that frame takes about **0.81 ms** to send, down from
 **24 ms**. The trade is about **0.86 seconds** more up front at that speed.
-The still logo stays on screen while the images load. These are estimates.
+The first frame stays on screen while the images load. These are estimates.
 The terminal still needs time to draw.
 
 ### Replay the light every five seconds
@@ -167,7 +167,7 @@ Now the light rests for about 2.745 seconds between sweeps. It moves at
 the same speed and meets the same dots each time. The terminal keeps the
 strips and uses them again, even after a resize.
 
-At 60 FPS, direct traffic fell from **53,373 B/s to 6,428 B/s** after
+At 60 FPS, direct traffic fell from **53,373 B/s to 6,399 B/s** after
 startup. The largest frame fell from 6,006 B to 202 B. We counted seconds
 10 through 60 in a one-minute run of the encoders. This measures the bytes
 the CLI sends. It leaves out the time the terminal takes to draw.
@@ -192,17 +192,18 @@ before. The next sweep pays that back. After startup,
 traffic drops from 79.6 KB/s to 9.7 KB/s. The largest frame drops from
 5,901 B to 208 B.
 
-### Reuse light in the help mockup
+### Share the motion files across previews
 
-The browser saves each strip as an `ImageBitmap`. It can then use the GPU
-to draw it. The same code works with software drawing. If the browser
-can't save a bitmap, it draws the strip on a canvas each time.
+The local server keeps one copy of each page until the file changes.
+It sends the page and the light masks as gzip if the browser accepts it.
+Each page uses the same links for the sheet and the masks that light the dots.
+The browser can reuse both files. The v1 view and the reduced motion
+view skip both. A saved HTML file keeps the art inside so it works offline.
 
-At 60 FPS we write 75 strips on the first pass. Later passes need no new
-pixel writes for those strips. The saved pixels take about 1.05 MB at
-60 FPS or 2.09 MB at 120 FPS, plus browser overhead. We replace a strip
-if the light moves to a new spot on that frame. We free the saved images
-when motion stops.
+The designer loops the light. It saves each strip as an `ImageBitmap`
+when the browser can make one. At 60 FPS it writes 75 strips on the first
+pass. It reuses each strip until the light moves to a new spot on that
+frame. The command previews play the light once and skip that cache.
 
 ### Count ten seconds of motion
 
@@ -211,22 +212,22 @@ table above. The two shared columns show both parts of one transfer.
 
 | FPS | Direct stream | Shared stream | Shared pixels | Shared total | Unicode block fallback |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 15 | 72,181 B | 16,516 B | 41,641 B | 58,157 B | 32,885 B |
-| 30 | 141,968 B | 32,750 B | 81,679 B | 114,429 B | 59,425 B |
-| 60 | 280,165 B | 64,426 B | 161,318 B | 225,744 B | 108,615 B |
-| 120 | 554,984 B | 129,738 B | 317,950 B | 447,688 B | 205,005 B |
+| 15 | 72,027 B | 16,362 B | 41,641 B | 58,003 B | 32,885 B |
+| 30 | 141,718 B | 32,500 B | 81,679 B | 114,179 B | 59,425 B |
+| 60 | 279,869 B | 64,130 B | 161,318 B | 225,448 B | 108,615 B |
+| 120 | 554,560 B | 129,314 B | 317,950 B | 447,264 B | 205,005 B |
 
 At 60 FPS we draw 600 frames. One frame can place more than one image.
 
 | Work at 60 FPS | Direct stream | Shared stream |
 | --- | ---: | ---: |
 | Send the first sweep | 215,821 B | 82 B |
-| Place images 977 times | 56,780 B | 56,780 B |
+| Place images 977 times | 56,702 B | 56,702 B |
 | Send new pixels during motion | 0 B | 0 B |
-| Move the cursor and clean up | 7,564 B | 7,564 B |
+| Move the cursor and clean up | 7,346 B | 7,346 B |
 
-The main sheet and ten seconds of motion take **2,272,493 B** on a direct
-link. Add the still logo and bar moves separately. We leave out menu text,
+The main sheet and ten seconds of motion take **2,311,555 B** on a direct
+link. Add the first frame and bar moves separately. We leave out menu text,
 key presses and SSH's own data.
 
 ### Use the Unicode block fallback
@@ -256,10 +257,10 @@ uses whole milliseconds. It writes text 365 times and skips the other
 
 | File | Bytes | What it holds |
 | --- | ---: | --- |
-| `sprites.generated.png` | 2,967,524 | The full sheet for all rates |
-| `sprites.generated.json` | 175,742 | Frame times, cuts, masks and the still logo |
+| `sprites.generated.png` | 3,026,278 | The full sheet for all rates |
+| `sprites.generated.json` | 178,372 | Frame times, cuts, masks and the first frame |
 | `highlights.generated.bin` | 609,182 | First sweep strips grouped by frame rate |
-| `unicode-block.generated.json` | 10,732 | Text shapes, colors and motion |
+| `unicode-block.generated.json` | 10,711 | Text shapes, colors and motion |
 
 These are [source files](../../src/utils/terminal/header/). Packaging can
 change their size. A small PNG can take more space when the terminal

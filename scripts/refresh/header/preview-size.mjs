@@ -1,5 +1,5 @@
 /* eslint-disable n/no-unsupported-features/node-builtins -- This module runs in the browser. */
-/* global document, window, matchMedia */
+/* global document, window, matchMedia, ResizeObserver */
 import { mountPreviewLogo } from './preview-logo.mjs'
 import {
   headerLayout,
@@ -26,13 +26,19 @@ function mountVersionToggle(view, setPaused) {
     toggle.title = npm ? 'Switch to v2 (native)' : 'Switch to v1 (npm)'
     toggle.setAttribute('aria-label', toggle.title)
     setPaused(npm)
+    view.dispatchEvent(new window.Event('versionchange'))
     if (output) {
       if (npm && panel.contains(focused)) {
         previousFocus = focused
       }
       output.hidden = !npm
       panel.hidden = npm
-      if (document.activeElement !== toggle) {
+      // A change from another tab should leave toolbar and menu focus alone.
+      if (
+        focused === document.body ||
+        panel.contains(focused) ||
+        output.contains(focused)
+      ) {
         const target = npm
           ? output
           : (previousFocus ??
@@ -44,18 +50,34 @@ function mountVersionToggle(view, setPaused) {
     } else if (panel.contains(focused) && !focused.getClientRects().length) {
       panel
         .querySelector(
-          'section:not([hidden]) :is([aria-checked="true"]:enabled, a[href])',
+          'section:not([hidden]) :is([aria-checked="true"]:enabled, a[href], input)',
         )
         ?.focus()
     }
   }
-  let saved
-  try {
-    saved = window.localStorage.getItem(versionKey)
-  } catch {
-    // A standalone file may have no storage.
+  function restore() {
+    let saved
+    try {
+      saved = window.localStorage.getItem(versionKey)
+    } catch {
+      // A standalone file may have no storage. Keep the current pick.
+      saved = view.dataset.version
+    }
+    if (view.dataset.version !== (saved === 'v1' ? 'v1' : 'v2')) {
+      show(saved === 'v1')
+    }
   }
-  show(saved === 'v1')
+  restore()
+  window.addEventListener('storage', event => {
+    if (event.key === versionKey || event.key === null) {
+      restore()
+    }
+  })
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      restore()
+    }
+  })
   toggle.addEventListener('mousedown', event => event.preventDefault())
   toggle.addEventListener('click', () => {
     show(view.dataset.version !== 'v1')
@@ -67,14 +89,27 @@ function mountVersionToggle(view, setPaused) {
   })
 }
 
-export function mountCommandPreview(reopen, list) {
+export function mountCommandPreview(reopen, list, pageReset) {
   const view = document.querySelector('#view')
   const again = document.querySelector('#again')
+  // Only add a tab stop when the text actually needs to scroll.
+  const scrollFocus = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      const overflow =
+        target.scrollWidth > target.clientWidth ||
+        target.scrollHeight > target.clientHeight
+      target.tabIndex = overflow ? 0 : -1
+    }
+  })
+  for (const region of view.querySelectorAll('.npm-header, #report-detail')) {
+    scrollFocus.observe(region)
+  }
   const { animateLogo, setPaused, stopLogo } = mountPreviewLogo(view)
-  const measure = mountPreviewSize(
+  const { measure, refreshReset } = mountPreviewSize(
     view.dataset.report ?? 'help',
     animateLogo,
     list,
+    pageReset,
   )
   function setOpen(open) {
     view.hidden = !open
@@ -91,10 +126,10 @@ export function mountCommandPreview(reopen, list) {
     reopen()
   })
   mountVersionToggle(view, setPaused)
-  return { view, measure, setOpen }
+  return { view, measure, refreshReset, setOpen }
 }
 
-function mountPreviewSize(name, animateLogo, list) {
+function mountPreviewSize(name, animateLogo, list, pageReset) {
   const minimum = name === 'help' ? minHelpColumns : 32
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   // The window stays centered, so moving either edge changes both sides.
@@ -104,6 +139,10 @@ function mountPreviewSize(name, animateLogo, list) {
   const grips = document.querySelectorAll('.resize-grip')
   const sizeLabel = document.querySelector('#preview-dimensions')
   const resetSize = document.querySelector('#reset-size')
+  if (pageReset) {
+    resetSize.title = pageReset.label ?? 'Reset Mockup'
+    resetSize.setAttribute('aria-label', resetSize.title)
+  }
   const storageKeys = {
     columns: `socket-cli.${name}-preview.columns.v1`,
     rows: `socket-cli.${name}-preview.rows.v1`,
@@ -178,9 +217,8 @@ function mountPreviewSize(name, animateLogo, list) {
     )
     terminal.style.setProperty('--header-padding', padding + 'lh')
     if (name !== 'help' && name !== 'analytics') {
-      const { hasDate, sideBySide } = reportLayout(sizes.columns.current)
+      const { sideBySide } = reportLayout(sizes.columns.current)
       terminal.toggleAttribute('data-wide', sideBySide)
-      terminal.toggleAttribute('data-hide-date', !hasDate)
     }
     if (logo.hidden !== !visible) {
       logo.hidden = !visible
@@ -208,7 +246,13 @@ function mountPreviewSize(name, animateLogo, list) {
       grip.setAttribute('aria-valuenow', current)
       grip.setAttribute('aria-valuetext', sizeLabel.textContent)
     }
-    resetSize.disabled = preferred.columns === null && preferred.rows === null
+    refreshReset()
+  }
+  function refreshReset() {
+    resetSize.disabled =
+      preferred.columns === null &&
+      preferred.rows === null &&
+      !pageReset?.changed()
   }
   function persistSize() {
     try {
@@ -226,10 +270,13 @@ function mountPreviewSize(name, animateLogo, list) {
       /* Storage is optional. */
     }
   }
-  function chooseSize(axis, value) {
-    const { initial, max, min } = limits(axis)
+  function chooseSize(axis, value, { initial, max, min }) {
     const snapped = Math.max(min, Math.min(max, Math.round(value)))
-    preferred[axis] = snapped === initial ? null : snapped
+    const next = snapped === initial ? null : snapped
+    if (preferred[axis] === next) {
+      return
+    }
+    preferred[axis] = next
     refreshSize()
   }
   for (const grip of grips) {
@@ -252,20 +299,28 @@ function mountPreviewSize(name, animateLogo, list) {
     })
     grip.addEventListener('pointermove', event => {
       if (drag?.id === event.pointerId) {
+        const bounds = limits(axis)
         chooseSize(
           axis,
           drag.cells +
-            (2 * direction * (event[coordinate] - drag.start)) /
-              limits(axis).cell,
+            (2 * direction * (event[coordinate] - drag.start)) / bounds.cell,
+          bounds,
         )
       }
     })
-    grip.addEventListener('lostpointercapture', () => {
+    grip.addEventListener('lostpointercapture', event => {
+      if (drag?.id !== event.pointerId) {
+        return
+      }
       drag = null
       persistSize()
     })
     grip.addEventListener('keydown', event => {
-      const { max, min } = limits(axis)
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+        return
+      }
+      const bounds = limits(axis)
+      const { max, min } = bounds
       const current = Number(grip.getAttribute('aria-valuenow'))
       const next = {
         [vertical ? 'ArrowUp' : 'ArrowLeft']: current - direction,
@@ -277,7 +332,7 @@ function mountPreviewSize(name, animateLogo, list) {
         return
       }
       event.preventDefault()
-      chooseSize(axis, next)
+      chooseSize(axis, next, bounds)
       persistSize()
     })
   }
@@ -294,10 +349,11 @@ function mountPreviewSize(name, animateLogo, list) {
     }
     preferred.columns = null
     preferred.rows = null
+    pageReset?.reset()
     refreshSize()
     persistSize()
   })
   window.addEventListener('resize', refreshSize)
   refreshSize()
-  return measure
+  return { measure, refreshReset }
 }

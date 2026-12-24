@@ -12,11 +12,11 @@ import {
   cellFontSize,
   cellWidth,
   compareLegend,
-  expectPreviewPixels,
-  paintTerminal,
+  compareSection,
 } from './preview-pixels.mts'
 import { buildLogoEditor } from '../../../scripts/refresh/header/editor.mts'
 import { buildStandaloneHelp } from '../../../scripts/refresh/header/help-preview.mts'
+import { servePreviews } from '../../../scripts/test/preview-server.mts'
 import { blockLogoGap } from '../../../src/utils/terminal/header/block-logo.mts'
 
 import type { TestTerminal } from '@termless/core'
@@ -89,6 +89,18 @@ function visibleBars(output: string) {
   )
 }
 
+// The mockup's detail column must match the native terminal.
+const detailColumn = (root: Element) => {
+  const mark = root.querySelector('canvas.logo')!.getBoundingClientRect()
+  const meta = root.querySelector('.meta')!.getBoundingClientRect()
+  const cell = document.createElement('span')
+  cell.style.cssText = 'position:absolute;width:1ch'
+  root.append(cell)
+  const width = cell.getBoundingClientRect().width
+  cell.remove()
+  return Math.round((meta.left - mark.left) / width)
+}
+
 function headerDetails(root: Element) {
   return [root, ...root.querySelectorAll('b,span,button')].map(el => {
     const { color, font } = getComputedStyle(el)
@@ -109,7 +121,16 @@ export async function createHelpComparison(
     ignoreDefaultArgs: ['--hide-scrollbars'],
   })
   onTestFinished(() => browser.close())
-  const html = await (helpHtml ??= buildStandaloneHelp())
+  const [help, editor] = await Promise.all([
+    (helpHtml ??= buildStandaloneHelp()),
+    (designerHtml ??= buildLogoEditor()),
+  ])
+  const origin = await servePreviews(
+    new Map([
+      ['/help', help],
+      ['/editor', editor],
+    ]),
+  )
   const newPage = () =>
     browser.newPage({
       viewport: { width: 1800, height: 950 },
@@ -121,10 +142,10 @@ export async function createHelpComparison(
   // starting Chrome again for every screenshot.
   return async (state: 'category' | 'focus' | 'hover' | 'expanded') => {
     const page = await newPage()
-    await page.setContent(html)
+    await page.goto(origin + '/help')
     if (state === 'category') {
       const designer = await newPage()
-      await designer.setContent(await (designerHtml ??= buildLogoEditor()))
+      await designer.goto(origin + '/editor')
       const header = await page.locator('.meta').evaluate(headerDetails)
       expect(await designer.locator('.meta').evaluate(headerDetails)).toEqual(
         header,
@@ -147,17 +168,6 @@ export async function createHelpComparison(
             mark.getBoundingClientRect().right
           )
         })
-      // The mockup's detail column must match the native terminal.
-      const detailColumn = (root: Element) => {
-        const mark = root.querySelector('canvas.logo')!.getBoundingClientRect()
-        const meta = root.querySelector('.meta')!.getBoundingClientRect()
-        const cell = document.createElement('span')
-        cell.style.cssText = 'position:absolute;width:1ch'
-        root.append(cell)
-        const width = cell.getBoundingClientRect().width
-        cell.remove()
-        return Math.round((meta.left - mark.left) / width)
-      }
       const columnInHelp = await page
         .locator('#view .head')
         .evaluate(detailColumn)
@@ -217,10 +227,17 @@ export async function createHelpComparison(
     `,
     })
     const list = page.locator('#list')
-    await list.locator(':scope > details > summary').nth(1).click()
+    // Drive both screens with the same keys. A click can leave a hover on
+    // the row that moves under the pointer as the previous group closes.
     await page.mouse.move(1799, 949)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await list
+      .locator('[open] > .commands > [data-cmd="fix"] > summary')
+      .waitFor()
     if (state !== 'category') {
       await page.keyboard.press('ArrowRight')
+      await list.locator('[data-cmd="fix"] > summary:focus-visible').waitFor()
     }
     if (state === 'hover') {
       await page.locator('[data-cmd="patch"] > summary').hover()
@@ -307,26 +324,23 @@ export async function createHelpComparison(
       ]),
     )
     const bars = await visibleBars(terminal.output.getText())
-    await paintTerminal(page, terminal, {
-      left,
-      firstRow,
-      columns,
-      rows: height / 16 + 1,
-      lineHeight: 16,
-      offset: 8,
-      bars,
-    })
-    const actual = await page.screenshot({ clip: { ...clip, x: 0, y: 0 } })
-    // The thumb can round to different vertical positions in a browser
-    // and terminal. Compare its column separately, and diff every pixel
-    // in the content and the blank column next to it.
     const contentWidth = width - cellWidth
-    await expectPreviewPixels(
+    await compareSection(
       ['help', colorScheme, state].join('-'),
+      page,
+      terminal,
+      {
+        left,
+        firstRow,
+        columns,
+        rows: height / 16 + 1,
+        lineHeight: 16,
+        offset: 8,
+        bars,
+      },
       expected,
-      actual,
-      contentWidth,
       height,
+      cellWidth,
     )
     const browserScrollbar = await sharp(expected)
       .extract({ left: contentWidth, top: 0, width: cellWidth, height })

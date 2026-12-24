@@ -1,9 +1,14 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 
 import { parseDesign } from './design.mts'
+import { acceptsGzip, previewSheets } from './preview-sheet.mts'
+
+const compress = promisify(gzip)
 
 type PreviewPage = {
   path: string
@@ -13,7 +18,8 @@ type PreviewPage = {
 }
 
 export function reportPage(directory: string, command: string, flag?: string) {
-  const route = flag ? `${command}/${flag.slice(2)}` : command
+  const base = command.replaceAll(' ', '/')
+  const route = flag ? `${base}/${flag.slice(2)}` : base
   return {
     path: `/preview/command/${route}.html`,
     title: `socket ${command}`,
@@ -86,6 +92,16 @@ export function createEditorServer(
   )
   const designers = [designer]
   const pages = [...commands, ...designers]
+  // Cache one linked page per route. A rebuild can replace a file or
+  // overwrite it in place while this server is still running.
+  const cache = new Map<
+    PreviewPage,
+    {
+      revision: string
+      html: Buffer
+      gzip?: Buffer
+    }
+  >()
   return createServer(async (req, res) => {
     const host = req.headers.host ?? ''
     if (!/^(?:127\.0\.0\.1|(?:[\w-]+\.)*localhost)(?::\d+)?$/i.test(host)) {
@@ -141,6 +157,10 @@ export function createEditorServer(
         res.writeHead(302, { Location: home.path }).end()
         return
       }
+      const sheets = await previewSheets()
+      if (req.method === 'GET' && sheets.send(url, res)) {
+        return
+      }
       const page = ['/logo-options.html', '/header-logo.html'].includes(url)
         ? designer
         : pages.find(item => item.path === url)
@@ -148,24 +168,38 @@ export function createEditorServer(
         res.writeHead(404).end()
         return
       }
-      let html = await readFile(page.file, 'utf8')
-      if (page.file === editor) {
+      const { ctimeNs, ino, mtimeNs, size } = await stat(page.file, {
+        bigint: true,
+      })
+      const revision = [ino, size, mtimeNs, ctimeNs].join('/')
+      let entry = cache.get(page)
+      if (entry?.revision !== revision) {
+        let html = sheets.link(await readFile(page.file))
+        if (page === designer) {
+          html = html.replace(
+            '<html lang="en">',
+            '<html lang="en" data-save-endpoint="/save-design">',
+          )
+        }
         html = html.replace(
-          '<html lang="en">',
-          '<html lang="en" data-save-endpoint="/save-design">',
+          '<body>',
+          () => '<body>' + previewMenu(commands, designers, page),
         )
+        entry = { revision, html: Buffer.from(html) }
+        cache.set(page, entry)
       }
+      const encoded = acceptsGzip(req.headers['accept-encoding'])
+      const body = encoded
+        ? (entry.gzip ??= await compress(entry.html))
+        : entry.html
       res
         .writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
+          Vary: 'Accept-Encoding',
+          ...(encoded && { 'Content-Encoding': 'gzip' }),
         })
-        .end(
-          html.replace(
-            '<body>',
-            () => '<body>' + previewMenu(commands, designers, page),
-          ),
-        )
+        .end(body)
     } catch {
       res.writeHead(500).end()
     }

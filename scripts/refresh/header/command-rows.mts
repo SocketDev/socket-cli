@@ -3,12 +3,18 @@
 // Capture the browser's five-pixel corners for the native terminal. Run this
 // after changing the preview's command styles. The reference strip preserves
 // the browser's actual spacing between keyboard focus and pointer hover.
+import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 
 import { chromium } from 'playwright'
 import sharp from 'sharp'
 
 import { buildStandaloneHelp } from './help-preview.mts'
+import {
+  helpCornerKey,
+  helpPalette,
+  helpRowStyles,
+} from '../../../src/utils/terminal/help/palette.mts'
 import { optimizeLosslessPng } from '../../assets/codecs/oxipng.mts'
 
 const reference = new URL('../../../test/fixtures/help/', import.meta.url)
@@ -26,6 +32,7 @@ try {
   await fs.mkdir(reference, { recursive: true })
   const sheets = await Promise.all(
     (['dark', 'light'] as const).map(async colorScheme => {
+      const styles = helpRowStyles(helpPalette[colorScheme])
       const corners: Record<string, string> = {}
       const page = await browser.newPage({
         viewport: { width: 1231, height: 900 },
@@ -47,7 +54,7 @@ try {
       .help-preview summary,.help-preview summary span { color:transparent!important }
     `,
       })
-      async function corner(row: typeof fix) {
+      async function corner(name: keyof typeof styles, row: typeof fix) {
         const key = await row.evaluate(el => {
           const style = getComputedStyle(el)
           // eslint-disable-next-line unicorn/consistent-function-scoping -- This callback runs in Chromium.
@@ -65,6 +72,11 @@ try {
             (style.outlineStyle === 'solid' ? hex(style.outlineColor) : '')
           )
         })
+        assert.equal(
+          key,
+          helpCornerKey(...styles[name]),
+          colorScheme + ' ' + name,
+        )
         await row.scrollIntoViewIfNeeded()
         const bounds = (await row.boundingBox())!
         const png = await page.screenshot({
@@ -94,13 +106,28 @@ try {
         new URL(colorScheme + '.png', reference),
         await optimizeLosslessPng(strip),
       )
-      await corner(page.locator('#list > details[open] > summary'))
-      await corner(fix)
-      await corner(patch)
+      await corner('selected', page.locator('#list > details[open] > summary'))
+      await corner('focus', fix)
+      await corner('hover', patch)
       await fix.hover()
-      await corner(fix)
+      await corner('hoverFocus', fix)
       await page.keyboard.press('Enter')
-      await corner(fix)
+      await corner('open', fix)
+      // The gray section and its open command use separate corner tiles.
+      await page.keyboard.press('Enter')
+      const deprecated = page.locator('#list > [data-deprecated]')
+      const heading = deprecated.locator(':scope > summary')
+      await heading.click()
+      await corner('deprecated', heading)
+      const command = deprecated.locator('[data-cmd] > summary').first()
+      await command.click()
+      await corner('deprecatedOpen', command)
+      for (const [name, pair] of Object.entries(styles)) {
+        assert.ok(
+          corners[helpCornerKey(...pair)],
+          'Missing Help artwork for ' + colorScheme + ' ' + name,
+        )
+      }
       await page.close()
       return corners
     }),

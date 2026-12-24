@@ -8,7 +8,13 @@ import {
 
 import { commandList, paintHelpRow } from './commands.mts'
 import { writeHelpFrame } from './frame.mts'
-import { helpPalette } from '../../utils/terminal/help/palette.mts'
+import { deprecatedSection } from '../../utils/terminal/help/commands.mts'
+import {
+  deprecatedSelection,
+  helpPalette,
+  helpRowStyles,
+  terminalColors,
+} from '../../utils/terminal/help/palette.mts'
 import { headerLayout } from '../../utils/terminal/help/resize.mts'
 import { helpLegend } from '../../utils/terminal/help/shortcuts.mts'
 import { isMac } from '../../utils/terminal/session.mts'
@@ -40,9 +46,11 @@ export function mountHelp(
   })
   panel.add(scroll)
   let selected = 0
+  let focused = 0
   let hovered = -1
   let colors = helpPalette[appearance ?? renderer.themeMode ?? 'dark']
 
+  let styles = helpRowStyles(colors)
   const items = sections.map(({ commands, lines, title }, index) => {
     const row = new BoxRenderable(renderer.root.ctx, {
       width: '100%',
@@ -54,6 +62,8 @@ export function mountHelp(
     })
     row.add(heading)
     scroll.add(row)
+    const selection =
+      title === deprecatedSection ? deprecatedSelection : undefined
     const list = commands
       ? commandList(
           renderer,
@@ -62,6 +72,7 @@ export function mountHelp(
           row,
           () => colors,
           Boolean(bars),
+          selection,
         )
       : undefined
     const body =
@@ -74,30 +85,58 @@ export function mountHelp(
       })
     body.visible = index === selected
     scroll.add(body)
-    return { body, heading, list, row, title }
+    return { body, heading, list, row, selection, title }
   })
   function update(index: number) {
-    const { body, heading, list, row, title } = items[index]!
+    const {
+      body,
+      heading,
+      list,
+      row,
+      selection = colors,
+      title,
+    } = items[index]!
     const active = index === selected
     const bordered = !bars && active && renderer.height >= 14
     // OpenTUI enables all four borders when assigning a border color.
     if (bordered) {
-      row.borderColor = colors.border
+      row.borderColor = selection.border
     }
     row.border = bordered
     body.marginBottom = bars && list ? 0 : padding
     row.marginTop = bars && index === 0 ? 1 : 0
     row.marginBottom = bars ? 1 : active ? 0 : padding
     heading.content = `${bordered ? ' ' : '  '}${active ? '▼' : '▶'} ${title}`
-    paintHelpRow(row, heading, colors, active, hovered === index)
+    paintHelpRow(
+      row,
+      heading,
+      colors,
+      active ? selection : undefined,
+      hovered === index || focused === index,
+      title === deprecatedSection ? terminalColors.label : terminalColors.ink,
+    )
+  }
+  // Moving the cursor must not collapse a section or rebuild its commands.
+  function focus(index: number) {
+    const previous = focused
+    focused = Math.max(0, Math.min(index, items.length - 1))
+    if (focused !== previous) {
+      if (previous !== selected) {
+        update(previous)
+      }
+      if (focused !== selected) {
+        update(focused)
+      }
+    }
+    scroll.scrollChildIntoView(items[focused]!.row.id)
   }
   function select(index: number) {
     const previous = selected
-    const hover = hovered
-    hovered = -1
-    selected = Math.max(0, Math.min(index, items.length - 1))
-    if (hover >= 0 && hover !== previous && hover !== selected) {
-      update(hover)
+    const cursor = focused
+    setHover()
+    selected = focused = index
+    if (cursor !== selected && cursor !== previous) {
+      update(cursor)
     }
     if (previous !== selected) {
       items[previous]!.list?.reset()
@@ -177,8 +216,14 @@ export function mountHelp(
       return
     }
     if (target.group >= 0) {
+      if (target.group === selected) {
+        items[selected]!.list?.blur()
+      }
       select(target.group)
     } else {
+      if (focused !== selected) {
+        focus(selected)
+      }
       items[selected]!.list?.activate(target.command)
     }
   }
@@ -186,9 +231,8 @@ export function mountHelp(
     // Clip the rounded edges at the scrollbox so they cannot cover the footer or header.
     function draw(
       bar: NonNullable<typeof bars>['selection'],
-      row?: BoxRenderable,
-      fill?: string,
-      border?: string,
+      row: BoxRenderable | undefined,
+      [fill, border]: readonly [string | undefined, string?],
     ) {
       if (!row) {
         return bar(0, 0, 0, fill, border, repaint)
@@ -216,25 +260,36 @@ export function mountHelp(
       if (!panel.visible || panel.parent?.visible === false) {
         return
       }
-      const { list, row } = items[selected]!
-      const hover = hovered !== selected ? items[hovered]?.row : undefined
-      const focus = list?.focusedRow
+      const { list, row, selection } = items[selected]!
+      const cursor = focused !== selected ? items[focused]?.row : undefined
+      const hover =
+        hovered !== selected && hovered !== focused
+          ? items[hovered]?.row
+          : undefined
+      const focus = cursor ?? list?.focusedRow
       const over = list?.hoveredRow
       const open = list?.openRow
       const output =
-        draw(bars.selection, row, colors.fill, colors.border) +
-        draw(bars.hover, hover, colors.hover) +
-        draw(bars.commandOpen, open, colors.fill) +
+        draw(
+          bars.selection,
+          row,
+          selection ? styles.deprecated : styles.selected,
+        ) +
+        draw(bars.hover, hover, styles.hover) +
+        draw(
+          bars.commandOpen,
+          open,
+          selection ? styles.deprecatedOpen : styles.open,
+        ) +
         draw(
           bars.commandHover,
           over !== focus && over !== open ? over : undefined,
-          colors.hover,
+          styles.hover,
         ) +
         draw(
           bars.commandFocus,
           focus === open ? undefined : focus,
-          focus === over ? colors.hover : undefined,
-          colors.shortcut,
+          cursor || focus === over ? styles.hoverFocus : styles.focus,
         )
       repaint = false
       if (output) {
@@ -259,14 +314,25 @@ export function mountHelp(
   const feedback = mountLegend(renderer, panel, groups, () => colors)
   renderer.keyInput.on('keypress', key => {
     const name = key.name === 'return' ? 'enter' : key.name
-    if (!items[selected]!.list?.handle(name)) {
+    if (name === 'up' || name === 'down') {
+      setHover()
+    }
+    if (focused !== selected || !items[selected]!.list?.handle(name)) {
       switch (name) {
         case 'escape':
           finish()
           return
         case 'up':
         case 'down':
-          select(selected + (name === 'up' ? -1 : 1))
+          focus(focused + (name === 'up' ? -1 : 1))
+          break
+        case 'enter':
+        case 'space':
+        case 'right':
+          select(focused)
+          if (name === 'right') {
+            items[selected]!.list?.handle(name)
+          }
           break
         case 'pageup':
         case 'pagedown':
@@ -285,6 +351,7 @@ export function mountHelp(
       return
     }
     colors = next
+    styles = helpRowStyles(colors)
     for (const item of items) {
       item.list?.paint()
     }
