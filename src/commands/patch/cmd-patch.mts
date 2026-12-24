@@ -13,6 +13,7 @@ import {
   getBundledTool,
   isSea,
 } from '../../sea/runtime.mts'
+import { validateApiToken } from '../../utils/api-token.mts'
 
 import type { CliCommandContext } from '../../utils/meow-with-subcommands.mts'
 
@@ -92,6 +93,7 @@ async function run(
       'socket-patch self-update is unavailable in the standalone Socket build because it cannot replace the bundled executable.',
     )
   }
+  validateApiToken(ENV.SOCKET_CLI_API_TOKEN || process.env['SOCKET_API_TOKEN'])
   let explicitBinPath = runningInSea
     ? ENV.SOCKET_CLI_SOCKET_PATCH_PATH
     : undefined

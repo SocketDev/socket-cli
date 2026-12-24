@@ -22,6 +22,8 @@
  * - utils/telemetry/integration.mts (telemetry tracking)
  */
 
+import { createHash } from 'node:crypto'
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import constants from '../../../../src/constants.mts'
@@ -125,7 +127,7 @@ const mockReadOAuthCredentials = vi.hoisted(() =>
   vi.fn((): unknown => undefined),
 )
 const mockResolveOAuthAccessToken = vi.hoisted(() =>
-  vi.fn(async () => 'oauth-access-token'),
+  vi.fn(async (): Promise<string | undefined> => 'oauth-access-token'),
 )
 vi.mock('../../../../src/utils/oauth.mts', () => ({
   readOAuthCredentials: mockReadOAuthCredentials,
@@ -170,7 +172,10 @@ vi.mock('../../../../src/constants.mts', () => ({
       SOCKET_CLI_API_TOKEN: '',
     },
     API_V0_URL: 'https://api.socket.dev/v0/',
-    SOCKET_PUBLIC_API_TOKEN: 'public-token',
+    SOCKET_PUBLIC_API_TOKEN: '',
+    SOCKET_RETIRED_API_TOKEN_SHA256: createHash('sha256')
+      .update('old-test-token')
+      .digest('hex'),
     socketAppDataPath: '/tmp/socket-sdk-test',
   },
   CONFIG_KEY_API_BASE_URL: 'apiBaseUrl',
@@ -182,6 +187,7 @@ vi.mock('../../../../src/constants.mts', () => ({
 describe('SDK setup with telemetry hooks', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockGetSavedTokenSource.mockReset()
     mockGetConfigValueOrUndef.mockReturnValue(undefined)
     mockIsConfigFromFlag.mockReturnValue(false)
     mockReadOAuthCredentials.mockReturnValue(undefined)
@@ -191,8 +197,80 @@ describe('SDK setup with telemetry hooks', () => {
     constants.ENV.SOCKET_CLI_API_TOKEN = ''
   })
 
+  describe('retired API tokens', () => {
+    it('checks explicit credentials before either SDK client starts', async () => {
+      const apiToken = ' old-test-token '
+      for (const result of await Promise.all([
+        setupSdk({ apiToken }),
+        setupPurlClient({ apiToken }),
+      ])) {
+        expect(result).toEqual({
+          ok: false,
+          message: 'Auth Error',
+          cause:
+            'This API token no longer works. Run `socket login` or replace SOCKET_CLI_API_TOKEN.',
+        })
+      }
+      expect(MockSocketSdk).not.toHaveBeenCalled()
+      expect(MockSocketPurlClient).not.toHaveBeenCalled()
+    })
+
+    it('checks only the selected token and lets users replace it', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'apiToken' ? 'old-test-token' : undefined,
+      )
+      await expect(resolveDefaultApiToken()).rejects.toThrow('no longer works')
+      expect(() => getPublicApiToken()).toThrow('no longer works')
+      constants.ENV.SOCKET_CLI_API_TOKEN = 'new-test-token'
+      await expect(resolveDefaultApiToken()).resolves.toBe('new-test-token')
+      constants.ENV.SOCKET_CLI_API_TOKEN = 'old-test-token'
+      expect((await setupSdk({ apiToken: 'new-test-token' })).ok).toBe(true)
+      constants.ENV.SOCKET_CLI_NO_API_TOKEN = true
+      await expect(resolveDefaultApiToken()).resolves.toBeUndefined()
+    })
+
+    it('blocks a retired OAuth token and a session removed during lookup', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'authType' ? 'oauth' : undefined,
+      )
+      mockReadOAuthCredentials.mockReturnValue({
+        apiOrigin: 'https://api.socket.dev',
+      })
+      mockResolveOAuthAccessToken.mockResolvedValueOnce('old-test-token')
+      await expect(setupPurlClient({})).resolves.toMatchObject({
+        ok: false,
+        cause: expect.stringContaining('no longer works'),
+      })
+      mockResolveOAuthAccessToken.mockResolvedValueOnce(undefined)
+      await expect(setupPurlClient({})).resolves.toMatchObject({
+        ok: false,
+        cause: expect.stringContaining('socket login'),
+      })
+      expect(MockSocketSdk).not.toHaveBeenCalled()
+      expect(MockSocketPurlClient).not.toHaveBeenCalled()
+    })
+
+    it('does not cache a retired vault token or pass it to a helper', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'authType' ? 'external-token' : undefined,
+      )
+      mockGetSavedTokenSource.mockReturnValue({
+        apiOrigin: 'https://api.socket.dev',
+      })
+      mockReadStoredToken
+        .mockResolvedValueOnce('old-test-token')
+        .mockResolvedValueOnce('new-test-token')
+      await Promise.all([
+        expect(resolvePublicApiToken()).rejects.toThrow('no longer works'),
+        expect(resolveDefaultApiToken()).rejects.toThrow('no longer works'),
+      ])
+      expect(mockReadStoredToken).toHaveBeenCalledOnce()
+      await expect(resolvePublicApiToken()).resolves.toBe('new-test-token')
+    })
+  })
+
   describe('setupPurlClient', () => {
-    it.each([undefined, 'public-token'])(
+    it.each([undefined, ''])(
       'uses the token-free client for %s',
       async apiToken => {
         const result = await setupPurlClient({ apiToken })
@@ -245,10 +323,10 @@ describe('SDK setup with telemetry hooks', () => {
       expect(() => getPublicApiToken()).toThrow('resolved asynchronously')
       await expect(resolvePublicApiToken()).resolves.toBe('oauth-access-token')
     })
-    it('uses the public helper token when authentication is explicitly disabled', async () => {
+    it('passes no helper credential when authentication is explicitly disabled', async () => {
       constants.ENV.SOCKET_CLI_NO_API_TOKEN = true
-      expect(getPublicApiToken()).toBe('public-token')
-      await expect(resolvePublicApiToken()).resolves.toBe('public-token')
+      expect(getPublicApiToken()).toBe('')
+      await expect(resolvePublicApiToken()).resolves.toBe('')
       expect(mockReadOAuthCredentials).not.toHaveBeenCalled()
     })
     it('rejects a missing saved session before launching an OAuth helper', async () => {

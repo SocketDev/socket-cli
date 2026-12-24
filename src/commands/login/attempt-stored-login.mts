@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
 import { chooseEnforcedOrgs } from './enforced-orgs.mts'
-import { fetchOrganization } from '../organization/fetch-organization-list.mts'
 import constants, { CONFIG_KEY_ENFORCED_ORGS } from '../../constants.mts'
+import { tokenFailureMessage } from '../../utils/api-token.mts'
 import {
   getConfigValueOrUndef,
   getSavedTokenSource,
@@ -27,6 +27,7 @@ import {
   saveKeychainToken,
   tokenApiOrigin,
 } from '../../utils/token-store.mts'
+import { fetchOrganization } from '../organization/fetch-organization-list.mts'
 
 import type { TokenSource, VaultProvider } from '../../utils/token-store.mts'
 
@@ -90,7 +91,10 @@ export async function attemptStoredLogin(options: LoginOptions): Promise<void> {
     }))
   if (!orgs || !orgs.ok) {
     throw new Error(
-      'Socket could not verify the token. Check it and try again.',
+      tokenFailureMessage(
+        sdk.ok ? undefined : sdk.cause,
+        'Socket could not verify the token. Check it and try again.',
+      ),
     )
   }
   const { organizations } = orgs.data

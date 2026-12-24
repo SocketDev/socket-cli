@@ -8,6 +8,7 @@ import shadowNpmBin from '../../../../../src/shadow/npm/bin.mts'
 const mockInstallNpmLinks = vi.hoisted(() => vi.fn())
 const mockSpawn = vi.hoisted(() => vi.fn())
 const mockFindUp = vi.hoisted(() => vi.fn())
+const mockGetDefaultApiToken = vi.hoisted(() => vi.fn())
 const mockResolveDefaultApiToken = vi.hoisted(() => vi.fn())
 
 vi.mock('../../../../../src/utils/shadow-links.mts', () => ({
@@ -31,7 +32,7 @@ vi.mock('../../../../../src/utils/config.mts', async importOriginal => ({
 }))
 
 vi.mock('../../../../../src/utils/sdk.mts', () => ({
-  getDefaultApiToken: () => undefined,
+  getDefaultApiToken: mockGetDefaultApiToken,
   resolveDefaultApiToken: mockResolveDefaultApiToken,
 }))
 
@@ -124,7 +125,7 @@ describe('shadowNpmBin', () => {
     expect(mockSpawn).toHaveBeenCalled()
   })
 
-  it('should not resolve OAuth for local npm commands', async () => {
+  it('skips all token lookups for local npm commands', async () => {
     mockResolveDefaultApiToken.mockRejectedValue(
       new Error('The saved session expired.'),
     )
@@ -135,6 +136,7 @@ describe('shadowNpmBin', () => {
     await expect(shadowNpmBin(['run', 'test'])).resolves.toHaveProperty(
       'spawnPromise',
     )
+    expect(mockGetDefaultApiToken).not.toHaveBeenCalled()
     expect(mockResolveDefaultApiToken).not.toHaveBeenCalled()
   })
 
