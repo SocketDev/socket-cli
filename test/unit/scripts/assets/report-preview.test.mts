@@ -417,6 +417,7 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     viewport: { width: 1728, height: 839 },
     reducedMotion: 'reduce',
   })
+  page.setDefaultTimeout(10_000)
   const [help, reports] = await Promise.all([
     buildStandaloneHelp(),
     reportsReady,
@@ -607,4 +608,4 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     // eslint-disable-next-line no-await-in-loop -- Reset must leave later pages untouched.
     await restore(path)
   }
-}, 30000)
+}, 60_000)

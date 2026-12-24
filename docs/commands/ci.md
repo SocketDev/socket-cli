@@ -281,3 +281,24 @@ it can't tell which alerts must stay.
 
 For a named workspace, add `--workspace-name web --sub-path .` to the
 reply job. Use the name from the PR scan.
+
+## Post comments on Bitbucket Cloud
+
+Run `socket ci` in a trusted PR job in Bitbucket Pipelines.
+Keep tokens out of fork jobs and untrusted code.
+
+- Set `SOCKET_CLI_ENABLE_BITBUCKET_PR_COMMENTS=true`.
+- Set `SOCKET_CLI_BITBUCKET_TOKEN` or `BITBUCKET_TOKEN` to an OAuth token.
+  Or set `BITBUCKET_USERNAME` to your Atlassian email and
+  `BITBUCKET_API_TOKEN` to an API token.
+- Give the token access to read the user and repo and to read and write PRs.
+
+Socket checks the repo and PR head. It posts package changes and alerts.
+A new run updates the same bot's comments for that workspace.
+Set `SOCKET_CLI_DISABLE_OVERVIEW_COMMENT=true` or
+`SOCKET_CLI_DISABLE_SECURITY_COMMENT=true` to skip one of them.
+These settings do not turn off ignore replies.
+
+To check `@SocketSecurity ignore` replies, Bitbucket needs a repo admin
+to read user access. By default, Socket skips replies if it cannot check
+write access. Use `--disable-ignore` to skip all replies.

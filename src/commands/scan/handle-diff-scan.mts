@@ -15,7 +15,10 @@ import { applyPrIgnoreCommands } from '../ci/pr-ignore-commands.mts'
 import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
 
 import type { NotificationMetadata } from './notifications/report.mts'
-import type { PythonDiffJsonContext } from './python-diff-json.mts'
+import type {
+  PythonDiffJson,
+  PythonDiffJsonContext,
+} from './python-diff-json.mts'
 import type { OutputKind } from '../../types.mts'
 import type {
   PrIgnoreCommand,
@@ -104,6 +107,7 @@ export type PrDiffReportCallback = (
   diffScanId: string | undefined,
   outcome: ReturnType<typeof getDiffScanVerdict>,
   ignoreEffects: PrIgnoreEffects,
+  getReport: () => PythonDiffJson,
 ) => Promise<void>
 
 export async function handlePrDiffScan({
@@ -162,13 +166,16 @@ export async function handlePrDiffScan({
     pythonJsonContext,
     notificationContext: result.ok ? notificationContext : undefined,
   })
+  let report: PythonDiffJson | undefined
+  const getReport = () =>
+    (report ??= mapDiffScanToPythonJson(result, {
+      ...pythonJsonContext,
+      strictBlocking,
+    }))
   if (reportFiles?.needsDiff || reportFiles?.gitlabSecurityFile) {
     await writeCiReports(
       reportFiles,
-      mapDiffScanToPythonJson(result, {
-        ...pythonJsonContext,
-        strictBlocking,
-      }),
+      getReport(),
       orgSlug,
       result.ok ? result.data?.diff_scan : undefined,
       strictBlocking,
@@ -183,6 +190,7 @@ export async function handlePrDiffScan({
         ? originalVerdict
         : getDiffScanVerdict(result.data?.diff_scan, strictBlocking),
       effects,
+      getReport,
     )
   }
 }

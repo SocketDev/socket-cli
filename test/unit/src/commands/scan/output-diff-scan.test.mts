@@ -176,6 +176,7 @@ describe('outputDiffScan strict blocking', () => {
         reportUrl: '',
       },
       expect.any(Object),
+      expect.any(Function),
     )
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining('"decision": "fail"'),
@@ -278,6 +279,7 @@ describe('outputDiffScan strict blocking', () => {
         reportUrl: '',
       },
       expect.any(Object),
+      expect.any(Function),
     )
     expect(logger.log).toHaveBeenCalledWith(
       expect.stringContaining('"key": "alert-1"'),
