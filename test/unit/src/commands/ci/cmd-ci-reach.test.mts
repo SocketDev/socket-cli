@@ -155,8 +155,6 @@ async function checkPullRequest(...extra: string[]) {
   await cmdCI.run(
     [
       '--disable-ignore',
-      '--json-format',
-      'python-v1',
       '--reach',
       '--reach-min-severity',
       'high',
@@ -546,7 +544,6 @@ it.each([
     flags: ['--default-branch', '--no-default-branch'],
     message: 'Use either --default-branch or --no-default-branch.',
   },
-  { flags: ['--json-format=unknown'], message: 'must be python-v1' },
   {
     flags: ['--workspace-name=web', '--sub-path=.', '.'],
     message: 'Use --sub-path for each scan directory.',

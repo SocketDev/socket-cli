@@ -2,12 +2,12 @@ import {
   type CompanionPaths,
   writeCompanionArtifacts,
 } from './companion-artifacts.mts'
+import { mapDiffScanToReport } from './diff-report.mts'
 import { getDiffScanVerdict } from './diff-scan-verdict.mts'
 import { fetchDiffScan } from './fetch-diff-scan.mts'
 import { hydrateStrictDiffAlerts } from './hydrate-strict-diff-alerts.mts'
 import { writeSocketLegalArtifacts } from './legal-artifacts.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
-import { mapDiffScanToPythonJson } from './python-diff-json.mts'
 import { reportUrl } from './report-url.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { errorMessage } from '../../utils/errors.mts'
@@ -15,8 +15,8 @@ import { logger } from '../../utils/logger.mts'
 import { applyPrIgnoreCommands } from '../ci/pr-ignore-commands.mts'
 import { type CiReportFiles, writeCiReports } from '../ci/report-files.mts'
 
+import type { DiffReportContext } from './diff-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
-import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { OutputKind } from '../../types.mts'
 import type {
   PrIgnoreCommand,
@@ -26,6 +26,7 @@ import type {
 export async function handleDiffScan({
   companionPaths,
   depth,
+  diffReportContext: context = {},
   file,
   fossa = false,
   id1,
@@ -34,8 +35,6 @@ export async function handleDiffScan({
   licensesFile,
   orgSlug,
   outputKind,
-  pythonJsonContext = {},
-  pythonJsonFormat = false,
   sarif = false,
   strictBlocking,
 }: {
@@ -49,34 +48,38 @@ export async function handleDiffScan({
   orgSlug: string
   outputKind: OutputKind
   strictBlocking: boolean
-  pythonJsonFormat?: boolean | undefined
-  pythonJsonContext?: PythonDiffJsonContext | undefined
+  diffReportContext?: DiffReportContext | undefined
   sarif?: boolean | undefined
   includeSarifAlert?: Parameters<typeof outputDiffScan>[1]['includeSarifAlert']
 }): Promise<void> {
+  const diffReportContext = {
+    ...context,
+    requested: { oldId: id1, newId: id2 },
+  }
   const fetched = await fetchDiffScan({ id1, id2, orgSlug })
   const data = strictBlocking
     ? await hydrateStrictDiffAlerts(fetched, orgSlug)
     : fetched
 
-  await outputDiffScan(data, {
+  const emitted = await outputDiffScan(data, {
     depth,
     file,
     outputKind,
     strictBlocking,
     sarif,
     includeSarifAlert,
-    pythonJsonFormat,
-    pythonJsonContext,
+    diffReportContext,
   })
   if (
     licensesFile ||
     (companionPaths && Object.values(companionPaths).some(Boolean))
   ) {
-    const report = mapDiffScanToPythonJson(data, {
-      ...pythonJsonContext,
-      strictBlocking,
-    })
+    const report =
+      emitted ??
+      mapDiffScanToReport(data, {
+        ...diffReportContext,
+        strictBlocking,
+      })
     try {
       if (licensesFile) {
         await writeSocketLegalArtifacts(
@@ -108,6 +111,7 @@ export type PrDiffReportCallback = (
 ) => Promise<void>
 
 export async function handlePrDiffScan({
+  diffReportContext: context = {},
   externalHref,
   headScanUrl,
   id1,
@@ -117,8 +121,6 @@ export async function handlePrDiffScan({
   onDiffReport,
   orgSlug,
   outputKind,
-  pythonJsonContext = {},
-  pythonJsonFormat = false,
   reportFiles,
   strictBlocking = false,
 }: {
@@ -131,11 +133,15 @@ export async function handlePrDiffScan({
   onDiffReport?: PrDiffReportCallback | undefined
   orgSlug: string
   outputKind: OutputKind
-  pythonJsonFormat?: boolean | undefined
-  pythonJsonContext?: PythonDiffJsonContext | undefined
+  diffReportContext?: DiffReportContext | undefined
   notificationContext?: NotificationMetadata | undefined
   strictBlocking?: boolean | undefined
 }): Promise<void> {
+  const diffReportContext = {
+    ...context,
+    requested: { oldId: id1, newId: id2 },
+    newScan: { id: id2, url: headScanUrl ?? null },
+  }
   const comparison = await fetchDiffScan({
     ...(externalHref ? { externalHref } : {}),
     id1,
@@ -162,22 +168,22 @@ export async function handlePrDiffScan({
     fetched,
     originalVerdict.incomplete ? [] : ignoreCommands,
   )
-  await outputDiffScan(result, {
+  const emitted = await outputDiffScan(result, {
     depth: 2,
     file: '',
     outputKind,
     strictBlocking,
-    pythonJsonFormat,
-    pythonJsonContext,
+    diffReportContext,
     notificationContext: result.ok ? notificationContext : undefined,
   })
   if (reportFiles?.needsDiff || reportFiles?.gitlabSecurityFile) {
     await writeCiReports(
       reportFiles,
-      mapDiffScanToPythonJson(result, {
-        ...pythonJsonContext,
-        strictBlocking,
-      }),
+      emitted ??
+        mapDiffScanToReport(result, {
+          ...diffReportContext,
+          strictBlocking,
+        }),
       orgSlug,
       result.ok ? result.data?.diff_scan : undefined,
       strictBlocking,

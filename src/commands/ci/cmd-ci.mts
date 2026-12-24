@@ -194,10 +194,6 @@ const config: CliCommandConfig = {
       description:
         'Authorization policy for PR ignore commands: enforce (default), strict, or off.',
     },
-    jsonFormat: {
-      type: 'string',
-      description: 'Use python-v1 JSON for a PR or an explicit base.',
-    },
   },
   help: (command, _config) => `
     Usage
@@ -407,13 +403,6 @@ async function runChecks(
     return
   }
 
-  const jsonFormat = String(cli.flags['jsonFormat'] ?? '')
-  if (jsonFormat && jsonFormat !== 'python-v1') {
-    logger.fail('--json-format must be python-v1.')
-    setCiExitCode('usage')
-    return
-  }
-
   const ignoreAuthorization = String(
     cli.flags['ignoreAuthorization'] ?? 'enforce',
   )
@@ -445,7 +434,6 @@ async function runChecks(
   }
   await handleCi(
     Boolean(cli.flags['autoManifest']),
-    jsonFormat === 'python-v1',
     Boolean(cli.flags['strictBlocking']),
     {
       manualPr,

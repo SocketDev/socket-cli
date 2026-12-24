@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { mapDiffScanToReport } from '../../../../../src/commands/scan/diff-report.mts'
 import { createDiffScanSarif } from '../../../../../src/commands/scan/diff-sarif.mts'
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 import { fetchScanData } from '../../../../../src/commands/scan/fetch-report-data.mts'
@@ -9,7 +10,6 @@ import {
 } from '../../../../../src/commands/scan/handle-diff-scan.mts'
 import { writeSocketLegalArtifacts } from '../../../../../src/commands/scan/legal-artifacts.mts'
 import { outputDiffScan } from '../../../../../src/commands/scan/output-diff-scan.mts'
-import { mapDiffScanToPythonJson } from '../../../../../src/commands/scan/python-diff-json.mts'
 import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
@@ -81,6 +81,54 @@ describe('handling diff scan results', () => {
     expect(outputDiffScan).toHaveBeenCalledWith(failed, expect.anything())
   })
 
+  it.each([false, true])(
+    'retains known scan references after a failed or partial PR comparison (%s)',
+    async partial => {
+      const url = 'https://reports.example.org/head?q=2#view'
+      const result = partial
+        ? { ok: true, data: { incomplete: true, diff_scan: { id: 'compare' } } }
+        : { ok: false, message: 'offline' }
+      vi.mocked(fetchDiffScan).mockResolvedValueOnce(result as never)
+      await handlePrDiffScan({
+        ...diffArgs,
+        headScanUrl: url,
+      })
+      const [data, options] = vi.mocked(outputDiffScan).mock.calls[0]!
+      expect(
+        mapDiffScanToReport(data, options.diffReportContext),
+      ).toMatchObject({
+        comparison_status: 'incomplete',
+        decision: 'unknown',
+        old_scan_id: 'before',
+        new_scan_id: 'after',
+        old_scan_url: null,
+        new_scan_url: url,
+        diff_scan_id: partial ? 'compare' : null,
+      })
+    },
+  )
+
+  it('retains the two requested IDs on failure without starting a head scan export', async () => {
+    vi.mocked(fetchDiffScan).mockResolvedValueOnce({
+      ok: false,
+      message: 'offline',
+    })
+    await handleDiffScan({
+      ...diffArgs,
+      depth: 0,
+      file: '',
+      strictBlocking: false,
+    })
+    const [data, options] = vi.mocked(outputDiffScan).mock.calls[0]!
+    expect(mapDiffScanToReport(data, options.diffReportContext)).toMatchObject({
+      old_scan_id: 'before',
+      new_scan_id: 'after',
+      new_scan_url: null,
+      head_scan_id: null,
+      decision: 'unknown',
+    })
+  })
+
   it('forwards scan inputs and output settings', async () => {
     const result = {
       ok: true,
@@ -118,8 +166,7 @@ describe('handling diff scan results', () => {
       orgSlug: 'team',
     })
     expect(outputDiffScan).toHaveBeenCalledWith(result, {
-      pythonJsonFormat: false,
-      pythonJsonContext: {},
+      diffReportContext: { requested: { oldId: 'before', newId: 'after' } },
       depth: 4,
       file: 'report.md',
       outputKind: 'markdown',
@@ -257,8 +304,10 @@ describe('handling diff scan results', () => {
     })
 
     expect(outputDiffScan).toHaveBeenCalledWith(result, {
-      pythonJsonFormat: false,
-      pythonJsonContext: {},
+      diffReportContext: {
+        requested: { oldId: 'before', newId: 'after' },
+        newScan: { id: 'after', url: null },
+      },
       depth: 2,
       file: '',
       outputKind: 'json',
@@ -363,7 +412,7 @@ describe('handling diff scan results', () => {
       expect.any(Object),
     )
     const [result] = vi.mocked(outputDiffScan).mock.calls[0]!
-    const report = mapDiffScanToPythonJson(result, { strictBlocking: true })
+    const report = mapDiffScanToReport(result, { strictBlocking: true })
     expect(report).toMatchObject({ decision: 'fail', scan_failed: true })
     expect(
       report.new_alerts.find(alert => alert.key === 'new-finding')?.action,
@@ -481,7 +530,7 @@ describe('handling diff scan results', () => {
           },
         },
       })
-      expect(mapDiffScanToPythonJson(result)).toMatchObject({
+      expect(mapDiffScanToReport(result)).toMatchObject({
         comparison_status: 'incomplete',
         decision: 'unknown',
       })

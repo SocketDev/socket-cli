@@ -170,7 +170,7 @@ describe('outputDiffScan strict blocking', () => {
     expect(process.exitCode).toBe(1)
   })
 
-  it('applies strict blocking to the PR gate, provider outcome, and Python JSON', async () => {
+  it('applies strict blocking to the PR gate, provider outcome, and JSON', async () => {
     fetchDiffScan.mockResolvedValue({
       ok: true,
       data: {
@@ -185,7 +185,6 @@ describe('outputDiffScan strict blocking', () => {
       onDiffReport,
       orgSlug: 'example',
       outputKind: 'json',
-      pythonJsonFormat: true,
       strictBlocking: true,
     })
 
@@ -248,7 +247,6 @@ describe('outputDiffScan strict blocking', () => {
   it.each([
     { outputKind: 'json' },
     { outputKind: 'markdown' },
-    { outputKind: 'json', pythonJsonFormat: true },
     { outputKind: 'json', sarif: true },
   ] as const)(
     'rejects incomplete diffs in every output mode (%j)',
@@ -425,33 +423,86 @@ describe('diff scan report formats', () => {
     }
   })
 
-  const pythonOptions = {
+  const jsonOptions = {
     depth: 0,
     file: '-',
     outputKind: 'json',
-    pythonJsonFormat: true,
     strictBlocking: true,
   } as const
 
-  it('writes a blocking Python comparison to the requested file', async () => {
+  it('shares all report fields and keeps the raw scan in standard JSON', async () => {
+    const data = {
+      diff_scan: {
+        ...diff.diff_scan,
+        before_full_scan: {
+          id: 'before',
+          html_url: 'https://example.org/base',
+        },
+        after_full_scan: { id: 'after', html_url: 'https://example.org/head' },
+      },
+    }
+    const result = { ok: true, data } as const
+    await outputDiffScan(result, jsonOptions)
+    const standard = JSON.parse(String(vi.mocked(logger.log).mock.calls[0]![0]))
+    expect(standard.data).toEqual(data)
+    expect(standard.ok).toBe(true)
+    expect(standard).toMatchObject({
+      old_scan_id: 'before',
+      new_scan_id: 'after',
+      old_scan_url: 'https://example.org/base',
+      new_scan_url: 'https://example.org/head',
+      decision: 'fail',
+      new_alerts: [{ key: 'alert-1' }],
+    })
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('keeps both requested IDs and the API error in a JSON file', async () => {
+    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'socket-diff-'))
+    const file = path.join(temporaryDirectory, 'diff.json')
+    const failure = { ok: false, code: 2, message: 'Scan unavailable' } as const
+    fetchDiffScan.mockResolvedValueOnce(failure)
+    await handleDiffScan({
+      depth: 0,
+      file,
+      id1: 'base',
+      id2: 'head',
+      orgSlug: 'example',
+      outputKind: 'json',
+      strictBlocking: false,
+    })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
+      ...failure,
+      old_scan_id: 'base',
+      new_scan_id: 'head',
+      head_scan_id: null,
+      old_scan_url: null,
+      new_scan_url: null,
+      comparison_status: 'incomplete',
+      decision: 'unknown',
+    })
+    expect(process.exitCode).toBe(2)
+  })
+
+  it('writes a blocking comparison to the requested file', async () => {
     temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'socket-diff-'))
     const file = path.join(temporaryDirectory, 'diff.json')
     await outputDiffScan({ ok: true, data: diff } as never, {
-      ...pythonOptions,
+      ...jsonOptions,
       file,
     })
     expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
-      schema_version: 'python-v1',
+      schema_version: '1',
       decision: 'fail',
       scan_failed: true,
     })
     expect(process.exitCode).toBe(1)
   })
 
-  it('reports when the Python comparison destination is a directory', async () => {
+  it('reports when the comparison destination is a directory', async () => {
     temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'socket-diff-'))
     await outputDiffScan({ ok: true, data: diff } as never, {
-      ...pythonOptions,
+      ...jsonOptions,
       strictBlocking: false,
       file: temporaryDirectory,
     })
@@ -461,7 +512,7 @@ describe('diff scan report formats', () => {
     expect(process.exitCode).toBe(1)
   })
 
-  it('sends available findings when a Python JSON comparison is incomplete', async () => {
+  it('sends available findings when a comparison is incomplete', async () => {
     vi.stubEnv(
       'SOCKET_SLACK_CONFIG_JSON',
       JSON.stringify({ url: 'https://hooks.example.invalid/diff' }),
@@ -482,7 +533,7 @@ describe('diff scan report formats', () => {
         },
       } as never,
       {
-        ...pythonOptions,
+        ...jsonOptions,
         notificationContext: { repository: 'example' },
       },
     )
@@ -495,10 +546,10 @@ describe('diff scan report formats', () => {
     )
   })
 
-  it('emits an incomplete Python comparison when the API fails', async () => {
+  it('emits an incomplete comparison when the API fails', async () => {
     await outputDiffScan(
       { ok: false, code: 7, message: 'service unavailable' },
-      pythonOptions,
+      jsonOptions,
     )
     expect(
       JSON.parse(String(vi.mocked(logger.log).mock.lastCall?.[0])),

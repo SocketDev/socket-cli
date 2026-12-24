@@ -98,8 +98,7 @@ describe('socket ci', async () => {
             --ignore-authorization  Authorization policy for PR ignore commands: enforce (default), strict, or off.
             --include-dirs      Scan skipped folder names at any depth. Repeat or use commas. Ignore rules and --exclude-paths still apply.
             --include-module-folders  Search node_modules, bower_components and jspm_packages. Exclusions still apply.
-            --json-file         Save the Python-compatible diff JSON to this file
-            --json-format       Use python-v1 JSON for a PR or an explicit base.
+            --json-file         Save the JSON report to this file
             --legal             Save the Socket legal bundle, including the package license inventory
             --legal-format      Choose the legal export format: socket or fossa
             --license-file      Save the Socket license inventory to this file
@@ -206,33 +205,16 @@ describe('socket ci', async () => {
       expect(stderr).toContain('--include-dirs takes directory names')
     },
   )
+})
 
-  cmdit(
-    ['ci', '--json-format', 'python-v1'],
-    'should reject Python diff JSON outside a pull request',
-    async cmd => {
-      const { code, stdout } = await spawnSocketCli(binCliPath, cmd, {
-        env: {
-          GITHUB_REF: '',
-          GITHUB_BASE_REF: '',
-          GITHUB_EVENT_PATH: '',
-          CI_MERGE_REQUEST_IID: '',
-          SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: '',
-          SYSTEM_PULLREQUEST_PULLREQUESTID: '',
-        },
-      })
-      expect(code).toBe(2)
-      expect(JSON.parse(stdout)).toMatchObject({
-        schema_version: 'python-v1',
-        comparison_status: 'unsupported',
-        decision: 'unknown',
-        error: {
-          message:
-            'Python-compatible diff JSON requires a pull request comparison or a base.',
-        },
-      })
-    },
-  )
+it('explains how to use the shared report when a script requests a format', async () => {
+  const result = await spawnSocketCli(constants.binCliPath, [
+    'ci',
+    '--json-format=old',
+    '--dry-run',
+  ])
+  expect(result.code).toBe(2)
+  expect(result.stderr).toContain('Drop --json-format')
 })
 
 it('rejects conflicting branch flags before a scan', async () => {

@@ -4,6 +4,11 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import { writeArtifactFiles } from './companion-artifacts.mts'
+import {
+  type DiffReportContext,
+  availableDiffAlerts,
+  mapDiffScanToReport,
+} from './diff-report.mts'
 import { createDiffScanSarif } from './diff-sarif.mts'
 import {
   getDiffScanBlocking,
@@ -11,11 +16,6 @@ import {
 } from './diff-scan-verdict.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createDiffNotificationReport } from './notifications/report.mts'
-import {
-  type PythonDiffJsonContext,
-  availableDiffAlerts,
-  mapDiffScanToPythonJson,
-} from './python-diff-json.mts'
 import { reportLink, reportUrl } from './report-url.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -30,12 +30,11 @@ export async function outputDiffScan(
   result: CResult<DiffScanData>,
   {
     depth,
+    diffReportContext = {},
     file,
     includeSarifAlert,
     notificationContext,
     outputKind,
-    pythonJsonContext = {},
-    pythonJsonFormat = false,
     sarif = false,
     strictBlocking,
   }: {
@@ -46,19 +45,18 @@ export async function outputDiffScan(
     notificationContext?:
       | { repository?: string | undefined; branch?: string | undefined }
       | undefined
-    pythonJsonFormat?: boolean | undefined
     sarif?: boolean | undefined
     includeSarifAlert?: Parameters<typeof createDiffScanSarif>[3]
-    pythonJsonContext?: PythonDiffJsonContext | undefined
+    diffReportContext?: DiffReportContext | undefined
   },
-): Promise<void> {
+): Promise<ReturnType<typeof mapDiffScanToReport> | undefined> {
+  const writeJson = outputKind === 'json' || !!file
   if (!result.ok) {
     setCiExitCode('api', result.code ?? 1)
-    if (pythonJsonFormat) {
-      await handlePythonJson(
-        mapDiffScanToPythonJson(result, pythonJsonContext),
-        file,
-      )
+    if (writeJson && !sarif) {
+      const report = mapDiffScanToReport(result, diffReportContext)
+      await handleJson(report, file)
+      return report
     } else if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
     } else {
@@ -102,9 +100,13 @@ export async function outputDiffScan(
     return
   }
 
-  if (pythonJsonFormat || notificationContext) {
-    const payload = mapDiffScanToPythonJson(result, {
-      ...pythonJsonContext,
+  if (incomplete.length) {
+    logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
+  }
+
+  if (writeJson || notificationContext) {
+    const payload = mapDiffScanToReport(result, {
+      ...diffReportContext,
       strictBlocking,
     })
     if (notificationContext) {
@@ -123,28 +125,16 @@ export async function outputDiffScan(
         ),
       )
     }
-    if (pythonJsonFormat) {
-      await handlePythonJson(payload, file)
-      return
+    if (writeJson) {
+      await handleJson(payload, file)
+      return payload
     }
-  }
-
-  if (incomplete.length) {
-    logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
   }
 
   const dashboardUrl = reportUrl(diffScan?.html_url)
   const dashboardMessage = dashboardUrl
     ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(dashboardUrl)}`
     : ''
-
-  // When forcing json, or dumping to file, serialize to string such that it
-  // won't get truncated. The only way to dump the full raw JSON to stdout is
-  // to use `--json --file -` (the dash is a standard notation for stdout)
-  if (outputKind === 'json' || file) {
-    await handleJson(result, file, dashboardMessage)
-    return
-  }
 
   if (outputKind === 'markdown') {
     if (!incomplete.length) {
@@ -171,12 +161,13 @@ export async function outputDiffScan(
   logger.info(dashboardMessage)
 }
 
-async function handlePythonJson(
-  payload: ReturnType<typeof mapDiffScanToPythonJson>,
+async function handleJson(
+  report: ReturnType<typeof mapDiffScanToReport>,
   file: string,
 ): Promise<void> {
-  const json = `${JSON.stringify(payload, null, 2)}\n`
+  const json = serializeResultJson(report)
   if (file && file !== '-') {
+    logger.log(`Writing json to \`${file}\``)
     try {
       await fs.promises.writeFile(file, json)
       logger.success(`Data successfully written to \`${fileLink(file)}\``)
@@ -188,32 +179,6 @@ async function handlePythonJson(
     return
   }
   logger.log(json)
-}
-
-async function handleJson(
-  data: CResult<DiffScanData>,
-  file: string,
-  dashboardMessage: string,
-) {
-  const json = serializeResultJson(data)
-
-  if (file && file !== '-') {
-    logger.log(`Writing json to \`${file}\``)
-    fs.writeFile(file, json, err => {
-      if (err) {
-        logger.fail(`Writing to \`${file}\` failed...`)
-        logger.error(err)
-      } else {
-        logger.success(`Data successfully written to \`${fileLink(file)}\``)
-      }
-      logger.error(dashboardMessage)
-    })
-  } else {
-    // only .log goes to stdout
-    logger.info(`\n Diff scan result: \n`)
-    logger.log(json)
-    logger.info(dashboardMessage)
-  }
 }
 
 async function handleMarkdown(data: DiffScanData) {

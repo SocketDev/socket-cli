@@ -18,12 +18,12 @@ vi.mock('../../../../../src/utils/api.mts', async importOriginal => ({
   sendApiRequest,
 }))
 
+import { createSkippedDiffReport } from '../../../../../src/commands/scan/diff-report.mts'
 import {
   buildSocketLicenseArtifact,
   fetchLicenseMetadata,
   writeSocketLegalArtifacts,
 } from '../../../../../src/commands/scan/legal-artifacts.mts'
-import { createSkippedPythonDiffJson } from '../../../../../src/commands/scan/python-diff-json.mts'
 
 import type { SocketArtifact } from '../../../../../src/utils/alert/artifact.mts'
 
@@ -206,7 +206,7 @@ describe('buildSocketLicenseArtifact', () => {
 })
 
 describe('writeSocketLegalArtifacts', () => {
-  const report = { ...createSkippedPythonDiffJson(), head_scan_id: 'head' }
+  const report = { ...createSkippedDiffReport(), head_scan_id: 'head' }
 
   it.each([false, true])(
     'keeps legal_mode=%s in the saved comparison',
@@ -290,7 +290,7 @@ describe('writeSocketLegalArtifacts', () => {
 
   it('requires a head scan and a completed comparison for FOSSA output', async () => {
     await expect(
-      writeSocketLegalArtifacts(createSkippedPythonDiffJson(), 'org', {}),
+      writeSocketLegalArtifacts(createSkippedDiffReport(), 'org', {}),
     ).rejects.toThrow('without a head scan ID')
     await expect(
       writeSocketLegalArtifacts(report, 'org', {}, 'fossa'),

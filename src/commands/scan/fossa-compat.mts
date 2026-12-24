@@ -1,9 +1,6 @@
 import { isRecord } from '../../utils/objects.mts'
 
-import type {
-  PythonCompatibleAlert,
-  PythonDiffJson,
-} from './python-diff-json.mts'
+import type { DiffReport, DiffReportAlert } from './diff-report.mts'
 
 export type FossaPackage = {
   id: string
@@ -129,7 +126,7 @@ const metricNames = [
   ['Availability Impact', 'availabilityImpact'],
 ] as const
 
-function vulnerabilityFields(issue: PythonCompatibleAlert, index: number) {
+function vulnerabilityFields(issue: DiffReportAlert, index: number) {
   const props = issue.props
   const fix = first(
     props['firstPatchedVersionIdentifier'],
@@ -198,9 +195,9 @@ function vulnerabilityFields(issue: PythonCompatibleAlert, index: number) {
   }
 }
 
-export function collectFossaFindings(report: PythonDiffJson) {
+export function collectFossaFindings(report: DiffReport) {
   // A finding can appear in both the diff and the head scan.
-  const findings = new Map<string, PythonCompatibleAlert>()
+  const findings = new Map<string, DiffReportAlert>()
   for (const issue of [...report.new_alerts, ...report.unchanged_alerts]) {
     const { props } = issue
     // The same alert key can have more advisory details on the head scan.
@@ -244,7 +241,7 @@ export function collectFossaFindings(report: PythonDiffJson) {
 }
 
 export function buildFossaArtifacts(
-  report: PythonDiffJson,
+  report: DiffReport,
   packages: readonly FossaPackage[],
   findings = collectFossaFindings(report),
 ) {

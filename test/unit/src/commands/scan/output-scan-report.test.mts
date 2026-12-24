@@ -544,7 +544,9 @@ describe('output-scan-report', () => {
       expect(process.exitCode).toBe(1)
     })
 
-    it('reports an incomplete Python diff while preserving a blocking full scan', async () => {
+    it('reports an incomplete diff while preserving a blocking full scan', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'socket-incomplete-'))
+      const jsonFile = join(folder, 'report.json')
       const log = vi.spyOn(logger, 'log').mockImplementation(() => {})
       try {
         mockGenerateReport.mockReturnValue({
@@ -562,12 +564,21 @@ describe('output-scan-report', () => {
             fold: 'none',
             reportLevel: 'error',
             short: false,
-            incompleteDiffContext: { repo: 'example/project' },
+            companionPaths: { jsonFile },
+            incompleteDiffContext: {
+              repo: 'example/project',
+              newScan: { id: 'head', url: null },
+            },
           },
         )
         expect(log).toHaveBeenCalledTimes(1)
+        expect(JSON.parse(await readFile(jsonFile, 'utf8'))).toEqual(
+          JSON.parse(String(log.mock.calls[0]?.[0])),
+        )
         expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
-          schema_version: 'python-v1',
+          ok: true,
+          data: expect.objectContaining({ healthy: false }),
+          new_scan_id: 'head',
           comparison_status: 'incomplete',
           decision: 'unknown',
           repo: 'example/project',
@@ -575,6 +586,7 @@ describe('output-scan-report', () => {
         expect(process.exitCode).toBe(1)
       } finally {
         log.mockRestore()
+        await rm(folder, { recursive: true, force: true })
       }
     })
 
