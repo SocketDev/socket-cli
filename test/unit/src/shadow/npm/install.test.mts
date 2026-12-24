@@ -11,10 +11,12 @@ const mockIpcSend = vi.hoisted(() => vi.fn())
 vi.mock('../../../../../src/constants.mts', () => ({
   default: {
     execPath: '/node',
-    nodeNoWarningsFlags: ['--no-warnings'],
-    nodeDebugFlags: ['--inspect=0'],
-    nodeHardenFlags: ['--disable-proto=throw'],
-    nodeMemoryFlags: ['--max-old-space-size=4096'],
+    nodeCliFlags: [
+      '--no-warnings',
+      '--inspect=0',
+      '--disable-proto=throw',
+      '--max-old-space-size=4096',
+    ],
     ENV: { INLINED_SOCKET_CLI_SENTRY_BUILD: false },
     shadowNpmInjectPath: '/socket/agent/npm/inject.js',
     processEnv: { SOCKET_SHADOWED_NPM: '1' },

@@ -152,7 +152,6 @@ describe('socket fix --dynamic-sbom-inference', () => {
     showAffectedDirectDependencies: false,
     silence: true,
     spinner: undefined,
-    unknownFlags: [],
   }
   const uploadManifestFiles = vi.fn()
   const generated = {

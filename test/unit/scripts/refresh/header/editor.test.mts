@@ -542,7 +542,7 @@ it('builds the standalone page with importable editor and brush mounts', async (
   expect(html).toContain('Reset Letters')
   expect(html).toContain('<symbol id="pixel-unit"')
   expect(html).not.toContain('ᵖˣ')
-  expect(html).toContain('<use href="#pixel-unit"/>')
+  expect(html.replaceAll('\\"', '"')).toContain('<use href="#pixel-unit"/>')
   for (const part of ['shield', 'word']) {
     expect(html).toContain(`id="${part}-outline-color-default"`)
     expect(html).toContain(`id="${part}-outline-color-sample"`)

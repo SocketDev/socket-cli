@@ -15,7 +15,6 @@ export type HandleFixConfig = Remap<
     ghsas: string[]
     orgSlug: string
     outputKind: OutputKind
-    unknownFlags: string[]
   }
 >
 
@@ -85,7 +84,6 @@ export async function handleFix({
   showAffectedDirectDependencies,
   silence,
   spinner,
-  unknownFlags,
 }: HandleFixConfig) {
   debugFn('notice', `Starting fix command for ${orgSlug}`)
   debugDir('inspect', {
@@ -114,7 +112,6 @@ export async function handleFix({
     rangeStyle,
     showAffectedDirectDependencies,
     silence,
-    unknownFlags,
   })
 
   const resolvedGhsas = await convertIdsToGhsas(ghsas, { silence })
@@ -158,7 +155,6 @@ export async function handleFix({
       showAffectedDirectDependencies,
       silence,
       spinner,
-      unknownFlags,
     }),
     outputKind,
   )

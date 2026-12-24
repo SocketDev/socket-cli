@@ -146,6 +146,11 @@ describe('native CLI behavior', () => {
           '--',
           '--config',
           'package-manager-value',
+          'one & two',
+          'a|b',
+          '"quoted"',
+          '%PATH%',
+          '',
           '--help',
           '--json',
         ]

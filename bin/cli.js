@@ -18,13 +18,7 @@ void (async () => {
   const child = spawn(
     constants.execPath,
     [
-      ...constants.nodeNoWarningsFlags,
-      ...constants.nodeDebugFlags,
-      ...constants.nodeHardenFlags,
-      ...constants.nodeMemoryFlags,
-      ...(constants.ENV.INLINED_SOCKET_CLI_SENTRY_BUILD
-        ? ['--require', constants.instrumentWithSentryPath]
-        : []),
+      ...constants.nodeCliFlags,
       constants.distCliPath,
       ...process.argv.slice(2),
     ],

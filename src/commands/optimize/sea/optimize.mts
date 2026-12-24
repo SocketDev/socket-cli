@@ -133,7 +133,6 @@ export async function readProductionGraph(
   const { agent, agentExecPath, agentVersion, pkgPath } = env
   const options = {
     cwd: pkgPath,
-    shell: constants.WIN32,
     stdio: 'pipe' as const,
   }
   try {

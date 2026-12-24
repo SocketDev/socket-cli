@@ -12,7 +12,11 @@ import {
   getBundledTool,
   isSea,
 } from '../../../../../src/sea/runtime.mts'
+import { spawnSync as runShim } from '../../../../../src/utils/spawn-sync.mts'
 
+vi.mock(import('../../../../../src/utils/spawn-sync.mts'), () => ({
+  spawnSync: vi.fn(),
+}))
 vi.mock(import('node:fs'), async original => {
   const actual = await original()
   return { ...actual, existsSync: vi.fn(actual.existsSync) }
@@ -73,6 +77,7 @@ beforeEach(async () => {
   vi.mocked(isSea).mockReturnValue(true)
   vi.mocked(getBundledTool).mockResolvedValue(path.join(dir, 'bundled-tool'))
   vi.mocked(spawnSync).mockReturnValue(launched)
+  vi.mocked(runShim).mockReturnValue(launched)
 })
 
 afterEach(async () => {
@@ -106,7 +111,6 @@ it('launches a validated explicit tool and maps the API and proxy settings', asy
   expect(getBundledTool).not.toHaveBeenCalled()
   expect(cleanupBundledTool).not.toHaveBeenCalled()
   expect(spawnSync).toHaveBeenCalledExactlyOnceWith(toolPath, args, {
-    shell: false,
     stdio: 'inherit',
     env: expect.objectContaining({
       SOCKET_API_URL: 'https://example.invalid',
@@ -175,7 +179,8 @@ it('uses the npm-installed patch shim outside the standalone build', async () =>
   )
   await cmdPatch.run(['--version'], import.meta, context)
   expect(getBundledTool).not.toHaveBeenCalled()
-  expect(spawnSync).toHaveBeenCalledExactlyOnceWith(
+  expect(spawnSync).not.toHaveBeenCalled()
+  expect(runShim).toHaveBeenCalledExactlyOnceWith(
     expect.stringMatching(/(?:^|[\\/])socket-patch$/u),
     ['--version'],
     expect.objectContaining({ stdio: 'inherit' }),
@@ -188,7 +193,8 @@ it('falls back to PATH when the npm-installed patch binary is absent', async () 
 
   await cmdPatch.run(['--version'], import.meta, context)
 
-  expect(spawnSync).toHaveBeenCalledExactlyOnceWith(
+  expect(spawnSync).not.toHaveBeenCalled()
+  expect(runShim).toHaveBeenCalledExactlyOnceWith(
     'socket-patch',
     ['--version'],
     expect.objectContaining({ stdio: 'inherit' }),

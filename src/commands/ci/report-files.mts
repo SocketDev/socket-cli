@@ -13,17 +13,11 @@ import {
   writeArtifactFiles,
   writeCompanionArtifacts,
 } from '../scan/companion-artifacts.mts'
-import { createReachabilityFilter } from '../scan/diff-sarif-reachability.mts'
 import { createDiffScanSarif } from '../scan/diff-sarif.mts'
 import { fetchScanData } from '../scan/fetch-report-data.mts'
 import { createGitLabDependencyReport } from '../scan/gitlab-dependency-report.mts'
 import { writeSocketLegalArtifacts } from '../scan/legal-artifacts.mts'
 import { createPythonDiffJsonFailure } from '../scan/python-diff-json.mts'
-import {
-  type Grouping,
-  type ReachFilter,
-  createReachabilitySarif,
-} from '../scan/reach-sarif.mts'
 import {
   DEFAULT_GITLAB_SECURITY_FILE,
   hasDuplicatePaths,
@@ -41,6 +35,7 @@ import type {
   PythonDiffJson,
   PythonDiffJsonContext,
 } from '../scan/python-diff-json.mts'
+import type { Grouping, ReachFilter } from '../scan/reach-sarif.mts'
 
 type ScanFailure = Extract<CResult<unknown>, { ok: false }>
 
@@ -172,14 +167,15 @@ export function writeFullReachSarif(
   { filter, grouping, path }: NonNullable<CiReportFiles['fullSarif']>,
   facts: unknown,
 ): Promise<void> {
-  return saveCiReport(() => {
+  return saveCiReport(async () => {
     if (!facts) {
       throw new InputError(
         'No reach facts for this scan. Check the reach step and try again.',
       )
     }
+    const { createReachabilitySarif } = await import('../scan/reach-sarif.mts')
     const sarif = createReachabilitySarif(facts, grouping, filter)
-    return writeArtifactFiles([
+    return await writeArtifactFiles([
       { path, content: JSON.stringify(sarif, null, 2) + '\n' },
     ])
   })
@@ -279,14 +275,16 @@ export async function writeCiReports(
   const writes: Array<Promise<void>> = []
   if (sarifFile) {
     writes.push(
-      saveCiReport(() => {
+      saveCiReport(async () => {
         if (paths.reachableOnly && !reachFacts) {
           throw new InputError(
             'No reach facts for this scan. Check the reach step and try again.',
           )
         }
         const include = paths.reachableOnly
-          ? createReachabilityFilter(reachFacts)
+          ? (
+              await import('../scan/diff-sarif-reachability.mts')
+            ).createReachabilityFilter(reachFacts)
           : undefined
         const sarif = createDiffScanSarif(
           diff,
@@ -294,7 +292,7 @@ export async function writeCiReports(
           undefined,
           include,
         )
-        return writeArtifactFiles([
+        return await writeArtifactFiles([
           { path: sarifFile, content: `${JSON.stringify(sarif, null, 2)}\n` },
         ])
       }),

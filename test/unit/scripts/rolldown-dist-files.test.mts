@@ -15,9 +15,12 @@ import { getNodeAssets } from '@opentui/core/node-assets'
 import fastGlob from 'fast-glob'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import createDistConfig from '../../../.config/rollup.dist.config.mjs'
+import createDistConfig from '../../../.config/rolldown.dist.config.mjs'
 import { spawnAsync } from '../../../scripts/lib/spawn.js'
-import { checkBundle, validators } from '../../../scripts/rollup/validators.mjs'
+import {
+  checkBundle,
+  validators,
+} from '../../../scripts/rolldown/validators.mjs'
 import { detectLinuxLibc } from '../../../src/sea/paths/native-tools.mts'
 
 const workspace = vi.hoisted(() => ({ root: '' }))
@@ -105,6 +108,8 @@ beforeEach(async () => {
       JSON.stringify({
         name: 'socket',
         version: '1.0.0',
+        homepage: 'https://example.org',
+        devDependencies: { '@cyclonedx/cdxgen': '1.0.0', synp: '1.0.0' },
         bin,
         dependencies: { '@sentry/node': '1.0.0', retained: '2.0.0' },
       }),
@@ -217,15 +222,12 @@ it('rewrites external Blessed requires in the CLI and component bundles', async 
   const core = configurations.find(config => typeof config.input === 'object')
   const table = configurations.find(
     config =>
-      typeof config.input === 'string' &&
-      config.input
-        .replaceAll('\\', '/')
-        .endsWith('/blessed-contrib/lib/widget/table.mjs'),
+      typeof config.input === 'object' && 'lib/widget/table' in config.input,
   )
   const source = 'require("blessed/lib/widget")'
   const rewrite = (config: typeof core, fileName: string) => {
     if (!Array.isArray(config?.plugins)) {
-      throw new Error('Expected Rollup plugins')
+      throw new Error('Expected Rolldown plugins')
     }
     let code = source
     for (const plugin of config.plugins) {
@@ -241,7 +243,7 @@ it('rewrites external Blessed requires in the CLI and component bundles', async 
   expect(rewrite(core, 'cli.js')).toBe(
     'require("../external/blessed/lib/widget")',
   )
-  expect(rewrite(table, 'table.js')).toBe(
+  expect(rewrite(table, 'lib/widget/table.js')).toBe(
     'require("../../../blessed/lib/widget")',
   )
 })

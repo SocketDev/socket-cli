@@ -142,13 +142,7 @@ export default async function shadowNpmBase(
   const spawnPromise = spawn(
     constants.execPath,
     [
-      ...constants.nodeNoWarningsFlags,
-      ...constants.nodeDebugFlags,
-      ...constants.nodeHardenFlags,
-      ...constants.nodeMemoryFlags,
-      ...(constants.ENV.INLINED_SOCKET_CLI_SENTRY_BUILD
-        ? ['--require', constants.instrumentWithSentryPath]
-        : []),
+      ...constants.nodeCliFlags,
       '--require',
       constants.shadowNpmInjectPath,
       realBinPath,

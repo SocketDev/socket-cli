@@ -1,9 +1,15 @@
 import { normalizePath } from '../lib/path.js'
 
-export function transformStaticCode(code, id) {
+export function transformStaticCode(code, id, platform = process.platform) {
   const file = normalizePath(id)
+  if (file.endsWith('/src/utils/spawn-platform.mts')) {
+    // v8 exports spawnSync directly. Keep v7 for the npm CLI on Node 18.
+    return platform === 'win32'
+      ? "export { spawn, spawnSync } from 'cross-spawn-windows'"
+      : "export { spawn, spawnSync } from 'node:child_process'"
+  }
   if (file.endsWith('/node_modules/meow/build/dependencies.js')) {
-    // Native targets have bind. Let Rollup drop the legacy polyfill.
+    // Native targets have bind. Let Rolldown drop the legacy polyfill.
     return code.replace(
       'Function.prototype.bind || implementation',
       'Function.prototype.bind',
@@ -11,7 +17,7 @@ export function transformStaticCode(code, id) {
   }
   if (file.includes('/node_modules/@opentui/core/')) {
     // The CLI doesn't ship the tree-sitter worker. Use OpenTUI's fallback
-    // so Rollup can drop the Node shim that evaluates a bootstrap string.
+    // so Rolldown can drop the Node shim that evaluates a bootstrap string.
     const source = code.replace(
       'return createNodeWorkerConstructor(nodeWorkerThreads);',
       'return UnsupportedWorker;',
@@ -50,5 +56,8 @@ export function transformStaticCode(code, id) {
 
 export const seaStaticCode = {
   name: 'socket-sea-static-code',
-  transform: { order: 'pre', handler: transformStaticCode },
+  transform: {
+    order: 'pre',
+    handler: (code, id) => transformStaticCode(code, id),
+  },
 }

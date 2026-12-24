@@ -268,7 +268,6 @@ describe('package environment detection', () => {
     expect(mockSpawn).toHaveBeenCalledTimes(1)
     expect(mockSpawn).toHaveBeenCalledWith('/bin/bun', ['--version'], {
       cwd: '/bun-project',
-      shell: process.platform === 'win32',
     })
   })
 
@@ -289,7 +288,7 @@ describe('package environment detection', () => {
     expect(mockSpawn).toHaveBeenCalledWith(
       '/bin/bun',
       [path.join('/bun-project', 'bun.lockb')],
-      { cwd: '/bun-project', shell: process.platform === 'win32' },
+      { cwd: '/bun-project' },
     )
   })
 
@@ -308,7 +307,7 @@ describe('package environment detection', () => {
     expect(mockSpawn).toHaveBeenCalledWith(
       '/bin/bun',
       [path.join('/bun-project', 'bun.lockb')],
-      { cwd: '/bun-project', shell: process.platform === 'win32' },
+      { cwd: '/bun-project' },
     )
   })
 

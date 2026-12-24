@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, openSync, readSync } from 'node:fs'
 
-// Rollup copies both assets beside the bundle, including in the SEA archive.
+// Rolldown copies both assets beside the bundle, including in the SEA archive.
 export const highlightsFilename = 'highlights.generated.bin'
 export const highlightsUrl = new URL(highlightsFilename, import.meta.url)
 export const sheetFilename = 'sprites.generated.png'

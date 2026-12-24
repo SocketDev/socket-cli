@@ -53,10 +53,10 @@ The build runs this check before it packs the binary. To check a saved
 staging folder, run `pnpm run check:codegen <stage-directory>`. The folder
 must contain `bootstrap.cjs`, `dist/`, `tools/cdxgen/`, and `tools/synp/`.
 
-The npm and native builds use [Ata](../../scripts/rollup/validators.mjs) to compile
+The npm and native builds use [Ata](../../scripts/rolldown/validators.mjs) to compile
 one bundle for `socket.yml` v1 and v2 and reachability facts. The CLI sets defaults
 and converts YAML values before the checks. It leaves reachability data as is.
-The [native build](../../scripts/sea/rollup-static-code.mjs) also uses OpenTUI’s
+The [native build](../../scripts/sea/rolldown-static-code.mjs) also uses OpenTUI’s
 built-in pack and unpack code. It skips OpenTUI’s unused syntax-highlighting
 worker, which runs code from a string. The lint rule rejects workers with
 `eval: true`.
@@ -72,7 +72,7 @@ The build embeds `socket-patch` and `uv` when a verified payload exists for the 
 
 The bundled `cdxgen` generates SBOMs from npm lockfile v3 and Yarn Classic projects. Yarn Classic needs an existing `node_modules` directory for Synp. The manifest records source verification and third-party notices.
 
-Rollup creates a notice inventory from each bundled dependency graph. Some pinned packages omit their license text from npm; exact package-version entries in `.config/rollup.cdxgen-sea.config.mjs` and `scripts/sea/rollup-provenance.mjs` supply the missing text. A dependency bump cannot reuse a mismatched entry, so the inventory records a missing-text obligation. README files are not used as license text or shipped as notice documents.
+Rolldown creates a notice inventory from each bundled dependency graph. Some pinned packages omit their license text from npm; exact package-version entries in `.config/rolldown.cdxgen-sea.config.mjs` and `scripts/sea/rolldown-provenance.mjs` supply the missing text. A dependency bump cannot reuse a mismatched entry, so the inventory records a missing-text obligation. README files are not used as license text or shipped as notice documents.
 
 Python and JVM runtimes and the .NET SDK remain external.
 

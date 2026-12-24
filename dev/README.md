@@ -162,7 +162,7 @@ place. End the update on exit or if a frame drops.
 
 
 [The generator](../scripts/refresh/header/gleam.mts) puts the 60 Hz frames
-first and the extra frames below them. Rollup ships the PNG next to
+first and the extra frames below them. Rolldown ships the PNG next to
 the bundle. The CLI opens it only when motion starts. At 60 Hz it joins
 the shorter PNG header and tail to the shared bytes. The offline preview
 uses the same range in Base64. Each rate uses one image ID for the sheet.

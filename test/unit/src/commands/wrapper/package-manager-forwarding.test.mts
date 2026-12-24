@@ -249,7 +249,6 @@ it.each([
     const args = ['--version']
     const running = runRaw(args)
     expect(mocks.raw).toHaveBeenCalledWith(expect.any(String), args, {
-      shell: constants.WIN32,
       stdio: 'inherit',
     })
     child.emit('exit', 7, null)

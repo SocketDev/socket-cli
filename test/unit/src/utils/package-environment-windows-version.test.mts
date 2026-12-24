@@ -104,14 +104,9 @@ describe('detectPackageEnvironment - Windows npm version detection', () => {
     expect(details.agent).toBe('npm')
     expect(details.agentVersion?.major).toBe(10)
 
-    expect(spawnMock).toHaveBeenCalledWith(
-      expect.any(String),
-      ['--version'],
-      expect.objectContaining({
-        cwd: process.cwd(),
-        shell: true,
-      }),
-    )
+    expect(spawnMock).toHaveBeenCalledWith(expect.any(String), ['--version'], {
+      cwd: process.cwd(),
+    })
   })
 
   it('uses direct spawn when resolved to non-JS executable', async () => {
@@ -126,14 +121,9 @@ describe('detectPackageEnvironment - Windows npm version detection', () => {
     expect(details.agent).toBe('npm')
     expect(details.agentVersion?.major).toBe(9)
 
-    expect(spawnMock).toHaveBeenCalledWith(
-      expect.any(String),
-      ['--version'],
-      expect.objectContaining({
-        cwd: process.cwd(),
-        shell: true,
-      }),
-    )
+    expect(spawnMock).toHaveBeenCalledWith(expect.any(String), ['--version'], {
+      cwd: process.cwd(),
+    })
   })
 
   it('keeps a relative npm command instead of looking for a Windows shim', async () => {

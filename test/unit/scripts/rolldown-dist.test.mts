@@ -11,14 +11,13 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 
-import { rollup } from 'rollup'
+import { rolldown } from 'rolldown'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import baseConfig from '../../../.config/rollup.base.config.mjs'
+import baseConfig from '../../../.config/rolldown.base.config.mjs'
 import createDistConfig, {
   copyPackageUrl,
-} from '../../../.config/rollup.dist.config.mjs'
-import { normalizePath } from '../../../scripts/lib/path.js'
+} from '../../../.config/rolldown.dist.config.mjs'
 
 describe('PackageURL build output', () => {
   let root: string
@@ -27,7 +26,7 @@ describe('PackageURL build output', () => {
   let destination: string
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), 'rollup-dist-'))
+    root = await mkdtemp(path.join(os.tmpdir(), 'rolldown-dist-'))
     source = path.join(root, 'source')
     dist = path.join(root, 'dist')
     destination = path.join(dist, 'packageurl-js')
@@ -108,9 +107,12 @@ describe('npm distribution bundle configuration', () => {
       !Array.isArray(core.output) ||
       typeof core.input !== 'object'
     ) {
-      throw new Error('Missing the main Rollup bundle')
+      throw new Error('Missing the main Rolldown bundle')
     }
     expect(core.input).toMatchObject({
+      flags: expect.stringMatching(/src[\\/]flags\.mts$/u),
+      spinner: expect.stringMatching(/src[\\/]utils[\\/]spinner\.mts$/u),
+      utils: expect.stringMatching(/src[\\/]utils[\\/]logger\.mts$/u),
       cli: expect.stringMatching(/src\/cli\.mts$/u),
       constants: expect.stringMatching(/src\/constants\.mts$/u),
       'npm-cli': expect.stringMatching(/src\/npm-cli\.mts$/u),
@@ -119,32 +121,14 @@ describe('npm distribution bundle configuration', () => {
       'yarn-cli': expect.stringMatching(/src\/yarn-cli\.mts$/u),
     })
     const output = core.output[0]
-    if (
-      typeof output?.manualChunks !== 'function' ||
-      typeof output.paths !== 'function'
-    ) {
-      throw new Error('Missing npm chunk routing')
-    }
-    const src = path.dirname(core.input.cli)
-    const chunk = (file: string) =>
-      output.manualChunks(normalizePath(path.join(src, file)), {
-        getModuleIds: () => [][Symbol.iterator](),
-        getModuleInfo: () => null,
-      })
-    expect(chunk('constants.mts')).toBe('constants')
-    expect(chunk('constants/runtime.mts')).toBe('runtime-constants')
-    expect(chunk('utils/spinner.mts')).toBe('spinner')
-    expect(chunk('utils/spawn-sync.mts')).toBe('spawn-sync')
-    expect(chunk('shadow/npm/bin.mts')).toBe('shadow-npm-bin')
-    expect(chunk('shadow/npm/inject.mts')).toBe('shadow-npm-inject')
-    expect(chunk('shadow/npx/bin.mts')).toBe('shadow-npx-bin')
-    expect(chunk('shadow/pnpm/bin.mts')).toBe('shadow-pnpm-bin')
-    expect(chunk('shadow/yarn/bin.mts')).toBe('shadow-yarn-bin')
-    expect(chunk('utils/env.mts')).toBe('env-helpers')
-    expect(chunk('utils/other-fixture.mts')).toBe('utils')
-    expect(chunk('flags.mts')).toBe('flags')
-    expect(chunk('../node_modules/fixture/index.js')).toBe('vendor')
-    expect(chunk('commands/fixture.mts')).toBeNull()
+    const [launcher, vendor] = output.codeSplitting.groups
+    expect(launcher.name).toBe('launcher')
+    expect('/node_modules/meow/index.js').toMatch(launcher.test)
+    expect('C:\\node_modules\\cross-spawn\\index.js').toMatch(launcher.test)
+    expect('/node_modules/fixture/index.js').not.toMatch(launcher.test)
+    expect(vendor.name).toBe('vendor')
+    expect('/node_modules/fixture/index.js').toMatch(vendor.test)
+    expect('/src/commands/fixture.mts').not.toMatch(vendor.test)
     expect(output.paths('packageurl-js')).toMatch(/^\.\/packageurl-js\//u)
     expect(output.paths('@socketregistry/packageurl-js')).toBe(
       output.paths('packageurl-js'),
@@ -152,15 +136,17 @@ describe('npm distribution bundle configuration', () => {
     expect(output.paths('node:fs')).toBe('node:fs')
   })
 
-  it('leaves builtin and Blessed imports external to the copied widget bundles', async () => {
+  it('bundles the local Blessed entry and keeps widget paths external', async () => {
     const configs = await createDistConfig()
     const widget = configs.find(
       config =>
-        typeof config.input === 'string' && config.input.endsWith('bar.mjs'),
+        typeof config.input === 'object' &&
+        'lib/widget/charts/bar' in config.input,
     )
     if (typeof widget?.external !== 'function') {
       throw new Error('Missing bundled chart configuration')
     }
+    expect(widget.external('blessed', undefined, false)).toBe(false)
     expect(widget.external('blessed/lib/widget', undefined, false)).toBe(true)
     expect(widget.external('node:fs', undefined, false)).toBe(true)
     expect(widget.external('another-package', undefined, false)).toBe(false)
@@ -182,18 +168,21 @@ it('builds OpenTUI separately and omits npm shims from the native distribution',
       format: 'es',
     })
     expect(core?.input).toEqual({
+      flags: expect.stringMatching(/src[\\/]flags\.mts$/u),
+      spinner: expect.stringMatching(/src[\\/]utils[\\/]spinner\.mts$/u),
+      utils: expect.stringMatching(/src[\\/]utils[\\/]logger\.mts$/u),
       cli: expect.stringMatching(/src[\\/]cli\.mts$/u),
       constants: expect.stringMatching(/src[\\/]constants\.mts$/u),
     })
-    expect(core?.output).toEqual([
-      expect.objectContaining({ sourcemap: false }),
+    expect(core?.output).toMatchObject([
+      { sourcemap: false, codeSplitting: { groups: [{ name: 'vendor' }] } },
     ])
   } finally {
     vi.unstubAllEnvs()
   }
 })
 
-describe('Rollup build metadata', () => {
+describe('Rolldown build metadata', () => {
   it.each([
     {
       variant: 'development',
@@ -219,7 +208,7 @@ describe('Rollup build metadata', () => {
   ])(
     'inlines consistent metadata for a $variant build',
     async ({ flags, packageName, suffix }) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), 'rollup-metadata-'))
+      const root = await mkdtemp(path.join(os.tmpdir(), 'rolldown-metadata-'))
       try {
         const input = path.join(root, 'entry.mts')
         await writeFile(
@@ -238,13 +227,13 @@ describe('Rollup build metadata', () => {
           synp: process.env.INLINED_SOCKET_CLI_SYNP_VERSION,
           homepage: process.env.INLINED_SOCKET_CLI_HOMEPAGE,
           sea: process.env.SOCKET_SEA_BUILD,
-          vitest: process.env.VITEST,
+          vitest: process.env['VITEST'],
           basename: basename('/tmp/fixture'),
         }
         export default buildInfo
       `,
         )
-        const bundle = await rollup(
+        const bundle = await rolldown(
           baseConfig({
             input,
             buildEnv: {
@@ -257,10 +246,10 @@ describe('Rollup build metadata', () => {
         try {
           const { output } = await bundle.generate({ format: 'cjs' })
           const chunk = output.find(item => item.type === 'chunk')
-          expect(chunk?.imports).toEqual(['node:path'])
+          expect(chunk?.imports).toEqual(['path'])
           const outputPath = path.join(root, 'bundle.cjs')
           if (!chunk) {
-            throw new Error('Missing Rollup output chunk')
+            throw new Error('Missing Rolldown output chunk')
           }
           await writeFile(outputPath, chunk.code)
           const buildInfo = createRequire(import.meta.url)(outputPath)
@@ -297,27 +286,30 @@ describe('Rollup build metadata', () => {
   )
 })
 
-describe('Rollup base configuration', () => {
-  it('uses the supplied Babel plugin once and keeps the other plugin', async () => {
+describe('Rolldown base configuration', () => {
+  it('runs a custom transform once on a virtual module', async () => {
     const entry = '\0test-entry'
-    const babel = {
-      name: 'babel',
-      transform: vi.fn((code: string, id: string) =>
-        id === entry ? code.replace('original', 'transformed') : null,
-      ),
+    const custom = {
+      name: 'custom',
+      transform: {
+        filter: { id: /test-entry$/u },
+        handler: vi.fn((code: string) =>
+          code.replace('original', 'transformed'),
+        ),
+      },
     }
     const fixture = {
       name: 'test-entry',
       resolveId: (id: string) => (id === entry ? id : null),
       load: (id: string) => (id === entry ? 'export default "original"' : null),
     }
-    const bundle = await rollup(
-      baseConfig({ input: entry, plugins: [fixture, babel] }),
+    const bundle = await rolldown(
+      baseConfig({ input: entry, plugins: [fixture, custom] }),
     )
     try {
       const { output } = await bundle.generate({ format: 'es' })
       expect(output[0].code).toContain('transformed')
-      expect(babel.transform).toHaveBeenCalledTimes(1)
+      expect(custom.transform.handler).toHaveBeenCalledTimes(1)
     } finally {
       await bundle.close()
     }
@@ -334,14 +326,14 @@ describe('Rollup base configuration', () => {
            export default require('u' + 'rl').URL === URL`
           : null,
     }
-    const bundle = await rollup(
+    const bundle = await rolldown(
       baseConfig({ input: entry, plugins: [fixture] }),
     )
     try {
       const { output } = await bundle.generate({ format: 'cjs' })
       const chunk = output[0]
       expect(chunk.code).not.toMatch(/require\(['"]u['"]\s*\+/u)
-      const directory = await mkdtemp(path.join(os.tmpdir(), 'rollup-url-'))
+      const directory = await mkdtemp(path.join(os.tmpdir(), 'rolldown-url-'))
       try {
         const built = path.join(directory, 'fixture.cjs')
         await writeFile(built, chunk.code)
@@ -354,13 +346,25 @@ describe('Rollup base configuration', () => {
     }
   })
 
-  it('filters known build noise while preserving unresolved import warnings', () => {
-    const { onwarn } = baseConfig()
-    const warn = vi.fn()
-    onwarn({ code: 'INVALID_ANNOTATION' }, warn)
-    onwarn({ code: 'THIS_IS_UNDEFINED' }, warn)
-    const unresolved = { code: 'UNRESOLVED_IMPORT', message: 'Missing module' }
-    onwarn(unresolved, warn)
-    expect(warn).toHaveBeenCalledExactlyOnceWith(unresolved)
+  it('keeps legacy setters and URL calls out of the CLI dependencies', async () => {
+    const entry = '/node_modules/meow/build/dependencies.js'
+    const fixture = {
+      name: 'meow-fixture',
+      resolveId: (id: string) => (id === entry ? id : null),
+      load: (id: string) =>
+        id === entry
+          ? 'builder.__proto__ = proto; export default url.parse(data.bugs).protocol'
+          : null,
+    }
+    const bundle = await rolldown(
+      baseConfig({ input: entry, plugins: [fixture] }),
+    )
+    try {
+      const { output } = await bundle.generate({ format: 'es' })
+      expect(output[0].code).toContain('Object.setPrototypeOf(builder, proto)')
+      expect(output[0].code).toContain('new URL(data.bugs)')
+    } finally {
+      await bundle.close()
+    }
   })
 })

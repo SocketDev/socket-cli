@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import packageJson from '../package.json' with { type: 'json' }
 import { REDACTED } from './constants/redaction.mts'
@@ -21,7 +21,6 @@ import type {
 } from './constants/runtime.mts'
 import type { Remap } from './utils/objects.mts'
 import type { Agent } from './utils/package-environment.mts'
-import type { SpawnOptions } from './utils/spawn.mts'
 
 const require = createRequire(import.meta.url)
 const __filename = fileURLToPath(import.meta.url)
@@ -412,16 +411,13 @@ export type Constants = Remap<
     readonly externalPath: string
     readonly githubCachePath: string
     readonly homePath: string
-    readonly instrumentWithSentryPath: string
     readonly ipcObject: IpcObject
     readonly minimumVersionByAgent: Map<Agent, string>
     readonly nmBinPath: string
-    readonly nodeDebugFlags: string[]
+    readonly nodeCliFlags: readonly string[]
     readonly nodeHardenFlags: string[]
-    readonly nodeMemoryFlags: string[]
     readonly npmCachePath: string
     readonly npmGlobalPrefix: string
-    readonly npmNmNodeGypPath: string
     readonly processEnv: ProcessEnv
     readonly rootPath: string
     readonly shadowBinPath: string
@@ -438,24 +434,9 @@ export type Constants = Remap<
 
 let _Sentry: any
 
-let _npmStdioPipeOptions: SpawnOptions | undefined
-function getNpmStdioPipeOptions() {
-  if (_npmStdioPipeOptions === undefined) {
-    _npmStdioPipeOptions = {
-      cwd: process.cwd(),
-      // On Windows, npm is often a .cmd file that requires shell execution.
-      // The local spawn helper handles .cmd files when shell is true.
-      shell: constants.WIN32,
-    }
-  }
-  return _npmStdioPipeOptions
-}
-
 const LAZY_ENV = () => {
   const { env } = process
-  // Keep this leaf independent from dist/utils.js. That chunk imports
-  // constants.js, so requiring it here forms a runtime cycle that Node SEA's
-  // VFS loader cannot safely resolve.
+  // Keep startup independent of the logger to avoid a cycle in the SEA loader.
   const savedConfigValue = (key: string): string | undefined => {
     try {
       const raw = readFileSync(
@@ -525,45 +506,36 @@ const LAZY_ENV = () => {
     // https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication#about-the-github_token-secret
     GITHUB_TOKEN,
     // Comp-time inlined @cyclonedx/cdxgen package version.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_CYCLONEDX_CDXGEN_VERSION']".
     INLINED_SOCKET_CLI_CYCLONEDX_CDXGEN_VERSION: envAsString(
       process.env['INLINED_SOCKET_CLI_CYCLONEDX_CDXGEN_VERSION'],
     ),
     // Comp-time inlined Socket package homepage.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_HOMEPAGE']".
     INLINED_SOCKET_CLI_HOMEPAGE: envAsString(
       process.env['INLINED_SOCKET_CLI_HOMEPAGE'],
     ),
     // Comp-time inlined flag to determine if this is the Legacy build.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_LEGACY_BUILD']".
     INLINED_SOCKET_CLI_LEGACY_BUILD: envAsBoolean(
       process.env['INLINED_SOCKET_CLI_LEGACY_BUILD'],
     ),
     // Comp-time inlined Socket package name.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_NAME']".
     INLINED_SOCKET_CLI_NAME: envAsString(
       process.env['INLINED_SOCKET_CLI_NAME'],
     ),
     // Comp-time inlined flag to determine if this is a published build.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_PUBLISHED_BUILD']".
     INLINED_SOCKET_CLI_PUBLISHED_BUILD,
     // Comp-time inlined flag to determine if this is the Sentry build.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_SENTRY_BUILD']".
     INLINED_SOCKET_CLI_SENTRY_BUILD: envAsBoolean(
       process.env['INLINED_SOCKET_CLI_SENTRY_BUILD'],
     ),
     // Comp-time inlined synp package version.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_SYNP_VERSION']".
     INLINED_SOCKET_CLI_SYNP_VERSION: envAsString(
       process.env['INLINED_SOCKET_CLI_SYNP_VERSION'],
     ),
     // Comp-time inlined Socket package version.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_VERSION']".
     INLINED_SOCKET_CLI_VERSION: envAsString(
       process.env['INLINED_SOCKET_CLI_VERSION'],
     ),
     // Comp-time inlined Socket package version hash.
-    // The '@rollup/plugin-replace' will replace "process.env['INLINED_SOCKET_CLI_VERSION_HASH']".
     INLINED_SOCKET_CLI_VERSION_HASH: envAsString(
       process.env['INLINED_SOCKET_CLI_VERSION_HASH'],
     ),
@@ -689,7 +661,7 @@ const LAZY_ENV = () => {
     // INLINED_SOCKET_CLI_PUBLISHED_BUILD environment variable.
     VITEST: INLINED_SOCKET_CLI_PUBLISHED_BUILD
       ? false
-      : envAsBoolean(process.env[VITEST]),
+      : envAsBoolean(process.env['VITEST']),
   })
 }
 
@@ -728,9 +700,6 @@ const lazyGithubCachePath = () => path.join(constants.socketCachePath, 'github')
 
 const lazyHomePath = () => os.homedir()
 
-const lazyInstrumentWithSentryPath = () =>
-  path.join(constants.distPath, 'instrument-with-sentry.js')
-
 const lazyMinimumVersionByAgent = () =>
   new Map([
     // Bun >=1.1.39 supports the text-based lockfile.
@@ -754,9 +723,6 @@ const lazyMinimumVersionByAgent = () =>
   ])
 
 const lazyNmBinPath = () => path.join(constants.rootPath, 'node_modules/.bin')
-
-const lazyNodeDebugFlags = () =>
-  constants.ENV.SOCKET_CLI_DEBUG ? ['--trace-uncaught', '--trace-warnings'] : []
 
 // Redefine runtimeConstants.nodeHardenFlags to account for the
 // INLINED_SOCKET_CLI_SENTRY_BUILD environment variable.
@@ -785,39 +751,36 @@ const lazyNodeHardenFlags = () =>
         ],
   )
 
-const lazyNodeMemoryFlags = () => {
+const lazyNodeCliFlags = () => {
   const flags = /*@__PURE__*/ require(
     path.join(constants.rootPath, 'dist/flags.js'),
   )
   const getMaxOldSpaceSizeFlag = flags.getMaxOldSpaceSizeFlag
   const getMaxSemiSpaceSizeFlag = flags.getMaxSemiSpaceSizeFlag
-  return Object.freeze([
+  const args = [
+    ...constants.nodeNoWarningsFlags,
+    ...(constants.ENV.SOCKET_CLI_DEBUG
+      ? ['--trace-uncaught', '--trace-warnings']
+      : []),
+    ...constants.nodeHardenFlags,
     `--max-old-space-size=${getMaxOldSpaceSizeFlag()}`,
     `--max-semi-space-size=${getMaxSemiSpaceSizeFlag()}`,
-  ])
+  ]
+  if (constants.ENV.INLINED_SOCKET_CLI_SENTRY_BUILD) {
+    // A CommonJS preload also runs on Node's loader thread.
+    const preload = path.join(constants.distPath, 'instrument-with-sentry.js')
+    args.push('--import', pathToFileURL(preload).href)
+  }
+  return Object.freeze(args)
 }
 
 const lazyNpmCachePath = () => {
-  return spawnSync(
-    constants.npmExecPath,
-    ['config', 'get', 'cache'],
-    getNpmStdioPipeOptions(),
-  ).stdout
+  return spawnSync(constants.npmExecPath, ['config', 'get', 'cache']).stdout
 }
 
 const lazyNpmGlobalPrefix = () => {
-  return spawnSync(
-    constants.npmExecPath,
-    ['prefix', '-g'],
-    getNpmStdioPipeOptions(),
-  ).stdout
+  return spawnSync(constants.npmExecPath, ['prefix', '-g']).stdout
 }
-
-const lazyNpmNmNodeGypPath = () =>
-  path.join(
-    constants.npmRealExecPath,
-    '../../node_modules/node-gyp/bin/node-gyp.js',
-  )
 
 const lazyProcessEnv = () =>
   Object.setPrototypeOf(
@@ -1019,15 +982,12 @@ const constants: Constants = createConstantsObject(
     externalPath: undefined,
     githubCachePath: undefined,
     homePath: undefined,
-    instrumentWithSentryPath: undefined,
     minimumVersionByAgent: undefined,
     nmBinPath: undefined,
     nodeHardenFlags: undefined,
-    nodeDebugFlags: undefined,
-    nodeMemoryFlags: undefined,
+    nodeCliFlags: undefined,
     npmCachePath: undefined,
     npmGlobalPrefix: undefined,
-    npmNmNodeGypPath: undefined,
     processEnv: undefined,
     rootPath: undefined,
     shadowBinPath: undefined,
@@ -1054,15 +1014,12 @@ const constants: Constants = createConstantsObject(
       externalPath: lazyExternalPath,
       githubCachePath: lazyGithubCachePath,
       homePath: lazyHomePath,
-      instrumentWithSentryPath: lazyInstrumentWithSentryPath,
       minimumVersionByAgent: lazyMinimumVersionByAgent,
       nmBinPath: lazyNmBinPath,
-      nodeDebugFlags: lazyNodeDebugFlags,
+      nodeCliFlags: lazyNodeCliFlags,
       nodeHardenFlags: lazyNodeHardenFlags,
-      nodeMemoryFlags: lazyNodeMemoryFlags,
       npmCachePath: lazyNpmCachePath,
       npmGlobalPrefix: lazyNpmGlobalPrefix,
-      npmNmNodeGypPath: lazyNpmNmNodeGypPath,
       processEnv: lazyProcessEnv,
       rootPath: lazyRootPath,
       shadowBinPath: lazyShadowBinPath,

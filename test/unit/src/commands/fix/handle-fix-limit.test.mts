@@ -154,7 +154,6 @@ describe('socket fix --pr-limit behavior verification', () => {
     rangeStyle: 'preserve',
     showAffectedDirectDependencies: false,
     spinner: undefined,
-    unknownFlags: [],
   }
 
   beforeEach(() => {
