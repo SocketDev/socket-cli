@@ -24,6 +24,9 @@ Use `old_scan_id` and `new_scan_id` for the two scans. Open each scan with
 `old_scan_url` or `new_scan_url`. Use `diff_scan_id` and `diff_url` for the
 comparison. A missing ID or link is `null`.
 
+Each alert has two links. Use `package_url` to see the package and
+`info_url` to learn about the alert. A missing link is `null`.
+
 `new_alerts` contains error and warning findings for changed packages. With
 `--strict-blocking`, unchanged blocking findings are included there as well as
 in `unchanged_alerts`; duplicate findings are collapsed by package, alert type,

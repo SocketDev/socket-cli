@@ -203,7 +203,13 @@ it('includes the saved comparison and the raw scan in standard JSON', async () =
     old_scan_id: 'base',
     new_scan_id: 'head',
     new_scan_url: reportUrl,
-    new_alerts: [{ key: 'existing' }],
+    new_alerts: [
+      {
+        key: 'existing',
+        package_url: 'https://socket.dev/npm/package/example/overview/1.0.0',
+        info_url: 'https://socket.dev/alerts/criticalCVE',
+      },
+    ],
   })
 })
 
