@@ -1,6 +1,7 @@
 import { findDotnetEntries } from './detect-manifest-actions.mts'
 import { emptyMembership } from './discover-manifest-roots.mts'
 import { buildUncoveredRoot } from './generate-recursive-manifests.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { realpathOrResolved } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 
@@ -34,8 +35,7 @@ export async function convertDotnetToFacts({
 }): Promise<RunManifestFactsOutcome> {
   const entries = entryFile ? [entryFile] : findDotnetEntries(cwd)
   if (!entries.length) {
-    process.exitCode = 1
-    logger.fail(
+    failCommand(
       `No .NET solution or project file found at \`${cwd}\` (expected a .sln, .slnx, .csproj, .fsproj or .vbproj file).`,
     )
     return null

@@ -82,30 +82,51 @@ it('formats all three author forms and saves the dashboard link in Markdown', as
   expect(logger.log).toHaveBeenLastCalledWith(output)
 })
 
-it.each(['json', 'markdown'] as const)(
+it.each([
+  ['json', 'scan', 'JSON'],
+  ['text', 'scan.json', 'JSON'],
+  ['markdown', 'scan', 'Markdown'],
+] as const)(
   'reports a %s write failure through the CLI exit code',
-  async output => {
+  async (output, filename, format) => {
     await outputScanView(
       result,
       'fixture',
       'scan-id',
-      path.join(cwd, 'missing', 'scan'),
+      path.join(cwd, 'missing', filename),
       output,
     )
     expect(process.exitCode).toBe(1)
     expect(logger.error).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'ENOENT' }),
     )
-    expect(logger.fail).toHaveBeenCalled()
+    expect(logger.fail).toHaveBeenCalledWith(
+      expect.stringContaining(`${format} file`),
+    )
+    if (format === 'JSON') {
+      expect(JSON.parse(vi.mocked(logger.log).mock.lastCall![0])).toMatchObject(
+        {
+          ok: false,
+          message: 'File Write Failure',
+        },
+      )
+    } else {
+      expect(logger.log).not.toHaveBeenCalled()
+    }
   },
 )
 
-it.each(['json', 'text'] as const)(
-  'preserves the scan error exit code in %s output',
-  async output => {
-    const failure = { ok: false as const, code: 3, message: 'Scan unavailable' }
+it.each([
+  ['json', 3, 3],
+  ['text', 3, 3],
+  ['json', 0, 1],
+  ['text', undefined, 1],
+] as const)(
+  'reports a failed scan in %s output with result code %s',
+  async (output, code, expected) => {
+    const failure = { ok: false as const, code, message: 'Scan unavailable' }
     await outputScanView(failure, 'fixture', 'scan-id', '-', output)
-    expect(process.exitCode).toBe(3)
+    expect(process.exitCode).toBe(expected)
     if (output === 'json') {
       expect(JSON.parse(vi.mocked(logger.log).mock.lastCall![0])).toEqual(
         failure,

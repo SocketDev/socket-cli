@@ -18,6 +18,7 @@ import {
   replaceSavedTokenSource,
   updateConfigValue,
 } from '../../utils/config.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import {
@@ -78,8 +79,7 @@ async function attemptApiTokenLogin(
 
   const sockSdkCResult = await setupSdk({ apiBaseUrl, apiProxy, apiToken })
   if (!sockSdkCResult.ok) {
-    process.exitCode = 1
-    logger.fail(failMsgWithBadge(sockSdkCResult.message, sockSdkCResult.cause))
+    failCommand(failMsgWithBadge(sockSdkCResult.message, sockSdkCResult.cause))
     return
   }
 
@@ -90,8 +90,7 @@ async function attemptApiTokenLogin(
     sdk: sockSdk,
   })
   if (!orgsCResult.ok) {
-    process.exitCode = 1
-    logger.fail(failMsgWithBadge(orgsCResult.message, orgsCResult.cause))
+    failCommand(failMsgWithBadge(orgsCResult.message, orgsCResult.cause))
     return
   }
 
@@ -178,8 +177,7 @@ async function attemptApiTokenLogin(
       )
     }
   } catch {
-    process.exitCode = 1
-    logger.fail('API login failed')
+    failCommand('API login failed')
   }
 }
 
@@ -259,8 +257,7 @@ async function attemptOAuthLogin(
       return
     }
     if ('error' in outcome) {
-      process.exitCode = 1
-      logger.fail(outcome.error)
+      failCommand(outcome.error)
       return
     }
   } else {
@@ -291,8 +288,7 @@ async function attemptOAuthLogin(
       logger.log(url)
     })
     if ('error' in outcome) {
-      process.exitCode = 1
-      logger.fail(outcome.error)
+      failCommand(outcome.error)
       return
     }
     logger.success(

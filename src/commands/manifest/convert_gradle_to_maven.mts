@@ -4,6 +4,7 @@ import path from 'node:path'
 import constants from '../../constants.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
 import { isSea } from '../../sea/runtime.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { logger } from '../../utils/logger.mts'
 import { spawn } from '../../utils/spawn.mts'
 
@@ -26,8 +27,7 @@ export async function convertGradleToMaven({
   try {
     selectedBin = resolveBuildToolBin('gradle', cwd, bin, isSea())
   } catch (error) {
-    process.exitCode = 1
-    logger.fail(error instanceof Error ? error.message : String(error))
+    failCommand(error instanceof Error ? error.message : String(error))
     return
   }
 
@@ -81,8 +81,7 @@ export async function convertGradleToMaven({
     )
     const output = await execGradle(rBin, commandArgs, cwd, verbose)
     if (output.code) {
-      process.exitCode = 1
-      logger.fail(`Gradle exited with exit code ${output.code}`)
+      failCommand(`Gradle exited with exit code ${output.code}`)
       if (!verbose) {
         logger.group('stderr:')
         logger.error(output.stderr)
@@ -113,8 +112,7 @@ export async function convertGradleToMaven({
       'Next step is to generate a Scan by running the `socket scan create` command on the same directory',
     )
   } catch (e) {
-    process.exitCode = 1
-    logger.fail(
+    failCommand(
       'There was an unexpected error while generating manifests' +
         (verbose ? '' : '  (use --verbose for details)'),
     )

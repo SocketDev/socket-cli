@@ -3,6 +3,7 @@ import constants from '../../constants.mts'
 import { getSavedTokenSource, isConfigFromFlag } from '../../utils/config.mts'
 import { isErrnoException } from '../../utils/errno.mts'
 import { errorMessage } from '../../utils/errors.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { logger } from '../../utils/logger.mts'
 import { logoutOAuth } from '../../utils/oauth.mts'
 import { getDefaultProxyUrl } from '../../utils/sdk.mts'
@@ -40,8 +41,7 @@ export async function attemptLogout() {
       )
     }
   } catch (error) {
-    process.exitCode = 1
-    logger.fail('Could not finish signing out.')
+    failCommand('Could not finish signing out.')
     logger.warn(
       isErrnoException(error) &&
         ['EACCES', 'EPERM', 'EROFS'].includes(error.code ?? '')

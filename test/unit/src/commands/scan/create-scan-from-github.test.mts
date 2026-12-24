@@ -132,9 +132,13 @@ describe('runGithubScanLoop GitHub blocking-error handling', () => {
   })
 
   it('carries the rate-limit cause through so the CLI can print it', async () => {
-    const scanner = fakeScanner({ 'repo-a': rateLimited })
+    const scanner = fakeScanner({ 'repo-a': { ...rateLimited, code: 3 } })
     const result = await runGithubScanLoop(['repo-a'], scanner.fn)
-    expect(result.ok ? undefined : result.cause).toContain('rate limit')
+    expect(result).toMatchObject({
+      ok: false,
+      code: 3,
+      cause: expect.stringContaining('rate limit'),
+    })
   })
 
   it('succeeds when a repo has no manifests but the tree was empty', async () => {
@@ -175,12 +179,17 @@ const baseGithubScanOptions = {
 }
 
 describe('GitHub repository scan selection', () => {
+  let previousExitCode: typeof process.exitCode
+
   beforeEach(() => {
+    previousExitCode = process.exitCode
+    process.exitCode = 0
     vi.clearAllMocks()
     mockHandleCreateNewScan.mockResolvedValue(undefined)
   })
 
   afterEach(() => {
+    process.exitCode = previousExitCode
     vi.restoreAllMocks()
   })
 
@@ -192,6 +201,9 @@ describe('GitHub repository scan selection', () => {
     })
 
     await handleCreateGithubScan(baseGithubScanOptions)
+    expect(process.exitCode).toBe(1)
+    expect(mockLogger.fail).not.toHaveBeenCalled()
+    expect(mockLogger.log).toHaveBeenCalledTimes(1)
     expect(JSON.parse(String(mockLogger.log.mock.lastCall?.[0]))).toEqual({
       ok: false,
       message: 'repository listing unavailable',
@@ -199,6 +211,34 @@ describe('GitHub repository scan selection', () => {
     })
     expect(mockGithubApiRequest).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { previous: 0, code: 3, expected: 3 },
+    { previous: 0, code: 0, expected: 1 },
+    { previous: 2, code: 3, expected: 2 },
+  ])(
+    'reports a text failure once with exit code $expected (previous $previous, result $code)',
+    async ({ code, expected, previous }) => {
+      process.exitCode = previous
+      mockFetchListAllRepos.mockResolvedValue({
+        ok: false,
+        code,
+        message: 'repository listing unavailable',
+        cause: 'Socket API request failed',
+      })
+
+      await handleCreateGithubScan({
+        ...baseGithubScanOptions,
+        outputKind: 'text',
+      })
+
+      expect(process.exitCode).toBe(expected)
+      expect(mockLogger.fail).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Socket API request failed'),
+      )
+      expect(mockLogger.success).not.toHaveBeenCalled()
+    },
+  )
 
   it('explains that no repositories were found when the API returns an empty list', async () => {
     mockFetchListAllRepos.mockResolvedValue({
@@ -685,13 +725,17 @@ describe('GitHub repository scan selection', () => {
     const cancel = vi.spyOn(response.body!, 'cancel')
     mockApiFetch.mockResolvedValueOnce(response)
 
-    await expect(
-      createScanFromGithub({
-        ...baseGithubScanOptions,
-        all: false,
-        repos: 'repo-a',
-      }),
-    ).resolves.toMatchObject({ ok: false, message: GITHUB_ERR_RATE_LIMIT })
+    await handleCreateGithubScan({
+      ...baseGithubScanOptions,
+      all: false,
+      repos: 'repo-a',
+      outputKind: 'text',
+    })
+    expect(process.exitCode).toBe(1)
+    expect(mockLogger.fail).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(GITHUB_ERR_RATE_LIMIT),
+    )
+    expect(mockLogger.warn).not.toHaveBeenCalled()
     expect(cancel).toHaveBeenCalledOnce()
     expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
   })
@@ -907,7 +951,7 @@ describe('GitHub repository scan selection', () => {
         })
         if (unlinkFails) {
           expect(unlink).toHaveBeenCalledWith(file)
-          expect(mockLogger.fail).toHaveBeenCalledWith(
+          expect(mockLogger.warn).toHaveBeenCalledWith(
             expect.stringContaining('Error deleting partial file'),
           )
         } else {

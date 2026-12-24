@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import constants, { REDACTED, SOCKET_JSON } from '../../constants.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { safeReadFileSync, safeStatsSync } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 import { tildify } from '../../utils/tildify.mts'
@@ -15,16 +16,14 @@ export async function outputCmdJson(cwd: string) {
     : tildify(sockJsonPath)
 
   if (!existsSync(sockJsonPath)) {
-    logger.fail(`Not found: ${tildeSockJsonPath}`)
-    process.exitCode = 1
+    failCommand(`Not found: ${tildeSockJsonPath}`)
     return
   }
 
   if (!safeStatsSync(sockJsonPath)?.isFile()) {
-    logger.fail(
+    failCommand(
       `This is not a regular file (maybe a directory?): ${tildeSockJsonPath}`,
     )
-    process.exitCode = 1
     return
   }
 

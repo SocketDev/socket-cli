@@ -134,7 +134,6 @@ export async function runGithubScanLoop(
 ): Promise<CResult<undefined>> {
   let scansCreated = 0
   let reposScanned = 0
-  let blockingError: CResult<undefined> | undefined
   const perRepoFailures: Array<{ repo: string; message: string }> = []
   for (const repoSlug of targetRepos) {
     reposScanned += 1
@@ -152,18 +151,8 @@ export async function runGithubScanLoop(
     // fail for the same reason, and continuing only burns more quota while
     // delaying the real error.
     if (isGitHubBlockingError(scanCResult.message)) {
-      blockingError = {
-        ok: false,
-        message: scanCResult.message,
-        cause: scanCResult.cause,
-      }
-      break
+      return scanCResult
     }
-  }
-
-  if (blockingError) {
-    logger.fail(blockingError.message)
-    return blockingError
   }
 
   // If every attempted repo failed (but not for a known blocking reason),
@@ -411,7 +400,6 @@ async function testAndDownloadManifestFiles({
       // loop short-circuits on blocking errors.
       if (isGitHubBlockingError(result.message)) {
         logger.groupEnd()
-        logger.fail(result.message)
         return result
       }
       if (!firstFailureResult) {
@@ -547,10 +535,9 @@ async function downloadManifestFile({
   // Now stream the file to that file...
   const result = await streamDownloadWithFetch(localPath, downloadUrl)
   if (!result.ok) {
-    // Do we proceed? Bail? Hrm...
-    logger.fail(
-      `Failed to download manifest file, skipping to next file. File: ${file}`,
-    )
+    if (!isGitHubBlockingError(result.message)) {
+      logger.warn(`Could not download ${file}. Skipping this file.`)
+    }
     return result
   }
 
@@ -583,7 +570,6 @@ async function streamDownloadWithFetch(
         'downloading a manifest file',
       )
       if (blocking) {
-        logger.fail(blocking.message)
         return blocking
       }
       const errorMsg = `Download failed due to bad server response: ${response.status} ${response.statusText} for ${downloadUrl}`
@@ -634,7 +620,7 @@ async function streamDownloadWithFetch(
       try {
         await fs.unlink(localPath)
       } catch (e) {
-        logger.fail(
+        logger.warn(
           formatErrorWithDetail(`Error deleting partial file ${localPath}`, e),
         )
       }

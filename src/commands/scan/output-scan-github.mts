@@ -8,6 +8,10 @@ export async function outputScanGithub(
   result: CResult<unknown>,
   outputKind: OutputKind,
 ) {
+  if (!result.ok) {
+    process.exitCode ||= result.code || 1
+  }
+
   if (outputKind === 'json') {
     logger.log(serializeResultJson(result))
     return

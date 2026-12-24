@@ -93,8 +93,8 @@ export async function handleDiffScan({
     } catch (error) {
       // The diff is already on stdout. Keep its exit code and send file errors to stderr.
       logger.fail(errorMessage(error))
-      if (data.ok && !process.exitCode) {
-        setCiExitCode('infrastructure')
+      if (!process.exitCode) {
+        setCiExitCode(data.ok ? 'infrastructure' : 'api')
       }
     }
   }

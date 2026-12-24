@@ -392,6 +392,18 @@ module.exports = [
     },
   },
   {
+    name: 'Command failure status',
+    files: ['src/commands/**/*.mts'],
+    plugins: {
+      socket: {
+        rules: {
+          'command-failure': require('./.config/eslint-plugin/command-failure.cjs'),
+        },
+      },
+    },
+    rules: { 'socket/command-failure': 'error' },
+  },
+  {
     name: 'Indexed loops in snapshot scripts',
     files: ['scripts/refresh/snapshots/**/*.mts'],
     rules: {

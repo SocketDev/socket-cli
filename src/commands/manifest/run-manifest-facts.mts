@@ -14,6 +14,7 @@ import { isSea } from '../../sea/runtime.mts'
 import { spawnCoana } from '../../utils/coana/release.mts'
 import { DISABLE_DEPENDENCY_DOWNLOADS_FLAG } from '../../utils/coana.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { readJson, withTmpDir } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
 import { isRecord } from '../../utils/objects.mts'
@@ -767,8 +768,7 @@ export async function runBazelFacts({
     // `--bazel` selects a Bazel scan here, naming no binary.
     bin = await resolveBazelBinary(undefined, process.env, root, null)
   } catch (e) {
-    process.exitCode = 1
-    logger.fail(getErrorMessageOr(e, 'Could not find Bazel'))
+    failCommand(getErrorMessageOr(e, 'Could not find Bazel'))
     return null
   }
   const dir = path.resolve(root)
@@ -797,8 +797,7 @@ export async function runBazelFacts({
     undefined,
   )
   if (run.status === 'empty') {
-    process.exitCode = 1
-    logger.fail(
+    failCommand(
       `Coana found no projects or dependencies in the Bazel targets ${targets.join(' ')}.`,
     )
     return null

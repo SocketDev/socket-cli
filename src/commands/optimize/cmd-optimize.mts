@@ -3,8 +3,8 @@ import path from 'node:path'
 import { handleOptimize } from './handle-optimize.mts'
 import { isSeaBuild } from '../../build-target.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
-import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
 import {
   getFlagApiRequirementsOutput,
@@ -91,8 +91,7 @@ async function run(
     Object.hasOwn(cli.flags, flag),
   )
   if (removedFlag) {
-    process.exitCode = 1
-    logger.fail(
+    failCommand(
       `--${removedFlag} is no longer supported. Socket Optimize updates package overrides.`,
     )
     return
