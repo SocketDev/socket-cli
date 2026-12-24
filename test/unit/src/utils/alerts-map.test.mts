@@ -88,9 +88,13 @@ describe('Alerts Map', () => {
 
       await getAlertsMapFromPurls(['pkg:npm/lodash@4.17.21'], {
         allowPublic: true,
+        apiProxy: 'http://proxy.example.test:8080',
       })
 
-      expect(mockSetupPurlClient).toHaveBeenCalledWith({ apiToken: undefined })
+      expect(mockSetupPurlClient).toHaveBeenCalledWith({
+        apiProxy: 'http://proxy.example.test:8080',
+        apiToken: undefined,
+      })
       expect(mockSetupSdk).not.toHaveBeenCalled()
       expect(mockBatchPackageStream).toHaveBeenCalledOnce()
     })

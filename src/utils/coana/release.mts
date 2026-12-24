@@ -26,7 +26,6 @@ import { getDefaultOrgSlug } from '../../commands/ci/fetch-default-org-slug.mts'
 import constants, {
   COANA_CLI_VERSION,
   ERROR_UNABLE_RESOLVE_ORG,
-  SOCKET_CLI_API_TOKEN_VARIABLES,
 } from '../../constants.mts'
 import { coanaCliWrapperPath } from '../../paths/coana.mts'
 import {
@@ -45,6 +44,7 @@ import {
   getDefaultProxyUrl,
   resolveDefaultApiToken,
 } from '../sdk.mts'
+import { isSocketTokenEnvVariable } from '../socket-token-env.mts'
 import { spawn } from '../spawn.mts'
 import { parseUrl } from '../url.mts'
 
@@ -97,10 +97,6 @@ const MTIME_CLOCK_SLACK_MS = 1_000
 // downloaded once per process.
 const coanaCliDirs = new Map<string, Promise<CResult<CoanaCliDir>>>()
 const tmpDirs: string[] = []
-const TOKEN_VARIABLES: ReadonlySet<string> = new Set([
-  ...SOCKET_CLI_API_TOKEN_VARIABLES,
-  'SOCKET_CLI_CONFIG',
-])
 
 /**
  * The user's `env` for Coana, without:
@@ -120,7 +116,7 @@ function coanaUserEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   for (const key of Object.keys(env)) {
     out[key] =
       key.toLowerCase().startsWith('npm_package_') ||
-      TOKEN_VARIABLES.has(key.toUpperCase())
+      isSocketTokenEnvVariable(key)
         ? undefined
         : env[key]
   }
@@ -514,7 +510,7 @@ export async function spawnCoana(
   for (const { 0: name, 1: value } of Object.entries(
     coanaUserEnv(spawnEnv ?? {}),
   )) {
-    if (!TOKEN_VARIABLES.has(name.toUpperCase())) {
+    if (!isSocketTokenEnvVariable(name)) {
       env[name] = value
     }
   }

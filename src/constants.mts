@@ -184,6 +184,7 @@ export type IpcObject = Readonly<{
   SOCKET_CLI_FIX?: string | undefined
   SOCKET_CLI_OPTIMIZE?: boolean | undefined
   SOCKET_CLI_SHADOW_ACCEPT_RISKS?: boolean | undefined
+  SOCKET_CLI_SHADOW_API_PROXY?: string | undefined
   SOCKET_CLI_SHADOW_API_TOKEN?: string | undefined
   SOCKET_CLI_SHADOW_BIN?: string | undefined
   SOCKET_CLI_SHADOW_PROGRESS?: boolean | undefined

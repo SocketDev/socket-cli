@@ -1,6 +1,7 @@
 import constants, { NODE_MODULES, NPX } from '../../../../../constants.mts'
 import { findUp } from '../../../../../utils/fs.mts'
 import { logger } from '../../../../../utils/logger.mts'
+import { getNpmRequire } from '../../../../../utils/npm-paths.mts'
 import { logAlertsMap } from '../../../../../utils/socket-package-alert.mts'
 import {
   getAlertsMapFromArborist,
@@ -12,7 +13,6 @@ import type {
   ArboristReifyOptions,
   NodeClass,
 } from '../../types.mts'
-import { getNpmRequire } from '../../../../../utils/npm-paths.mts'
 
 // npm ships its own Arborist version. The shadowed npm process must inherit
 // that implementation so the tree classes and lockfile semantics agree.
@@ -140,6 +140,9 @@ export class SafeArborist extends Arborist {
     })
 
     const alertsMap = await getAlertsMapFromArborist(this, needInfoOn, {
+      apiProxy: constants.ENV.SOCKET_CLI_API_PROXY
+        ? undefined
+        : ipc.SOCKET_CLI_SHADOW_API_PROXY,
       apiToken: ipc[constants.SOCKET_CLI_SHADOW_API_TOKEN],
       spinner,
       filter: reportOnlyBlocking

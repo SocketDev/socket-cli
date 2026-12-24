@@ -1033,6 +1033,7 @@
 !/src/utils/socket-json-paths.mts
 !/src/utils/socket-json.test.mts
 !/src/utils/socket-package-alert.mts
+!/src/utils/socket-token-env.mts
 !/src/utils/socket-url.mts
 !/src/utils/sorts.mts
 !/src/utils/spawn-sync.mts

@@ -372,4 +372,31 @@ describe('shadowYarn', () => {
       }),
     )
   })
+
+  it('keeps Socket API tokens out of the package manager env and IPC', async () => {
+    vi.stubEnv('SOCKET_CLI_API_TOKEN', 'user-token')
+    vi.stubEnv('SOCKET_SECURITY_API_KEY', 'user-token')
+    try {
+      await shadowYarn(['add', 'lodash'], {
+        env: { SOCKET_CLI_CONFIG: '{"apiToken":"user-token"}' },
+        ipc: {
+          SOCKET_CLI_SHADOW_API_PROXY: 'http://proxy.example.test:8080',
+          SOCKET_CLI_SHADOW_API_TOKEN: 'user-token',
+        },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    const spawnOptions = mockSpawn.mock.calls[0]?.[2]
+    expect(spawnOptions.env).toMatchObject({
+      SOCKET_CLI_API_TOKEN: undefined,
+      SOCKET_CLI_CONFIG: undefined,
+      SOCKET_SECURITY_API_KEY: undefined,
+    })
+    const send = mockSpawn.mock.results[0]?.value.process.send
+    const messages = JSON.stringify(send.mock.calls)
+    expect(messages).not.toContain('user-token')
+    expect(messages).not.toContain('proxy.example.test')
+  })
 })

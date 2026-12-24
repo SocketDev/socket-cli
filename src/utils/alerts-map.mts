@@ -56,6 +56,7 @@ export async function getAlertsMapFromPnpmLockfile(
 
 export type GetAlertsMapFromPurlsOptions = {
   allowPublic?: boolean | undefined
+  apiProxy?: string | undefined
   apiToken?: string | undefined
   consolidate?: boolean | undefined
   filter?: AlertFilter | undefined
@@ -97,9 +98,13 @@ export async function getAlertsMapFromPurls(
 
   spinner?.start(getText())
 
+  const sdkOptions = {
+    apiToken,
+    ...(opts.apiProxy ? { apiProxy: opts.apiProxy } : {}),
+  }
   const sockSdkCResult = opts.allowPublic
-    ? await setupPurlClient({ apiToken })
-    : await setupSdk({ apiToken })
+    ? await setupPurlClient(sdkOptions)
+    : await setupSdk(sdkOptions)
   if (!sockSdkCResult.ok) {
     spinner?.stop()
     throw new Error('Auth error: Run `socket login` first.')

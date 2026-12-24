@@ -6,7 +6,6 @@ import constants, {
   FLAG_DRY_RUN,
   PNPM,
   PNPM_LOCK_YAML,
-  SOCKET_PUBLIC_API_TOKEN,
 } from '../../constants.mts'
 import { getAlertsMapFromPnpmLockfile } from '../../utils/alerts-map.mts'
 import {
@@ -17,9 +16,9 @@ import {
 import { debugDir, debugFn } from '../../utils/debug.mts'
 import { logger } from '../../utils/logger.mts'
 import { parsePnpmLockfile, readPnpmLockfile } from '../../utils/pnpm.mts'
-import { resolvePublicApiToken } from '../../utils/sdk.mts'
 import { installPnpmLinks } from '../../utils/shadow-links.mts'
 import { logAlertsMap } from '../../utils/socket-package-alert.mts'
+import { withoutSocketTokens } from '../../utils/socket-token-env.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { scanPackagesAndLogAlerts } from '../common.mts'
 import { ensureIpcInStdio } from '../stdio-ipc.mts'
@@ -219,21 +218,16 @@ export default async function shadowPnpmBin(
 
   // Set up stdio with IPC channel.
   const stdio = ensureIpcInStdio(spawnOpts.stdio)
-  const shadowApiToken =
-    needsScanning && !rawPnpmArgs.includes(FLAG_DRY_RUN)
-      ? await resolvePublicApiToken()
-      : SOCKET_PUBLIC_API_TOKEN
-
   const spawnPromise = spawn(
     realPnpmPath,
     suffixArgs,
     {
       ...spawnOpts,
       cwd,
-      env: {
+      env: withoutSocketTokens({
         ...process.env,
         ...spawnEnv,
-      },
+      }),
       stdio,
       // On Windows, pnpm is often a .cmd file that requires shell execution.
       // The local spawn helper handles this properly
@@ -243,14 +237,17 @@ export default async function shadowPnpmBin(
     extra,
   )
 
-  // Send IPC handshake.
+  // The real pnpm isn't instrumented and runs project code, such as
+  // its config hooks and plugins, so it gets no API token.
+  const handshake: Record<string, unknown> = {
+    [constants.SOCKET_CLI_SHADOW_BIN]: PNPM,
+    [constants.SOCKET_CLI_SHADOW_PROGRESS]: true,
+    ...ipc,
+  }
+  delete handshake['SOCKET_CLI_SHADOW_API_PROXY']
+  delete handshake[constants.SOCKET_CLI_SHADOW_API_TOKEN]
   spawnPromise.process.send({
-    [constants.SOCKET_IPC_HANDSHAKE]: {
-      [constants.SOCKET_CLI_SHADOW_API_TOKEN]: shadowApiToken,
-      [constants.SOCKET_CLI_SHADOW_BIN]: PNPM,
-      [constants.SOCKET_CLI_SHADOW_PROGRESS]: true,
-      ...ipc,
-    },
+    [constants.SOCKET_IPC_HANDSHAKE]: handshake,
   })
 
   return { spawnPromise }
