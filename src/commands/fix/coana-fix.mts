@@ -46,6 +46,7 @@ import { setupSdk } from '../../utils/sdk.mts'
 import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { withoutDiscardedFacts } from '../scan/run-dynamic-sbom-inference.mts'
+import { assertSubmittedFilesInsideRoot } from '../scan/submitted-files-artifacts.mts'
 
 import type { FixCheckout, FixRemote } from './checkout.mts'
 import type { FixEnv } from './env-helpers.mts'
@@ -481,6 +482,15 @@ async function runCoanaFix(
     ...discoveryFlags,
     ...(sidecarFile ? ['--socket-facts-sidecar', sidecarFile] : []),
   ]
+  try {
+    await assertSubmittedFilesInsideRoot(scanFilepaths, cwd)
+  } catch (error) {
+    return {
+      ok: false,
+      message: 'Refusing to upload manifests',
+      cause: errorMessage(error),
+    }
+  }
   const uploadCResult = await handleApiCall(
     sockSdk.uploadManifestFiles(orgSlug, scanFilepaths, {
       pathsRelativeTo: cwd,

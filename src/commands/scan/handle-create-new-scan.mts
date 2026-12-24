@@ -22,6 +22,7 @@ import {
   withoutDiscardedFacts,
 } from './run-dynamic-sbom-inference.mts'
 import {
+  assertSubmittedFilesInsideRoot,
   stageSubmittedFiles,
   writeManifestArchive,
   writeSubmittedFilesList,
@@ -521,7 +522,7 @@ async function createNewScan(
       spinner.start()
 
       const combined = workspaceRelativeExcludes && targets.length > 1
-      const reachResult = await performReachabilityAnalysis({
+      const { usageError, ...reachResult } = await performReachabilityAnalysis({
         outputPath,
         cwd,
         factsOnlyTypes,
@@ -544,12 +545,13 @@ async function createNewScan(
           factsContext.workDir && socketFactsSidecar(factsContext.workDir),
         spinner,
         target: combined ? '.' : targets[0]!,
+        targets,
       })
 
       spinner.stop()
 
       if (!reachResult.ok) {
-        if (reach.reachFallbackToRegularScan) {
+        if (reach.reachFallbackToRegularScan && !usageError) {
           reachabilityFallback = {
             cause: reachResult.cause,
             message: reachResult.message,
@@ -562,6 +564,7 @@ async function createNewScan(
           )
         } else {
           await outputCreateNewScan(reachResult, {
+            failureKind: usageError ? 'usage' : undefined,
             interactive,
             outputKind,
             reportFiles,
@@ -633,6 +636,27 @@ async function createNewScan(
       reportFiles?.reachOutputFile && !reach.reachRetainFactsFile
         ? reachabilityReport
         : undefined
+    try {
+      await assertSubmittedFilesInsideRoot(scanPaths, cwd, targets)
+    } catch (error) {
+      await outputCreateNewScan(
+        {
+          ok: false,
+          code: 2,
+          message: 'Refusing to upload scan files',
+          cause: errorMessage(error),
+        },
+        {
+          failureKind: 'usage',
+          outputKind,
+          pythonJsonFormat,
+          pythonJsonContext,
+          reportFiles,
+          fullScanArtifacts,
+        },
+      )
+      return
+    }
     if (manifestTarPath || privateReport) {
       try {
         snapshot = await stageSubmittedFiles(

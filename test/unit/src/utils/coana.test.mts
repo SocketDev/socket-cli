@@ -19,10 +19,12 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -202,6 +204,22 @@ describe('coana facts-file utils', () => {
       await result.cleanup()
       await expect(result.cleanup()).resolves.not.toThrow()
       rmSync(wrapDir, { recursive: true, force: true })
+    })
+
+    it('uploads plain facts and leaves a linked sidecar and its target alone', async () => {
+      const cwd = mkdtempSync(path.join(tmpDir, 'linked-sidecar-'))
+      const facts = '.socket.facts.json'
+      const sidecar = path.join(cwd, facts + '.br')
+      const target = path.join(tmpDir, 'outside-report')
+      writeFileSync(target, 'keep')
+      writeFileSync(path.join(cwd, facts), '{}')
+      symlinkSync(target, sidecar)
+
+      const result = await compressSocketFactsForUpload([facts], cwd)
+      await result.cleanup()
+      expect(result.paths).toEqual([facts])
+      expect(lstatSync(sidecar).isSymbolicLink()).toBe(true)
+      expect(readFileSync(target, 'utf8')).toBe('keep')
     })
 
     it('preserves an existing sidecar directory and resolves relative paths from the upload root', async () => {

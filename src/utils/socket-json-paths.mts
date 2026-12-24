@@ -28,17 +28,27 @@ function canonicalizeForContainment(filePath: string): string {
   return path.join(resolved, rest)
 }
 
+export function isPathOutsideBase(relative: string): boolean {
+  if (
+    relative.charCodeAt(0) === 46 /* . */ &&
+    relative.charCodeAt(1) === 46 /* . */
+  ) {
+    if (relative.length === 2) {
+      return true
+    }
+    const code = relative.charCodeAt(2)
+    return code === 47 /* / */ || code === 92 /* \ */
+  }
+  return path.win32.isAbsolute(relative)
+}
+
 export function isPathInsideDir(dir: string, filePath: string): boolean {
   try {
     const relative = path.relative(
       realpathSync.native(dir),
       canonicalizeForContainment(filePath),
     )
-    return (
-      relative !== '..' &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative)
-    )
+    return !isPathOutsideBase(relative)
   } catch {
     // An unresolved link or unreadable ancestor cannot prove containment.
     return false

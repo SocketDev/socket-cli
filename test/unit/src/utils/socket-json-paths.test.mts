@@ -7,11 +7,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   checkSocketJsonPathInside,
   isPathInsideDir,
+  isPathOutsideBase,
 } from '../../../../src/utils/socket-json-paths.mts'
 
 vi.mock(import('node:fs'), async original => {
   const fs = await original()
   return { ...fs, lstatSync: vi.fn(fs.lstatSync) }
+})
+
+describe('isPathOutsideBase', () => {
+  it.each([
+    '..',
+    '../file.json',
+    '..\\file.json',
+    '../dir\\file.json',
+    '..\\dir/file.json',
+    '/dir/file.json',
+    'C:\\dir\\file.json',
+    'C:/dir/file.json',
+    '\\\\server\\share\\file.json',
+  ])('rejects %s', relative => {
+    expect(isPathOutsideBase(relative)).toBe(true)
+  })
+
+  it.each(['', '.', '..example', '..example/file.json', 'dir\\file.json'])(
+    'keeps %s inside the base',
+    relative => {
+      expect(isPathOutsideBase(relative)).toBe(false)
+    },
+  )
 })
 
 describe('keeping socket.json paths inside the project', () => {

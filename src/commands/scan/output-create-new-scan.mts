@@ -25,7 +25,7 @@ export type ReachabilityFallback = {
 export type CreateNewScanOptions = {
   reportFiles?: CiReportFiles | undefined
   fullScanArtifacts?: boolean | undefined
-  failureKind?: 'api' | 'infrastructure' | undefined
+  failureKind?: 'api' | 'infrastructure' | 'usage' | undefined
   interactive?: boolean | undefined
   outputKind?: OutputKind | undefined
   pythonJsonFormat?: boolean | undefined
