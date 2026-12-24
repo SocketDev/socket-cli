@@ -1,3 +1,4 @@
+import { prepareBitbucketComments } from './bitbucket-comments.mts'
 import {
   type CiRef,
   isPullRequest,
@@ -100,6 +101,7 @@ export function getCiEnv(env = process.env) {
       'BUILDKITE_PULL_REQUEST_BASE_BRANCH',
       'BUILDKITE_PULL_REQUEST_REPO',
       'BUILDKITE_REPO',
+      'SOCKET_CLI_ENABLE_BITBUCKET_PR_COMMENTS',
       'SOCKET_CLI_ENABLE_BUILDKITE_GITHUB_COMMENTS',
       'CI_COMMIT_BRANCH',
       'CI_COMMIT_SHA',
@@ -651,14 +653,29 @@ async function runCiScan({
   const [owner, repo] = (environment['GITHUB_REPOSITORY']?.trim() || '').split(
     '/',
   )
-  const ignoreCommands =
-    pullRequest && (baselineScanId || deferBaseline)
-      ? await readPrIgnoreCommands({
+  const comparePr = pullRequest && (baselineScanId || deferBaseline)
+  const bitbucket =
+    comparePr && pullRequestContext.provider === 'bitbucket'
+      ? await prepareBitbucketComments({
+          ...commentOptions,
           authorization: ignoreAuthorization,
-          context: pullRequestContext,
-          disabled: disableIgnore,
+          commit: commitHash,
+          disableIgnore,
+          environment,
+          pullRequest,
+          workspaceName: workspaceScan?.name,
         })
-      : []
+      : undefined
+  const ignoreCommands =
+    pullRequestContext.provider === 'bitbucket'
+      ? (bitbucket?.ignoreCommands ?? [])
+      : comparePr
+        ? await readPrIgnoreCommands({
+            authorization: ignoreAuthorization,
+            context: pullRequestContext,
+            disabled: disableIgnore,
+          })
+        : []
   const onDiffOutcome = ({
     blocking,
     incomplete,
@@ -710,9 +727,13 @@ async function runCiScan({
       )
     },
     resolvePrBaseline: deferBaseline ? resolvePrBaseline : undefined,
-    onDiffReport: async (diffScanId, outcome, ignoreEffects) => {
+    onDiffReport: async (diffScanId, outcome, ignoreEffects, getReport) => {
       onDiffOutcome(outcome)
       if (!pullRequest || !diffScanId || outcome.incomplete) {
+        return
+      }
+      if (pullRequestContext.provider === 'bitbucket') {
+        await bitbucket?.publish(getReport)
         return
       }
       if (

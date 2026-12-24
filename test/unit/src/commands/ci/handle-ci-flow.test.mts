@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  prepareBitbucketComments: vi.fn(),
   buildkiteCommentTarget: vi.fn(),
   detectCiPullRequestContext: vi.fn(),
   getGithubPullRequest: vi.fn(),
@@ -35,6 +36,9 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('../../../../../src/commands/ci/bitbucket-comments.mts', () => ({
+  prepareBitbucketComments: mocks.prepareBitbucketComments,
+}))
 vi.mock(
   '../../../../../src/commands/ci/detect-ci-pull-request-context.mts',
   async importOriginal => ({
@@ -804,6 +808,52 @@ describe('CI scan orchestration', () => {
     } finally {
       stderr.mockRestore()
     }
+  })
+
+  it('uses Bitbucket ignores and posts only a complete PR diff', async () => {
+    const commit = 'b'.repeat(40)
+    // GitHub Actions sets GITHUB_SHA, which takes precedence over Bitbucket.
+    vi.stubEnv('GITHUB_SHA', undefined)
+    vi.stubEnv('CI_COMMIT_SHA', undefined)
+    vi.stubEnv('BUILDKITE_COMMIT', undefined)
+    vi.stubEnv('BITBUCKET_COMMIT', commit)
+    vi.stubEnv('SOCKET_CLI_ENABLE_BITBUCKET_PR_COMMENTS', 'true')
+    mocks.detectCiPullRequestContext.mockResolvedValue({
+      baseBranch: 'main',
+      baseCommitHash: 'a'.repeat(40),
+      number: 42,
+      provider: 'bitbucket',
+    })
+    const publish = vi.fn()
+    const ignoreCommands = [{ author: 'user', commentId: 1, ignoreAll: true }]
+    mocks.prepareBitbucketComments.mockResolvedValueOnce({
+      publish,
+      ignoreCommands,
+    })
+    await handleCi(false)
+    expect(mocks.prepareBitbucketComments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: expect.objectContaining({
+          SOCKET_CLI_ENABLE_BITBUCKET_PR_COMMENTS: 'true',
+        }),
+        commit,
+        pullRequest: 42,
+        authorization: 'enforce',
+      }),
+    )
+    const scan = mocks.handleCreateNewScan.mock.calls[0]![0]
+    expect(scan.prIgnoreCommands).toEqual(ignoreCommands)
+    const getReport = vi.fn()
+    await scan.onDiffReport(
+      'diff',
+      { ...cleanOutcome, incomplete: true },
+      emptyIgnoreEffects,
+      getReport,
+    )
+    expect(publish).not.toHaveBeenCalled()
+    await scan.onDiffReport('diff', cleanOutcome, emptyIgnoreEffects, getReport)
+    expect(publish).toHaveBeenCalledWith(getReport)
+    expect(mocks.publishPullRequestComments).not.toHaveBeenCalled()
   })
 
   describe('Buildkite PR comments', () => {
