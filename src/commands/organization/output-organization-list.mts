@@ -28,11 +28,12 @@ export async function outputOrganizationList(
 
   const { organizations } = orgsCResult.data
   const visibleTokenPrefix = getVisibleTokenPrefix()
+  const description = visibleTokenPrefix
+    ? `List of organizations associated with your API token, starting with: ${colors.italic(visibleTokenPrefix)}\n`
+    : 'Organizations you can access.\n'
 
   if (outputKind !== 'markdown') {
-    logger.log(
-      `List of organizations associated with your API token, starting with: ${colors.italic(visibleTokenPrefix)}\n`,
-    )
+    logger.log(description)
     // Just dump.
     for (const o of organizations) {
       logger.log(
@@ -55,9 +56,7 @@ export async function outputOrganizationList(
     mw3 = Math.max(mw3, o.plan.length)
   }
   logger.log('# Organizations\n')
-  logger.log(
-    `List of organizations associated with your API token, starting with: ${colors.italic(visibleTokenPrefix)}\n`,
-  )
+  logger.log(description)
   logger.log(
     `| Name${' '.repeat(mw1 - 4)} | ID${' '.repeat(mw2 - 2)} | Plan${' '.repeat(mw3 - 4)} |`,
   )

@@ -466,6 +466,37 @@ describe('subcommand dispatch', () => {
     },
   )
 
+  it.each([
+    [false, 'compact', 'token: saved'],
+    [true, 'compact', 'token saved'],
+    [true, 'full', 'token: saved'],
+  ])(
+    'shows saved tokens without reading a token prefix (native=%s, header=%s)',
+    async (native, style, label) => {
+      vi.stubEnv('SOCKET_SEA_BUILD', String(native))
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+        mockGetConfigValueOrUndef.mockReset()
+      })
+      constants.ENV.VITEST = false
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'authType' ? 'external-token' : undefined,
+      )
+      setParsedFlags(native ? { header: style } : { compactHeader: true })
+
+      await meowWithSubcommands({
+        name: 'socket scan',
+        argv: [],
+        importMeta,
+        subcommands: {},
+      })
+
+      const header = String(mockLogger.error.mock.calls[0]?.[0])
+      expect(stripVTControlCharacters(header)).toContain(label)
+      expect(mockGetVisibleTokenPrefix).not.toHaveBeenCalled()
+    },
+  )
+
   it('shows the disabled-token state and marks config-sourced credentials', async () => {
     constants.ENV.VITEST = false
     mockGetConfigValueOrUndef.mockImplementation(key =>

@@ -37,6 +37,7 @@ const mockGetOrgTelemetryConfig = vi.hoisted(() =>
     }),
   ),
 )
+const mockNeedsStoredTokenLookup = vi.hoisted(() => vi.fn(() => false))
 const mockSetupSdk = vi.hoisted(() =>
   vi.fn(() =>
     Promise.resolve({
@@ -51,6 +52,7 @@ const mockSetupSdk = vi.hoisted(() =>
 
 vi.mock('../../../../../src/utils/sdk.mts', () => ({
   setupSdk: mockSetupSdk,
+  needsStoredTokenLookup: mockNeedsStoredTokenLookup,
 }))
 
 // Mock debug functions.
@@ -115,6 +117,18 @@ describe('TelemetryService', () => {
   })
 
   describe('initialization', () => {
+    it('waits for the command to unlock the vault before checking telemetry', async () => {
+      mockNeedsStoredTokenLookup.mockReturnValueOnce(true)
+      await TelemetryService.getTelemetryClient('test-org')
+      expect(mockSetupSdk).not.toHaveBeenCalled()
+      expect(TelemetryService.getCurrentInstance()).toBeNull()
+
+      await TelemetryService.getTelemetryClient('test-org')
+      expect(mockGetOrgTelemetryConfig).toHaveBeenCalledExactlyOnceWith(
+        'test-org',
+      )
+    })
+
     it('fetches telemetry configuration on creation', async () => {
       await TelemetryService.getTelemetryClient('test-org')
 
@@ -370,6 +384,27 @@ describe('TelemetryService', () => {
   })
 
   describe('flushing', () => {
+    it('skips queued events if the login changed to a locked vault', async () => {
+      const client = await TelemetryService.getTelemetryClient('test-org')
+      client.track({
+        context: {
+          arch: 'x64',
+          argv: ['login'],
+          node_version: 'v22',
+          platform: 'linux',
+          version: '1',
+        },
+        event_sender_created_at: new Date().toISOString(),
+        event_type: 'cli_start',
+      })
+      mockNeedsStoredTokenLookup.mockReturnValueOnce(true)
+      mockSetupSdk.mockClear()
+      mockPostOrgTelemetry.mockClear()
+      await client.flush()
+      expect(mockSetupSdk).not.toHaveBeenCalled()
+      expect(mockPostOrgTelemetry).not.toHaveBeenCalled()
+    })
+
     it.each(['flush', 'destroy'] as const)(
       'discards pending events when SDK setup throws during %s',
       async method => {

@@ -16,6 +16,32 @@ Some builds only grant read access. Links shown with prompts off also
 give read access only. To scan in either case, set `SOCKET_CLI_API_TOKEN`
 to a token with scan access. In CI, store the token as a secret.
 
+### Use a saved API token
+
+On a Mac, run `socket login --with-token` to save a token in Keychain.
+Paste it at the hidden prompt or pipe it in.
+
+Sign in to the [1Password CLI](https://www.1password.dev/cli/get-started)
+and [copy a field link](https://www.1password.dev/cli/secret-references#step-1-get-secret-references).
+For Bitwarden, [unlock the vault](https://bitwarden.com/help/cli/#unlock),
+set `BW_SESSION`, and [find the item ID](https://bitwarden.com/help/cli/#list).
+
+```sh
+socket login --from op --ref 'op://Work/Socket/password'
+socket login --from op --ref 'tag:socket-api-token'
+socket login --from op --ref 'tag:socket-api-token,work'
+socket login --from bitwarden --ref '<item-id>'
+```
+
+If you use tags, one 1Password item must have all of them. Socket uses
+its password field. If you move the tags, run login again.
+
+Socket reads the Bitwarden item's password. Run
+[`bw sync`](https://bitwarden.com/help/cli/#sync) after you change the token
+in another Bitwarden app.
+
+See [what Socket saves](credential-storage.md#what-socket-saves).
+
 For upgrades, check the [access needed for `socket fix`](commands/fix.md).
 For paid patches, see the [patch guide](commands/patch/README.md).
 

@@ -36,12 +36,17 @@ import {
 } from '@socketsecurity/sdk'
 
 import { getExtraCaCerts } from './api-transport.mts'
-import { getConfigValueOrUndef, isConfigFromFlag } from './config.mts'
+import {
+  getConfigValueOrUndef,
+  getSavedTokenSource,
+  isConfigFromFlag,
+} from './config.mts'
 import { debugApiRequest, debugApiResponse } from './debug.mts'
 import { errorMessage } from './errors.mts'
 import { logger } from './logger.mts'
 import { readOAuthCredentials, resolveOAuthAccessToken } from './oauth.mts'
 import { isNonEmptyString } from './strings.mts'
+import { readStoredToken, tokenApiOrigin } from './token-store.mts'
 import constants, {
   CONFIG_KEY_API_BASE_URL,
   CONFIG_KEY_API_PROXY,
@@ -51,6 +56,7 @@ import constants, {
 import { trackCliEvent } from './telemetry/integration.mts'
 import { isUrl } from './url.mts'
 
+import type { TokenSource } from './token-store.mts'
 import type { CResult } from '../types.mts'
 import type {
   RequestInfo,
@@ -92,6 +98,23 @@ export function getCliUserAgent(): string {
   return _cliUserAgent
 }
 
+// A command may make several requests with the same saved source. Keep its
+// successful lookup in memory for this config object. The next process reads
+// the vault again, and a failed lookup can be retried.
+const savedTokenValues = new WeakMap<TokenSource, string>()
+const pendingTokenReads = new WeakMap<TokenSource, Promise<string>>()
+
+export function needsStoredTokenLookup(): boolean {
+  if (
+    constants.ENV.SOCKET_CLI_NO_API_TOKEN ||
+    constants.ENV.SOCKET_CLI_API_TOKEN
+  ) {
+    return false
+  }
+  const source = getSavedTokenSource()
+  return !!source && !savedTokenValues.has(source)
+}
+
 const TOKEN_PREFIX = 'sktsec_'
 const TOKEN_PREFIX_LENGTH = TOKEN_PREFIX.length
 const TOKEN_VISIBLE_LENGTH = 5
@@ -123,7 +146,8 @@ export function getDefaultApiToken(): string | undefined {
   if (isNonEmptyString(environmentToken)) {
     return environmentToken
   }
-  if (getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE) === 'oauth') {
+  const authType = getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE)
+  if (authType === 'oauth' || authType === 'external-token') {
     return undefined
   }
   const key = getConfigValueOrUndef(CONFIG_KEY_API_TOKEN)
@@ -142,9 +166,14 @@ export function isOAuthLoginActive(): boolean {
 }
 
 export function getPublicApiToken(): string {
-  if (isOAuthLoginActive()) {
+  if (
+    isOAuthLoginActive() ||
+    (!constants.ENV.SOCKET_CLI_NO_API_TOKEN &&
+      !constants.ENV.SOCKET_CLI_API_TOKEN &&
+      getSavedTokenSource())
+  ) {
     throw new Error(
-      'OAuth credentials must be resolved asynchronously before launching a Socket helper.',
+      'Saved credentials must be resolved asynchronously before launching a Socket helper.',
     )
   }
   return getDefaultApiToken() || constants.SOCKET_PUBLIC_API_TOKEN
@@ -191,6 +220,13 @@ export function hasDefaultApiToken(): boolean {
   if (getDefaultApiToken()) {
     return true
   }
+  if (
+    !constants.ENV.SOCKET_CLI_NO_API_TOKEN &&
+    !isConfigFromFlag() &&
+    getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE) === 'external-token'
+  ) {
+    return true
+  }
   const directory = constants.socketAppDataPath
   return Boolean(
     isOAuthLoginActive() && directory && hasOAuthCredentialFile(directory),
@@ -219,7 +255,54 @@ export async function resolveDefaultApiToken(options?: {
   if (isNonEmptyString(environmentToken)) {
     return environmentToken
   }
-  if (getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE) !== 'oauth') {
+  const authType = getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE)
+  if (authType === 'external-token') {
+    if (isConfigFromFlag()) {
+      return undefined
+    }
+    const source = getSavedTokenSource()
+    if (!source) {
+      throw new Error(
+        'The saved token source is missing. Run socket login again.',
+      )
+    }
+    const origin = tokenApiOrigin(
+      options?.apiBaseUrl ?? getDefaultApiBaseUrl() ?? constants.API_V0_URL,
+    )
+    if (source.apiOrigin !== origin) {
+      throw new Error(
+        'The Socket API URL changed. Run socket login again to use this URL.',
+      )
+    }
+    if (options?.signal?.aborted) {
+      throw new DOMException('Token lookup canceled.', 'AbortError')
+    }
+    const cached = savedTokenValues.get(source)
+    if (cached !== undefined) {
+      return cached
+    }
+    // Share parallel SDK reads. A caller with a signal owns its own process
+    // so canceling it cannot stop another request.
+    const signal = options?.signal
+    const pending = !signal && pendingTokenReads.get(source)
+    if (pending) {
+      return await pending
+    }
+    const lookup = readStoredToken(source, signal)
+    if (!signal) {
+      pendingTokenReads.set(source, lookup)
+    }
+    try {
+      const token = await lookup
+      savedTokenValues.set(source, token)
+      return token
+    } finally {
+      if (!signal) {
+        pendingTokenReads.delete(source)
+      }
+    }
+  }
+  if (authType !== 'oauth') {
     const configured = getConfigValueOrUndef(CONFIG_KEY_API_TOKEN)
     return isNonEmptyString(configured) ? configured : undefined
   }

@@ -692,6 +692,7 @@ export async function queryApiSafeTextWithStatus(
   try {
     apiToken = await resolveDefaultApiToken({
       apiBaseUrl: getDefaultApiBaseUrl(),
+      signal,
     })
   } catch (error) {
     return {

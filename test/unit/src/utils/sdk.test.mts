@@ -33,6 +33,7 @@ import {
   getVisibleTokenPrefix,
   hasDefaultApiToken,
   isOAuthLoginActive,
+  needsStoredTokenLookup,
   resolveDefaultApiToken,
   resolvePublicApiToken,
   setupPurlClient,
@@ -101,15 +102,23 @@ vi.mock('../../../../src/utils/debug.mts', () => ({
 const mockGetConfigValueOrUndef = vi.hoisted(() =>
   vi.fn((_key: string): unknown => undefined),
 )
+const mockGetSavedTokenSource = vi.hoisted(() => vi.fn())
 const mockIsConfigFromFlag = vi.hoisted(() => vi.fn(() => false))
 vi.mock('../../../../src/utils/config.mts', () => ({
   getConfigValueOrUndef: mockGetConfigValueOrUndef,
   isConfigFromFlag: mockIsConfigFromFlag,
+  getSavedTokenSource: mockGetSavedTokenSource,
 }))
 
 vi.mock('../../../../src/utils/errors.mts', () => ({
   errorMessage: (error: unknown) =>
     error instanceof Error ? error.message : 'Unknown error',
+}))
+
+const mockReadStoredToken = vi.hoisted(() => vi.fn())
+vi.mock('../../../../src/utils/token-store.mts', async original => ({
+  ...(await original<typeof import('../../../../src/utils/token-store.mts')>()),
+  readStoredToken: mockReadStoredToken,
 }))
 
 const mockReadOAuthCredentials = vi.hoisted(() =>
@@ -389,6 +398,59 @@ describe('SDK setup with telemetry hooks', () => {
         cause: 'saved credentials are corrupt',
       })
       expect(MockSocketSdk).not.toHaveBeenCalled()
+    })
+
+    it('only reads a saved token after checking the API origin and overrides', async () => {
+      mockGetConfigValueOrUndef.mockImplementation(key =>
+        key === 'authType' ? 'external-token' : undefined,
+      )
+      const source = {
+        apiOrigin: 'https://api.socket.dev',
+        provider: '1password',
+        reference: 'op://Example/Socket/password',
+      }
+      mockGetSavedTokenSource.mockReturnValue(source)
+      mockReadStoredToken.mockResolvedValue('test-token')
+      expect(needsStoredTokenLookup()).toBe(true)
+      expect(hasDefaultApiToken()).toBe(true)
+      expect(mockReadStoredToken).not.toHaveBeenCalled()
+
+      const apiBaseUrl = 'https://example.test/v0/'
+      await expect(resolveDefaultApiToken({ apiBaseUrl })).rejects.toThrow(
+        'API URL changed',
+      )
+      mockIsConfigFromFlag.mockReturnValue(true)
+      await expect(
+        resolveDefaultApiToken({ apiBaseUrl }),
+      ).resolves.toBeUndefined()
+      mockIsConfigFromFlag.mockReturnValue(false)
+      constants.ENV.SOCKET_CLI_API_TOKEN = 'explicit-env-token'
+      await expect(resolveDefaultApiToken({ apiBaseUrl })).resolves.toBe(
+        'explicit-env-token',
+      )
+      expect(mockReadStoredToken).not.toHaveBeenCalled()
+
+      constants.ENV.SOCKET_CLI_API_TOKEN = ''
+      const defaultUrl = { apiBaseUrl: 'https://api.socket.dev/v0/' }
+      mockReadStoredToken.mockRejectedValueOnce(new Error('Vault locked'))
+      await expect(resolvePublicApiToken(defaultUrl)).rejects.toThrow(
+        'Vault locked',
+      )
+      await expect(
+        Promise.all([
+          resolveDefaultApiToken(defaultUrl),
+          resolvePublicApiToken(defaultUrl),
+        ]),
+      ).resolves.toEqual(['test-token', 'test-token'])
+      await expect(resolveDefaultApiToken(defaultUrl)).resolves.toBe(
+        'test-token',
+      )
+      await expect(
+        resolveDefaultApiToken({ ...defaultUrl, signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+      expect(needsStoredTokenLookup()).toBe(false)
+      expect(mockReadStoredToken).toHaveBeenCalledTimes(2)
+      expect(mockReadStoredToken).toHaveBeenLastCalledWith(source, undefined)
     })
 
     it('recognizes a stored OAuth session for command preflight', () => {

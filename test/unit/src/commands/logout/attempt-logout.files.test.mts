@@ -13,6 +13,7 @@ const mockLogger = vi.hoisted(() => ({
   warn: vi.fn(),
 }))
 const tokenOverride = vi.hoisted(() => ({ value: '' }))
+const mockRemoveKeychainToken = vi.hoisted(() => vi.fn())
 const mockProxyUrl = vi.hoisted(() => vi.fn(() => undefined))
 
 vi.mock('../../../../../src/constants.mts', async importOriginal => {
@@ -37,6 +38,9 @@ vi.mock('../../../../../src/constants.mts', async importOriginal => {
   }
 })
 vi.mock('../../../../../src/utils/logger.mts', () => ({ logger: mockLogger }))
+vi.mock('../../../../../src/utils/token-store.mts', () => ({
+  removeKeychainToken: mockRemoveKeychainToken,
+}))
 vi.mock('../../../../../src/utils/sdk.mts', () => ({
   getDefaultProxyUrl: mockProxyUrl,
 }))
@@ -55,6 +59,7 @@ afterEach(() => {
   mockAppDataPath.value = ''
   tokenOverride.value = ''
   vi.clearAllMocks()
+  mockRemoveKeychainToken.mockReset()
   nock.cleanAll()
 })
 
@@ -108,7 +113,6 @@ describe('attemptLogout filesystem integration', () => {
         .reply(status)
 
       await attemptLogout()
-      await new Promise(resolve => setImmediate(resolve))
 
       const persistedConfig = JSON.parse(
         Buffer.from(readFileSync(configPath, 'utf8'), 'base64').toString(),
@@ -148,3 +152,61 @@ it('tells the user an environment token stays active after local logout', async 
     expect.stringContaining('SOCKET_CLI_API_TOKEN remains active'),
   )
 })
+
+it.each(['keychain', '1password'] as const)(
+  'clears the %s reference before cleaning locally owned credentials',
+  async provider => {
+    appDataPath = mkdtempSync(
+      path.join(os.tmpdir(), 'socket-cli-logout-store-'),
+    )
+    mockAppDataPath.value = appDataPath
+    const configPath = path.join(appDataPath, 'config.json')
+    const reference = 'test-reference'
+    const readConfig = () =>
+      JSON.parse(
+        Buffer.from(readFileSync(configPath, 'utf8'), 'base64').toString(),
+      )
+    writeFileSync(
+      configPath,
+      Buffer.from(
+        JSON.stringify({
+          authType: 'external-token',
+          tokenSource: {
+            provider,
+            reference,
+            apiOrigin: 'https://api.socket.dev',
+          },
+          apiBaseUrl: 'https://api.socket.dev',
+          apiProxy: 'http://127.0.0.1:1',
+          enforcedOrgs: ['local-test-org'],
+          defaultOrg: 'keep-this-unrelated-setting',
+        }),
+      ).toString('base64'),
+    )
+    mockRemoveKeychainToken.mockImplementationOnce(() => {
+      expect(readConfig()).not.toHaveProperty('tokenSource')
+      throw new Error('Keychain is locked')
+    })
+
+    await attemptLogout()
+
+    expect(readConfig()).toEqual({
+      authType: null,
+      apiToken: null,
+      apiBaseUrl: null,
+      apiProxy: null,
+      enforcedOrgs: null,
+      defaultOrg: 'keep-this-unrelated-setting',
+    })
+    if (provider === 'keychain') {
+      expect(mockRemoveKeychainToken).toHaveBeenCalledExactlyOnceWith(reference)
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        'Remove the Socket CLI item in Keychain Access.',
+      )
+    } else {
+      expect(mockRemoveKeychainToken).not.toHaveBeenCalled()
+      expect(mockLogger.warn).not.toHaveBeenCalled()
+    }
+    expect(mockLogger.success).toHaveBeenCalledWith('Successfully logged out')
+  },
+)

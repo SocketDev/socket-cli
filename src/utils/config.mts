@@ -58,9 +58,10 @@ import constants, {
 
 import type { CResult } from '../types.mts'
 import type { SocketYml } from './socket-yml/parse.mts'
+import type { TokenSource } from './token-store.mts'
 
 export interface LocalConfig {
-  authType?: 'api-token' | 'oauth' | null | undefined
+  authType?: 'api-token' | 'external-token' | 'oauth' | null | undefined
   apiBaseUrl?: string | null | undefined
   // @deprecated ; use apiToken. when loading a config, if this prop exists it
   //               is deleted and set to apiToken instead, and then persisted.
@@ -68,6 +69,7 @@ export interface LocalConfig {
   apiKey?: string | null | undefined
   apiProxy?: string | null | undefined
   apiToken?: string | null | undefined
+  tokenSource?: TokenSource | undefined
   defaultOrg?: string | undefined
   enforcedOrgs?: string[] | readonly string[] | null | undefined
   skipAskToPersistDefaultOrg?: boolean | undefined
@@ -82,6 +84,7 @@ const SETTINGS_DIR_MODE = 0o700
 const sensitiveConfigKeyLookup: Set<keyof LocalConfig> = new Set([
   CONFIG_KEY_API_TOKEN,
   'apiKey',
+  'tokenSource',
 ])
 
 const supportedConfig: Map<keyof LocalConfig, string> = new Map([
@@ -211,7 +214,17 @@ function getConfigValues(): LocalConfig {
         if (_cachedConfig['apiKey']) {
           const token = _cachedConfig['apiToken'] || _cachedConfig['apiKey']
           delete _cachedConfig['apiKey']
-          updateConfigValue(CONFIG_KEY_API_TOKEN, token)
+          _cachedConfig.apiToken = token
+          // A read-only file can still be used until the next settings write.
+          try {
+            persistLocalConfig(_cachedConfig, true)
+          } catch (error) {
+            debugFn(
+              'notice',
+              'Could not migrate the saved API key',
+              errorMessage(error),
+            )
+          }
         }
       } else {
         ensureSettingsDirSync(socketAppDataPath)
@@ -251,8 +264,12 @@ export type FoundSocketYml = {
   parsed: SocketYml
 }
 
-function writeConfigFileSync(filePath: string, content: string): void {
-  if (process.platform === 'win32') {
+function writeConfigFileSync(
+  filePath: string,
+  content: string,
+  atomic = process.platform !== 'win32',
+): void {
+  if (!atomic) {
     writeFileSync(filePath, content)
     return
   }
@@ -484,28 +501,7 @@ export function updateConfigValue<Key extends keyof LocalConfig>(
       _pendingSave = false
       // Capture the config state at write time, not at schedule time.
       // This ensures all updates in the same tick are included.
-      const configToSave = { ...localConfig }
-      const { socketAppDataPath } = constants
-      if (socketAppDataPath) {
-        ensureSettingsDirSync(socketAppDataPath)
-        const configFilePath = path.join(socketAppDataPath, 'config.json')
-        // Read existing file to preserve formatting, then update with new values.
-        const existingRaw = safeReadFileSync(configFilePath)
-        const editor = new EditableJson()
-        if (existingRaw !== undefined) {
-          try {
-            editor.fromJSON(
-              Buffer.from(existingRaw.toString(), 'base64').toString(),
-            )
-          } catch {
-            // Use default formatting when the saved config is unreadable.
-          }
-        }
-        writeConfigFileSync(
-          configFilePath,
-          Buffer.from(editor.stringify(configToSave)).toString('base64'),
-        )
-      }
+      persistLocalConfig(localConfig)
     })
   }
 
@@ -514,4 +510,72 @@ export function updateConfigValue<Key extends keyof LocalConfig>(
     message: `Config key '${key}' was ${wasDeleted ? 'deleted' : `updated`}`,
     data: undefined,
   }
+}
+
+export function getSavedTokenSource(): TokenSource | undefined {
+  const config = getConfigValues()
+  return !_configFromFlag && config.authType === 'external-token'
+    ? config.tokenSource
+    : undefined
+}
+
+type LoginSettings = Pick<
+  LocalConfig,
+  'apiBaseUrl' | 'apiProxy' | 'apiToken' | 'defaultOrg' | 'enforcedOrgs'
+>
+
+export function saveTokenSource(
+  source: TokenSource,
+  settings: Pick<LocalConfig, 'apiBaseUrl' | 'apiProxy' | 'defaultOrg'> & {
+    enforcedOrgs: string[]
+  },
+): void {
+  writeSavedLogin({
+    ...settings,
+    apiToken: null,
+    authType: 'external-token',
+    tokenSource: source,
+  })
+}
+
+export function replaceSavedTokenSource(
+  authType: 'api-token' | 'oauth' | null,
+  settings: LoginSettings,
+): void {
+  writeSavedLogin({ ...settings, authType, tokenSource: undefined })
+}
+
+function writeSavedLogin(
+  settings: LoginSettings & Pick<LocalConfig, 'authType' | 'tokenSource'>,
+): void {
+  const config = getConfigValues()
+  if (_configFromFlag || !constants.socketAppDataPath) {
+    throw new Error('Remove the config override before saving a Socket login.')
+  }
+  const next = { ...config, ...settings }
+  persistLocalConfig(next, true)
+  Object.assign(config, next)
+}
+
+function persistLocalConfig(config: LocalConfig, atomic?: boolean): void {
+  const { socketAppDataPath } = constants
+  if (!socketAppDataPath) {
+    return
+  }
+  ensureSettingsDirSync(socketAppDataPath)
+  const configFilePath = path.join(socketAppDataPath, 'config.json')
+  const existingRaw = safeReadFileSync(configFilePath)
+  const editor = new EditableJson()
+  if (existingRaw !== undefined) {
+    try {
+      editor.fromJSON(Buffer.from(existingRaw.toString(), 'base64').toString())
+    } catch {
+      // Use default formatting when the saved config is unreadable.
+    }
+  }
+  writeConfigFileSync(
+    configFilePath,
+    Buffer.from(editor.stringify({ ...config })).toString('base64'),
+    atomic,
+  )
 }
