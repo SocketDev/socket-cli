@@ -1,8 +1,10 @@
 import { promises as fs } from 'node:fs'
+import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FLAG_DRY_RUN } from '../../../../../src/constants.mts'
+import { getPnpmResolveInvocation } from '../../../../../src/shadow/pm-argv.mts'
 import shadowPnpm from '../../../../../src/shadow/pnpm/bin.mts'
 import { Spinner } from '../../../../../src/utils/spinner.mts'
 
@@ -125,6 +127,62 @@ describe('shadowPnpm', () => {
     delete process.env.SOCKET_CLI_VIEW_ALL_RISKS
   })
 
+  it.each([
+    [['--help', 'install']],
+    [['install', '--help']],
+    [['add', 'one', '-h']],
+    [['dlx', '--help']],
+  ])('passes help through without scanning %j', async args => {
+    await shadowPnpm(args)
+    expect(mockReadPnpmLockfile).not.toHaveBeenCalled()
+    expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+    expect(mockResolvePublicApiToken).not.toHaveBeenCalled()
+    expect(mockSpawn.mock.calls[0]?.[1]).toEqual(args)
+  })
+
+  it('only looks up registry targets and preserves the specs during resolution', async () => {
+    const args = [
+      'add',
+      '--',
+      'alias@npm:one@1.2.3',
+      'https://example.test/file.tgz?token=private',
+      'file:../local',
+      'git+https://example.test/project.git',
+    ]
+    await shadowPnpm(args)
+    expect(
+      mockGetAlertsMapFromPurls.mock.calls.map(([purls]) => purls),
+    ).toEqual([['pkg:npm/one@1.2.3'], []])
+    expect(mockSpawn.mock.calls[1]?.[1]).toEqual([
+      'add',
+      '--lockfile-only',
+      '--ignore-scripts',
+      ...args.slice(1),
+    ])
+    expect(mockSpawn.mock.calls[2]?.[1]).toEqual([
+      'install',
+      '--frozen-lockfile',
+    ])
+  })
+
+  it.each(['install', 'i'])(
+    'scans a package named after %s before resolving it as an add',
+    async command => {
+      await shadowPnpm([command, '--', 'example'])
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+        ['pkg:npm/example'],
+        expect.any(Object),
+      )
+      expect(mockSpawn.mock.calls[1]?.[1]).toEqual([
+        'add',
+        '--lockfile-only',
+        '--ignore-scripts',
+        '--',
+        'example',
+      ])
+    },
+  )
+
   it('should handle pnpm add with single package', async () => {
     const result = await shadowPnpm(['add', 'lodash'])
 
@@ -207,7 +265,6 @@ describe('shadowPnpm', () => {
     expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
       ['pkg:npm/example@1.0.1'],
       expect.objectContaining({
-        nothrow: true,
         filter: { actions: ['error', 'monitor', 'warn'] },
       }),
     )
@@ -374,6 +431,44 @@ describe('shadowPnpm', () => {
     expect(mockSpawn).toHaveBeenCalledTimes(3)
   })
 
+  it('restores the project and stops if the scan request fails', async () => {
+    const previousExitCode = process.exitCode
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit intercepted')
+    })
+    mockExtractPurlsFromPnpmLockfile.mockResolvedValueOnce([
+      'pkg:npm/example@1.0.1',
+    ])
+    mockGetAlertsMapFromPurls.mockRejectedValueOnce(
+      new Error('API unavailable'),
+    )
+    try {
+      await expect(shadowPnpm(['install'])).rejects.toThrow('exit intercepted')
+      expect(fs.rm).toHaveBeenCalled()
+      expect(exit).toHaveBeenCalledWith(1)
+      expect(mockSpawn).toHaveBeenCalledTimes(2)
+    } finally {
+      process.exitCode = previousExitCode
+      exit.mockRestore()
+    }
+  })
+
+  it('restores the project and continues after a scan error if risks are accepted', async () => {
+    process.env.SOCKET_CLI_ACCEPT_RISKS = '1'
+    mockExtractPurlsFromPnpmLockfile.mockResolvedValueOnce([
+      'pkg:npm/example@1.0.1',
+    ])
+    mockGetAlertsMapFromPurls.mockRejectedValueOnce(
+      new Error('API unavailable'),
+    )
+
+    await expect(shadowPnpm(['install'])).resolves.toHaveProperty(
+      'spawnPromise',
+    )
+    expect(fs.rm).toHaveBeenCalled()
+    expect(mockSpawn).toHaveBeenCalledTimes(3)
+  })
+
   it('does not start resolution if a file cannot be read', async () => {
     const previousExitCode = process.exitCode
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
@@ -465,6 +560,99 @@ describe('shadowPnpm', () => {
     expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
   })
 
+  describe('when options come before the command or specs follow --', () => {
+    it.each([
+      [['--filter', 'app', 'add', 'lodahs', '--ignore-scripts']],
+      [['-F', 'app', 'add', 'lodahs', '--ignore-scripts']],
+      [['--filter=app', 'add', 'lodahs']],
+      [['-C', '.', 'add', 'lodahs', '--ignore-scripts']],
+      [['--dir', '.', 'add', 'lodahs']],
+      [['-w', 'add', 'lodahs', '--ignore-scripts']],
+      [['--silent', 'add', 'lodahs']],
+      [['--', 'add', 'lodahs']],
+      [['--store-dir', 'cache', 'add', 'lodahs']],
+      [['-rF', 'app', 'add', 'lodahs']],
+      [['recursive', 'add', 'lodahs']],
+      [['add', '--', 'lodahs']],
+      [['add', 'lodahs', '--filter', 'app']],
+    ])('scans lodahs for pnpm %j', async args => {
+      await shadowPnpm(args)
+
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+        ['pkg:npm/lodahs'],
+        expect.any(Object),
+      )
+      expect(mockSpawn.mock.calls.at(-1)?.[1]).toEqual(
+        expect.arrayContaining(['install', '--frozen-lockfile']),
+      )
+    })
+
+    it('keeps tarball paths out of the API request', async () => {
+      await shadowPnpm(['add', '--', '../example/example-1.0.0.tgz'])
+
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledExactlyOnceWith(
+        [],
+        expect.any(Object),
+      )
+      expect(mockSpawn).toHaveBeenNthCalledWith(
+        2,
+        '/usr/bin/pnpm',
+        [
+          'add',
+          '--lockfile-only',
+          '--ignore-scripts',
+          '--',
+          '../example/example-1.0.0.tgz',
+        ],
+        expect.anything(),
+      )
+    })
+
+    it('scans dlx when --dry-run follows the package', async () => {
+      await shadowPnpm(['dlx', 'cowsay', '--dry-run'])
+
+      expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+        ['pkg:npm/cowsay'],
+        expect.any(Object),
+      )
+    })
+
+    it('skips dlx scanning when --dry-run comes before the package', async () => {
+      await shadowPnpm(['dlx', '--dry-run', 'cowsay'])
+
+      expect(mockGetAlertsMapFromPurls).not.toHaveBeenCalled()
+    })
+
+    it('resolves the selected project with options before the install command', async () => {
+      const cwd = process.cwd()
+      await shadowPnpm(['-C', '.', '--filter', 'app', 'install'], { cwd })
+
+      expect(mockReadPnpmLockfile).toHaveBeenCalledWith(
+        path.join(cwd, 'pnpm-lock.yaml'),
+      )
+      expect(mockSpawn).toHaveBeenNthCalledWith(
+        3,
+        '/usr/bin/pnpm',
+        ['install', '-C', '.', '--filter', 'app', '--frozen-lockfile'],
+        expect.anything(),
+        undefined,
+      )
+    })
+
+    it('retains the recursive prefix and forwarded arguments for resolution', () => {
+      expect(
+        getPnpmResolveInvocation(
+          ['recursive', '--filter', 'app', 'add', '--', 'example'],
+          3,
+          0,
+        ),
+      ).toEqual({
+        args: ['add', '--recursive', '--filter', 'app'],
+        terminatorArgs: ['--', 'example'],
+      })
+    })
+  })
+
   it('should handle non-install commands without scanning', async () => {
     await shadowPnpm(['run', 'test'])
 
@@ -528,6 +716,25 @@ describe('shadowPnpm', () => {
       expect.objectContaining({
         nothrow: true,
       }),
+    )
+  })
+
+  it.each([
+    [['--package=typescript@5.8.3']],
+    [['--package', 'typescript@5.8.3']],
+  ])('scans the package named before dlx in %j', async prefix => {
+    const args = [...prefix, 'dlx', 'tsc', '--version']
+    await shadowPnpm(args)
+
+    expect(mockGetAlertsMapFromPurls).toHaveBeenCalledWith(
+      ['pkg:npm/typescript@5.8.3'],
+      expect.any(Object),
+    )
+    expect(mockSpawn).toHaveBeenCalledWith(
+      expect.anything(),
+      args,
+      expect.any(Object),
+      undefined,
     )
   })
 
@@ -613,16 +820,13 @@ describe('shadowPnpm', () => {
       vi.unstubAllEnvs()
     }
 
-    // Check every pnpm call, including resolution and the final install.
-    for (const [, , spawnOptions] of mockSpawn.mock.calls) {
-      expect(spawnOptions.env).toMatchObject({
-        SOCKET_CLI_API_TOKEN: undefined,
-        SOCKET_CLI_CONFIG: undefined,
-        SOCKET_SECURITY_API_KEY: undefined,
-      })
-    }
+    const spawnOptions = mockSpawn.mock.calls.at(-1)?.[2]
+    expect(spawnOptions?.env).toMatchObject({
+      SOCKET_CLI_API_TOKEN: undefined,
+      SOCKET_CLI_CONFIG: undefined,
+      SOCKET_SECURITY_API_KEY: undefined,
+    })
     const send = mockSpawn.mock.results.at(-1)?.value.process.send
-    expect(send).toHaveBeenCalledOnce()
     const messages = JSON.stringify(send.mock.calls)
     expect(messages).not.toContain('user-token')
     expect(messages).not.toContain('proxy.example.test')

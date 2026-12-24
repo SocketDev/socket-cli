@@ -1,34 +1,31 @@
 import { fileURLToPath } from 'node:url'
 
-import constants, { FLAG_DRY_RUN, PACKAGE_JSON } from '../constants.mts'
+import constants, { PACKAGE_JSON } from '../constants.mts'
 import { getAlertsMapFromPurls } from '../utils/alerts-map.mts'
 import { isAddCommand } from '../utils/cmd.mts'
 import { debugDir, debugFn, debugScan } from '../utils/debug.mts'
 import { logger } from '../utils/logger.mts'
-import { safeNpmSpecToPurl } from '../utils/npm-spec.mts'
-import { readPackageJson } from '../utils/packages.mts'
+import { registryNpmSpecToPurl } from '../utils/npm-spec.mts'
 import { logAlertsMap } from '../utils/socket-package-alert.mts'
+import { readYarnManifests } from './yarn/workspaces.mts'
 
 import type { AlertsByPurl } from '../utils/socket-package-alert.mts'
 import type { Spinner } from '../utils/spinner.mts'
 
-function extractPackagePurlsFromCommandArgs(
-  rawArgs: string[] | readonly string[],
-): string[] {
-  const packagePurls: string[] = []
-
-  const packageArgs = rawArgs
-    .slice(1)
-    .filter(a => !a.startsWith('-') && a !== '--')
-
-  for (const pkgSpec of packageArgs) {
-    const purl = safeNpmSpecToPurl(pkgSpec)
+function registryPurls(specs: string[]): string[] {
+  const purls: string[] = []
+  for (const spec of specs) {
+    const purl = registryNpmSpecToPurl(spec)
     if (purl) {
-      packagePurls.push(purl)
+      purls.push(purl)
     }
   }
-
-  return packagePurls
+  if (purls.length < specs.length) {
+    logger.warn(
+      'Socket could not check some package sources. Review them before you install.',
+    )
+  }
+  return purls
 }
 
 export type DlxFlags = {
@@ -82,54 +79,33 @@ function extractPackagePurlsFromDlxArgs(
     break
   }
 
-  const packagePurls: string[] = []
-  for (const pkgSpec of pkgSpecs) {
-    const purl = safeNpmSpecToPurl(pkgSpec)
-    if (purl) {
-      packagePurls.push(purl)
-    }
-  }
-  return packagePurls
+  return registryPurls(pkgSpecs)
 }
 
-/**
- * Extract package PURLs from package.json for install/update commands.
- * Used by: pnpm, yarn.
- */
-async function extractPackagePurlsFromPackageJson(
-  cwd = process.cwd(),
+async function manifestPurls(
+  cwd: string,
+  workspace?: string,
 ): Promise<string[]> {
-  const packagePurls: string[] = []
-
+  const specs: string[] = []
   try {
-    const pkgJson = await readPackageJson(cwd)
-
-    const allDeps = {
-      ...pkgJson?.dependencies,
-      ...pkgJson?.devDependencies,
-      ...pkgJson?.optionalDependencies,
-      ...pkgJson?.peerDependencies,
-    }
-
-    for (const { 0: name, 1: version } of Object.entries(allDeps)) {
-      const purl = safeNpmSpecToPurl(
-        typeof version === 'string' ? `${name}@${version}` : name,
-      )
-      if (purl) {
-        packagePurls.push(purl)
+    for (const pkg of await readYarnManifests(cwd, workspace)) {
+      const deps = {
+        ...pkg.dependencies,
+        ...pkg.devDependencies,
+        ...pkg.optionalDependencies,
+        ...pkg.peerDependencies,
+      }
+      for (const [name, version] of Object.entries(deps)) {
+        specs.push(typeof version === 'string' ? `${name}@${version}` : name)
       }
     }
-
-    debugScan('start', packagePurls.length)
-  } catch (e) {
+  } catch {
     debugFn(
       'warn',
       `${PACKAGE_JSON} not found or invalid during dependency scanning`,
     )
-    debugDir('error', e)
   }
-
-  return packagePurls
+  return registryPurls(specs)
 }
 
 export type PackageScanOptions = {
@@ -141,6 +117,7 @@ export type PackageScanOptions = {
   dlxFlags?: DlxFlags | undefined
   installCommands: Set<string>
   managerName: string
+  workspace?: string | undefined
   nothrow?: boolean
   rawArgs: string[] | readonly string[]
   spinner?: Spinner | undefined
@@ -182,7 +159,7 @@ export async function scanPackagesAndLogAlerts(
   const isInstallCommand = command && installCommands.has(command)
   const needsScanning = isDlxCommand || isInstallCommand
 
-  if (!needsScanning || rawArgs.includes(FLAG_DRY_RUN)) {
+  if (!needsScanning) {
     return { shouldExit: false }
   }
 
@@ -192,11 +169,13 @@ export async function scanPackagesAndLogAlerts(
   if (isDlxCommand) {
     packagePurls = extractPackagePurlsFromDlxArgs(rawArgs, dlxFlags)
   } else if (isAddCommand(command)) {
-    packagePurls = extractPackagePurlsFromCommandArgs(rawArgs)
+    packagePurls = registryPurls(
+      rawArgs.slice(1).filter(arg => !arg.startsWith('-')),
+    )
   } else if (isInstallCommand) {
     // For install/update, scan dependencies from package.json.
     // Note: This scans direct dependencies only.
-    packagePurls = await extractPackagePurlsFromPackageJson(cwd)
+    packagePurls = await manifestPurls(cwd, options.workspace)
   }
 
   if (!packagePurls.length) {
@@ -244,7 +223,6 @@ export async function scanPackagesAndLogAlerts(
   }
 
   debugScan('complete', packagePurls.length)
-  debugDir('inspect', { args: rawArgs.slice(1) })
 
   return { shouldExit: false }
 }

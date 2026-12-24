@@ -1,12 +1,18 @@
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import constants, { FLAG_DRY_RUN, PNPM } from '../../constants.mts'
-import { cmdFlagsToString, isAddCommand } from '../../utils/cmd.mts'
+import constants, { PNPM } from '../../constants.mts'
+import { isAddCommand } from '../../utils/cmd.mts'
 import { debugFn } from '../../utils/debug.mts'
 import { installPnpmLinks } from '../../utils/shadow-links.mts'
 import { withoutSocketTokens } from '../../utils/socket-token-env.mts'
 import { spawn } from '../../utils/spawn.mts'
 import { scanPackagesAndLogAlerts } from '../common.mts'
+import {
+  DLX_FLAGS_PNPM,
+  getPnpmResolveInvocation,
+  parsePnpmArgv,
+} from '../pm-argv.mts'
 import { ensureIpcInStdio } from '../stdio-ipc.mts'
 import {
   isPnpmResolveScanCommand,
@@ -19,7 +25,6 @@ import type {
   SpawnOptions,
   SpawnResult,
 } from '../../utils/spawn.mts'
-import type { DlxFlags } from '../common.mts'
 
 export type ShadowPnpmOptions = SpawnOptions & {
   ipc?: IpcObject | undefined
@@ -30,30 +35,6 @@ export type ShadowPnpmResult = {
 }
 
 const DLX_COMMANDS = new Set(['dlx'])
-
-// pnpm 10's dlx and global options that take a value. pnpm stops parsing
-// options at the first positional after `dlx`.
-const DLX_FLAGS: DlxFlags = {
-  package: new Set(['--package']),
-  withValue: new Set([
-    '--allow-build',
-    '--changed-files-ignore-pattern',
-    '--cpu',
-    '--dir',
-    '--filter',
-    '--filter-prod',
-    '--libc',
-    '--loglevel',
-    '--os',
-    '--prefix',
-    '--reporter',
-    '--test-pattern',
-    '--use-node-version',
-    '--workspace-packages',
-    '-C',
-    '-F',
-  ]),
-}
 
 const INSTALL_COMMANDS = new Set([
   'add',
@@ -78,14 +59,12 @@ export default async function shadowPnpmBin(
     cwd = fileURLToPath(cwd)
   }
 
-  const terminatorPos = args.indexOf('--')
-  const rawPnpmArgs = terminatorPos === -1 ? args : args.slice(0, terminatorPos)
-
   const { spinner } = opts
   const wasSpinning = !!spinner?.isSpinning
 
   // Check if this is a command that needs security scanning.
-  const command = rawPnpmArgs[0]
+  const parsed = parsePnpmArgv(args)
+  const { command, commandIndex, dir, dryRun, prefixIndex, scanArgs } = parsed
   const isDlxCommand = command && DLX_COMMANDS.has(command)
   const isInstallCommand = command && INSTALL_COMMANDS.has(command)
   const needsScanning = isDlxCommand || isInstallCommand
@@ -93,10 +72,11 @@ export default async function shadowPnpmBin(
   spinner?.start()
 
   const realPnpmPath = await installPnpmLinks(constants.shadowBinPath)
-  const otherArgs = terminatorPos === -1 ? [] : args.slice(terminatorPos)
+  const env = withoutSocketTokens({ ...process.env, ...spawnEnv })
   let installArgs: string[] | undefined
 
-  if (needsScanning && !rawPnpmArgs.includes(FLAG_DRY_RUN)) {
+  if (needsScanning && !dryRun) {
+    const scanCwd = dir === undefined ? cwd : path.resolve(cwd, dir)
     const acceptRisks =
       !!ipc?.[constants.SOCKET_CLI_SHADOW_ACCEPT_RISKS] ||
       !!constants.ENV.SOCKET_CLI_ACCEPT_RISKS
@@ -104,17 +84,21 @@ export default async function shadowPnpmBin(
     const viewAllRisks = !!constants.ENV.SOCKET_CLI_VIEW_ALL_RISKS
 
     // Handle add and dlx commands with shared utility.
-    if (isDlxCommand || isAddCommand(command)) {
+    // pnpm also accepts package specs on the install and i commands.
+    const namedInstall =
+      (command === 'install' || command === 'i') &&
+      scanArgs.slice(1).some(arg => !arg.startsWith('-'))
+    if (isDlxCommand || isAddCommand(command) || namedInstall) {
       const scanResult = await scanPackagesAndLogAlerts({
         acceptRisks,
         apiToken,
-        command,
-        cwd,
+        command: namedInstall ? 'add' : command,
+        cwd: scanCwd,
         dlxCommands: DLX_COMMANDS,
-        dlxFlags: DLX_FLAGS,
+        dlxFlags: DLX_FLAGS_PNPM,
         installCommands: INSTALL_COMMANDS,
         managerName: PNPM,
-        rawArgs: rawPnpmArgs,
+        rawArgs: scanArgs,
         spinner,
         viewAllRisks,
       })
@@ -127,16 +111,23 @@ export default async function shadowPnpmBin(
       }
     }
 
-    if (isPnpmResolveScanCommand(command)) {
+    if (commandIndex !== undefined && isPnpmResolveScanCommand(command)) {
+      const invocation = getPnpmResolveInvocation(
+        args,
+        commandIndex,
+        prefixIndex,
+      )
+      if (namedInstall) {
+        invocation.args[0] = 'add'
+      }
       const resolveResult = await scanResolvedPnpmDependencies({
         acceptRisks,
         apiToken,
-        args: rawPnpmArgs,
+        ...invocation,
         cwd,
-        env: withoutSocketTokens({ ...process.env, ...spawnEnv }),
+        env,
         realPnpmPath,
         spinner,
-        terminatorArgs: otherArgs,
         viewAllRisks,
       })
       if (resolveResult.blocked) {
@@ -151,12 +142,9 @@ export default async function shadowPnpmBin(
     debugFn('notice', 'complete: scanning, proceeding with install')
   }
 
-  const suffixArgs = installArgs ?? [...rawPnpmArgs, ...otherArgs]
+  const suffixArgs = installArgs ?? [...args]
 
-  debugFn(
-    'notice',
-    `spawn: ${PNPM} shadow bin ${realPnpmPath} ${cmdFlagsToString(suffixArgs)}`,
-  )
+  debugFn('notice', `spawn: ${PNPM} shadow bin ${realPnpmPath}`)
 
   if (wasSpinning) {
     spinner?.start()
@@ -170,10 +158,7 @@ export default async function shadowPnpmBin(
     {
       ...spawnOpts,
       cwd,
-      env: withoutSocketTokens({
-        ...process.env,
-        ...spawnEnv,
-      }),
+      env,
       stdio,
       // On Windows, pnpm is often a .cmd file that requires shell execution.
       // The local spawn helper handles this properly
@@ -183,8 +168,6 @@ export default async function shadowPnpmBin(
     extra,
   )
 
-  // The real pnpm isn't instrumented and runs project code, such as
-  // its config hooks and plugins, so it gets no API token.
   const handshake: Record<string, unknown> = {
     [constants.SOCKET_CLI_SHADOW_BIN]: PNPM,
     [constants.SOCKET_CLI_SHADOW_PROGRESS]: true,

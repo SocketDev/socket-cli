@@ -3,6 +3,7 @@ import { DiffAction } from './arborist/types.mts'
 import { getAlertsMapFromPurls } from '../../utils/alerts-map.mts'
 import { debugFn } from '../../utils/debug.mts'
 import { toFilterConfig } from '../../utils/filter-config.mts'
+import { logger } from '../../utils/logger.mts'
 import { getOwn } from '../../utils/objects.mts'
 import { idToNpmPurl } from '../../utils/spec.mts'
 import { parseUrl } from '../../utils/url.mts'
@@ -14,11 +15,47 @@ import type {
 } from '../../utils/socket-package-alert.mts'
 import type { Spinner } from '../../utils/spinner.mts'
 
+// Hosts that serve npm registry tarballs, besides the configured registries.
+const KNOWN_REGISTRY_ORIGINS = ['https://registry.yarnpkg.com']
+
+function getRegistryOrigins(arb: ArboristInstance): Set<string> {
+  const origins = new Set([
+    getUrlOrigin(constants.NPM_REGISTRY_URL),
+    ...KNOWN_REGISTRY_ORIGINS,
+  ])
+  const arbOptions: unknown = getOwn(arb, 'options')
+  if (arbOptions && typeof arbOptions === 'object') {
+    for (const { 0: key, 1: value } of Object.entries(arbOptions)) {
+      if (
+        (key === 'registry' || key.endsWith(':registry')) &&
+        typeof value === 'string'
+      ) {
+        const origin = getUrlOrigin(value)
+        if (origin) {
+          origins.add(origin)
+        }
+      }
+    }
+  }
+  return origins
+}
+
 function getUrlOrigin(input: string): string {
   // TODO: URL.parse is available in Node 22.1.0. We can use it when we drop Node 18.
   // https://nodejs.org/docs/latest-v22.x/api/url.html#urlparseinput-base
   // return URL.parse(input)?.origin ?? ''
   return parseUrl(input)?.origin ?? ''
+}
+
+function isFromRegistry(
+  node: NodeClass,
+  registryOrigins: ReadonlySet<string>,
+): boolean {
+  // Links point at local folders, such as workspaces, not downloaded code.
+  if (node.isLink || !node.resolved) {
+    return true
+  }
+  return registryOrigins.has(getUrlOrigin(node.resolved))
 }
 
 export type GetAlertsMapFromArboristOptions = {
@@ -34,7 +71,7 @@ export async function getAlertsMapFromArborist(
   arb: ArboristInstance,
   needInfoOn: PackageDetail[],
   options?: GetAlertsMapFromArboristOptions | undefined,
-): Promise<AlertsByPurl> {
+): Promise<{ alertsMap: AlertsByPurl; checked: number; skipped: number }> {
   const opts = {
     __proto__: null,
     consolidate: false,
@@ -43,7 +80,27 @@ export async function getAlertsMapFromArborist(
     filter: toFilterConfig(getOwn(options, 'filter')),
   } as GetAlertsMapFromArboristOptions & { filter: AlertFilter }
 
-  const purls = needInfoOn.map(d => idToNpmPurl(d.node.pkgid))
+  // A tarball, git, or other non-registry package can claim any name and
+  // version, so looking up that name would vouch for code Socket never saw.
+  const registryOrigins = getRegistryOrigins(arb)
+  const purls: string[] = []
+  const unverified: string[] = []
+  for (const { node } of needInfoOn) {
+    if (isFromRegistry(node, registryOrigins)) {
+      purls.push(idToNpmPurl(node.pkgid))
+    } else {
+      // Resolution URLs can contain credentials. Show only the package ID.
+      unverified.push(node.pkgid)
+    }
+  }
+  if (unverified.length) {
+    opts.spinner?.stop()
+    logger.warn(
+      `Socket cannot check packages installed from outside the npm registry. Review them before you trust this install:\n${unverified
+        .map(d => `- ${d}`)
+        .join('\n')}`,
+    )
+  }
 
   let overrides: { [key: string]: string } | undefined
   const overridesMap = (
@@ -59,11 +116,12 @@ export async function getAlertsMapFromArborist(
     )
   }
 
-  return await getAlertsMapFromPurls(purls, {
+  const alertsMap = await getAlertsMapFromPurls(purls, {
     allowPublic: true,
     overrides,
     ...opts,
   })
+  return { alertsMap, checked: purls.length, skipped: unverified.length }
 }
 
 export type DiffQueryFilter = {

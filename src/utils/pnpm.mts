@@ -5,8 +5,8 @@ import semver from 'semver'
 
 import { readFileUtf8 } from './fs.mts'
 import { isRecord } from './objects.mts'
-import { stripBom } from './strings.mts'
 import { idToNpmPurl } from './spec.mts'
+import { stripBom } from './strings.mts'
 
 import type { LockfileObject, PackageSnapshot } from '@pnpm/lockfile.fs'
 import type { SemVer } from 'semver'
@@ -21,6 +21,7 @@ export function extractOverridesFromPnpmLockSrc(lockfileContent: any): string {
 
 export async function extractPurlsFromPnpmLockfile(
   lockfile: LockfileObject,
+  onUnscanned?: (() => void) | undefined,
 ): Promise<string[]> {
   const packages = lockfile?.packages ?? {}
   const seen = new Set<string>()
@@ -48,11 +49,17 @@ export async function extractPurlsFromPnpmLockfile(
   for (const pkgPath of Object.keys(packages)) {
     visit(pkgPath)
   }
-  return Array.from(seen).map(p =>
-    idToNpmPurl(
-      stripPnpmPeerSuffixFromDepPath(stripLeadingPnpmDepPathSlash(p)),
-    ),
-  )
+  const purls: string[] = []
+  for (const key of seen) {
+    const id = stripPnpmPeerSuffixFromDepPath(stripLeadingPnpmDepPathSlash(key))
+    // Lockfile keys can also hold local paths and signed download URLs.
+    if (/^(?:@[\w.~-]+\/)?[\w.~-]+(?:@[\w.+~-]+)?$/.test(id)) {
+      purls.push(idToNpmPurl(id))
+    } else {
+      onUnscanned?.()
+    }
+  }
+  return purls
 }
 
 function stripPnpmPeerSuffixFromDepPath(depPath: string): string {

@@ -127,6 +127,8 @@ beforeEach(async () => {
     path.join(projectDir, '.npmrc'),
     [
       `registry=${registry.url}`,
+      'node-linker=isolated',
+      'enable-global-virtual-store=false',
       `store-dir=${path.join(projectDir, '.pnpm-store')}`,
       `cache-dir=${path.join(projectDir, '.pnpm-cache')}`,
       '',
@@ -188,7 +190,7 @@ it(
 
     const result = await socketPnpm(['install'])
 
-    expect(result.code).toBe(0)
+    expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
     expect(await installedExampleVersion()).toBe('1.0.2')
   },
@@ -234,7 +236,11 @@ it(
 
     expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
-    expect(await installedExampleVersion()).toBe('1.0.2')
+    const installed = await fs.readFile(
+      path.join(projectDir, 'node_modules', 'example', 'package.json'),
+      'utf8',
+    )
+    expect(JSON.parse(installed)).toMatchObject({ version: '1.0.2' })
   },
 )
 
@@ -252,10 +258,10 @@ it(
 
     const result = await socketPnpm(['install'])
 
-    expect(result.code).toBe(0)
+    expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual([])
     expect(result.stderr).toMatch(/cannot scan 1 pnpm dependency/)
-    expect(result.stderr).toContain('local-dep@file:local-dep')
+    expect(result.stderr).not.toContain('local-dep@file:local-dep')
   },
 )
 
@@ -321,10 +327,10 @@ it(
     )
 
     const result = await socketPnpm([
-      'add',
-      'example@^1.0.0',
       '--filter',
       'filtered-app',
+      'add',
+      'example@^1.0.0',
     ])
 
     expect(result.code).toBe(1)
@@ -341,7 +347,7 @@ it('uses the requested lockfile directory', { timeout: TIMEOUT }, async () => {
 
   const result = await socketPnpm(['install', '--lockfile-dir', 'locks'])
 
-  expect(result.code).toBe(0)
+  expect(result.code, result.stderr).toBe(0)
   expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
   expect(existsSync(path.join(projectDir, 'locks', 'pnpm-lock.yaml'))).toBe(
     true,
@@ -371,7 +377,7 @@ it(
 
     const result = await socketPnpm(['install'], packageDir)
 
-    expect(result.code).toBe(0)
+    expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
     expect(existsSync(path.join(packageDir, 'pnpm-lock.yaml'))).toBe(true)
   },
@@ -407,7 +413,7 @@ it(
       packageDir,
     )
 
-    expect(result.code).toBe(0)
+    expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
     expect(existsSync(path.join(packageDir, 'pnpm-lock.yaml'))).toBe(true)
     expect(existsSync(path.join(projectDir, 'pnpm-lock.yaml'))).toBe(false)
@@ -435,9 +441,9 @@ it(
       }),
     )
 
-    const result = await socketPnpm(['install', '--prefix', 'nested'])
+    const result = await socketPnpm(['--prefix', 'nested', 'install'])
 
-    expect(result.code).toBe(0)
+    expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
     expect(existsSync(path.join(packageDir, 'pnpm-lock.yaml'))).toBe(true)
     expect(existsSync(path.join(projectDir, 'pnpm-lock.yaml'))).toBe(false)
@@ -467,7 +473,7 @@ it.each(['--ignore-workspace=false', '--no-ignore-workspace'])(
 
     const result = await socketPnpm(['install', workspaceOption], packageDir)
 
-    expect(result.code).toBe(0)
+    expect(result.code, result.stderr).toBe(0)
     expect(scannedPurls).toEqual(['pkg:npm/example@1.0.2'])
     expect(existsSync(path.join(projectDir, 'pnpm-lock.yaml'))).toBe(true)
     expect(existsSync(path.join(packageDir, 'pnpm-lock.yaml'))).toBe(false)

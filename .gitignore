@@ -909,11 +909,13 @@
 !/src/shadow/npm/paths.mts
 !/src/shadow/npx/bin.mts
 !/src/shadow/npx/bin.test.mts
+!/src/shadow/pm-argv.mts
 !/src/shadow/pnpm/bin.mts
 !/src/shadow/pnpm/bin.test.mts
 !/src/shadow/stdio-ipc.mts
 !/src/shadow/yarn/bin.mts
 !/src/shadow/yarn/bin.test.mts
+!/src/shadow/yarn/workspaces.mts
 !/src/test/cli.test.mts
 !/src/test/json-output-validation.mts
 !/src/test/mocks/socket-auth.mts
