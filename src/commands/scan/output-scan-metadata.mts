@@ -1,3 +1,4 @@
+import { reportLink, reportUrl } from './report-url.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
@@ -42,13 +43,9 @@ export async function outputScanMetadata(
     }
     logger.log(`- ${key}:`, value)
   }
-  if (outputKind === 'markdown') {
-    logger.log(
-      `\nYou can view this report at: [${result.data.html_report_url}](${result.data.html_report_url})\n`,
-    )
-  } else {
-    logger.log(
-      `\nYou can view this report at: ${result.data.html_report_url}\n`,
-    )
+  const url = reportUrl(result.data.html_report_url)
+  if (url && result.data.id === scanId) {
+    const link = outputKind === 'markdown' ? reportLink(url, url) : url
+    logger.log(`\nYou can view this report at: ${link}\n`)
   }
 }

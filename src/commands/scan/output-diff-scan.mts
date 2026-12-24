@@ -16,7 +16,7 @@ import {
   availableDiffAlerts,
   mapDiffScanToPythonJson,
 } from './python-diff-json.mts'
-import constants from '../../constants.mts'
+import { reportLink, reportUrl } from './report-url.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
@@ -133,7 +133,7 @@ export async function outputDiffScan(
     logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
   }
 
-  const dashboardUrl = diffScan?.html_url
+  const dashboardUrl = reportUrl(diffScan?.html_url)
   const dashboardMessage = dashboardUrl
     ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(dashboardUrl)}`
     : ''
@@ -217,7 +217,6 @@ async function handleJson(
 }
 
 async function handleMarkdown(data: DiffScanData) {
-  const SOCKET_SBOM_URL_PREFIX = `${constants.SOCKET_WEBSITE_URL}/dashboard/org/SocketDev/sbom/`
   const diffScan = data.diff_scan
   const beforeScan = diffScan.before_full_scan
   const afterScan = diffScan.after_full_scan
@@ -225,12 +224,13 @@ async function handleMarkdown(data: DiffScanData) {
   logger.log('# Scan diff result')
   logger.log('')
   logger.log('This Socket.dev report shows the changes between two scans:')
-  logger.log(`- [${beforeScan.id}](${SOCKET_SBOM_URL_PREFIX}${beforeScan.id})`)
-  logger.log(`- [${afterScan.id}](${SOCKET_SBOM_URL_PREFIX}${afterScan.id})`)
+  for (const scan of [beforeScan, afterScan]) {
+    logger.log(`- ${reportLink(scan.id, scan.html_url)}`)
+  }
   logger.log('')
-  if (diffScan.html_url) {
+  if (reportUrl(diffScan.html_url)) {
     logger.log(
-      `You can [view this report in your dashboard](${diffScan.html_url})`,
+      `You can ${reportLink('view this report in your dashboard', diffScan.html_url)}`,
     )
     logger.log('')
   }
@@ -308,7 +308,7 @@ async function handleMarkdown(data: DiffScanData) {
     if (key === 'pull_request' && !value) {
       continue
     }
-    if (!['id', 'organization_id', 'repository_id'].includes(key)) {
+    if (!['id', 'organization_id', 'repository_id', 'html_url'].includes(key)) {
       logger.group(
         `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
       )
@@ -325,7 +325,7 @@ async function handleMarkdown(data: DiffScanData) {
     if (key === 'pull_request' && !value) {
       continue
     }
-    if (!['id', 'organization_id', 'repository_id'].includes(key)) {
+    if (!['id', 'organization_id', 'repository_id', 'html_url'].includes(key)) {
       logger.group(
         `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
       )

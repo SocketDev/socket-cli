@@ -316,6 +316,7 @@ describe('output-scan-report', () => {
             reportLevel: 'error',
             reportOnly: true,
             short: false,
+            scanUrl: 'https://example.org/report?q=1#section',
             companionPaths: { jsonFile, summaryFile, reportLinkFile },
           },
         )
@@ -324,9 +325,12 @@ describe('output-scan-report', () => {
           ok: true,
           data: { healthy: false },
         })
+        expect(outcome?.reportUrl).toBe(
+          'https://example.org/report?q=1#section',
+        )
         expect(await readFile(summaryFile, 'utf8')).toContain('envVars')
         expect(await readFile(reportLinkFile, 'utf8')).toBe(
-          outcome?.reportUrl + '\n',
+          'https://example.org/report?q=1#section\n',
         )
         expect(process.exitCode).toBeUndefined()
       } finally {
