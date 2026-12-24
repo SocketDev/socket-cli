@@ -6,6 +6,10 @@ import { reportUrl } from './report-url.mts'
 import constants from '../../constants.mts'
 import { isRecord } from '../../utils/objects.mts'
 import { createPurlObject } from '../../utils/purl.mts'
+import {
+  getSocketDevAlertUrl,
+  getSocketDevPackageOverviewUrl,
+} from '../../utils/socket-url.mts'
 
 import type { DiffArtifact, DiffScanData } from './fetch-diff-scan.mts'
 import type { CResult } from '../../types.mts'
@@ -86,6 +90,8 @@ export type DiffReportAlert = {
   direct: boolean
   purl: string | null
   url: string | null
+  package_url: string | null
+  info_url: string | null
   file: string | null
   start: number | null
   end: number | null
@@ -161,6 +167,50 @@ function packageUrl(artifact: PackageIdentity): string | null {
   }
   const packagePath = scanPackageName(name, namespace)
   return `${constants.SOCKET_WEBSITE_URL}/${type}/package/${packagePath}/overview/${version}`
+}
+
+function linkSegment(value: string): string | null {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value === '.' ||
+    value === '..'
+  ) {
+    return null
+  }
+  try {
+    return encodeURIComponent(value).replaceAll('%40', '@')
+  } catch {
+    // A malformed Unicode value must not stop the report.
+    return null
+  }
+}
+
+function packageOverview({
+  name,
+  namespace,
+  type,
+  version,
+}: PackageIdentity): string | null {
+  if (
+    !type ||
+    typeof name !== 'string' ||
+    !name ||
+    !version ||
+    !/^[a-z][a-z0-9.+-]*$/iu.test(type)
+  ) {
+    return null
+  }
+  const path = scanPackageName(name, namespace).split('/').map(linkSegment)
+  const release = linkSegment(version)
+  if (path.includes(null) || !release) {
+    return null
+  }
+  return getSocketDevPackageOverviewUrl(
+    type,
+    path.join(type === 'maven' ? ':' : '/'),
+    release,
+  )
 }
 
 function authorUrl(artifact: DiffArtifact): string | null {
@@ -338,6 +388,7 @@ function alertFromArtifact(
   findingUrl?: string | null,
   introducedBy = getIntroducedBy(manifestFiles, direct),
 ): DiffReportAlert {
+  const alertType = linkSegment(alert.type)
   return {
     pkg_type: artifact.type ?? null,
     pkg_name: artifact.name ?? null,
@@ -371,6 +422,8 @@ function alertFromArtifact(
     direct,
     purl: packagePurl(artifact),
     url: findingUrl || packageUrl(artifact),
+    package_url: packageOverview(artifact),
+    info_url: alertType ? getSocketDevAlertUrl(alertType) : null,
     file: alert.file ?? null,
     start: alert.start ?? null,
     end: alert.end ?? null,
