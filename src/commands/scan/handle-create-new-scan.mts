@@ -16,6 +16,7 @@ import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
 import { createPythonDiffJsonFailure } from './python-diff-json.mts'
+import { reportUrl } from './report-url.mts'
 import {
   runDynamicSbomInference,
   warnOfLeftOutManifests,
@@ -866,6 +867,7 @@ async function createNewScan(
             ignoreCommands: prIgnoreCommands,
             id1: baselineScanId,
             id2: scanId,
+            headScanUrl: reportUrl(fullScanCResult.data.html_report_url),
             onDiffReport,
             orgSlug,
             outputKind,
@@ -916,6 +918,7 @@ async function createNewScan(
               : undefined,
             reportLevel,
             reportOnly: reportOnlyFullScan,
+            scanUrl: reportUrl(fullScanCResult.data.html_report_url),
             scanId,
             short: false,
             notificationContext: {

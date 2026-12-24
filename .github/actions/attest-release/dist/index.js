@@ -1,45 +1,45 @@
 import { createRequire as __WEBPACK_EXTERNAL_createRequire } from "module";
-/******/ var __webpack_modules__ = ({
+/******/ const __webpack_modules__ = ({
 
 /***/ 89659:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
+const __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) {k2 = k;}
+    let desc = Object.getOwnPropertyDescriptor(m, k);
     if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
       desc = { enumerable: true, get: function() { return m[k]; } };
     }
     Object.defineProperty(o, k2, desc);
 }) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
+    if (k2 === undefined) {k2 = k;}
     o[k2] = m[k];
 }));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+const __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
     Object.defineProperty(o, "default", { enumerable: true, value: v });
 }) : function(o, v) {
     o["default"] = v;
 });
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
+const __importStar = (this && this.__importStar) || (function () {
+    let ownKeys = function(o) {
         ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            const ar = [];
+            for (const k in o) {if (Object.prototype.hasOwnProperty.call(o, k)) {ar[ar.length] = k;}}
             return ar;
         };
         return ownKeys(o);
     };
     return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        if (mod && mod.__esModule) {return mod;}
+        const result = {};
+        if (mod != null) {for (let k = ownKeys(mod), i = 0; i < k.length; i++) {if (k[i] !== "default") __createBinding(result, mod, k[i]);}}
         __setModuleDefault(result, mod);
         return result;
     };
 })();
-var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+const __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
         function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
@@ -57,7 +57,7 @@ const https = __importStar(__nccwpck_require__(65692));
 const pm = __importStar(__nccwpck_require__(83335));
 const tunnel = __importStar(__nccwpck_require__(20770));
 const undici_1 = __nccwpck_require__(89231);
-var HttpCodes;
+let HttpCodes;
 (function (HttpCodes) {
     HttpCodes[HttpCodes["OK"] = 200] = "OK";
     HttpCodes[HttpCodes["MultipleChoices"] = 300] = "MultipleChoices";
@@ -87,12 +87,12 @@ var HttpCodes;
     HttpCodes[HttpCodes["ServiceUnavailable"] = 503] = "ServiceUnavailable";
     HttpCodes[HttpCodes["GatewayTimeout"] = 504] = "GatewayTimeout";
 })(HttpCodes || (exports.HttpCodes = HttpCodes = {}));
-var Headers;
+let Headers;
 (function (Headers) {
     Headers["Accept"] = "accept";
     Headers["ContentType"] = "content-type";
 })(Headers || (exports.Headers = Headers = {}));
-var MediaTypes;
+let MediaTypes;
 (function (MediaTypes) {
     MediaTypes["ApplicationJson"] = "application/json";
 })(MediaTypes || (exports.MediaTypes = MediaTypes = {}));
@@ -104,18 +104,18 @@ function getProxyUrl(serverUrl) {
     const proxyUrl = pm.getProxyUrl(new URL(serverUrl));
     return proxyUrl ? proxyUrl.href : '';
 }
-const HttpRedirectCodes = [
+const HttpRedirectCodes = new Set([
     HttpCodes.MovedPermanently,
     HttpCodes.ResourceMoved,
     HttpCodes.SeeOther,
     HttpCodes.TemporaryRedirect,
     HttpCodes.PermanentRedirect
-];
-const HttpResponseRetryCodes = [
+]);
+const HttpResponseRetryCodes = new Set([
     HttpCodes.BadGateway,
     HttpCodes.ServiceUnavailable,
     HttpCodes.GatewayTimeout
-];
+]);
 const RetryableHttpVerbs = ['OPTIONS', 'GET', 'DELETE', 'HEAD'];
 const ExponentialBackoffCeiling = 10;
 const ExponentialBackoffTimeSlice = 5;
@@ -325,7 +325,7 @@ class HttpClient {
                 }
                 let redirectsRemaining = this._maxRedirects;
                 while (response.message.statusCode &&
-                    HttpRedirectCodes.includes(response.message.statusCode) &&
+                    HttpRedirectCodes.has(response.message.statusCode) &&
                     this._allowRedirects &&
                     redirectsRemaining > 0) {
                     const redirectUrl = response.message.headers['location'];
@@ -357,7 +357,7 @@ class HttpClient {
                     redirectsRemaining--;
                 }
                 if (!response.message.statusCode ||
-                    !HttpResponseRetryCodes.includes(response.message.statusCode)) {
+                    !HttpResponseRetryCodes.has(response.message.statusCode)) {
                     // If not a retry code, return immediately instead of retrying
                     return response;
                 }
@@ -770,7 +770,7 @@ function getProxyUrl(reqUrl) {
         }
         catch (_a) {
             if (!proxyVar.startsWith('http://') && !proxyVar.startsWith('https://'))
-                return new DecodedURL(`http://${proxyVar}`);
+                {return new DecodedURL(`http://${proxyVar}`);}
         }
     }
     else {
@@ -3477,7 +3477,7 @@ class ResponseError extends UndiciError {
 const kSecureProxyConnectionError = Symbol.for('undici.error.UND_ERR_PRX_TLS')
 class SecureProxyConnectionError extends UndiciError {
   constructor (cause, message, options) {
-    super(message, { cause, ...(options ?? {}) })
+    super(message, { cause, ...options })
     this.name = 'SecureProxyConnectionError'
     this.message = message || 'Secure Proxy Connection failed'
     this.code = 'UND_ERR_PRX_TLS'
@@ -4410,7 +4410,7 @@ function getHostname (host) {
   }
 
   const idx = host.indexOf(':')
-  if (idx === -1) return host
+  if (idx === -1) {return host}
 
   return host.substring(0, idx)
 }
@@ -4520,7 +4520,7 @@ function bufferToLowerCasedHeaderName (value) {
  * @returns {Record<string, string | string[]>}
  */
 function parseHeaders (headers, obj) {
-  if (obj === undefined) obj = {}
+  if (obj === undefined) {obj = {}}
   for (let i = 0; i < headers.length; i += 2) {
     const key = headerNameToString(headers[i])
     let val = obj[key]
@@ -4796,7 +4796,7 @@ function isValidHeaderValue (characters) {
 // Parsed accordingly to RFC 9110
 // https://www.rfc-editor.org/rfc/rfc9110#field.content-range
 function parseRangeHeader (range) {
-  if (range == null || range === '') return { start: 0, end: null, size: null }
+  if (range == null || range === '') {return { start: 0, end: null, size: null }}
 
   const m = range ? range.match(/^bytes (\d+)-(\d+)\/(\d+)?$/) : null
   return m
@@ -5086,7 +5086,7 @@ const kErrorPenalty = Symbol('kErrorPenalty')
  * @returns {number}
  */
 function getGreatestCommonDivisor (a, b) {
-  if (a === 0) return b
+  if (a === 0) {return b}
 
   while (b !== 0) {
     const t = b
@@ -6996,7 +6996,7 @@ function writeH2 (client, request) {
 
     stream.once('close', () => {
       session[kOpenStreams] -= 1
-      if (session[kOpenStreams] === 0) session.unref()
+      if (session[kOpenStreams] === 0) {session.unref()}
     })
 
     return true

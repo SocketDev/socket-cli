@@ -2,6 +2,7 @@
 import chalkTable from 'chalk-table'
 import colors from 'yoctocolors-cjs'
 
+import { reportUrl } from './report-url.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
@@ -40,7 +41,7 @@ export async function outputListScans(
     (d: FullScanListResult['data']['results'][number]) => {
       return {
         id: d.id,
-        report_url: colors.underline(`${d.html_report_url}`),
+        report_url: colors.underline(reportUrl(d.html_report_url) ?? ''),
         created_at: d.created_at
           ? new Date(d.created_at).toLocaleDateString('en-us', {
               year: 'numeric',

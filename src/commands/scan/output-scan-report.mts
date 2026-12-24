@@ -49,6 +49,7 @@ export type OutputScanReportConfig = {
   incompleteDiffContext?: PythonDiffJsonContext | undefined
   orgSlug: string
   scanId: string
+  scanUrl?: string | null | undefined
   includeLicensePolicy: boolean
   outputKind: OutputKind
   filepath: string
@@ -134,7 +135,7 @@ export function formatLabelledPairs(pairs: Array<[string, string]>): string[] {
 
 export type FullScanReportOutcome = {
   blocking: boolean
-  reportUrl: string
+  reportUrl: string | null
 }
 
 export async function outputScanReport(
@@ -155,13 +156,18 @@ export async function outputScanReport(
     reportLevel,
     reportOnly = false,
     scanId,
+    scanUrl,
     short,
   }: OutputScanReportConfig,
 ): Promise<FullScanReportOutcome | undefined> {
-  const reportUrl = `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`
+  // A standalone report has an ID only. A new scan supplies its own link.
+  const reportUrl =
+    scanUrl === undefined
+      ? `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`
+      : scanUrl
 
   async function saveScanIdArtifacts() {
-    if (companionPaths?.reportLinkFile) {
+    if (companionPaths?.reportLinkFile && reportUrl) {
       const link = {
         path: companionPaths.reportLinkFile,
         content: `${reportUrl}\n`,
@@ -308,7 +314,7 @@ export async function outputScanReport(
       createScanNotificationReport(result.data.scan, {
         ...notificationContext,
         scanId,
-        scanUrl: outcome.reportUrl,
+        scanUrl: outcome.reportUrl ?? undefined,
         decision: scanReport.data.healthy ? 'pass' : 'fail',
       }),
     )

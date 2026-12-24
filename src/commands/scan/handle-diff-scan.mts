@@ -8,6 +8,7 @@ import { hydrateStrictDiffAlerts } from './hydrate-strict-diff-alerts.mts'
 import { writeSocketLegalArtifacts } from './legal-artifacts.mts'
 import { outputDiffScan } from './output-diff-scan.mts'
 import { mapDiffScanToPythonJson } from './python-diff-json.mts'
+import { reportUrl } from './report-url.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
@@ -108,6 +109,7 @@ export type PrDiffReportCallback = (
 
 export async function handlePrDiffScan({
   externalHref,
+  headScanUrl,
   id1,
   id2,
   ignoreCommands = [],
@@ -121,6 +123,7 @@ export async function handlePrDiffScan({
   strictBlocking = false,
 }: {
   externalHref?: string | undefined
+  headScanUrl?: string | null | undefined
   ignoreCommands?: PrIgnoreCommand[] | undefined
   id1: string
   id2: string
@@ -139,6 +142,12 @@ export async function handlePrDiffScan({
     id2,
     orgSlug,
   })
+  const head = comparison.ok
+    ? comparison.data?.diff_scan?.after_full_scan
+    : undefined
+  if (headScanUrl && head?.id === id2 && !reportUrl(head.html_url)) {
+    head.html_url = headScanUrl
+  }
   const fetched = strictBlocking
     ? await hydrateStrictDiffAlerts(comparison, orgSlug)
     : comparison

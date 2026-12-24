@@ -188,7 +188,12 @@ export function generateChangelogSection(
       /^(?:sync|update|refresh) API contracts$/iu.test(description)
     const key = routineApiSync
       ? 'openapi-sync'
-      : JSON.stringify([commit.type, commit.scope, commit.breaking, description])
+      : JSON.stringify([
+          commit.type,
+          commit.scope,
+          commit.breaking,
+          description,
+        ])
     if (seen.has(key)) {
       continue
     }
