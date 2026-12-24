@@ -133,6 +133,132 @@ describe('mapDiffScanToReport', () => {
     })
   })
 
+  it('keeps the first direct row per version, scope, group and change type', () => {
+    const score = { quality: 0, overall: 0.25, license: null }
+    const first = artifact({
+      id: 'z',
+      namespace: '@z',
+      base: [{ direct: true, manifestFiles: manifest }],
+      score,
+    })
+    const added = [
+      artifact({
+        id: 'transitive',
+        namespace: '@z',
+        head: [{ direct: false }],
+      }),
+      first,
+      artifact({ id: 'other-version', namespace: '@z', version: '2.0.0' }),
+      artifact({ id: 'a', namespace: '@a' }),
+      artifact({
+        id: 'duplicate',
+        namespace: '@z',
+        alerts: [{ key: 'keep', action: 'warn', type: 'envVars' }],
+      }),
+      artifact({ id: 'one', type: 'maven', namespace: 'com.one' }),
+      artifact({ id: 'two', type: 'maven', namespace: 'com.two' }),
+      artifact({ id: 'bare', namespace: null }),
+      artifact({ id: 'empty', namespace: '' }),
+    ]
+    const report = mapDiffScanToReport({
+      ok: true,
+      data: diffData({
+        added,
+        updated: [first, first],
+        removed: [first, first],
+        replaced: [first, first],
+        unchanged: [],
+      }),
+    })
+    expect(report.new_packages.map(pkg => pkg.id)).toEqual([
+      'z',
+      'other-version',
+      'a',
+      'one',
+      'two',
+      'bare',
+    ])
+    expect(report.new_alerts.map(alert => alert.key)).toEqual(['keep'])
+    expect(report.new_packages[1]?.scores).toEqual({})
+    for (const group of [
+      report.new_packages,
+      report.updated_packages,
+      report.removed_packages,
+      report.replaced_packages,
+    ]) {
+      expect(group[0]?.scores).toEqual(score)
+      expect(group[0]?.scores).not.toBe(score)
+      expect(group.filter(pkg => pkg.id === 'z')).toHaveLength(1)
+    }
+  })
+
+  it('keeps distinct Maven paths and versions when strict mode combines alerts', () => {
+    const alerts = [{ key: 'finding', action: 'warn', type: 'envVars' }]
+    const row = (namespace: string, version: string) =>
+      artifact({
+        type: 'maven',
+        namespace,
+        version,
+        alerts,
+      })
+    const data = diffData({
+      added: [
+        row('Org.example', 'V1'),
+        row('org.example', 'V1'),
+        row('org.example', 'v1'),
+        row('/org.example/', 'v1'),
+      ],
+      updated: [],
+      removed: [],
+      replaced: [],
+      unchanged: [],
+    })
+    const report = mapDiffScanToReport(
+      { ok: true, data },
+      { strictBlocking: true },
+    )
+    const expected = [
+      'maven/Org.example/widget@V1',
+      'maven/org.example/widget@V1',
+      'maven/org.example/widget@v1',
+    ]
+    expect(report.new_packages.map(pkg => pkg.purl)).toEqual(expected)
+    expect(report.new_alerts.map(alert => alert.purl).sort()).toEqual(expected)
+  })
+
+  it('keeps npm scopes and Maven groups on source labels', () => {
+    const parents = [
+      artifact({ id: 'a', namespace: '@one' }),
+      artifact({ id: 'b', namespace: '@two' }),
+      artifact({
+        id: 'c',
+        type: 'maven',
+        namespace: 'com.one',
+        head: [{ direct: true, manifestFiles: [{ file: 'pom.xml' }] }],
+      }),
+    ]
+    const child = artifact({
+      id: 'child',
+      head: [{ direct: false, topLevelAncestors: ['a', 'b', 'c', 'a'] }],
+      alerts: [{ key: 'warning', action: 'warn', type: 'envVars' }],
+    })
+    const report = mapDiffScanToReport({
+      ok: true,
+      data: diffData({
+        added: [child],
+        updated: [],
+        removed: [],
+        replaced: [],
+        unchanged: parents,
+      }),
+    })
+    expect(report.new_alerts[0]?.introduced_by).toEqual([
+      ['npm/@one/widget@1.2.3', 'package.json'],
+      ['npm/@two/widget@1.2.3', 'package.json'],
+      ['maven/com.one/widget@1.2.3', 'pom.xml'],
+    ])
+  })
+
   it('keeps finding text and names the direct package behind a transitive finding', () => {
     const parent = artifact({ id: 'parent' })
     const child = artifact({

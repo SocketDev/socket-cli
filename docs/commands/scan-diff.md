@@ -16,6 +16,10 @@ and `replaced_packages`. Package and alert identifiers retain the Socket IDs
 and alert keys. Findings include fields such as
 `pkg_type`, `pkg_name`, `pkg_version`, `pkg_id`, `key`, `type`, and `severity`.
 
+Each list keeps the first match for each direct package in scan order.
+Two versions, npm scopes, or Maven groups stay separate. The `scores`
+field holds the scores from the scan, or `{}` if there are none.
+
 Use `old_scan_id` and `new_scan_id` for the two scans. Open each scan with
 `old_scan_url` or `new_scan_url`. Use `diff_scan_id` and `diff_url` for the
 comparison. A missing ID or link is `null`.
