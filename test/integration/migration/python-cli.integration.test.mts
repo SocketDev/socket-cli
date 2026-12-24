@@ -179,6 +179,34 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}) {
   return runningCli
 }
 
+it('includes the saved comparison and the raw scan in standard JSON', async () => {
+  const result = await run([
+    'scan',
+    'diff',
+    'base',
+    'head',
+    '--org',
+    'team',
+    '--json',
+    '--json-file',
+    'report.json',
+    '--strict-blocking',
+  ])
+  expect(result.code, result.stderr + result.stdout).toBe(1)
+  const saved = JSON.parse(await read('report.json'))
+  const report = JSON.parse(result.stdout)
+  expect(report.ok).toBe(true)
+  expect(report.data.diff_scan.after_full_scan.id).toBe('head')
+  expect(report).toEqual(saved)
+  expect(report).toMatchObject({
+    decision: 'fail',
+    old_scan_id: 'base',
+    new_scan_id: 'head',
+    new_scan_url: reportUrl,
+    new_alerts: [{ key: 'existing' }],
+  })
+})
+
 it.each([
   { flags: [], decision: 'pass', code: 0, findings: [] },
   {
@@ -197,8 +225,7 @@ it.each([
       'head',
       '--org',
       'team',
-      '--json-format',
-      'python-v1',
+      '--json',
       '--json-file',
       'report.json',
       '--report-link-file',
@@ -208,7 +235,7 @@ it.each([
     expect(result.code, result.stderr + result.stdout).toBe(code)
     const report = JSON.parse(result.stdout)
     expect(report).toMatchObject({
-      schema_version: 'python-v1',
+      schema_version: '1',
       comparison_status: 'complete',
       decision,
       scan_failed: code === 1,
@@ -298,8 +325,6 @@ it.each(python.cases)(
       [
         'ci',
         '--disable-ignore',
-        '--json-format',
-        'python-v1',
         '--json-file',
         'report.json',
         '--report-link-file',
@@ -353,6 +378,12 @@ it.each(python.cases)(
     })
     expect(report.base_scan_id).toBe(expected.base)
     expect(report.head_scan_id).toBe('head')
+    expect(report).toMatchObject({
+      old_scan_id: expected.base,
+      old_scan_url: null,
+      new_scan_id: 'head',
+      new_scan_url: reportUrl,
+    })
     if (expected.link) {
       expect(report.comparison_status).toBe('complete')
       expect(report.scan_failed).toBe(expected.failed)
@@ -370,10 +401,7 @@ it(
   { timeout: testTimeoutMs },
   async () => {
     const { base, env } = await copySourceOnlyPR()
-    const result = await run(
-      ['ci', '--json-format', 'python-v1', '--base-commit-sha', base],
-      env,
-    )
+    const result = await run(['ci', '--base-commit-sha', base], env)
     expect(result.code, result.stderr + result.stdout).toBe(3)
     expect(JSON.parse(result.stdout)).toMatchObject({
       comparison_status: 'incomplete',

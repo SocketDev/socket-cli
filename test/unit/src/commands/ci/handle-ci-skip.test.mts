@@ -92,13 +92,19 @@ it.each([undefined, {}])(
     const { handleCi } = await import(
       '../../../../../src/commands/ci/handle-ci.mts'
     )
-    await handleCi(false, false, false, { manifestDiscovery })
+    await handleCi(false, false, { manifestDiscovery })
 
     expect(mockSelectBaselineScan).not.toHaveBeenCalled()
     expect(mockHandleCreateNewScan).not.toHaveBeenCalled()
-    expect(mockLog).toHaveBeenCalledWith(
-      '{\n  "ok": true,\n  "skipped": true,\n  "reason": "no-manifest-changes"\n}\n',
-    )
+    expect(JSON.parse(mockLog.mock.calls.at(-1)![0])).toMatchObject({
+      ok: true,
+      skipped: true,
+      reason: 'no-manifest-changes',
+      comparison_status: 'skipped',
+      decision: 'not-evaluated',
+      old_scan_id: null,
+      new_scan_id: null,
+    })
   },
 )
 
@@ -135,7 +141,7 @@ it('does not skip an explicit scan ID based on the PR commit range', async () =>
   const { handleCi } = await import(
     '../../../../../src/commands/ci/handle-ci.mts'
   )
-  await handleCi(false, false, false, { baseScanId: 'chosen' })
+  await handleCi(false, false, { baseScanId: 'chosen' })
   expect(mockFetchSupportedScanFileNames).not.toHaveBeenCalled()
   expect(mockSelectBaselineScan).not.toHaveBeenCalled()
   expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
@@ -154,7 +160,7 @@ it('compares a source-only PR with the scanned parent of an explicit base', asyn
   const { handleCi } = await import(
     '../../../../../src/commands/ci/handle-ci.mts'
   )
-  await handleCi(false, false, false, { baseCommitSha: 'b'.repeat(40) })
+  await handleCi(false, false, { baseCommitSha: 'b'.repeat(40) })
 
   expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
     expect.objectContaining({ baselineScanId: 'parent' }),
@@ -202,7 +208,7 @@ it('compares source-only PRs when discovery filters change the scan inputs', asy
     '../../../../../src/commands/ci/handle-ci.mts'
   )
   const manifestDiscovery = { includeDirs: ['coverage'] }
-  await handleCi(false, false, false, { manifestDiscovery })
+  await handleCi(false, false, { manifestDiscovery })
   expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
     expect.objectContaining({ baselineScanId: 'base', manifestDiscovery }),
   )
@@ -222,7 +228,7 @@ it('compares source-only workspace changes against the workspace baseline', asyn
   const { handleCi } = await import(
     '../../../../../src/commands/ci/handle-ci.mts'
   )
-  await handleCi(false, false, false, {
+  await handleCi(false, false, {
     workspaceScan: { name: 'api', targets: ['api'] },
   })
   expect(mockFetchSupportedScanFileNames).not.toHaveBeenCalled()
@@ -249,7 +255,7 @@ it.each([true, false])(
     const { handleCi } = await import(
       '../../../../../src/commands/ci/handle-ci.mts'
     )
-    await handleCi(false, false, strictBlocking, { forceScan: !strictBlocking })
+    await handleCi(false, strictBlocking, { forceScan: !strictBlocking })
     expect(mockHandleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({
         baselineScanId: 'baseline',

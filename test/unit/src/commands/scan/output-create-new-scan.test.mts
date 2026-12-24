@@ -75,12 +75,12 @@ describe('outputCreateNewScan reachability fallback', () => {
     ],
     [{ ok: false, message: 'scan rejected' }, 'scan rejected'],
   ] as const)(
-    'explains an unavailable Python comparison for %j',
+    'explains an unavailable comparison for %j',
     async (result, message) => {
       await outputCreateNewScan(result, {
         outputKind: 'json',
-        pythonJsonFormat: true,
-        pythonJsonContext: { repo: 'socket-cli' },
+        fullScanArtifacts: false,
+        diffReportContext: { repo: 'socket-cli' },
       })
       expect(JSON.parse(logged.join(''))).toMatchObject({
         repo: 'socket-cli',
@@ -98,14 +98,20 @@ describe('outputCreateNewScan reachability fallback', () => {
     ['markdown', false, true],
     ['text', false, true],
   ] as const)(
-    'resumes active progress after %s output (Python=%s, success=%s)',
-    async (outputKind, pythonJsonFormat, ok) => {
+    'resumes active progress after %s output (comparison=%s, success=%s)',
+    async (outputKind, comparison, ok) => {
       const spinner = { isSpinning: true, stop: vi.fn(), start: vi.fn() }
       await outputCreateNewScan(
         ok
           ? { ok, data: { ...SCAN_DATA, id: '' } }
           : { ok, message: 'upload failed' },
-        { outputKind, pythonJsonFormat, spinner: spinner as never },
+        {
+          outputKind,
+          ...(comparison
+            ? { fullScanArtifacts: false, diffReportContext: {} }
+            : {}),
+          spinner: spinner as never,
+        },
       )
       expect(spinner.stop).toHaveBeenCalledOnce()
       expect(spinner.start).toHaveBeenCalledOnce()

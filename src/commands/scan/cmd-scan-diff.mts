@@ -100,11 +100,6 @@ async function run(
         description:
           'Read reachability from this file (default: .socket.facts.json)',
       },
-      jsonFormat: {
-        type: 'string',
-        description:
-          'Use python-v1 to enable --json. Cannot use with --markdown.',
-      },
     },
     help: (command, config) => `
     Usage
@@ -138,7 +133,6 @@ async function run(
     dryRun,
     file,
     json,
-    jsonFormat,
     markdown,
     org: orgFlag,
     sarif,
@@ -152,7 +146,6 @@ async function run(
     org: string
     strictBlocking: boolean
     sarif: boolean
-    jsonFormat: string
   }
   const { companionPaths, destinations, fossa, legalFormat, licensesFile } =
     parseDiffReportFlags(cli.flags)
@@ -162,7 +155,6 @@ async function run(
   const reachability = cli.flags['sarifReachability']
   const facts = cli.flags['reachFacts']
   const factsFile = typeof facts === 'string' ? facts : undefined
-  const pythonJsonFormat = jsonFormat === 'python-v1'
 
   const interactive = !!cli.flags['interactive']
 
@@ -176,7 +168,7 @@ async function run(
     dryRun,
   )
 
-  const outputKind = pythonJsonFormat ? 'json' : getOutputKind(json, markdown)
+  const outputKind = getOutputKind(json, markdown)
 
   const wasValidInput = checkCommandInput(
     outputKind,
@@ -217,26 +209,8 @@ async function run(
     },
     {
       nook: true,
-      test: !jsonFormat || pythonJsonFormat,
-      message: 'Supported versioned JSON format: python-v1',
-      fail: `unsupported format ${jsonFormat}`,
-    },
-    {
-      nook: true,
-      test: !pythonJsonFormat || !markdown,
-      message: '--json-format python-v1 cannot be combined with --markdown',
-      fail: 'bad',
-    },
-    {
-      nook: true,
       test: !sarif || !markdown,
       message: '--sarif cannot be combined with --markdown',
-      fail: 'bad',
-    },
-    {
-      nook: true,
-      test: !sarif || !pythonJsonFormat,
-      message: '--sarif cannot be combined with --json-format python-v1',
       fail: 'bad',
     },
     {
@@ -304,8 +278,7 @@ async function run(
     strictBlocking,
     sarif,
     includeSarifAlert,
-    pythonJsonFormat,
-    pythonJsonContext: {
+    diffReportContext: {
       legalMode: Boolean(cli.flags['legal'] || legalFormat),
     },
   })

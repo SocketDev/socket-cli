@@ -33,7 +33,9 @@ type PackageIdentity = Pick<
   'name' | 'namespace' | 'type' | 'version'
 >
 
-export type PythonDiffJsonContext = {
+export type DiffReportContext = {
+  requested?: { oldId: string; newId: string } | undefined
+  newScan?: { id: string; url: string | null } | undefined
   branch?: string | null | undefined
   commitSha?: string | null | undefined
   legalMode?: boolean | undefined
@@ -41,7 +43,7 @@ export type PythonDiffJsonContext = {
   strictBlocking?: boolean | undefined
 }
 
-export type PythonCompatiblePackage = {
+export type DiffReportPackage = {
   id: string | null
   name: string | null
   version: string | null
@@ -58,7 +60,7 @@ export type PythonCompatiblePackage = {
   purl: string | null
 }
 
-export type PythonCompatibleAlert = {
+export type DiffReportAlert = {
   pkg_type: string | null
   pkg_name: string | null
   pkg_version: string | null
@@ -88,19 +90,26 @@ export type PythonCompatibleAlert = {
   end: number | null
 }
 
-export type PythonDiffJson = {
-  schema_version: 'python-v1'
+export type DiffReport = {
+  ok: boolean
+  skipped?: true
+  reason?: 'no-manifest-changes'
+  schema_version: '1'
   comparison_status: 'complete' | 'skipped' | 'incomplete' | 'unsupported'
   decision: 'pass' | 'fail' | 'not-evaluated' | 'unknown'
   scan_failed: boolean
-  new_alerts: PythonCompatibleAlert[]
-  unchanged_alerts: PythonCompatibleAlert[]
-  removed_alerts: PythonCompatibleAlert[]
-  new_packages: PythonCompatiblePackage[]
-  updated_packages: PythonCompatiblePackage[]
-  removed_packages: PythonCompatiblePackage[]
-  replaced_packages: PythonCompatiblePackage[]
+  new_alerts: DiffReportAlert[]
+  unchanged_alerts: DiffReportAlert[]
+  removed_alerts: DiffReportAlert[]
+  new_packages: DiffReportPackage[]
+  updated_packages: DiffReportPackage[]
+  removed_packages: DiffReportPackage[]
+  replaced_packages: DiffReportPackage[]
   full_scan_id: string | null
+  old_scan_id: string | null
+  old_scan_url: string | null
+  new_scan_id: string | null
+  new_scan_url: string | null
   base_scan_id: string | null
   head_scan_id: string | null
   diff_scan_id: string | null
@@ -113,25 +122,6 @@ export type PythonDiffJson = {
   incomplete_fields?: string[]
   error?: { message: string; cause?: string | null }
 }
-
-const emptyArrays = {
-  new_alerts: [],
-  unchanged_alerts: [],
-  removed_alerts: [],
-  new_packages: [],
-  updated_packages: [],
-  removed_packages: [],
-  replaced_packages: [],
-} satisfies Pick<
-  PythonDiffJson,
-  | 'new_alerts'
-  | 'unchanged_alerts'
-  | 'removed_alerts'
-  | 'new_packages'
-  | 'updated_packages'
-  | 'removed_packages'
-  | 'replaced_packages'
->
 
 function packagePurl(artifact: PackageIdentity): string | null {
   const { name, namespace, type, version } = artifact
@@ -153,12 +143,16 @@ function packageUrl(artifact: PackageIdentity): string | null {
   if (!type || !name || !version) {
     return null
   }
-  const packagePath = `${namespace ? `${namespace.replace(/^\/+|\/+$/gu, '')}/` : ''}${name}`
+  const packagePath = `${typeof namespace === 'string' && namespace ? `${namespace.replace(/^\/+|\/+$/gu, '')}/` : ''}${name}`
   return `${constants.SOCKET_WEBSITE_URL}/${type}/package/${packagePath}/overview/${version}`
 }
 
 function authorUrl(artifact: DiffArtifact): string | null {
-  if (!artifact.type || !artifact.author?.length) {
+  if (
+    !artifact.type ||
+    !Array.isArray(artifact.author) ||
+    !artifact.author.length
+  ) {
     return null
   }
   return artifact.author
@@ -175,8 +169,8 @@ function getLinks(
 ): ArtifactLink[] {
   const state =
     group === 'removed' || group === 'replaced' ? artifact.base : artifact.head
-  if (state?.length) {
-    return state
+  if (Array.isArray(state) && state.length) {
+    return state.filter(isRecord)
   }
   // Some diff responses provide link data directly on the artifact.
   const { direct, manifestFiles, topLevelAncestors } =
@@ -199,8 +193,12 @@ function getLinks(
 function getManifestFiles(
   artifact: DiffArtifact,
   group: DiffArtifactGroup,
-): PythonCompatibleAlert['manifest_files'] {
-  return getLinks(artifact, group).flatMap(link => link.manifestFiles ?? [])
+): DiffReportAlert['manifest_files'] {
+  return getLinks(artifact, group).flatMap(link =>
+    Array.isArray(link.manifestFiles)
+      ? link.manifestFiles.filter(file => typeof file?.file === 'string')
+      : [],
+  )
 }
 
 function getDirect(artifact: DiffArtifact, group: DiffArtifactGroup): boolean {
@@ -208,7 +206,7 @@ function getDirect(artifact: DiffArtifact, group: DiffArtifactGroup): boolean {
 }
 
 function getIntroducedBy(
-  manifestFiles: PythonCompatibleAlert['manifest_files'],
+  manifestFiles: DiffReportAlert['manifest_files'],
   direct: boolean,
 ): Array<[string, string]> {
   const files = manifestFiles.map(({ file }) => file).filter(Boolean)
@@ -224,7 +222,7 @@ function indexDiffArtifacts(
   for (const [kind, group] of Object.entries(diff?.artifacts ?? {})) {
     if (isArtifactArray(group)) {
       for (const artifact of group) {
-        if (artifact.id) {
+        if (artifact?.id) {
           index.set(artifact.id, { artifact, unchanged: kind === 'unchanged' })
         }
       }
@@ -239,7 +237,9 @@ function transitiveIntroducedBy(
   index: ReadonlyMap<string, IndexedArtifact>,
 ): Array<[string, string]> {
   const ancestorIds = new Set(
-    getLinks(artifact, group).flatMap(link => link.topLevelAncestors ?? []),
+    getLinks(artifact, group).flatMap(link =>
+      Array.isArray(link.topLevelAncestors) ? link.topLevelAncestors : [],
+    ),
   )
   const introducedBy: Array<[string, string]> = []
   for (const id of ancestorIds) {
@@ -279,7 +279,7 @@ function transitiveIntroducedBy(
 function packageFromArtifact(
   artifact: DiffArtifact,
   group: DiffArtifactGroup,
-): PythonCompatiblePackage {
+): DiffReportPackage {
   const direct = getDirect(artifact, group)
   const manifestFiles = getManifestFiles(artifact, group)
   const purl = packagePurl(artifact)
@@ -304,7 +304,7 @@ function packageFromArtifact(
     version: artifact.version ?? null,
     ecosystem: artifact.type ?? null,
     direct,
-    author: artifact.author ?? [],
+    author: Array.isArray(artifact.author) ? artifact.author : [],
     size: artifact.size ?? null,
     transitives: null,
     introduced_by: getIntroducedBy(manifestFiles, direct),
@@ -319,11 +319,11 @@ function packageFromArtifact(
 function alertFromArtifact(
   artifact: PackageIdentity & Pick<DiffArtifact, 'id'>,
   alert: SocketAlert | SocketArtifactAlert,
-  manifestFiles: PythonCompatibleAlert['manifest_files'],
+  manifestFiles: DiffReportAlert['manifest_files'],
   direct: boolean,
   findingUrl?: string | null,
   introducedBy = getIntroducedBy(manifestFiles, direct),
-): PythonCompatibleAlert {
+): DiffReportAlert {
   return {
     pkg_type: artifact.type ?? null,
     pkg_name: artifact.name ?? null,
@@ -365,7 +365,7 @@ function alertFromArtifact(
 
 export function mapFullScanAlerts(
   artifacts: readonly SocketArtifact[],
-): PythonCompatibleAlert[] {
+): DiffReportAlert[] {
   return sortedAlerts(
     artifacts.flatMap(artifact =>
       (artifact.alerts ?? []).map(alert =>
@@ -383,9 +383,7 @@ function sortedArtifacts(artifacts: DiffArtifact[]): DiffArtifact[] {
   )
 }
 
-function sortedAlerts(
-  alerts: PythonCompatibleAlert[],
-): PythonCompatibleAlert[] {
+function sortedAlerts(alerts: DiffReportAlert[]): DiffReportAlert[] {
   return alerts.sort((a, b) =>
     `${a.pkg_type ?? ''}\0${a.purl ?? ''}\0${a.type}\0${a.key}`.localeCompare(
       `${b.pkg_type ?? ''}\0${b.purl ?? ''}\0${b.type}\0${b.key}`,
@@ -393,7 +391,7 @@ function sortedAlerts(
   )
 }
 
-function alertIdentity(alert: PythonCompatibleAlert): string | undefined {
+function alertIdentity(alert: DiffReportAlert): string | undefined {
   if (!alert.purl) {
     return undefined
   }
@@ -411,14 +409,14 @@ function alertIdentity(alert: PythonCompatibleAlert): string | undefined {
 }
 
 function selectOutputAlerts(
-  changed: PythonCompatibleAlert[],
-  unchanged: PythonCompatibleAlert[],
+  changed: DiffReportAlert[],
+  unchanged: DiffReportAlert[],
   strictBlocking: boolean,
-): PythonCompatibleAlert[] {
+): DiffReportAlert[] {
   if (!strictBlocking) {
     return sortedAlerts([...changed])
   }
-  const selected: PythonCompatibleAlert[] = []
+  const selected: DiffReportAlert[] = []
   const seen = new Map<string, number>()
   for (const alert of [...changed, ...unchanged]) {
     const identity = alertIdentity(alert)
@@ -439,23 +437,54 @@ function isArtifactArray(value: unknown): value is DiffArtifact[] {
   return Array.isArray(value)
 }
 
-function emptyPythonDiffJson(
-  comparisonStatus: PythonDiffJson['comparison_status'],
-  decision: PythonDiffJson['decision'],
-  context: PythonDiffJsonContext,
-): PythonDiffJson {
+function scanReferences(
+  diff?: DiffScan,
+  { newScan: created, requested }: DiffReportContext = {},
+) {
+  const before = diff?.before_full_scan
+  const after = diff?.after_full_scan
+  const oldId = typeof before?.id === 'string' && before.id ? before.id : null
+  const newId =
+    typeof after?.id === 'string' && after.id ? after.id : (created?.id ?? null)
+  const newUrl =
+    (newId && after?.id === newId ? reportUrl(after.html_url) : null) ??
+    (created?.id === newId ? reportUrl(created.url) : null)
   return {
-    schema_version: 'python-v1',
+    // A request can fail before the server confirms either ID. Keep those
+    // inputs out of head_scan_id, which starts follow-up downloads.
+    old_scan_id: oldId ?? requested?.oldId ?? null,
+    new_scan_id: newId ?? requested?.newId ?? null,
+    old_scan_url: oldId ? reportUrl(before?.html_url) : null,
+    new_scan_url: newUrl,
+    full_scan_id: newId,
+    base_scan_id: oldId,
+    head_scan_id: newId,
+    diff_scan_id: typeof diff?.id === 'string' && diff.id ? diff.id : null,
+    diff_url: reportUrl(diff?.html_url),
+    report_url: newUrl,
+  }
+}
+
+function emptyDiffReport(
+  comparisonStatus: DiffReport['comparison_status'],
+  decision: DiffReport['decision'],
+  context: DiffReportContext,
+  diff?: DiffScan,
+): DiffReport {
+  return {
+    schema_version: '1',
+    ok: false,
     comparison_status: comparisonStatus,
     decision,
     scan_failed: false,
-    ...emptyArrays,
-    full_scan_id: null,
-    base_scan_id: null,
-    head_scan_id: null,
-    diff_scan_id: null,
-    diff_url: null,
-    report_url: null,
+    new_alerts: [],
+    unchanged_alerts: [],
+    removed_alerts: [],
+    new_packages: [],
+    updated_packages: [],
+    removed_packages: [],
+    replaced_packages: [],
+    ...scanReferences(diff, comparisonStatus === 'incomplete' ? context : {}),
     repo: context.repo ?? null,
     branch: context.branch ?? null,
     commit_sha: context.commitSha ?? null,
@@ -463,42 +492,49 @@ function emptyPythonDiffJson(
   }
 }
 
-export function createSkippedPythonDiffJson(
-  context: PythonDiffJsonContext = {},
-): PythonDiffJson {
-  return emptyPythonDiffJson('skipped', 'not-evaluated', context)
+export function createSkippedDiffReport(
+  context: DiffReportContext = {},
+): DiffReport {
+  return {
+    ...emptyDiffReport('skipped', 'not-evaluated', context),
+    ok: true,
+    skipped: true,
+    reason: 'no-manifest-changes',
+  }
 }
 
-export function createUnsupportedPythonDiffJson(
-  context: PythonDiffJsonContext = {},
-): PythonDiffJson {
+export function createUnsupportedDiffReport(
+  context: DiffReportContext = {},
+): DiffReport {
   return {
-    ...emptyPythonDiffJson('unsupported', 'unknown', context),
+    ...emptyDiffReport('unsupported', 'unknown', context),
     error: {
-      message:
-        'Python-compatible diff JSON requires a pull request comparison or a base.',
+      message: 'This report needs a pull request comparison or a base scan.',
       cause:
         'Run in a pull request or pass --base-scan-id or --base-commit-sha.',
     },
   }
 }
 
-export function createPythonDiffJsonFailure(
+export function createDiffReportFailure(
   message: string,
   cause: string | null | undefined,
-  context: PythonDiffJsonContext = {},
-): PythonDiffJson {
+  context: DiffReportContext = {},
+): DiffReport {
   return {
-    ...emptyPythonDiffJson('incomplete', 'unknown', context),
+    ...emptyDiffReport('incomplete', 'unknown', context),
     error: { message, cause: cause ?? null },
   }
 }
 
 function fromFailure(
   result: Extract<CResult<unknown>, { ok: false }>,
-  context: PythonDiffJsonContext,
-): PythonDiffJson {
-  return createPythonDiffJsonFailure(result.message, result.cause, context)
+  context: DiffReportContext,
+): DiffReport & CResult<DiffScanData> {
+  return {
+    ...createDiffReportFailure(result.message, result.cause, context),
+    ...result,
+  }
 }
 
 function mapDiffArtifactAlerts(
@@ -507,7 +543,7 @@ function mapDiffArtifactAlerts(
   group: DiffArtifactGroup,
   index: ReadonlyMap<string, IndexedArtifact>,
   linkTo: 'package' | 'alert' = 'package',
-): PythonCompatibleAlert[] {
+): DiffReportAlert[] {
   if (!alerts.length) {
     return []
   }
@@ -530,29 +566,32 @@ function mapDiffArtifactAlerts(
   )
 }
 
-/** Retain available findings for notifications while the Python verdict stays incomplete. */
+/** Retain available findings for notifications while the verdict stays incomplete. */
 export function availableDiffAlerts(
   diff: DiffScan | undefined,
   strictBlocking: boolean,
   linkTo: 'package' | 'alert' = 'package',
-): PythonCompatibleAlert[] {
+): DiffReportAlert[] {
   const index = indexDiffArtifacts(diff)
   const alerts = (group: DiffArtifactGroup, source: AlertSource = 'alerts') => {
     const artifacts = diff?.artifacts?.[group]
     if (!isArtifactArray(artifacts)) {
       return []
     }
-    return artifacts.flatMap(artifact =>
-      mapDiffArtifactAlerts(
+    return artifacts.flatMap(artifact => {
+      if (!artifact || !Array.isArray(artifact[source])) {
+        return []
+      }
+      return mapDiffArtifactAlerts(
         artifact,
-        (artifact[source] ?? []).filter(
-          alert => alert.action === 'error' || alert.action === 'warn',
+        artifact[source].filter(
+          alert => alert?.action === 'error' || alert?.action === 'warn',
         ),
         group,
         index,
         linkTo,
-      ),
-    )
+      )
+    })
   }
   return selectOutputAlerts(
     [...alerts('added'), ...alerts('updated')],
@@ -567,10 +606,10 @@ export function availableDiffAlerts(
   )
 }
 
-export function mapDiffScanToPythonJson(
+export function mapDiffScanToReport(
   result: CResult<DiffScanData>,
-  context: PythonDiffJsonContext = {},
-): PythonDiffJson {
+  context: DiffReportContext = {},
+): DiffReport & CResult<DiffScanData> {
   if (!result.ok) {
     return fromFailure(result, context)
   }
@@ -597,25 +636,9 @@ export function mapDiffScanToPythonJson(
   const incompleteFields = getMissingDiffFields(diff, result.data?.incomplete)
   if (incompleteFields.length) {
     return {
-      ...emptyPythonDiffJson('incomplete', 'unknown', actualContext),
+      ...emptyDiffReport('incomplete', 'unknown', actualContext, diff),
+      ...result,
       incomplete_fields: incompleteFields,
-      full_scan_id:
-        typeof diff?.after_full_scan?.id === 'string'
-          ? diff.after_full_scan.id
-          : null,
-      base_scan_id:
-        typeof diff?.before_full_scan?.id === 'string'
-          ? diff.before_full_scan.id
-          : null,
-      head_scan_id:
-        typeof diff?.after_full_scan?.id === 'string'
-          ? diff.after_full_scan.id
-          : null,
-      diff_scan_id: typeof diff?.id === 'string' ? diff.id : null,
-      diff_url: reportUrl(diff?.html_url),
-      report_url: diff?.after_full_scan?.id
-        ? reportUrl(diff.after_full_scan.html_url)
-        : null,
     }
   }
 
@@ -666,7 +689,8 @@ export function mapDiffScanToPythonJson(
   const scanFailed = newAlerts.some(alert => alert.error)
 
   return {
-    schema_version: 'python-v1',
+    ...result,
+    schema_version: '1',
     comparison_status: 'complete',
     decision: getDiffScanBlocking(completeDiff, context.strictBlocking)
       ? 'fail'
@@ -687,12 +711,7 @@ export function mapDiffScanToPythonJson(
     replaced_packages: groupArtifacts.replaced
       .filter(artifact => getDirect(artifact, 'replaced'))
       .map(artifact => packageFromArtifact(artifact, 'replaced')),
-    full_scan_id: completeDiff.after_full_scan.id,
-    base_scan_id: completeDiff.before_full_scan.id,
-    head_scan_id: completeDiff.after_full_scan.id,
-    diff_scan_id: completeDiff.id ?? null,
-    diff_url: reportUrl(completeDiff.html_url),
-    report_url: reportUrl(completeDiff.after_full_scan.html_url),
+    ...scanReferences(completeDiff, context),
     repo: actualContext.repo ?? null,
     branch: actualContext.branch ?? null,
     commit_sha: actualContext.commitSha ?? null,

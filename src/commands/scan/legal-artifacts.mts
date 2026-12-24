@@ -1,6 +1,6 @@
 import { writeCompanionArtifacts } from './companion-artifacts.mts'
+import { mapFullScanAlerts } from './diff-report.mts'
 import { fetchScanData } from './fetch-report-data.mts'
-import { mapFullScanAlerts } from './python-diff-json.mts'
 import { sendApiRequest } from '../../utils/api.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { isRecord } from '../../utils/objects.mts'
@@ -8,7 +8,7 @@ import { createPurlObject, getPurlObject } from '../../utils/purl.mts'
 import { getSocketDevPackageOverviewUrlFromPurl } from '../../utils/socket-url.mts'
 
 import type { CompanionPaths } from './companion-artifacts.mts'
-import type { PythonDiffJson } from './python-diff-json.mts'
+import type { DiffReport } from './diff-report.mts'
 import type { CResult } from '../../types.mts'
 import type { SocketArtifact } from '../../utils/alert/artifact.mts'
 
@@ -159,7 +159,7 @@ export type LegalArtifactPaths = CompanionPaths & {
 
 /** Fetch complete scan inventory, enrich license metadata, and publish legal files. */
 export async function writeSocketLegalArtifacts(
-  report: PythonDiffJson,
+  report: DiffReport,
   orgSlug: string,
   paths: LegalArtifactPaths,
   format: 'socket' | 'fossa' = 'socket',

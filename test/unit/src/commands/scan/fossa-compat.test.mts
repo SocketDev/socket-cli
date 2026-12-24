@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  type DiffReportAlert,
+  createSkippedDiffReport,
+} from '../../../../../src/commands/scan/diff-report.mts'
+import {
   type FossaPackage,
   buildFossaArtifacts,
 } from '../../../../../src/commands/scan/fossa-compat.mts'
-import {
-  type PythonCompatibleAlert,
-  createSkippedPythonDiffJson,
-} from '../../../../../src/commands/scan/python-diff-json.mts'
 import expected from '../../../../fixtures/scan/fossa/expected.json' with {
   type: 'json',
 }
@@ -36,7 +36,7 @@ const transitive: FossaPackage = {
   licenseAttrib: null,
   topLevelAncestors: ['pkg1'],
 }
-const issue: PythonCompatibleAlert = {
+const issue: DiffReportAlert = {
   pkg_id: 'pkg1',
   pkg_type: 'pypi',
   pkg_name: 'requests',
@@ -88,7 +88,7 @@ describe('FOSSA output', () => {
       ignore: true,
     }
     const report = {
-      ...createSkippedPythonDiffJson({ repo: 'demo', branch: 'main' }),
+      ...createSkippedDiffReport({ repo: 'demo', branch: 'main' }),
       full_scan_id: 'scan-1',
       report_url: 'https://socket.dev/report/test',
       new_alerts: [
@@ -113,7 +113,7 @@ describe('FOSSA output', () => {
     ).toEqual(expected)
   })
   it('preserves the ecosystem and usable license records for npm packages', () => {
-    const result = buildFossaArtifacts(createSkippedPythonDiffJson(), [
+    const result = buildFossaArtifacts(createSkippedDiffReport(), [
       {
         ...pkg,
         ecosystem: 'npm',
@@ -129,7 +129,7 @@ describe('FOSSA output', () => {
   })
   it('joins a diff finding to enriched head details by its alert key', () => {
     const report = {
-      ...createSkippedPythonDiffJson(),
+      ...createSkippedDiffReport(),
       new_alerts: [{ ...issue, props: { cveId: 'CVE-2026-0001' } }],
       unchanged_alerts: [
         {
@@ -153,7 +153,7 @@ describe('FOSSA output', () => {
     ])
   })
   it('keeps an empty revision usable to FOSSA consumers', () => {
-    const empty = buildFossaArtifacts(createSkippedPythonDiffJson(), [])
+    const empty = buildFossaArtifacts(createSkippedDiffReport(), [])
     expect(empty.analyze).toMatchObject({
       project: {
         revision: 'unknown-revision',

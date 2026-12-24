@@ -3,15 +3,15 @@ import { outputScanReport } from './output-scan-report.mts'
 import { DEFAULT_GITLAB_SECURITY_FILE } from './report-flags.mts'
 
 import type { CompanionPaths } from './companion-artifacts.mts'
+import type { DiffReportContext } from './diff-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
 import type { FullScanReportOutcome } from './output-scan-report.mts'
-import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { OutputKind } from '../../types.mts'
 
 export type HandleScanReportConfig = {
   companionPaths?: CompanionPaths | undefined
-  incompleteDiffContext?: PythonDiffJsonContext | undefined
+  incompleteDiffContext?: DiffReportContext | undefined
   orgSlug: string
   notificationContext?: NotificationMetadata | undefined
   scanId: string
