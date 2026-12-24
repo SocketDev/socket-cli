@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { attemptLogin } from '../../../../../src/commands/login/attempt-login.mts'
+import { attemptStoredLogin } from '../../../../../src/commands/login/attempt-stored-login.mts'
 import { cmdLogin } from '../../../../../src/commands/login/cmd-login.mts'
 import constants, {
   FLAG_CONFIG,
@@ -26,6 +27,10 @@ vi.mock(
     },
   }),
 )
+vi.mock('../../../../../src/commands/login/attempt-stored-login.mts', () => ({
+  attemptStoredLogin: vi.fn(),
+}))
+
 vi.mock('../../../../../src/commands/login/attempt-login.mts', () => ({
   attemptLogin: vi.fn(),
 }))
@@ -56,6 +61,9 @@ describe('socket login', async () => {
             --api-base-url      API server for API-token login
             --api-proxy         Proxy to use when making connection to API server
             --api-token         Fallback if browser sign-in does not work
+            --from              Read a token from 1password (op) or bitwarden
+            --ref               1Password field or tag, or Bitwarden item ID
+            --with-token        Read a token from stdin and save it in macOS Keychain
 
           Examples
             $ socket login
@@ -166,5 +174,58 @@ it('exits a dry run before signing in', async () => {
 
   await cmdLogin.run([FLAG_DRY_RUN], import.meta, { parentName: 'socket' })
 
+  expect(attemptLogin).not.toHaveBeenCalled()
+})
+
+it.each([
+  [['--with-token'], 'keychain', undefined],
+  [
+    ['--from', 'op', '--ref', 'op://Example/Socket/password'],
+    '1password',
+    'op://Example/Socket/password',
+  ],
+  [
+    ['--from', 'op', '--ref', 'tag:socket-api-token'],
+    '1password',
+    'tag:socket-api-token',
+  ],
+  [
+    ['--from', '1password', '--ref', 'op://Example/Socket/password'],
+    '1password',
+    'op://Example/Socket/password',
+  ],
+  [
+    ['--from', 'bitwarden', '--ref', '00000000-0000-4000-8000-000000000001'],
+    'bitwarden',
+    '00000000-0000-4000-8000-000000000001',
+  ],
+])(
+  'routes %j to the chosen token source',
+  async (argv, provider, reference) => {
+    vi.mocked(attemptStoredLogin).mockClear()
+    await cmdLogin.run(argv, import.meta, { parentName: 'socket' })
+    expect(attemptStoredLogin).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        provider,
+        ...(reference ? { reference } : {}),
+      }),
+    )
+  },
+)
+
+it.each([
+  [['--with-token', '--from', 'bitwarden']],
+  [['--from=', '--ref=']],
+  [['--with-token', '--from=']],
+  [['--from', '1password']],
+  [['--from', 'bitwarden', '--ref', 'tag:socket-api-token']],
+  [['--ref', 'op://Example/Socket/password']],
+])('rejects invalid token flags %j before reading a source', async argv => {
+  vi.mocked(attemptStoredLogin).mockClear()
+  vi.mocked(attemptLogin).mockClear()
+  await expect(
+    cmdLogin.run(argv, import.meta, { parentName: 'socket' }),
+  ).rejects.toThrow()
+  expect(attemptStoredLogin).not.toHaveBeenCalled()
   expect(attemptLogin).not.toHaveBeenCalled()
 })

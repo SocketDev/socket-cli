@@ -21,6 +21,7 @@ import { isSeaBuild } from '../build-target.mts'
 import constants, {
   API_V0_URL,
   CONFIG_KEY_API_TOKEN,
+  CONFIG_KEY_AUTH_TYPE,
   CONFIG_KEY_DEFAULT_ORG,
   FLAG_CONFIG,
   FLAG_HELP_FULL,
@@ -216,15 +217,26 @@ function getAsciiHeader(
   const configFromFlagDot = isConfigFromFlag() ? '*' : '.'
 
   // Token display with origin indicator.
-  const tokenPrefix = getVisibleTokenPrefix()
+  const noApiToken = constants.ENV.SOCKET_CLI_NO_API_TOKEN
+  const savedToken =
+    !noApiToken &&
+    !constants.ENV.SOCKET_CLI_API_TOKEN &&
+    !isConfigFromFlag() &&
+    getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE) === 'external-token'
+  const tokenPrefix = savedToken ? '' : getVisibleTokenPrefix()
+  const tokenLabel = savedToken
+    ? 'saved'
+    : tokenPrefix
+      ? tokenPrefix + '***'
+      : ''
   const term = env['TERM']
   const interactive =
     !compactMode && process.stderr.isTTY && term !== 'dumb' && term !== 'linux'
   const overrides =
     interactive && !redacting ? configOverrideNames(hasConfigFlag) : []
   const configOrigin = overrides.length ? '' : '(config.json)'
-  const tokenOrigin = redacting ? '' : getTokenOrigin(interactive, configOrigin)
-  const noApiToken = constants.ENV.SOCKET_CLI_NO_API_TOKEN
+  const tokenOrigin =
+    redacting || savedToken ? '' : getTokenOrigin(interactive, configOrigin)
   // Use the graphical header palette on truecolor terminals and the user's
   // ANSI palette on terminals with fewer colors.
   const trueColor = process.stderr.isTTY && supportsHeaderColor(env)
@@ -241,12 +253,10 @@ function getAsciiHeader(
     origin ? ' ' + unsetColor(origin) : ''
   const org =
     orgFlag || (defaultOrg && defaultOrg !== 'null' ? defaultOrg : undefined)
-  const maskedToken = tokenPrefix ? tokenPrefix + '***' : ''
-  const coloredToken = () =>
-    colors.green(maskedToken) + originLabel(tokenOrigin)
+  const coloredToken = () => colors.green(tokenLabel) + originLabel(tokenOrigin)
   if (compactMode) {
     const token =
-      maskedToken && maskedToken + (tokenOrigin ? ' ' + tokenOrigin : '')
+      tokenLabel && tokenLabel + (tokenOrigin ? ' ' + tokenOrigin : '')
     if (!isSeaBuild()) {
       const compactToken = noApiToken ? '(disabled)' : token || '(not set)'
       return {
@@ -277,7 +287,7 @@ function getAsciiHeader(
         org: org && orgColor(org),
         token: noApiToken
           ? disabledColor(headerLabels.disabled)
-          : maskedToken && coloredToken(),
+          : tokenLabel && coloredToken(),
         unsetColor,
       }),
     }
@@ -289,7 +299,7 @@ function getAsciiHeader(
     ? REDACTED
     : noApiToken
       ? disabledColor(disabledLabel)
-      : tokenPrefix
+      : tokenLabel
         ? coloredToken()
         : unsetColor(unsetLabel)
 
@@ -313,7 +323,7 @@ function getAsciiHeader(
       const status = formatHeaderStatus({
         version: colors.bold(cliVersion),
         org: orgName,
-        token: redacting || tokenPrefix || noApiToken ? shownToken : undefined,
+        token: redacting || tokenLabel || noApiToken ? shownToken : undefined,
         unsetColor,
       })
       const details: HeaderDetails = [

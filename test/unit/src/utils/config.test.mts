@@ -67,12 +67,14 @@ import {
   findSocketYmlSync,
   getConfigValue,
   getConfigValueOrUndef,
+  getSavedTokenSource,
   getSupportedConfigEntries,
   getSupportedConfigKeys,
   isConfigFromFlag,
   isSensitiveConfigKey,
   overrideCachedConfig,
   overrideConfigApiToken,
+  replaceSavedTokenSource,
   resetConfigForTesting,
   restrictSavedConfig,
   updateConfigValue,
@@ -250,6 +252,68 @@ describe('utils/config', () => {
       } finally {
         Object.defineProperty(process, 'platform', original)
       }
+    })
+
+    it('clears the vault reference when config set saves a replacement API token', async () => {
+      const directory = useIsolatedAppDataDirectory()
+      const configFile = path.join(directory, 'config.json')
+      writeFileSync(
+        configFile,
+        Buffer.from(
+          JSON.stringify({
+            authType: 'external-token',
+            tokenSource: {
+              provider: '1password',
+              reference: 'op://vault/item/password',
+              apiOrigin: 'https://api.socket.dev',
+            },
+            defaultOrg: 'socket-team',
+          }),
+        ).toString('base64'),
+      )
+      resetConfigForTesting()
+
+      await handleConfigSet({
+        key: 'apiToken',
+        outputKind: 'json',
+        value: 'fixture-token',
+      })
+
+      expect(
+        JSON.parse(
+          Buffer.from(readFileSync(configFile, 'utf8'), 'base64').toString(),
+        ),
+      ).toEqual({
+        authType: 'api-token',
+        apiToken: 'fixture-token',
+        defaultOrg: 'socket-team',
+      })
+    })
+
+    it('keeps the stored source in memory and on disk when replacement fails', () => {
+      const directory = useIsolatedAppDataDirectory()
+      const configFile = path.join(directory, 'config.json')
+      const source = {
+        provider: 'keychain',
+        reference: 'keychain-account',
+        apiOrigin: 'https://api.socket.dev',
+      }
+      const original = Buffer.from(
+        JSON.stringify({ authType: 'external-token', tokenSource: source }),
+      ).toString('base64')
+      writeFileSync(configFile, original)
+      resetConfigForTesting()
+      expect(getSavedTokenSource()).toEqual(source)
+      vi.mocked(renameSync).mockImplementationOnce(() => {
+        throw new Error('cannot replace config')
+      })
+
+      expect(() =>
+        replaceSavedTokenSource('oauth', { apiToken: null }),
+      ).toThrow('cannot replace config')
+
+      expect(getSavedTokenSource()).toEqual(source)
+      expect(readFileSync(configFile, 'utf8')).toBe(original)
     })
 
     it('keeps the current token and file formatting when removing a legacy key', async () => {

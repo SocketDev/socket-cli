@@ -26,6 +26,8 @@ const { mocks } = vi.hoisted(() => {
       logoutOAuth: vi.fn(),
       password: vi.fn(),
       saveOAuthCredentials: vi.fn(),
+      replaceSavedTokenSource: vi.fn(),
+      removeReplacedKeychainToken: vi.fn(),
       select: vi.fn(),
       setupSdk: vi.fn(),
       setupTabCompletion: vi.fn(),
@@ -61,6 +63,7 @@ vi.mock('../../../../../src/utils/prompts.mts', () => ({
 }))
 vi.mock('../../../../../src/commands/login/apply-login.mts', () => ({
   applyLogin: mocks.applyLogin,
+  removeReplacedKeychainToken: mocks.removeReplacedKeychainToken,
 }))
 vi.mock('../../../../../src/utils/oauth.mts', () => ({
   OAUTH_ISSUER: 'https://api.socket.dev',
@@ -86,6 +89,11 @@ vi.mock('../../../../../src/constants.mts', () => ({
 }))
 vi.mock('../../../../../src/utils/config.mts', () => ({
   getConfigValueOrUndef: (key: string) => mocks.config[key],
+  getSavedTokenSource: () =>
+    mocks.config['authType'] === 'external-token' && !mocks.isConfigFromFlag()
+      ? mocks.config['tokenSource']
+      : undefined,
+  replaceSavedTokenSource: mocks.replaceSavedTokenSource,
   isConfigFromFlag: mocks.isConfigFromFlag,
   updateConfigValue: mocks.updateConfigValue,
 }))
@@ -327,6 +335,89 @@ describe('attemptLogin', () => {
     expect(mocks.saveOAuthCredentials).toHaveBeenCalled()
     expect(mocks.updateConfigValue).toHaveBeenCalledWith('apiToken', null)
     expect(mocks.updateConfigValue).toHaveBeenCalledWith('authType', 'oauth')
+  })
+
+  describe('replacing a stored login', () => {
+    const source = {
+      provider: 'keychain',
+      reference: 'keychain-account',
+      apiOrigin: 'https://api.socket.dev',
+    }
+
+    beforeEach(() => {
+      mocks.config['authType'] = 'external-token'
+      mocks.config['tokenSource'] = source
+    })
+
+    it('offers to keep the stored login before opening a browser', async () => {
+      mocks.select.mockResolvedValueOnce('keep')
+
+      await attemptLogin(undefined, undefined)
+
+      expect(mocks.beginOAuthLogin).not.toHaveBeenCalled()
+      expect(mocks.replaceSavedTokenSource).not.toHaveBeenCalled()
+    })
+
+    it('warns before an unattended browser login replaces the stored token', async () => {
+      mocks.beginOAuthLogin.mockImplementationOnce(async options => {
+        options.onAuthorizationUrl('https://api.socket.dev/authorize')
+        expect(mocks.removeReplacedKeychainToken).not.toHaveBeenCalled()
+        return credentials
+      })
+
+      await attemptLogin(undefined, undefined, false, false)
+
+      expect(mocks.logger.warn).toHaveBeenCalledWith(
+        'Signing in will replace your saved API token.',
+      )
+      expect(mocks.replaceSavedTokenSource).toHaveBeenCalledWith('oauth', {
+        apiBaseUrl: null,
+        apiProxy: 'http://proxy.example.test:8080',
+        apiToken: null,
+        defaultOrg: 'acme',
+      })
+      expect(mocks.removeReplacedKeychainToken).toHaveBeenCalledWith(source)
+      expect(
+        mocks.replaceSavedTokenSource.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mocks.removeReplacedKeychainToken.mock.invocationCallOrder[0]!,
+      )
+    })
+
+    it('persists the legacy API token before deleting the stored item', async () => {
+      mocks.select.mockResolvedValueOnce(false)
+
+      await attemptLogin(undefined, undefined, true)
+
+      expect(mocks.replaceSavedTokenSource).toHaveBeenCalledWith('api-token', {
+        apiBaseUrl: undefined,
+        apiProxy: 'http://proxy.example.test:8080',
+        apiToken: 'legacy-api-token',
+        defaultOrg: 'acme',
+        enforcedOrgs: [],
+      })
+      expect(mocks.applyLogin).not.toHaveBeenCalled()
+      expect(mocks.removeReplacedKeychainToken).toHaveBeenCalledWith(source)
+      expect(
+        mocks.replaceSavedTokenSource.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mocks.removeReplacedKeychainToken.mock.invocationCallOrder[0]!,
+      )
+    })
+
+    it('keeps the Keychain item if saving the browser login fails', async () => {
+      mocks.select.mockResolvedValueOnce('oauth')
+      mocks.replaceSavedTokenSource.mockImplementationOnce(() => {
+        throw new Error('cannot save config')
+      })
+
+      await expect(attemptLogin(undefined, undefined)).rejects.toThrow(
+        'cannot save config',
+      )
+
+      expect(mocks.removeReplacedKeychainToken).not.toHaveBeenCalled()
+      expect(mocks.logger.success).not.toHaveBeenCalled()
+    })
   })
 
   it('does not save or activate OAuth when organization validation returns no organizations', async () => {

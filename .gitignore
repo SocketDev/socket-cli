@@ -47,6 +47,7 @@
 !/docs/
 !/docs/cli-design.md
 !/docs/cli-reference.md
+!/docs/credential-storage.md
 !/docs/commands/
 !/docs/commands/**
 !/docs/development.md
@@ -537,9 +538,11 @@
 !/src/commands/json/output-cmd-json.mts
 !/src/commands/login/apply-login.mts
 !/src/commands/login/attempt-login.mts
+!/src/commands/login/attempt-stored-login.mts
 !/src/commands/login/cmd-login-smoke.test.mts
 !/src/commands/login/cmd-login.mts
 !/src/commands/login/cmd-login.test.mts
+!/src/commands/login/enforced-orgs.mts
 !/src/commands/logout/apply-logout.mts
 !/src/commands/logout/attempt-logout.mts
 !/src/commands/logout/cmd-logout.mts
@@ -1058,6 +1061,7 @@
 !/src/utils/terminal/kitty/*.mts
 !/src/utils/terminal-link.mts
 !/src/utils/tildify.mts
+!/src/utils/token-store.mts
 !/src/utils/translations.mts
 !/src/utils/url.mts
 !/src/utils/walk-nested-map.mts

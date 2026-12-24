@@ -44,7 +44,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { debugDir, debugFn } from '../debug.mts'
-import { setupSdk } from '../sdk.mts'
+import { needsStoredTokenLookup, setupSdk } from '../sdk.mts'
 
 import type { TelemetryEvent } from './types.mts'
 import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
@@ -189,6 +189,11 @@ export class TelemetryService {
     }
 
     const instance = new TelemetryService(orgSlug)
+    // Startup runs before flags are parsed. Never open a vault for telemetry.
+    // Leave the singleton unset so a later API call can use its cached token.
+    if (needsStoredTokenLookup()) {
+      return instance
+    }
 
     try {
       const sdkResult = await setupSdk()
@@ -330,6 +335,9 @@ export class TelemetryService {
    * @param events Events to send.
    */
   private async sendEvents(events: TelemetryEvent[]): Promise<void> {
+    if (needsStoredTokenLookup()) {
+      return
+    }
     const sdkResult = await setupSdk()
     if (!sdkResult.ok) {
       debug('Failed to setup SDK for flush, events discarded')

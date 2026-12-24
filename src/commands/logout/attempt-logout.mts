@@ -1,42 +1,52 @@
 import { applyLogout } from './apply-logout.mts'
 import constants from '../../constants.mts'
-import { isConfigFromFlag } from '../../utils/config.mts'
+import { getSavedTokenSource, isConfigFromFlag } from '../../utils/config.mts'
+import { isErrnoException } from '../../utils/errno.mts'
 import { errorMessage } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { logoutOAuth } from '../../utils/oauth.mts'
 import { getDefaultProxyUrl } from '../../utils/sdk.mts'
+import { removeKeychainToken } from '../../utils/token-store.mts'
 
 export async function attemptLogout() {
-  let warning: string | undefined
   try {
-    const directory = constants.socketAppDataPath
-    try {
-      if (directory && !isConfigFromFlag()) {
-        const result = await logoutOAuth(directory, {
-          apiProxy: getDefaultProxyUrl(),
-        })
-        warning = result.warning
-      }
-    } finally {
-      applyLogout()
+    const source = getSavedTokenSource()
+    if (isConfigFromFlag()) {
+      throw new Error(
+        'Remove the config override and run `socket logout` again.',
+      )
     }
+    const directory = constants.socketAppDataPath
+    if (!directory) {
+      throw new Error('Check your home folder and run `socket logout` again.')
+    }
+    const apiProxy = getDefaultProxyUrl()
+    applyLogout()
+    if (source?.provider === 'keychain') {
+      try {
+        await removeKeychainToken(source.reference)
+      } catch {
+        logger.warn('Remove the Socket CLI item in Keychain Access.')
+      }
+    }
+    const result = await logoutOAuth(directory, { apiProxy })
     logger.success('Successfully logged out')
-    if (warning) {
-      logger.warn(`Local sign-out completed. ${warning}`)
+    if (result.warning) {
+      logger.warn(`Local sign-out completed. ${result.warning}`)
     }
     if (constants.ENV.SOCKET_CLI_API_TOKEN) {
       logger.warn(
         'SOCKET_CLI_API_TOKEN remains active and takes precedence until it is unset.',
       )
     }
-    if (isConfigFromFlag()) {
-      logger.log('')
-      logger.warn(
-        'Note: config is in read-only mode, at least one key was overridden through flag/env, so the logout was not persisted!',
-      )
-    }
   } catch (error) {
-    logger.fail('Failed to complete logout steps')
-    logger.warn(errorMessage(error))
+    process.exitCode = 1
+    logger.fail('Could not finish signing out.')
+    logger.warn(
+      isErrnoException(error) &&
+        ['EACCES', 'EPERM', 'EROFS'].includes(error.code ?? '')
+        ? 'Check your settings folder permissions and run `socket logout` again.'
+        : errorMessage(error),
+    )
   }
 }

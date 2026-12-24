@@ -262,6 +262,7 @@ const privateValueFlags = new Set([
   '--github-token',
   '--githubToken',
   '--github_token',
+  '--ref',
   '--token',
   '-t',
 ])

@@ -1,6 +1,7 @@
 import isInteractive from '@socketregistry/is-interactive/index.cjs'
 
 import { attemptLogin } from './attempt-login.mts'
+import { attemptStoredLogin } from './attempt-stored-login.mts'
 import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import { InputError } from '../../utils/errors.mts'
@@ -11,6 +12,7 @@ import {
   getFlagListOutput,
 } from '../../utils/output-formatting.mts'
 import { nonInteractive } from '../../utils/terminal/session.mts'
+import { validLoginTokenReference } from '../../utils/token-store.mts'
 
 import type {
   CliCommandConfig,
@@ -44,6 +46,19 @@ async function run(
         type: 'boolean',
         default: false,
         description: 'Fallback if browser sign-in does not work',
+      },
+      withToken: {
+        type: 'boolean',
+        default: false,
+        description: 'Read a token from stdin and save it in macOS Keychain',
+      },
+      from: {
+        type: 'string',
+        description: 'Read a token from 1password (op) or bitwarden',
+      },
+      ref: {
+        type: 'string',
+        description: '1Password field or tag, or Bitwarden item ID',
       },
       apiBaseUrl: {
         type: 'string',
@@ -92,16 +107,51 @@ async function run(
 
   const apiTokenMode = !!cli.flags['apiToken']
   const interactive = !nonInteractive && isInteractive()
-  if (apiTokenMode && !interactive) {
-    throw new InputError(
-      'To enter an API token, use a terminal with prompts on. For scripts, set SOCKET_CLI_API_TOKEN.',
-    )
-  }
-
   const { apiBaseUrl, apiProxy } = cli.flags as {
     apiBaseUrl?: string | undefined
     apiProxy?: string | undefined
   }
 
+  const { from, ref, withToken } = cli.flags
+  const vaultMode = typeof from === 'string' || typeof ref === 'string'
+  if (
+    (withToken && apiTokenMode) ||
+    ((withToken || apiTokenMode) && vaultMode)
+  ) {
+    throw new InputError('Choose one way to supply a Socket API token.')
+  }
+  if (apiTokenMode && !interactive) {
+    throw new InputError(
+      'To enter an API token, use a terminal with prompts on. For scripts, set SOCKET_CLI_API_TOKEN.',
+    )
+  }
+  if (withToken) {
+    await attemptStoredLogin({
+      apiBaseUrl,
+      apiProxy,
+      interactive,
+      provider: 'keychain',
+    })
+    return
+  }
+  if (vaultMode) {
+    const provider = from === 'op' ? '1password' : from
+    if (provider !== '1password' && provider !== 'bitwarden') {
+      throw new InputError('Use --from op or --from bitwarden with --ref.')
+    }
+    if (typeof ref !== 'string' || !validLoginTokenReference(provider, ref)) {
+      throw new InputError(
+        'Use a 1Password field link, a 1Password tag such as tag:socket-api-token, or a Bitwarden item ID.',
+      )
+    }
+    await attemptStoredLogin({
+      apiBaseUrl,
+      apiProxy,
+      interactive,
+      provider,
+      reference: ref,
+    })
+    return
+  }
   await attemptLogin(apiBaseUrl, apiProxy, apiTokenMode, interactive)
 }
