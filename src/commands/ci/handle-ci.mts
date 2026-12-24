@@ -58,23 +58,24 @@ import { logger } from '../../utils/logger.mts'
 import { getPackageFilesForScan } from '../../utils/path-resolve.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
 import { readOrDefaultSocketJsonUp } from '../../utils/socket-json.mts'
+import {
+  createDiffReportFailure,
+  createSkippedDiffReport,
+  createUnsupportedDiffReport,
+} from '../scan/diff-report.mts'
+import { reportUrl } from '../scan/report-url.mts'
 import { excludePathToScanIgnores } from '../scan/exclude-paths.mts'
 import { fetchSupportedScanFileNames } from '../scan/fetch-supported-scan-file-names.mts'
 import { handleCreateNewScan } from '../scan/handle-create-new-scan.mts'
-import {
-  createPythonDiffJsonFailure,
-  createSkippedPythonDiffJson,
-  createUnsupportedPythonDiffJson,
-} from '../scan/python-diff-json.mts'
 import { parseReachFlags } from '../scan/reachability-flags.mts'
 import { workspaceRepoName } from '../scan/workspace-scan.mts'
 
 import type { IgnoreAuthorization } from './pr-ignore-commands.mts'
 import type { GitLabScanOutcome } from './publish-gitlab-commit-status.mts'
 import type { CResult } from '../../types.mts'
+import type { DiffReportContext } from '../scan/diff-report.mts'
 import type { HandleCreateNewScanConfig } from '../scan/handle-create-new-scan.mts'
 import type { ManifestDiscoveryOptions } from '../scan/manifest-discovery-flags.mts'
-import type { PythonDiffJsonContext } from '../scan/python-diff-json.mts'
 import type { WorkspaceScan } from '../scan/workspace-scan.mts'
 
 export function getCiEnv(env = process.env) {
@@ -200,7 +201,6 @@ function ciRunIdentity(
 
 export async function handleCi(
   autoManifest: boolean,
-  pythonJsonFormat = false,
   strictBlocking = false,
   options: {
     baseCommitSha?: string | undefined
@@ -223,7 +223,7 @@ export async function handleCi(
   } = {},
 ): Promise<void> {
   debugFn('notice', 'Starting CI scan')
-  debugDir('inspect', { autoManifest, pythonJsonFormat })
+  debugDir('inspect', { autoManifest })
 
   const environment = getCiEnv()
   const detected = await detectCiPullRequestContext(environment)
@@ -280,7 +280,7 @@ export async function handleCi(
         )
       : undefined
   const identity = ciRunIdentity(pullRequestContext.provider, environment)
-  const pythonJsonContext = {
+  const diffReportContext = {
     legalMode: reportFiles?.legalMode,
     repo: configuredScanRepo || identity.repo || null,
     branch: identity.branch || null,
@@ -288,10 +288,10 @@ export async function handleCi(
     strictBlocking,
   }
   if (ref.branch) {
-    pythonJsonContext.branch = scanRef.branchName
+    diffReportContext.branch = scanRef.branchName
   }
   if (ref.commitSha) {
-    pythonJsonContext.commitSha = scanRef.commitHash
+    diffReportContext.commitSha = scanRef.commitHash
   }
   const hasComparisonInputs = Boolean(
     pullRequest || baseScanId || baseCommitSha,
@@ -299,12 +299,11 @@ export async function handleCi(
   const fullScanArtifacts = !hasComparisonInputs && !isPullRequest(environment)
   if (
     !hasComparisonInputs &&
-    (pythonJsonFormat ||
-      reportFiles?.requiresComparison ||
+    (reportFiles?.requiresComparison ||
       (reportFiles?.needsDiff && !fullScanArtifacts))
   ) {
     setCiExitCode('usage')
-    const report = createUnsupportedPythonDiffJson(pythonJsonContext)
+    const report = createUnsupportedDiffReport(diffReportContext)
     await writeCiReports(reportFiles, report)
     logger.log(`${JSON.stringify(report, null, 2)}\n`)
     return
@@ -321,22 +320,23 @@ export async function handleCi(
     debugFn('warn', 'Failed to get default org slug')
     debugDir('inspect', { orgSlugCResult })
     setCiExitCode('api', orgSlugCResult.code ?? 1)
-    const failure = createPythonDiffJsonFailure(
+    const failure = createDiffReportFailure(
       orgSlugCResult.message,
       orgSlugCResult.cause,
-      pythonJsonContext,
+      diffReportContext,
     )
     await writeCiScanFailure(
       reportFiles,
       orgSlugCResult,
       fullScanArtifacts,
-      pythonJsonContext,
+      diffReportContext,
     )
-    // Always assume json mode.
     logger.log(
-      pythonJsonFormat
-        ? `${JSON.stringify(failure, null, 2)}\n`
-        : serializeResultJson(orgSlugCResult),
+      serializeResultJson(
+        hasComparisonInputs
+          ? { ...failure, ...orgSlugCResult }
+          : orgSlugCResult,
+      ),
     )
     await reportGitLabCommitStatusFailure(
       pullRequestContext,
@@ -408,17 +408,9 @@ export async function handleCi(
           )
         }
         if (canSkip) {
-          const skipped = createSkippedPythonDiffJson(pythonJsonContext)
+          const skipped = createSkippedDiffReport(diffReportContext)
           await writeCiReports(reportFiles, skipped)
-          logger.log(
-            `${JSON.stringify(
-              pythonJsonFormat
-                ? skipped
-                : { ok: true, skipped: true, reason: 'no-manifest-changes' },
-              null,
-              2,
-            )}\n`,
-          )
+          logger.log(`${JSON.stringify(skipped, null, 2)}\n`)
           await withGitLabCommitStatus(pullRequestContext, async setOutcome => {
             setOutcome({ status: 'skipped' })
           })
@@ -457,8 +449,7 @@ export async function handleCi(
         setOutcome,
         orgSlug,
         pullRequestContext,
-        pythonJsonContext,
-        pythonJsonFormat,
+        diffReportContext,
         manifestDiscovery,
         reach,
         workspace,
@@ -484,6 +475,7 @@ async function runCiScan({
   baseScanId,
   baselineStrategy,
   cwd,
+  diffReportContext,
   disableIgnore,
   fallbackBaselineBranch,
   fullScanArtifacts,
@@ -491,8 +483,6 @@ async function runCiScan({
   manifestDiscovery,
   orgSlug,
   pullRequestContext,
-  pythonJsonContext,
-  pythonJsonFormat,
   reach,
   repoName,
   reportFiles,
@@ -515,8 +505,7 @@ async function runCiScan({
   orgSlug: string
   manifestDiscovery?: ManifestDiscoveryOptions | undefined
   pullRequestContext: CiPullRequestContext & { environment: NodeJS.ProcessEnv }
-  pythonJsonContext: PythonDiffJsonContext
-  pythonJsonFormat: boolean
+  diffReportContext: DiffReportContext
   ignoreAuthorization: IgnoreAuthorization
   disableIgnore: boolean
   fullScanArtifacts: boolean
@@ -584,20 +573,17 @@ async function runCiScan({
           baselineCResult.code === undefined ? 'infrastructure' : 'api',
           baseCommitSha || useRepoHead ? 3 : (baselineCResult.code ?? 1),
         )
-        const failure = createPythonDiffJsonFailure(
+        const failure = createDiffReportFailure(
           baselineCResult.message,
           baselineCResult.cause,
-          pythonJsonContext,
+          diffReportContext,
         )
         if (baselineCResult.code === undefined) {
           setOutcome({ status: 'incomplete', reportUrl: null })
         }
-        await writeCiReports(reportFiles, failure)
-        logger.log(
-          pythonJsonFormat
-            ? `${JSON.stringify(failure, null, 2)}\n`
-            : serializeResultJson(baselineCResult),
-        )
+        const report = { ...failure, ...baselineCResult }
+        await writeCiReports(reportFiles, report)
+        logger.log(serializeResultJson(report))
         return baselineCResult
       }
       comparisonIncomplete = true
@@ -613,6 +599,10 @@ async function runCiScan({
       'notice',
       `Selected PR baseline scan ${id} (${useRepoHead ? 'repository head' : 'base commit'})`,
     )
+    diffReportContext.oldScan = {
+      id,
+      url: reportUrl(baselineCResult.data.html_report_url),
+    }
     return { ok: true, data: id }
   }
 
@@ -624,6 +614,12 @@ async function runCiScan({
     reach.runReachabilityAnalysis &&
     reach.reachFallbackToRegularScan
   let baselineScanId = baseScanId
+  if (baseScanId) {
+    diffReportContext.requested = {
+      ...diffReportContext.requested,
+      oldId: baseScanId,
+    }
+  }
   if (needsBaselineLookup && !deferBaseline) {
     const baseline = await resolvePrBaseline(
       reach.runReachabilityAnalysis ? SCAN_TYPE_SOCKET_TIER1 : SCAN_TYPE_SOCKET,
@@ -689,9 +685,8 @@ async function runCiScan({
         : pullRequestContext.provider,
     integrationOrgSlug: orgSlug,
     outputKind: 'json',
-    pythonJsonFormat,
     strictBlocking,
-    pythonJsonContext,
+    diffReportContext,
     pendingHead,
     pullRequest,
     pullRequestUrl: pullRequestContext.url,

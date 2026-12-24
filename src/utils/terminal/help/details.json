@@ -22,7 +22,6 @@
     "--ignore-authorization": "PR ignore access: enforce (default), strict, or off",
     "--include-dirs": "Include normally skipped folders",
     "--include-module-folders": "Scan dependency folders",
-    "--json-format": "PR comparison JSON: python-v1",
     "--strict-blocking": "Fail on existing blocking alerts",
     "--sub-path": "Scan a subfolder. Requires --workspace-name.",
     "--workspace-name": "Name the scan history. Requires --sub-path."

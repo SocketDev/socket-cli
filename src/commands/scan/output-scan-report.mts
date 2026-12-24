@@ -4,12 +4,13 @@ import path from 'node:path'
 import {
   fetchCycloneDxExport,
   writeArtifactFiles,
+  writeCompanionArtifacts,
 } from './companion-artifacts.mts'
+import { createDiffReportFailure } from './diff-report.mts'
 import { generateReport } from './generate-report.mts'
 import { createGitLabDependencyReport } from './gitlab-dependency-report.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createScanNotificationReport } from './notifications/report.mts'
-import { createPythonDiffJsonFailure } from './python-diff-json.mts'
 import { DEFAULT_GITLAB_SECURITY_FILE } from './report-flags.mts'
 import constants, {
   EXT_JSON,
@@ -37,16 +38,16 @@ import {
 } from '../ci/report-files.mts'
 
 import type { CompanionPaths } from './companion-artifacts.mts'
+import type { DiffReportContext } from './diff-report.mts'
 import type { ReportLeafNode, ScanReport } from './generate-report.mts'
 import type { NotificationMetadata } from './notifications/report.mts'
-import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { FOLD_SETTING, REPORT_LEVEL } from './types.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { SocketArtifact } from '../../utils/alert/artifact.mts'
 
 export type OutputScanReportConfig = {
   companionPaths?: CompanionPaths | undefined
-  incompleteDiffContext?: PythonDiffJsonContext | undefined
+  incompleteDiffContext?: DiffReportContext | undefined
   orgSlug: string
   scanId: string
   scanUrl?: string | null | undefined
@@ -166,6 +167,35 @@ export async function outputScanReport(
       ? `${constants.SOCKET_WEBSITE_URL}/dashboard/org/${encodeURIComponent(orgSlug)}/sbom/${encodeURIComponent(scanId)}`
       : scanUrl
 
+  async function reportFailure(
+    failure: Extract<CResult<unknown>, { ok: false }>,
+  ) {
+    if (incompleteDiffContext) {
+      const report = {
+        ...createDiffReportFailure(
+          failure.message,
+          failure.cause,
+          incompleteDiffContext,
+        ),
+        ...failure,
+      }
+      if (companionPaths) {
+        await saveCiReport(() =>
+          writeCompanionArtifacts(report, orgSlug, companionPaths),
+        )
+      }
+      logger.log(serializeResultJson(report))
+      return
+    }
+    await writeFullScanFailure(companionPaths, failure)
+    await saveScanIdArtifacts()
+    if (outputKind === OUTPUT_JSON) {
+      logger.log(serializeResultJson(failure))
+    } else {
+      logger.fail(failMsgWithBadge(failure.message, failure.cause))
+    }
+  }
+
   async function saveScanIdArtifacts() {
     if (companionPaths?.reportLinkFile && reportUrl) {
       const link = {
@@ -187,25 +217,7 @@ export async function outputScanReport(
 
   if (!result.ok) {
     setCiExitCode('api', result.code ?? 1)
-    await writeFullScanFailure(companionPaths, result)
-    await saveScanIdArtifacts()
-    if (outputKind === OUTPUT_JSON) {
-      logger.log(
-        incompleteDiffContext
-          ? JSON.stringify(
-              createPythonDiffJsonFailure(
-                result.message,
-                result.cause,
-                incompleteDiffContext,
-              ),
-              null,
-              2,
-            )
-          : serializeResultJson(result),
-      )
-      return
-    }
-    logger.fail(failMsgWithBadge(result.message, result.cause))
+    await reportFailure(result)
     return
   }
 
@@ -249,27 +261,7 @@ export async function outputScanReport(
   if (!scanReport.ok) {
     // Note: This means generation failed, it does not reflect the healthy state.
     setCiExitCode('infrastructure', scanReport.code ?? 1)
-    await writeFullScanFailure(companionPaths, scanReport)
-    await saveScanIdArtifacts()
-
-    // If report generation somehow failed then .data should not be set.
-    if (outputKind === OUTPUT_JSON) {
-      logger.log(
-        incompleteDiffContext
-          ? JSON.stringify(
-              createPythonDiffJsonFailure(
-                scanReport.message,
-                scanReport.cause,
-                incompleteDiffContext,
-              ),
-              null,
-              2,
-            )
-          : serializeResultJson(scanReport),
-      )
-      return
-    }
-    logger.fail(failMsgWithBadge(scanReport.message, scanReport.cause))
+    await reportFailure(scanReport)
     return
   }
 
@@ -284,7 +276,7 @@ export async function outputScanReport(
   }
 
   const reportData = scanReport.data
-  if (companionPaths && 'alerts' in reportData) {
+  if (!incompleteDiffContext && companionPaths && 'alerts' in reportData) {
     const { jsonFile, summaryFile } = companionPaths
     await saveCiReport(async () => {
       await writeArtifactFiles([
@@ -321,25 +313,22 @@ export async function outputScanReport(
   }
 
   if (incompleteDiffContext) {
-    logger.log(
-      JSON.stringify(
-        createPythonDiffJsonFailure(
-          'Scan comparison could not be completed',
-          'No reliable PR baseline was available.',
-          incompleteDiffContext,
-        ),
-        null,
-        2,
+    const report = {
+      ...createDiffReportFailure(
+        'Scan comparison could not be completed',
+        'No reliable PR baseline was available.',
+        incompleteDiffContext,
       ),
-    )
+      ...fullScanResult(scanReport.data as ScanReport, includeLicensePolicy),
+    }
+    if (companionPaths) {
+      await saveCiReport(() =>
+        writeCompanionArtifacts(report, orgSlug, companionPaths),
+      )
+    }
+    logger.log(serializeResultJson(report))
     return outcome
   }
-
-  // I don't think we emit the default error message with banner for an unhealthy report, do we?
-  // if (!scanReport.data.healthy) {
-  //   logger.fail(failMsgWithBadge(scanReport.message, scanReport.cause))
-  //   return
-  // }
 
   if (
     outputKind === OUTPUT_JSON ||
@@ -389,22 +378,25 @@ export async function outputScanReport(
   return outcome
 }
 
+function fullScanResult(
+  report: ScanReport,
+  includeLicensePolicy?: boolean | undefined,
+) {
+  return {
+    ok: true as const,
+    data: {
+      includeLicensePolicy,
+      ...report,
+      alerts: mapToObject(report.alerts),
+    },
+  }
+}
+
 export function toJsonReport(
   report: ScanReport,
   includeLicensePolicy?: boolean | undefined,
 ): string {
-  const obj = mapToObject(report.alerts)
-
-  const newReport = {
-    includeLicensePolicy,
-    ...report,
-    alerts: obj,
-  }
-
-  return serializeResultJson({
-    ok: true,
-    data: newReport,
-  })
+  return serializeResultJson(fullScanResult(report, includeLicensePolicy))
 }
 
 export function toMarkdownReport(

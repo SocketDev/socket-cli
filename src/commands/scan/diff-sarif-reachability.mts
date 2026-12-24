@@ -6,9 +6,9 @@ import { InputError } from '../../utils/errors.mts'
 import { logger } from '../../utils/logger.mts'
 import { normalizePurl } from '../../utils/purl.mts'
 
-import type { PythonCompatibleAlert } from './python-diff-json.mts'
+import type { DiffReportAlert } from './diff-report.mts'
 
-type ReachAlert = Pick<PythonCompatibleAlert, 'purl' | 'props' | 'error'>
+type ReachAlert = Pick<DiffReportAlert, 'purl' | 'props' | 'error'>
 
 function advisoryIds(...values: unknown[]) {
   return values

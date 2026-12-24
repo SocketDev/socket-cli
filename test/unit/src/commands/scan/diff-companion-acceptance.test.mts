@@ -42,7 +42,7 @@ function completeDiff(added: Array<Record<string, unknown>> = []) {
   }
 }
 
-describe('Python diff JSON and companion artifact acceptance', () => {
+describe('Scan diff JSON and companion artifact acceptance', () => {
   let directory: string | undefined
 
   afterEach(async () => {
@@ -78,7 +78,6 @@ describe('Python diff JSON and companion artifact acceptance', () => {
       id2: 'head',
       orgSlug: 'example',
       outputKind: 'json',
-      pythonJsonFormat: true,
       strictBlocking: false,
     })
     expect(process.exitCode).toBe(7)
@@ -147,7 +146,6 @@ describe('Python diff JSON and companion artifact acceptance', () => {
         id2: 'head-id',
         orgSlug: 'example',
         outputKind: 'json',
-        pythonJsonFormat: true,
         strictBlocking: false,
       })
 
@@ -155,7 +153,7 @@ describe('Python diff JSON and companion artifact acceptance', () => {
       const saved = JSON.parse(await fs.readFile(paths.jsonFile!, 'utf8'))
       expect(saved).toEqual(emitted)
       expect(saved).toMatchObject({
-        schema_version: 'python-v1',
+        schema_version: '1',
         comparison_status: 'complete',
         decision: expectedDecision,
         base_scan_id: 'base-id',

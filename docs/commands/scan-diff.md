@@ -6,21 +6,19 @@ Compare two full scans:
 socket scan diff <BASE_SCAN_ID> <HEAD_SCAN_ID> --json
 ```
 
-Use `--json-format python-v1` for versioned JSON. Save it to a file in CI
-with `--file`.
+Use `--json` to see the result. Add `--file diff.json` to save it.
+The report keeps `ok` and the raw result in `data.diff_scan`. Use
+`comparison_status` and `decision` to check if the scan passed.
 
-```sh
-socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" --json-format python-v1 --file diff.json
-```
-
-This format implies JSON output and rules out `--markdown`.
-
-The JSON object includes `schema_version`, `comparison_status`, `decision`,
-`scan_failed`, scan and diff identifiers and URLs, alert lists, and direct
-package changes under `new_packages`, `updated_packages`, `removed_packages`,
+The report uses `schema_version: "1"`. It lists alerts, scan IDs, links,
+and `scan_failed`. Find direct package changes under `new_packages`, `updated_packages`, `removed_packages`,
 and `replaced_packages`. Package and alert identifiers retain the Socket IDs
 and alert keys. Findings include fields such as
 `pkg_type`, `pkg_name`, `pkg_version`, `pkg_id`, `key`, `type`, and `severity`.
+
+Use `old_scan_id` and `new_scan_id` for the two scans. Open each scan with
+`old_scan_url` or `new_scan_url`. Use `diff_scan_id` and `diff_url` for the
+comparison. A missing ID or link is `null`.
 
 `new_alerts` contains error and warning findings for changed packages. With
 `--strict-blocking`, unchanged blocking findings are included there as well as
@@ -43,10 +41,10 @@ output directory.
 
 ```sh
 socket scan diff "$BASE_SCAN_ID" "$HEAD_SCAN_ID" \
-  --json-format python-v1 --file diff.json --save-report
+  --json --file diff.json --save-report
 ```
 
-`diff.json` and `socket-report.json` contain the same Python-compatible JSON.
+`diff.json` and `socket-report.json` hold the same report.
 The command writes the report files for both clean and blocking comparisons.
 A blocking finding still makes the command exit nonzero.
 

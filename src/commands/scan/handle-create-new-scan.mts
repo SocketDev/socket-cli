@@ -15,7 +15,6 @@ import { handleScanReport } from './handle-scan-report.mts'
 import { isSlackNotificationConfigured } from './notifications/slack-webhook.mts'
 import { outputCreateNewScan } from './output-create-new-scan.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
-import { createPythonDiffJsonFailure } from './python-diff-json.mts'
 import { reportUrl } from './report-url.mts'
 import {
   runDynamicSbomInference,
@@ -58,7 +57,6 @@ import { writeAtomicallyWithoutOverwrite } from '../../utils/write-new-file.mts'
 import {
   type CiReportFiles,
   saveCiReport,
-  writeCiReports,
   writeCiScanFailure,
   writeFullReachSarif,
 } from '../ci/report-files.mts'
@@ -71,11 +69,11 @@ import {
 } from '../manifest/run-manifest-facts.mts'
 import { buildToolsFor } from '../manifest/scripts/build-tool.mts'
 
+import type { DiffReportContext } from './diff-report.mts'
 import type { ManifestDiscoveryOptions } from './manifest-discovery-flags.mts'
 import type { ReachabilityFallback } from './output-create-new-scan.mts'
 import type { FullScanReportOutcome } from './output-scan-report.mts'
 import type { ReachabilityOptions } from './perform-reachability-analysis.mts'
-import type { PythonDiffJsonContext } from './python-diff-json.mts'
 import type { REPORT_LEVEL } from './types.mts'
 import type { CResult, OutputKind } from '../../types.mts'
 import type { FactsOnlyTypes } from '../../utils/coana.mts'
@@ -143,8 +141,7 @@ export type HandleCreateNewScanConfig = {
     | undefined
   bazel?: BazelScan | undefined
   onDiffReport?: PrDiffReportCallback | undefined
-  pythonJsonFormat?: boolean | undefined
-  pythonJsonContext?: PythonDiffJsonContext | undefined
+  diffReportContext?: DiffReportContext | undefined
   strictBlocking?: boolean | undefined
   branchName: string
   commitHash: string
@@ -200,6 +197,7 @@ async function createNewScan(
     committers,
     cwd,
     defaultBranch,
+    diffReportContext,
     fullScanArtifacts,
     hints = { flags: new Set() },
     integrationOrgSlug,
@@ -214,8 +212,6 @@ async function createNewScan(
     prIgnoreCommands = [],
     pullRequest,
     pullRequestUrl,
-    pythonJsonContext,
-    pythonJsonFormat = false,
     reach,
     readOnly,
     repoName,
@@ -404,8 +400,7 @@ async function createNewScan(
         outputKind,
         reportFiles,
         fullScanArtifacts,
-        pythonJsonFormat,
-        pythonJsonContext,
+        diffReportContext,
       })
       return
     }
@@ -459,18 +454,18 @@ async function createNewScan(
       message:
         'TARGET (file/dir) must contain matching / supported file types for a scan',
     }
-    const wasValidInput = pythonJsonFormat
+    const comparisonJson = !!diffReportContext && fullScanArtifacts === false
+    const wasValidInput = comparisonJson
       ? inputFailure.test
       : checkCommandInput(outputKind, inputFailure)
     if (!wasValidInput) {
       debugFn('warn', 'No eligible files found to scan')
-      if (pythonJsonFormat) {
+      if (comparisonJson) {
         await outputCreateNewScan(
           { ok: false, message: 'Input error', cause: inputFailure.fail },
           {
             outputKind,
-            pythonJsonFormat,
-            pythonJsonContext,
+            diffReportContext,
             reportFiles,
             fullScanArtifacts,
           },
@@ -480,7 +475,7 @@ async function createNewScan(
           reportFiles,
           { ok: false, message: 'Input error', cause: inputFailure.fail },
           fullScanArtifacts,
-          pythonJsonContext,
+          diffReportContext,
         )
       }
       setCiExitCode('usage', 2)
@@ -570,8 +565,7 @@ async function createNewScan(
             outputKind,
             reportFiles,
             fullScanArtifacts,
-            pythonJsonFormat,
-            pythonJsonContext,
+            diffReportContext,
           })
           return
         }
@@ -650,8 +644,7 @@ async function createNewScan(
         {
           failureKind: 'usage',
           outputKind,
-          pythonJsonFormat,
-          pythonJsonContext,
+          diffReportContext,
           reportFiles,
           fullScanArtifacts,
         },
@@ -861,19 +854,19 @@ async function createNewScan(
 
     if (report && fullScanCResult.ok) {
       if (scanId) {
+        const scanUrl = reportUrl(fullScanCResult.data.html_report_url)
         if (baselineScanId) {
           await handlePrDiffScan({
             externalHref: pullRequestUrl,
             ignoreCommands: prIgnoreCommands,
             id1: baselineScanId,
             id2: scanId,
-            headScanUrl: reportUrl(fullScanCResult.data.html_report_url),
+            headScanUrl: scanUrl,
             onDiffReport,
             orgSlug,
             outputKind,
             reportFiles,
-            pythonJsonFormat,
-            pythonJsonContext,
+            diffReportContext,
             notificationContext: {
               repository: repoName,
               branch: branchName,
@@ -885,40 +878,39 @@ async function createNewScan(
             strictBlocking,
           })
         } else {
+          const fullScanContext = {
+            ...diffReportContext,
+            newScan: { id: scanId, url: scanUrl },
+          }
           if (reportOnlyFullScan && strictBlocking) {
             logger.warn(
               '--strict-blocking applies only when comparing two scans.',
             )
           }
-          if (reportFiles?.needsDiff && !fullScanArtifacts) {
-            await writeCiReports(
-              reportFiles,
-              createPythonDiffJsonFailure(
-                'Scan comparison could not be completed',
-                'No reliable PR baseline was available.',
-                pythonJsonContext,
-              ),
-            )
-          }
+          const incomplete =
+            comparisonJson || (!fullScanArtifacts && reportFiles?.needsDiff)
           const outcome = await handleScanReport({
             ...(reportFiles?.gitlabSecurityFile && {
               enableGitlabSecurity: true,
               gitlabSecurityFile: reportFiles.gitlabSecurityFile,
             }),
             filepath: '-',
-            companionPaths: fullScanArtifacts
-              ? reportFiles?.companionPaths
-              : undefined,
+            companionPaths: incomplete
+              ? {
+                  jsonFile: reportFiles?.companionPaths.jsonFile,
+                  summaryFile: reportFiles?.companionPaths.summaryFile,
+                }
+              : fullScanArtifacts
+                ? reportFiles?.companionPaths
+                : undefined,
             fold: constants.FOLD_SETTING_VERSION,
             includeLicensePolicy: true,
             orgSlug,
             outputKind,
-            incompleteDiffContext: pythonJsonFormat
-              ? (pythonJsonContext ?? {})
-              : undefined,
+            incompleteDiffContext: incomplete ? fullScanContext : undefined,
             reportLevel,
             reportOnly: reportOnlyFullScan,
-            scanUrl: reportUrl(fullScanCResult.data.html_report_url),
+            scanUrl,
             scanId,
             short: false,
             notificationContext: {
@@ -948,8 +940,7 @@ async function createNewScan(
             outputKind,
             reportFiles,
             fullScanArtifacts,
-            pythonJsonFormat,
-            pythonJsonContext,
+            diffReportContext,
             reachabilityFallback,
           },
         )
@@ -963,8 +954,7 @@ async function createNewScan(
         outputKind,
         reportFiles,
         fullScanArtifacts,
-        pythonJsonFormat,
-        pythonJsonContext,
+        diffReportContext,
         reachabilityFallback,
       })
     }

@@ -13,12 +13,12 @@ import {
   writeArtifactFiles,
   writeCompanionArtifacts,
 } from '../scan/companion-artifacts.mts'
+import { createDiffReportFailure } from '../scan/diff-report.mts'
 import { createReachabilityFilter } from '../scan/diff-sarif-reachability.mts'
 import { createDiffScanSarif } from '../scan/diff-sarif.mts'
 import { fetchScanData } from '../scan/fetch-report-data.mts'
 import { createGitLabDependencyReport } from '../scan/gitlab-dependency-report.mts'
 import { writeSocketLegalArtifacts } from '../scan/legal-artifacts.mts'
-import { createPythonDiffJsonFailure } from '../scan/python-diff-json.mts'
 import {
   type Grouping,
   type ReachFilter,
@@ -36,11 +36,8 @@ import type {
   SocketArtifactAlert,
 } from '../../utils/alert/artifact.mts'
 import type { CompanionPaths } from '../scan/companion-artifacts.mts'
+import type { DiffReport, DiffReportContext } from '../scan/diff-report.mts'
 import type { DiffScanData } from '../scan/fetch-diff-scan.mts'
-import type {
-  PythonDiffJson,
-  PythonDiffJsonContext,
-} from '../scan/python-diff-json.mts'
 
 type ScanFailure = Extract<CResult<unknown>, { ok: false }>
 
@@ -219,15 +216,15 @@ export async function writeCiScanFailure(
   paths: CiReportFiles | undefined,
   failure: ScanFailure,
   fullScan: boolean | undefined,
-  context: PythonDiffJsonContext | undefined,
+  context: DiffReportContext | undefined,
 ): Promise<void> {
   if (fullScan) {
     await writeFullScanFailure(paths?.companionPaths, failure)
   } else {
-    await writeCiReports(
-      paths,
-      createPythonDiffJsonFailure(failure.message, failure.cause, context),
-    )
+    await writeCiReports(paths, {
+      ...createDiffReportFailure(failure.message, failure.cause, context),
+      ...failure,
+    })
   }
 }
 
@@ -253,7 +250,7 @@ export function writeCiGitLabReport(
 
 export async function writeCiReports(
   paths: CiReportFiles | undefined,
-  report: PythonDiffJson,
+  report: DiffReport,
   orgSlug = '',
   diff?: DiffScanData['diff_scan'],
   strictBlocking = false,

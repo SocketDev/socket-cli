@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  createSkippedPythonDiffJson,
-  mapDiffScanToPythonJson,
+  createDiffReportFailure,
+  createSkippedDiffReport,
+  mapDiffScanToReport,
   mapFullScanAlerts,
-} from '../../../../../src/commands/scan/python-diff-json.mts'
+} from '../../../../../src/commands/scan/diff-report.mts'
 
 import type { DiffScanData } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 
@@ -56,7 +57,82 @@ function diffData(
   } as unknown as DiffScanData
 }
 
-describe('mapDiffScanToPythonJson', () => {
+describe('mapDiffScanToReport', () => {
+  it.each([true, false])(
+    'keeps both scan links separate from the diff (incomplete %s)',
+    incomplete => {
+      const data = diffData()
+      const before = 'https://reports.example.org/base?q=1#old'
+      const after = 'https://reports.example.org/head?q=2#new'
+      data.diff_scan.before_full_scan.html_url = before
+      data.diff_scan.after_full_scan.html_url = after
+      data.incomplete = incomplete
+      const report = mapDiffScanToReport({ ok: true, data })
+      expect(report).toMatchObject({
+        old_scan_id: 'base-id',
+        new_scan_id: 'head-id',
+        old_scan_url: before,
+        new_scan_url: after,
+        base_scan_id: 'base-id',
+        head_scan_id: 'head-id',
+        full_scan_id: 'head-id',
+        report_url: after,
+        diff_scan_id: 'diff-id',
+        diff_url: data.diff_scan.html_url,
+      })
+    },
+  )
+
+  it('does not share arrays across empty reports', () => {
+    const skipped = createSkippedDiffReport()
+    const failed = createDiffReportFailure('failed', null)
+    expect(skipped.new_alerts).not.toBe(failed.new_alerts)
+    expect(skipped.new_packages).not.toBe(failed.new_packages)
+  })
+
+  it('marks malformed existing alerts as incomplete', () => {
+    const data = diffData()
+    data.diff_scan.artifacts.added.push(
+      artifact({ existingAlerts: [null] }) as never,
+    )
+    expect(
+      mapDiffScanToReport({ ok: true, data }, { strictBlocking: true }),
+    ).toMatchObject({
+      comparison_status: 'incomplete',
+      decision: 'unknown',
+      incomplete_fields: ['diff_scan.artifacts.added'],
+    })
+  })
+
+  it('keeps the scan when some manifest entries are missing', () => {
+    const data = diffData()
+    data.diff_scan.artifacts.added.push(
+      artifact({
+        head: [null, { direct: true, manifestFiles: [null, ...manifest] }],
+      }) as never,
+    )
+    expect(
+      mapDiffScanToReport({ ok: true, data }).new_packages[0]?.introduced_by,
+    ).toEqual([['direct', 'package.json']])
+  })
+
+  it('retains a new scan when there is no baseline', () => {
+    const url = 'https://reports.example.org/head'
+    expect(
+      createDiffReportFailure('No baseline', null, {
+        newScan: { id: 'head', url },
+      }),
+    ).toMatchObject({
+      old_scan_id: null,
+      old_scan_url: null,
+      new_scan_id: 'head',
+      new_scan_url: url,
+      diff_scan_id: null,
+      diff_url: null,
+      decision: 'unknown',
+    })
+  })
+
   it('keeps finding text and names the direct package behind a transitive finding', () => {
     const parent = artifact({ id: 'parent' })
     const child = artifact({
@@ -73,7 +149,7 @@ describe('mapDiffScanToPythonJson', () => {
         },
       ],
     })
-    const report = mapDiffScanToPythonJson({
+    const report = mapDiffScanToReport({
       ok: true,
       data: diffData({
         added: [child],
@@ -108,7 +184,7 @@ describe('mapDiffScanToPythonJson', () => {
       topLevelAncestors: ['parent'],
       alerts: [{ key: 'finding', type: 'criticalCVE', action: 'warn' }],
     })
-    const report = mapDiffScanToPythonJson({
+    const report = mapDiffScanToReport({
       ok: true,
       data: diffData({
         added: [child],
@@ -133,7 +209,7 @@ describe('mapDiffScanToPythonJson', () => {
       head: [],
       alerts: [{ key: 'removed', type: 'criticalCVE', action: 'warn' }],
     })
-    const report = mapDiffScanToPythonJson({
+    const report = mapDiffScanToReport({
       ok: true,
       data: diffData({
         added: [],
@@ -155,7 +231,7 @@ describe('mapDiffScanToPythonJson', () => {
       head: [],
       alerts: [{ key: 'removed', type: 'criticalCVE', action: 'warn' }],
     })
-    const report = mapDiffScanToPythonJson({
+    const report = mapDiffScanToReport({
       ok: true,
       data: diffData({
         added: [],
@@ -183,7 +259,7 @@ describe('mapDiffScanToPythonJson', () => {
       author: [],
       alerts: [{ key: 'alert-1', type: 'example', action: 'error' }],
     })
-    const report = mapDiffScanToPythonJson(
+    const report = mapDiffScanToReport(
       {
         ok: true,
         data: diffData({
@@ -222,7 +298,7 @@ describe('mapDiffScanToPythonJson', () => {
     ])
   })
 
-  it('maps package changes, findings, IDs and URLs to the Python v1 contract', () => {
+  it('maps package changes, findings, IDs and URLs to the scan report', () => {
     const data = diffData({
       added: [
         artifact({
@@ -310,7 +386,7 @@ describe('mapDiffScanToPythonJson', () => {
       ],
     })
 
-    const report = mapDiffScanToPythonJson(
+    const report = mapDiffScanToReport(
       { ok: true, data },
       {
         branch: 'feature',
@@ -321,7 +397,7 @@ describe('mapDiffScanToPythonJson', () => {
       },
     )
     const parsed = JSON.parse(JSON.stringify(report)) as typeof report
-    expect(parsed.schema_version).toBe('python-v1')
+    expect(parsed.schema_version).toBe('1')
     expect(parsed.comparison_status).toBe('complete')
     expect(parsed.decision).toBe('fail')
     expect(parsed.scan_failed).toBe(true)
@@ -383,7 +459,7 @@ describe('mapDiffScanToPythonJson', () => {
   })
 
   it('returns empty lists for a completed clean comparison', () => {
-    const report = mapDiffScanToPythonJson({
+    const report = mapDiffScanToReport({
       ok: true,
       data: diffData(),
     })
@@ -402,7 +478,7 @@ describe('mapDiffScanToPythonJson', () => {
   })
 
   it('keeps strict-only findings in new_alerts and scan_failed', () => {
-    const report = mapDiffScanToPythonJson(
+    const report = mapDiffScanToReport(
       {
         ok: true,
         data: diffData({
@@ -435,7 +511,7 @@ describe('mapDiffScanToPythonJson', () => {
 
   it('retains the blocking copy of a finding when strict mode merges reports', () => {
     const finding = { type: 'criticalCVE', props: { cveId: 'CVE-2030-0001' } }
-    const result = mapDiffScanToPythonJson(
+    const result = mapDiffScanToReport(
       {
         ok: true,
         data: diffData({
@@ -472,7 +548,7 @@ describe('mapDiffScanToPythonJson', () => {
       unchanged: null as never,
     })
     expect(
-      mapDiffScanToPythonJson({ ok: true, data }, { strictBlocking: true }),
+      mapDiffScanToReport({ ok: true, data }, { strictBlocking: true }),
     ).toMatchObject({
       comparison_status: 'incomplete',
       decision: 'unknown',
@@ -484,7 +560,7 @@ describe('mapDiffScanToPythonJson', () => {
   it('honors the server incomplete marker even when all diff data is present', () => {
     const data = diffData()
     data.diff_scan.incomplete = true
-    expect(mapDiffScanToPythonJson({ ok: true, data })).toMatchObject({
+    expect(mapDiffScanToReport({ ok: true, data })).toMatchObject({
       comparison_status: 'incomplete',
       decision: 'unknown',
       incomplete_fields: ['diff_scan.incomplete'],
@@ -494,8 +570,12 @@ describe('mapDiffScanToPythonJson', () => {
   })
 
   it('uses explicit no-comparison and failure states', () => {
-    expect(createSkippedPythonDiffJson()).toMatchObject({
+    expect(createSkippedDiffReport()).toMatchObject({
       comparison_status: 'skipped',
+      old_scan_id: null,
+      old_scan_url: null,
+      new_scan_id: null,
+      new_scan_url: null,
       decision: 'not-evaluated',
       scan_failed: false,
       diff_scan_id: null,
@@ -503,7 +583,7 @@ describe('mapDiffScanToPythonJson', () => {
       new_packages: [],
     })
     expect(
-      mapDiffScanToPythonJson({
+      mapDiffScanToReport({
         ok: false,
         message: 'request failed',
         cause: 'timeout',
