@@ -8,6 +8,7 @@ import {
   type DiffReportContext,
   availableDiffAlerts,
   mapDiffScanToReport,
+  scanPackageName,
 } from './diff-report.mts'
 import { createDiffScanSarif } from './diff-sarif.mts'
 import {
@@ -201,64 +202,20 @@ async function handleMarkdown(data: DiffScanData) {
   }
   logger.log('## Changes')
   logger.log('')
-  logger.log(`- Added packages: ${diffScan.artifacts.added.length}`)
-
-  if (diffScan.artifacts.added.length > 0) {
-    diffScan.artifacts.added
-      .slice(0, 10)
-      .forEach((artifact: (typeof diffScan.artifacts.added)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
-      })
-    if (diffScan.artifacts.added.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.added.length - 10} more`)
+  for (const [label, packages] of [
+    ['Added', diffScan.artifacts.added],
+    ['Removed', diffScan.artifacts.removed],
+    ['Replaced', diffScan.artifacts.replaced],
+    ['Updated', diffScan.artifacts.updated],
+    ['Unchanged', diffScan.artifacts.unchanged ?? []],
+  ] as const) {
+    logger.log(`- ${label} packages: ${packages.length}`)
+    for (const { name, namespace, type, version } of packages.slice(0, 10)) {
+      const fullName = scanPackageName(name, namespace)
+      logger.log(`  - ${type} ${fullName}@${version}`)
     }
-  }
-
-  logger.log(`- Removed packages: ${diffScan.artifacts.removed.length}`)
-  if (diffScan.artifacts.removed.length > 0) {
-    diffScan.artifacts.removed
-      .slice(0, 10)
-      .forEach((artifact: (typeof diffScan.artifacts.removed)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
-      })
-    if (diffScan.artifacts.removed.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.removed.length - 10} more`)
-    }
-  }
-
-  logger.log(`- Replaced packages: ${diffScan.artifacts.replaced.length}`)
-  if (diffScan.artifacts.replaced.length > 0) {
-    diffScan.artifacts.replaced
-      .slice(0, 10)
-      .forEach((artifact: (typeof diffScan.artifacts.replaced)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
-      })
-    if (diffScan.artifacts.replaced.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.replaced.length - 10} more`)
-    }
-  }
-
-  logger.log(`- Updated packages: ${diffScan.artifacts.updated.length}`)
-  if (diffScan.artifacts.updated.length > 0) {
-    diffScan.artifacts.updated
-      .slice(0, 10)
-      .forEach((artifact: (typeof diffScan.artifacts.updated)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
-      })
-    if (diffScan.artifacts.updated.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.updated.length - 10} more`)
-    }
-  }
-
-  const unchanged = diffScan.artifacts.unchanged ?? []
-  logger.log(`- Unchanged packages: ${unchanged.length}`)
-  if (unchanged.length > 0) {
-    const firstUpToTen = unchanged.slice(0, 10)
-    for (const artifact of firstUpToTen) {
-      logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
-    }
-    if (unchanged.length > 10) {
-      logger.log(`  ... and ${unchanged.length - 10} more`)
+    if (packages.length > 10) {
+      logger.log(`  ... and ${packages.length - 10} more`)
     }
   }
 

@@ -51,6 +51,7 @@ export type DiffReportPackage = {
   direct: boolean
   author: string[]
   size: number | null
+  scores: Record<string, unknown>
   transitives: number | null
   introduced_by: Array<[string, string]>
   capabilities: string[]
@@ -123,6 +124,21 @@ export type DiffReport = {
   error?: { message: string; cause?: string | null }
 }
 
+function packageNamespace(value: string | undefined): string {
+  return typeof value === 'string' ? value.replace(/^\/+|\/+$/gu, '') : ''
+}
+
+export function scanPackageName(
+  name: string | undefined,
+  namespace: string | undefined,
+): string {
+  if (!name) {
+    return 'unknown'
+  }
+  const prefix = packageNamespace(namespace)
+  return prefix ? `${prefix}/${name}` : name
+}
+
 function packagePurl(artifact: PackageIdentity): string | null {
   const { name, namespace, type, version } = artifact
   if (!type || !name) {
@@ -143,7 +159,7 @@ function packageUrl(artifact: PackageIdentity): string | null {
   if (!type || !name || !version) {
     return null
   }
-  const packagePath = `${typeof namespace === 'string' && namespace ? `${namespace.replace(/^\/+|\/+$/gu, '')}/` : ''}${name}`
+  const packagePath = scanPackageName(name, namespace)
   return `${constants.SOCKET_WEBSITE_URL}/${type}/package/${packagePath}/overview/${version}`
 }
 
@@ -263,9 +279,7 @@ function transitiveIntroducedBy(
         }
       }
       if (manifests.size) {
-        const name = ancestor.namespace
-          ? `${ancestor.namespace}/${ancestor.name}`
-          : ancestor.name
+        const name = scanPackageName(ancestor.name, ancestor.namespace)
         introducedBy.push([
           `${ancestor.type}/${name}@${ancestor.version}`,
           [...manifests].join(';'),
@@ -280,7 +294,6 @@ function packageFromArtifact(
   artifact: DiffArtifact,
   group: DiffArtifactGroup,
 ): DiffReportPackage {
-  const direct = getDirect(artifact, group)
   const manifestFiles = getManifestFiles(artifact, group)
   const purl = packagePurl(artifact)
   const capabilityNames: Record<string, string> = {
@@ -303,11 +316,12 @@ function packageFromArtifact(
     name: artifact.name ?? null,
     version: artifact.version ?? null,
     ecosystem: artifact.type ?? null,
-    direct,
+    direct: true,
     author: Array.isArray(artifact.author) ? artifact.author : [],
     size: artifact.size ?? null,
+    scores: isRecord(artifact.score) ? { ...artifact.score } : {},
     transitives: null,
-    introduced_by: getIntroducedBy(manifestFiles, direct),
+    introduced_by: getIntroducedBy(manifestFiles, true),
     capabilities,
     is_new: false,
     author_url: authorUrl(artifact),
@@ -375,12 +389,33 @@ export function mapFullScanAlerts(
   )
 }
 
-function sortedArtifacts(artifacts: DiffArtifact[]): DiffArtifact[] {
-  return [...artifacts].sort((a, b) =>
-    `${a.type ?? ''}\0${a.namespace ?? ''}\0${a.name ?? ''}\0${a.version ?? ''}\0${a.id ?? ''}`.localeCompare(
-      `${b.type ?? ''}\0${b.namespace ?? ''}\0${b.name ?? ''}\0${b.version ?? ''}\0${b.id ?? ''}`,
-    ),
-  )
+function directPackages(
+  artifacts: DiffArtifacts,
+  group: Exclude<DiffArtifactGroup, 'unchanged'>,
+): DiffReportPackage[] {
+  const seen = new Set<string>()
+  const packages: DiffReportPackage[] = []
+  for (const artifact of artifacts[group]) {
+    if (!getDirect(artifact, group)) {
+      continue
+    }
+    const { name, namespace, type, version } = artifact
+    // Keep the first direct match. A partial identity cannot prove a duplicate.
+    if (type && name && version) {
+      const key = JSON.stringify([
+        type,
+        packageNamespace(namespace),
+        name,
+        version,
+      ])
+      if (seen.has(key)) {
+        continue
+      }
+      seen.add(key)
+    }
+    packages.push(packageFromArtifact(artifact, group))
+  }
+  return packages
 }
 
 function sortedAlerts(alerts: DiffReportAlert[]): DiffReportAlert[] {
@@ -399,13 +434,12 @@ function alertIdentity(alert: DiffReportAlert): string | undefined {
   const advisory = [props['ghsaId'], props['cveId']].find(
     value => typeof value === 'string' && value.trim(),
   )
-  return [alert.pkg_type, alert.purl, alert.type, advisory ?? alert.key]
-    .map(value =>
-      String(value ?? '')
-        .trim()
-        .toLowerCase(),
-    )
-    .join('\0')
+  // Package paths and versions can be case-sensitive, even for one advisory.
+  return JSON.stringify([
+    alert.purl,
+    alert.type,
+    typeof advisory === 'string' ? advisory.trim().toLowerCase() : alert.key,
+  ])
 }
 
 function selectOutputAlerts(
@@ -615,7 +649,6 @@ export function mapDiffScanToReport(
   }
 
   const diff = result.data?.diff_scan as DiffScan | undefined
-  const artifacts = diff?.artifacts as Partial<DiffArtifacts> | undefined
   const afterScan = diff?.after_full_scan
   const actualContext = {
     ...context,
@@ -643,24 +676,20 @@ export function mapDiffScanToReport(
   }
 
   const completeDiff = diff!
-  const completeArtifacts = artifacts!
-  const groupArtifacts = {
-    added: sortedArtifacts(completeArtifacts.added!),
-    updated: sortedArtifacts(completeArtifacts.updated!),
-    removed: sortedArtifacts(completeArtifacts.removed!),
-    replaced: sortedArtifacts(completeArtifacts.replaced!),
-    unchanged: isArtifactArray(completeArtifacts.unchanged)
-      ? completeArtifacts.unchanged
-      : [],
-  }
+  const groupArtifacts = completeDiff.artifacts
   const index = indexDiffArtifacts(completeDiff)
   const alertList = (
     group: DiffArtifactGroup,
     source: AlertSource = 'alerts',
-  ) =>
-    groupArtifacts[group].flatMap(artifact =>
+  ) => {
+    const entries = groupArtifacts[group]
+    if (!isArtifactArray(entries)) {
+      return []
+    }
+    return entries.flatMap(artifact =>
       mapDiffArtifactAlerts(artifact, artifact[source] ?? [], group, index),
     )
+  }
   const changedAlerts = sortedAlerts(
     [...alertList('added'), ...alertList('updated')].filter(
       alert => alert.action === 'error' || alert.action === 'warn',
@@ -699,18 +728,10 @@ export function mapDiffScanToReport(
     new_alerts: newAlerts,
     unchanged_alerts: unchangedAlerts,
     removed_alerts: removedAlerts,
-    new_packages: groupArtifacts.added
-      .filter(artifact => getDirect(artifact, 'added'))
-      .map(artifact => packageFromArtifact(artifact, 'added')),
-    updated_packages: groupArtifacts.updated
-      .filter(artifact => getDirect(artifact, 'updated'))
-      .map(artifact => packageFromArtifact(artifact, 'updated')),
-    removed_packages: groupArtifacts.removed
-      .filter(artifact => getDirect(artifact, 'removed'))
-      .map(artifact => packageFromArtifact(artifact, 'removed')),
-    replaced_packages: groupArtifacts.replaced
-      .filter(artifact => getDirect(artifact, 'replaced'))
-      .map(artifact => packageFromArtifact(artifact, 'replaced')),
+    new_packages: directPackages(groupArtifacts, 'added'),
+    updated_packages: directPackages(groupArtifacts, 'updated'),
+    removed_packages: directPackages(groupArtifacts, 'removed'),
+    replaced_packages: directPackages(groupArtifacts, 'replaced'),
     ...scanReferences(completeDiff, context),
     repo: actualContext.repo ?? null,
     branch: actualContext.branch ?? null,

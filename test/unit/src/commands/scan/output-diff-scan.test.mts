@@ -605,6 +605,7 @@ describe('diff scan report formats', () => {
     markdownDiff.diff_scan.artifacts.added = [
       {
         type: 'npm',
+        namespace: '/@one/',
         name: 'new-package',
         version: '1.2.3',
       },
@@ -639,7 +640,7 @@ describe('diff scan report formats', () => {
     })
 
     const rendered = vi.mocked(logger.log).mock.calls.flat().join('\n')
-    expect(rendered).toContain('- npm new-package@1.2.3')
+    expect(rendered).toContain('- npm @one/new-package@1.2.3')
     expect(rendered).toContain('- npm old-package@1.0.0')
     expect(rendered).toContain('- npm replaced-package@3.0.0')
     expect(rendered).toContain('- npm updated-package@2.0.0')
