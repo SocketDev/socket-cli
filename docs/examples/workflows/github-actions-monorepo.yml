@@ -1,0 +1,81 @@
+# Use this file alone for apps with their own manifests and lockfiles.
+name: Socket app scans
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: socket-apps-${{ github.event.pull_request.number || github.ref }}
+  queue: max
+
+jobs:
+  scan:
+    name: Scan ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # Fetch the code and its base.
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, api] # Each name points to a folder under apps/.
+    steps:
+      - name: Install Socket CLI from the repo's lock
+        env:
+          CLI_LOCK: ${{ vars.SOCKET_CLI_LOCK }}
+        run: |
+          mkdir "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          printf '%s\n' "${CLI_LOCK:?Set the SOCKET_CLI_LOCK repo variable.}" > package-lock.json
+          jq -e '.packages[""]' package-lock.json > package.json
+          npm ci --ignore-scripts --omit=optional
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Save each base or check the apps that changed
+        env:
+          APP: ${{ matrix.app }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SOCKET_CLI_API_TOKEN: ${{ secrets.SOCKET_CLI_API_TOKEN }}
+        run: |
+          : "${SOCKET_CLI_API_TOKEN:?This scan needs a trusted run with a Socket API token.}"
+          if [[ ! "$APP" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ||
+                -L apps || -L "apps/$APP" || ! -d "apps/$APP" ]]; then
+            echo "Check matrix.app. Each name must point to a folder under apps/."
+            exit 1
+          fi
+
+          args=(--workspace-name "$APP" --sub-path "apps/$APP" --disable-ignore)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--report-only-full-scan)
+          else
+            : "${BASE_SHA:?The PR has no base commit.}"
+            status=0
+            git diff --quiet "$BASE_SHA" HEAD -- "apps/$APP" || status=$?
+            if [[ "$status" == 0 ]]; then
+              echo "No change in apps/$APP."
+              exit 0
+            fi
+            # Git returns 1 for changes and a higher code for errors.
+            test "$status" = 1
+          fi
+          "$RUNNER_TEMP/cli/node_modules/.bin/socket" ci "${args[@]}"
+
+  gate:
+    name: socket-security
+    needs: scan
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all app jobs to pass
+        env:
+          RESULT: ${{ needs.scan.result }}
+        run: test "$RESULT" = success

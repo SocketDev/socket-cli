@@ -1,0 +1,34 @@
+# This updates the PR comment. Run the PR scan again to update the check.
+name: Socket PR replies
+on:
+  # No checkout or Socket key. The CLI checks the author's write access.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+
+permissions: {}
+
+jobs:
+  replies:
+    name: Apply ignore commands
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '@SocketSecurity ignore')
+    concurrency:
+      group: socket-findings-${{ github.event.issue.number }}
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # Read replies and edit the findings.
+    steps:
+      - name: Install Socket CLI from the repo's lock
+        env:
+          CLI_LOCK: ${{ vars.SOCKET_CLI_LOCK }}
+        run: |
+          mkdir "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          printf '%s\n' "${CLI_LOCK:?Set the SOCKET_CLI_LOCK repo variable.}" > package-lock.json
+          jq -e '.packages[""]' package-lock.json > package.json
+          npm ci --ignore-scripts --omit=optional
+      - name: Update the findings
+        env:
+          SOCKET_CLI_GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/cli/node_modules/.bin/socket" ci --ignore-authorization strict'

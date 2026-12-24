@@ -1,0 +1,42 @@
+# Use this with github-actions-push.yml. Require socket-security on PRs.
+name: Socket PR scan
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: socket-findings-${{ github.event.pull_request.number }}
+  queue: max
+
+jobs:
+  scan:
+    name: socket-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # Fetch the PR and its base.
+      pull-requests: write # Post findings and read replies.
+    steps:
+      - name: Install Socket CLI from the repo's lock
+        env:
+          CLI_LOCK: ${{ vars.SOCKET_CLI_LOCK }}
+        run: |
+          mkdir "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          printf '%s\n' "${CLI_LOCK:?Set the SOCKET_CLI_LOCK repo variable.}" > package-lock.json
+          jq -e '.packages[""]' package-lock.json > package.json
+          npm ci --ignore-scripts --omit=optional
+      - name: Check out the PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare with the base scan
+        env:
+          SOCKET_CLI_API_TOKEN: ${{ secrets.SOCKET_CLI_API_TOKEN }}
+          SOCKET_CLI_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          : "${SOCKET_CLI_API_TOKEN:?This scan needs a trusted run with a Socket API token.}"
+          "$RUNNER_TEMP/cli/node_modules/.bin/socket" ci --ignore-authorization strict

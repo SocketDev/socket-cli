@@ -197,8 +197,8 @@ to requiring successful pipelines before merge. It updates the target project
 variable unset if Socket should report scan results without changing project
 settings.
 
-Azure Pipelines can run `socket ci` with the example in
-[`workflows/azure-pipelines.yml`](../../workflows/azure-pipelines.yml). Define
+To run `socket ci` in Azure Pipelines, copy the
+[Azure Pipelines example](../examples/workflows/azure-pipelines.yml) to your repo. Define
 `SOCKET_CLI_API_TOKEN` as a secret pipeline variable. For Azure Repos, add the
 pipeline as a build validation branch policy; Azure Repos does not use YAML `pr`
 triggers. If a PR base scan is unavailable, `socket ci` still uploads and
@@ -210,6 +210,39 @@ other parent matches the PR source commit. The diff scan carries the PR URL.
 The full-scan API accepts the provider and PR number only for PR attribution.
 With `--json-format python-v1`, a missing baseline produces an incomplete
 comparison. An upload error or blocking scan keeps its own exit code.
+
+## Set up GitHub Actions
+
+Add `SOCKET_CLI_API_TOKEN` as a repo secret. From your repo, use npm and
+the GitHub CLI to lock the CLI and its dependencies. All four files use the
+same lock. Each job installs the CLI before it reads your app.
+
+```sh
+dir=$(mktemp -d)
+npm install --prefix "$dir" --package-lock-only --ignore-scripts --save-exact socket@1.26.0
+gh variable set SOCKET_CLI_LOCK < "$dir/package-lock.json"
+```
+
+To upgrade, run these steps with the new version. Copy the files you need
+to `.github/workflows/`. Set the push list to the branches your PRs target.
+
+1. [Save a base scan](../examples/workflows/github-actions-push.yml) on each push.
+   Let the first run finish on each branch before you check a PR.
+2. [Check PRs](../examples/workflows/github-actions.yml). Make `socket-security`
+   a required check. Keep that name for this job alone.
+3. To [handle ignore commands](#handle-github-pr-replies) right away, add the
+   [reply job](../examples/workflows/github-actions-comments.yml).
+
+For apps with their own lockfiles, use the [monorepo file](../examples/workflows/github-actions-monorepo.yml)
+alone. List each folder under `apps/` by name in `matrix.app`. Remove a
+name when you delete its folder. The job fails if a folder is missing or is a link.
+This file saves a base for each app on push and checks changed apps on PRs.
+It posts no comments. Require `socket-security` to check all apps at once.
+For a shared lockfile, scan the whole repo.
+
+The scans fail if the key is missing, as on fork PRs. Keep the key out of
+untrusted runs. When you update the checkout action, use the same commit
+in each file.
 
 ## Post GitHub results from Buildkite
 
@@ -241,30 +274,9 @@ Run `socket ci` when someone posts a PR comment. It can update the list of
 findings without a new scan or a Socket API key. The scan result stays the
 same. Run the PR scan again to get a new result.
 
-Use a runner with Socket CLI installed. Keep the PR code out of this job.
-Give the job write access to PR comments. Use the same queue for the
-PR scan and the reply job so one update can't undo another. In the scan
-job, use `github.event.pull_request.number` for the PR number.
-
-```yaml
-on:
-  issue_comment:
-    types: [created]
-
-jobs:
-  replies:
-    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '@SocketSecurity ignore')
-    concurrency:
-      group: socket-findings-${{ github.event.issue.number }}
-      queue: max
-    runs-on: self-hosted
-    permissions:
-      pull-requests: write
-    steps:
-      - run: socket ci --ignore-authorization strict
-        env:
-          SOCKET_CLI_GITHUB_TOKEN: ${{ github.token }}
-```
+The [reply job](../examples/workflows/github-actions-comments.yml) shares a queue
+with the PR scan so the two jobs can't edit the same comment at once.
+Keep PR code out of the reply job.
 
 Post `@SocketSecurity ignore npm/lodash@4.17.11` on the first line of a
 new comment. Use `@SocketSecurity ignore-all` to hide all alerts that
