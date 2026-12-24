@@ -212,6 +212,88 @@ describe('fetchDiffScan', () => {
     })
   })
 
+  it.each([
+    { id: 'another-diff' },
+    { before_full_scan: { id: 'other-base' } },
+    {
+      after_full_scan: {
+        id: 'other-head',
+        html_url: 'https://example.org/wrong',
+      },
+    },
+  ])('rejects a comparison for the wrong IDs %j', async overrides => {
+    nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids')
+      .query(true)
+      .reply(201, { diff_scan: { id: 'diff-1' } })
+      .get('/v0/orgs/test-org/diff-scans/diff-1')
+      .query(true)
+      .reply(200, { diff_scan: { ...DIFF_SCAN.diff_scan, ...overrides } })
+    const result = await fetchDiffScan({
+      id1: 'scan-before',
+      id2: 'scan-after',
+      orgSlug: 'test-org',
+    })
+    expect(result.ok).toBe(false)
+    expect(mapDiffScanToPythonJson(result)).toMatchObject({
+      decision: 'unknown',
+      report_url: null,
+      diff_url: null,
+    })
+  })
+
+  it('keeps the comparison ID from creation when polling omits it', async () => {
+    nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids')
+      .query(true)
+      .reply(201, { diff_scan: { id: 'diff-1' } })
+      .get('/v0/orgs/test-org/diff-scans/diff-1')
+      .query(true)
+      .reply(200, { diff_scan: { ...DIFF_SCAN.diff_scan, id: undefined } })
+    const result = await fetchDiffScan({
+      id1: 'scan-before',
+      id2: 'scan-after',
+      orgSlug: 'test-org',
+    })
+    expect(result).toEqual({ ok: true, data: DIFF_SCAN })
+  })
+
+  it('only restores links for matching IDs when a poll omits them', async () => {
+    const url = 'https://reports.example.org/new?x=1#details'
+    nock(BASE_HOST)
+      .post('/v0/orgs/test-org/diff-scans/from-ids')
+      .query(true)
+      .reply(201, {
+        diff_scan: {
+          id: 'diff-1',
+          html_url: 'https://reports.example.org/diff',
+          after_full_scan: { id: 'scan-after', html_url: url },
+          before_full_scan: {
+            id: 'wrong',
+            html_url: 'https://reports.example.org/wrong',
+          },
+        },
+      })
+      .get('/v0/orgs/test-org/diff-scans/diff-1')
+      .query(true)
+      .reply(200, { diff_scan: { ...DIFF_SCAN.diff_scan, html_url: null } })
+    const result = await fetchDiffScan({
+      id1: 'scan-before',
+      id2: 'scan-after',
+      orgSlug: 'test-org',
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        diff_scan: {
+          html_url: 'https://reports.example.org/diff',
+          after_full_scan: { html_url: url },
+        },
+      },
+    })
+    expect(JSON.stringify(result)).not.toContain('wrong')
+  })
+
   it('reports an invalid cached response', async () => {
     nock(BASE_HOST)
       .post('/v0/orgs/test-org/diff-scans/from-ids')
@@ -370,8 +452,8 @@ describe('fetchDiffScan', () => {
 
       expect(
         await fetchDiffScan({
-          id1: 'before',
-          id2: 'after',
+          id1: 'scan-before',
+          id2: 'scan-after',
           orgSlug: 'test-org',
         }),
       ).toEqual({

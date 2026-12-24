@@ -2,6 +2,7 @@ import {
   getDiffScanBlocking,
   getMissingDiffFields,
 } from './diff-scan-verdict.mts'
+import { reportUrl } from './report-url.mts'
 import constants from '../../constants.mts'
 import { isRecord } from '../../utils/objects.mts'
 import { createPurlObject } from '../../utils/purl.mts'
@@ -611,8 +612,10 @@ export function mapDiffScanToPythonJson(
           ? diff.after_full_scan.id
           : null,
       diff_scan_id: typeof diff?.id === 'string' ? diff.id : null,
-      diff_url: diff?.html_url ?? null,
-      report_url: diff?.after_full_scan?.html_url ?? null,
+      diff_url: reportUrl(diff?.html_url),
+      report_url: diff?.after_full_scan?.id
+        ? reportUrl(diff.after_full_scan.html_url)
+        : null,
     }
   }
 
@@ -688,8 +691,8 @@ export function mapDiffScanToPythonJson(
     base_scan_id: completeDiff.before_full_scan.id,
     head_scan_id: completeDiff.after_full_scan.id,
     diff_scan_id: completeDiff.id ?? null,
-    diff_url: completeDiff.html_url,
-    report_url: completeDiff.after_full_scan.html_url ?? null,
+    diff_url: reportUrl(completeDiff.html_url),
+    report_url: reportUrl(completeDiff.after_full_scan.html_url),
     repo: actualContext.repo ?? null,
     branch: actualContext.branch ?? null,
     commit_sha: actualContext.commitSha ?? null,

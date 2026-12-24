@@ -4,6 +4,7 @@ import {
   hasDuplicatePaths,
   parseDiffReportFlags,
 } from './report-flags.mts'
+import { scanIdFromInput } from './report-url.mts'
 import constants, {
   DOT_SOCKET_DOT_FACTS_JSON,
   FLAG_JSON,
@@ -132,9 +133,6 @@ async function run(
     parentName,
   })
 
-  const SOCKET_SBOM_URL_PREFIX = `${constants.SOCKET_WEBSITE_URL}/dashboard/org/SocketDev/sbom/`
-  const SOCKET_SBOM_URL_PREFIX_LENGTH = SOCKET_SBOM_URL_PREFIX.length
-
   const {
     depth,
     dryRun,
@@ -168,14 +166,7 @@ async function run(
 
   const interactive = !!cli.flags['interactive']
 
-  let [id1 = '', id2 = ''] = cli.input
-  // Support dropping in full socket urls to an sbom.
-  if (id1.startsWith(SOCKET_SBOM_URL_PREFIX)) {
-    id1 = id1.slice(SOCKET_SBOM_URL_PREFIX_LENGTH)
-  }
-  if (id2.startsWith(SOCKET_SBOM_URL_PREFIX)) {
-    id2 = id2.slice(SOCKET_SBOM_URL_PREFIX_LENGTH)
-  }
+  const [id1 = '', id2 = ''] = cli.input.map(scanIdFromInput)
 
   const hasApiToken = hasDefaultApiToken()
 

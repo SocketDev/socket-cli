@@ -15,6 +15,7 @@ export type HandleScanReportConfig = {
   orgSlug: string
   notificationContext?: NotificationMetadata | undefined
   scanId: string
+  scanUrl?: string | null | undefined
   includeLicensePolicy: boolean
   outputKind: OutputKind
   filepath: string
@@ -40,6 +41,7 @@ export async function handleScanReport({
   reportLevel,
   reportOnly,
   scanId,
+  scanUrl,
   short,
 }: HandleScanReportConfig): Promise<FullScanReportOutcome | undefined> {
   const scanDataCResult = await fetchScanData(orgSlug, scanId, {
@@ -51,7 +53,8 @@ export async function handleScanReport({
     filepath,
     incompleteDiffContext,
     fold,
-    scanId: scanId,
+    scanId,
+    scanUrl,
     includeLicensePolicy,
     orgSlug,
     outputKind,
