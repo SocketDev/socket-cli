@@ -424,8 +424,8 @@ importers:
         specifier: 1.7.1
         version: 1.7.1
       '@socketsecurity/sdk':
-        specifier: 4.6.1
-        version: 4.6.1
+        specifier: 4.6.2
+        version: 4.6.2
       '@termless/core':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=38ffbca72f99f8532af54a935ccafb88b75d9bcbc3058745f3c66cf4b5153400)(node-pty@1.2.0-beta.18)
@@ -2913,8 +2913,8 @@ packages:
     resolution: {integrity: sha512-nqm2QgbXHldY6DgIBap3i1MlQms+eP7zIC0vPuyy9FmxF62ITa80hjj/3w6zH7DCxV4nQBcJsz3CaGNulQAP7g==}
     engines: {node: '>=18'}
 
-  '@socketsecurity/sdk@4.6.1':
-    resolution: {integrity: sha512-yocX032AV59yocIR8eH5MS1gzGbgfMDnnygUXHlB9pFN4OGZJzlBrDnjg0TskfwFM+R4FXk8bT8HgR3TwSFWxg==}
+  '@socketsecurity/sdk@4.6.2':
+    resolution: {integrity: sha512-u/2fxwQzW1OPvCBHX9cX4YSoyEBaRXHKPp5dHvK/VXMc/IH1VL3OXV2ExCikmwHxBgxHcds4tscD+TfWkgsXEw==}
     engines: {node: '>=18.20.8', npm: '>=10.8.2', pnpm: '>=12.23.0'}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
@@ -8683,7 +8683,7 @@ snapshots:
   '@socketregistry/side-channel@1.0.10':
     optional: true
 
-  '@socketsecurity/sdk@4.6.1': {}
+  '@socketsecurity/sdk@4.6.2': {}
 
   '@socketsecurity/socket-patch-android-arm64@5.1.0':
     optional: true
