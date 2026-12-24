@@ -61,6 +61,34 @@ describe('full-scan SARIF', () => {
     )
   })
 
+  it('reports the original index and skips later batches after a bad component', () => {
+    const components = Array(4096).fill({})
+    components[1280] = { reachability: [{ reachability: [{}] }] }
+    Object.defineProperty(components, 4095, {
+      get() {
+        throw new Error('Read past the first invalid batch')
+      },
+    })
+    expect(() =>
+      createReachabilitySarif({ components }, 'instance', 'all'),
+    ).toThrow('components.1280.reachability.0.reachability.0.type')
+  })
+
+  it('requires the components list on the report itself at any size', () => {
+    const input = Object.create({ components: Array(1025).fill({}) })
+    expect(() => createReachabilitySarif(input, 'instance', 'all')).toThrow(
+      'Invalid reachability facts at components',
+    )
+  })
+
+  it('keeps the last component in a large report', () => {
+    const last = component('1', 'reachable')
+    const components = [...Array(1024).fill({}), last]
+    expect(createReachabilitySarif({ components }, 'instance', 'all')).toEqual(
+      createReachabilitySarif({ components: [last] }, 'instance', 'all'),
+    )
+  })
+
   it('ignores extra fields without changing the input or adding them to SARIF', () => {
     const comp = component('1', 'reachable')
     const input = { components: [Object.freeze({ ...comp, extra: 'ignored' })] }

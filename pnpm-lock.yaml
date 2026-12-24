@@ -489,12 +489,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.1.1
         version: 5.1.1(patch_hash=84f4c5b74965d1775d466fb0c750630e3a5e3300b406e7077f52754af2206cae)(vitest@5.1.1)
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-      ajv-formats:
-        specifier: 3.0.1
-        version: 3.0.1(ajv@8.20.0)
+      ata-validator:
+        specifier: 1.66.3
+        version: 1.66.3(yaml@2.8.1)
       blessed:
         specifier: 0.1.81
         version: 0.1.81(patch_hash=cab33a0881f68052e914af0948c3b5964e8dafe16980ba0027cbe6d9d216082d)
@@ -740,6 +737,45 @@ packages:
     resolution: {integrity: sha512-AhMd7hwEVRJCu3ZuAaF2Snmw7o/9x+2F222qycIQaUNbVvwW+++ns3WjcQnIRMkhXRao6Oczx09A2/rFiRShfg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  '@ata-validator/native-darwin-arm64@1.66.3':
+    resolution: {integrity: sha512-cVDLqKGSxZs75svrlHXKIoqyWzMEFPc5WnWiHkEtjrrzQwv/7zIcB3GJaZuSyiE2RSs0amEqId0VzBoqCBNzWw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@ata-validator/native-darwin-x64@1.66.3':
+    resolution: {integrity: sha512-mHaLqKioQsTcD9AU+sxRjQhP5L0KBOMhWDcYEQ9L3KMJ4jNrNikSY/TIafYwXnswcieY7i/2ZRT0KrftAiGVLg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@ata-validator/native-linux-arm64-gnu@1.66.3':
+    resolution: {integrity: sha512-V/CtpEXuElaKfLsA9Kf6OFVkwaR2deuPx7++EatxfRibGc2AXK5OSxV0V1mr7G1AmG23VtMZw4nN/KZn3a5O4g==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@ata-validator/native-linux-arm64-musl@1.66.3':
+    resolution: {integrity: sha512-8bTetzJQnsRK+zNIgzbEuxWNND2KwLXDWYYPVDZnigCjWF/jq/u5ZppryFUwsF/PysJK7SQH9Np6os1IA1PVBw==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@ata-validator/native-linux-x64-gnu@1.66.3':
+    resolution: {integrity: sha512-A2Xi9lQ6Uhw1j2PiM8GWuuUfWxOWSOQzzuwS93lD6DvFxNIUZfQpNWJ56fSKHxizVV5PJWbqWRkoX4g8rOSPrA==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@ata-validator/native-linux-x64-musl@1.66.3':
+    resolution: {integrity: sha512-9aC/NATiwCUpsCu4s1l5iCxRpyFv75VmE93whCfPuKJzV+drdoOaOMDux65ijlN2F3guCblOws2zCTJi3vn9Rw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@ata-validator/native-win32-x64@1.66.3':
+    resolution: {integrity: sha512-TaUbTuYPjh6zxMZhSfcFIVR0ND12BPnnFEEebkNH0ilR+aSvP7aKRdJU6xSSdIJHiHljRcwwzv7+ErkPJQUcag==}
+    cpu: [x64]
+    os: [win32]
 
   '@azure/abort-controller@2.2.0':
     resolution: {integrity: sha512-fNAjWnA/nZ2jz31kxR/AqRaUT8ewHBw/WuBIosK0moMy1C9e5ValbDfFdIxJzVOOYaYkV/b2F1S4H/aHiqfVQg==}
@@ -3476,6 +3512,16 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
+
+  ata-validator@1.66.3:
+    resolution: {integrity: sha512-S+m85ubhWphklj/Ss9WaVS3MnJtOWajDiIGEREksIjPMIklFg2/00XkMfB73OTH3d4eUpFQ72ve6rDoAtbYjgA==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
+    peerDependencies:
+      yaml: 2.8.1
+    peerDependenciesMeta:
+      yaml:
+        optional: true
 
   babel-plugin-jsx-dom-expressions@0.40.14:
     resolution: {integrity: sha512-5RDcd9lN4eVJyvIrkV7xwuGT+EYVTnWmqO9A8alGRVVLY95aA/U0cNGWv3ThWeI+/ufe2MMS6lILyuWsHmFBgA==}
@@ -6434,6 +6480,27 @@ snapshots:
       '@appthreat/atom-common': 1.1.0
     optional: true
 
+  '@ata-validator/native-darwin-arm64@1.66.3':
+    optional: true
+
+  '@ata-validator/native-darwin-x64@1.66.3':
+    optional: true
+
+  '@ata-validator/native-linux-arm64-gnu@1.66.3':
+    optional: true
+
+  '@ata-validator/native-linux-arm64-musl@1.66.3':
+    optional: true
+
+  '@ata-validator/native-linux-x64-gnu@1.66.3':
+    optional: true
+
+  '@ata-validator/native-linux-x64-musl@1.66.3':
+    optional: true
+
+  '@ata-validator/native-win32-x64@1.66.3':
+    optional: true
+
   '@azure/abort-controller@2.2.0':
     dependencies:
       tslib: 2.8.1
@@ -7192,7 +7259,7 @@ snapshots:
       '@npmcli/name-from-folder': 4.0.0
       '@npmcli/package-json': 7.0.5
       ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv-formats: 3.0.1
       cheerio: 1.2.0
       common-ancestor-path: 1.0.1
       edn-data: 1.2.2
@@ -9094,8 +9161,8 @@ snapshots:
 
   agent-base@9.0.0: {}
 
-  ajv-formats@3.0.1(ajv@8.20.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.20.0
 
   ajv@6.15.0:
@@ -9155,6 +9222,17 @@ snapshots:
       js-tokens: 10.0.0
 
   asynckit@0.4.0: {}
+
+  ata-validator@1.66.3(yaml@2.8.1):
+    optionalDependencies:
+      '@ata-validator/native-darwin-arm64': 1.66.3
+      '@ata-validator/native-darwin-x64': 1.66.3
+      '@ata-validator/native-linux-arm64-gnu': 1.66.3
+      '@ata-validator/native-linux-arm64-musl': 1.66.3
+      '@ata-validator/native-linux-x64-gnu': 1.66.3
+      '@ata-validator/native-linux-x64-musl': 1.66.3
+      '@ata-validator/native-win32-x64': 1.66.3
+      yaml: 2.8.1
 
   babel-plugin-jsx-dom-expressions@0.40.14(@babel/core@7.29.7(supports-color@7.2.0)):
     dependencies:

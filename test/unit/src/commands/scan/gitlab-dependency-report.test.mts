@@ -1,11 +1,10 @@
-import AjvCtor from 'ajv'
-import addFormats from 'ajv-formats'
 import { describe, expect, it } from 'vitest'
 
 import { createGitLabDependencyReport } from '../../../../../src/commands/scan/gitlab-dependency-report.mts'
-import gitLabSchema from '../../../../../test/fixtures/schemas/gitlab/dependency-scanning-report-v15.json' with {
+import gitLabSchema from '../../../../fixtures/schemas/gitlab/dependency-scanning-report-v15.json' with {
   type: 'json',
 }
+import { reportAssertion } from '../../../../utils/report-schema.mts'
 
 import type { SocketArtifact } from '../../../../../src/utils/alert/artifact.mts'
 
@@ -38,9 +37,7 @@ function artifact(severity: string, alertType = 'cve'): SocketArtifact {
 
 describe('GitLab Dependency Scanning report', () => {
   it('validates populated and empty reports against the pinned GitLab v15 schema', () => {
-    const ajv = new AjvCtor({ allErrors: true, strict: false })
-    addFormats(ajv)
-    const validate = ajv.compile(gitLabSchema)
+    const expectValidReport = reportAssertion(gitLabSchema)
     const reports = [
       createGitLabDependencyReport([], version, timestamp),
       createGitLabDependencyReport(
@@ -53,7 +50,7 @@ describe('GitLab Dependency Scanning report', () => {
     ]
 
     for (const report of reports) {
-      expect(validate(report), JSON.stringify(validate.errors)).toBe(true)
+      expectValidReport(report)
     }
   })
 

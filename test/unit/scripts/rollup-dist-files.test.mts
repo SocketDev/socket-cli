@@ -17,7 +17,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import createDistConfig from '../../../.config/rollup.dist.config.mjs'
 import { spawnAsync } from '../../../scripts/lib/spawn.js'
-import { validators } from '../../../scripts/rollup/validators.mjs'
+import { checkBundle, validators } from '../../../scripts/rollup/validators.mjs'
 import { detectLinuxLibc } from '../../../src/sea/paths/native-tools.mts'
 
 const workspace = vi.hoisted(() => ({ root: '' }))
@@ -388,40 +388,44 @@ it('stages the native OpenTUI library, digest and provenance together', async ()
   ])
 })
 
-it('ships the facts and config validators without runtime code generation', async () => {
-  const modules = {
-    facts: '../../../src/commands/scan/validate-reach-facts.mts',
-    v1: '../../../src/utils/socket-yml/v1.mts',
-    v2: '../../../src/utils/socket-yml/v2.mts',
-  }
-  await Promise.all(
-    Object.entries(modules).map(async ([name, file]) => {
-      const code = await validators.load(require.resolve(file))
-      await writeFile(path.join(workspace.root, `${name}.mjs`), code)
-    }),
-  )
+it.each([
+  'null',
+  'H[1](R, function () { return {valid: false, errors: []} })',
+  'H[3](R, EF[1])',
+  'H[1](R, EF[3])',
+  'H[1](R, H[1])',
+])('stops the build if Ata emits %s instead of a full check', entry => {
+  const code = `const H = [function(){}, function(){}, function(){}];
+    const EF = [function(){}, function(){}, function(){}];
+    const validators = [H[0](R, EF[0]), ${entry}, H[2](R, EF[2])];
+    export default validators;`
+  expect(() => checkBundle(code)).toThrow('Ata failed to compile')
+})
+
+it('ships one self-contained validator bundle without runtime code generation', async () => {
+  const id = require.resolve('../../../src/validation/compiled.mts')
+  const code = validators.load(id)
+  expect(validators.load(id + '.map')).toBeNull()
+  await writeFile(path.join(workspace.root, 'validators.mjs'), code)
   execFileSync(
     process.execPath,
     ['--disallow-code-generation-from-strings', '--input-type=module'],
     {
       cwd: workspace.root,
       input: `import assert from 'node:assert/strict'
-        import facts from './facts.mjs'
-        import v1 from './v1.mjs'
-        import v2 from './v2.mjs'
-        assert(facts({ components: [{}] }))
-        assert(!facts({ components: [null] }))
-        const legacy = { ignore: 'vendor' }
-        assert(v1(legacy))
-        assert.deepEqual(legacy.ignore, ['vendor'])
-        assert(!v1({ unknown: true }))
-        const config = { version: '2', issueRules: { ok: 'false', bad: 'oops' } }
-        assert(v2(config))
-        assert.deepEqual(config, {
-          version: 2, issueRules: { ok: false }, projectIgnorePaths: [], githubApp: {},
-        })
-        assert(!v2({ version: 'bad' }))
-        assert.equal(v2.errors[0].instancePath, '/version')`,
+        import checks from './validators.mjs'
+        const [v1, v2, facts] = checks
+        assert(v1({ ignore: ['vendor'], enabled: false }).valid)
+        assert(!v1({ unknown: true }).valid)
+        assert(v2({ version: 2, issueRules: { ok: false } }).valid)
+        const invalid = v2({ version: 'bad', githubApp: { enabled: 'bad' } })
+        assert.deepEqual(invalid.errors.map(e => e.instancePath), ['/version', '/githubApp/enabled'])
+        const input = { components: [{ extra: 1 }] }
+        assert(facts(input).valid)
+        assert.deepEqual(input.components, [{ extra: 1 }])
+        const bad = facts({ components: [null] })
+        assert(!bad.valid)
+        assert.equal(bad.errors[0].instancePath, '/components/0')`,
     },
   )
 })

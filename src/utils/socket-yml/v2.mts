@@ -1,6 +1,4 @@
-import { Ajv } from 'ajv'
-
-import { options, paths, rules } from './schema.mts'
+import { paths, rules } from './schema.mts'
 
 export type SocketYml = {
   version: number
@@ -17,13 +15,12 @@ export type SocketYml = {
 }
 
 const flag = { type: 'boolean', nullable: true }
-export const ajv = new Ajv({ ...options, removeAdditional: 'failing' })
-export default ajv.compile<SocketYml>({
+export default {
   type: 'object',
   properties: {
     version: { type: 'integer' },
-    projectIgnorePaths: { ...paths, default: [] },
-    issueRules: { ...rules, default: {} },
+    projectIgnorePaths: paths,
+    issueRules: rules,
     githubApp: {
       type: 'object',
       properties: {
@@ -35,9 +32,8 @@ export default ajv.compile<SocketYml>({
         authenticatedProjectReports: flag,
       },
       additionalProperties: false,
-      default: {},
     },
   },
   required: ['version'],
   additionalProperties: false,
-})
+}

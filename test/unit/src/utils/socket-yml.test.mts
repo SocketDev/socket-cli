@@ -46,6 +46,59 @@ describe('socket.yml', () => {
     })
   })
 
+  it('keeps nullable flags and converts single-item lists', () => {
+    expect(
+      parseSocketConfig(`
+      version: ["2"]
+      projectIgnorePaths: [123, true, null]
+      issueRules: {a: 0, b: ["true"], c: null, d: wrong}
+      githubApp: {enabled: "", projectReportsEnabled: "false", ignoreUsers: bot}
+    `),
+    ).toEqual({
+      version: 2,
+      projectIgnorePaths: ['123', 'true', ''],
+      issueRules: { a: false, b: true, c: false },
+      githubApp: {
+        enabled: null,
+        projectReportsEnabled: false,
+        ignoreUsers: ['bot'],
+      },
+    })
+  })
+
+  it('rejects a bad legacy rule and drops only the bad rule in v2', () => {
+    expect(() => parseSocketConfig('issues: {bad: wrong}')).toThrow(
+      'Invalid config definition',
+    )
+    expect(
+      parseSocketConfig('version: 2\nissueRules: {bad: wrong, good: 1}')
+        .issueRules,
+    ).toEqual({ good: true })
+  })
+
+  it('preserves nullable flag coercion in versionless files', () => {
+    expect(parseSocketConfig('enabled: [false]').githubApp.enabled).toBeNull()
+    expect(() => parseSocketConfig('enabled: [true]')).toThrow(
+      'Invalid config definition',
+    )
+    expect(parseSocketConfig('issues: false').issueRules).toEqual({})
+  })
+
+  it.each(['enabled', 'version: 2\ngithubApp:\n  enabled'])(
+    'keeps null and [null] distinct for %s',
+    key => {
+      expect(parseSocketConfig(`${key}: null`).githubApp.enabled).toBeNull()
+      expect(parseSocketConfig(`${key}: [null]`).githubApp.enabled).toBe(false)
+    },
+  )
+
+  it('accepts null but rejects [null] for legacy issues', () => {
+    expect(parseSocketConfig('issues: null').issueRules).toEqual({})
+    expect(() => parseSocketConfig('issues: [null]')).toThrow(
+      'Invalid config definition',
+    )
+  })
+
   it('applies fresh defaults for each v2 file', () => {
     const first = parseSocketConfig('version: 2')
     first.projectIgnorePaths.push('vendor')
@@ -68,6 +121,33 @@ describe('socket.yml', () => {
     )
   })
 
+  it('reports a missing version before invalid fields', () => {
+    expect(() => parseSocketConfig('issueRules: null')).toThrow(
+      expect.objectContaining({
+        validationErrors: [
+          expect.objectContaining({
+            keyword: 'required',
+            params: { missingProperty: 'version' },
+          }),
+          expect.objectContaining({ instancePath: '/issueRules' }),
+        ],
+      }),
+    )
+  })
+
+  it.each(['"Infinity"', '2.5'])('rejects version %s', version => {
+    expect(() => parseSocketConfig(`version: ${version}`)).toThrow(
+      expect.objectContaining({
+        validationErrors: [
+          expect.objectContaining({
+            instancePath: '/version',
+            message: 'must be integer',
+          }),
+        ],
+      }),
+    )
+  })
+
   it('reports all invalid fields in a versioned file', () => {
     expect(() =>
       parseSocketConfig('version: bad\ngithubApp: {enabled: bad}'),
@@ -76,7 +156,13 @@ describe('socket.yml', () => {
         message: 'Invalid config definition',
         validationErrors: [
           expect.objectContaining({ instancePath: '/version' }),
-          expect.objectContaining({ instancePath: '/githubApp/enabled' }),
+          {
+            instancePath: '/githubApp/enabled',
+            keyword: 'type',
+            message: 'must be boolean',
+            params: { type: 'boolean' },
+            schemaPath: '#/properties/githubApp/properties/enabled/type',
+          },
         ],
       }),
     )
