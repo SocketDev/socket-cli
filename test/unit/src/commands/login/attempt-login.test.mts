@@ -77,7 +77,6 @@ vi.mock('../../../../../src/constants.mts', () => ({
       SOCKET_CLI_API_BASE_URL: 'https://api.socket.dev/v0/',
       SOCKET_CLI_API_TOKEN: '',
     },
-    SOCKET_PUBLIC_API_TOKEN: 'public-token',
     socketAppDataPath: '/tmp/socket-oauth-login-test',
   },
   CONFIG_KEY_API_BASE_URL: 'apiBaseUrl',
@@ -465,17 +464,20 @@ describe('attemptLogin', () => {
     )
   })
 
-  it('returns cancellation when the API-token prompt is dismissed', async () => {
-    mocks.password.mockResolvedValueOnce(undefined)
+  it.each([undefined, '', '  '])(
+    'cancels an empty or dismissed API token prompt (%s)',
+    async value => {
+      mocks.password.mockResolvedValueOnce(value)
 
-    await expect(attemptLogin(undefined, undefined, true)).resolves.toEqual({
-      ok: false,
-      message: 'Canceled',
-      cause: 'Canceled by user',
-    })
-    expect(mocks.setupSdk).not.toHaveBeenCalled()
-    expect(mocks.logger.fail).toHaveBeenCalledWith('Canceled by user')
-  })
+      await expect(attemptLogin(undefined, undefined, true)).resolves.toEqual({
+        ok: false,
+        message: 'Canceled',
+        cause: 'Canceled by user',
+      })
+      expect(mocks.setupSdk).not.toHaveBeenCalled()
+      expect(mocks.logger.fail).toHaveBeenCalledWith('Canceled by user')
+    },
+  )
 
   it('reports API-token setup and organization lookup failures', async () => {
     mocks.setupSdk.mockResolvedValueOnce({

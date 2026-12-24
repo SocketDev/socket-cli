@@ -66,16 +66,16 @@ async function attemptApiTokenLogin(
 ) {
   apiBaseUrl ??= getConfigValueOrUndef(CONFIG_KEY_API_BASE_URL) ?? undefined
   apiProxy ||= getDefaultProxyUrl()
-  const apiTokenInput = await password({
-    message: `Enter your ${socketDocsLink('/docs/api-keys', 'Socket.dev API token')} (leave blank to use a limited public token)`,
-  })
+  const apiToken = (
+    await password({
+      message: `Enter your ${socketDocsLink('/docs/api-keys', 'Socket.dev API token')}`,
+    })
+  )?.trim()
 
-  if (apiTokenInput === undefined) {
+  if (!apiToken) {
     logger.fail('Canceled by user')
     return { ok: false, message: 'Canceled', cause: 'Canceled by user' }
   }
-
-  const apiToken = apiTokenInput || constants.SOCKET_PUBLIC_API_TOKEN
 
   const sockSdkCResult = await setupSdk({ apiBaseUrl, apiProxy, apiToken })
   if (!sockSdkCResult.ok) {

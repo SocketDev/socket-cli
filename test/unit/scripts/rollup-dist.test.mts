@@ -19,6 +19,7 @@ import createDistConfig, {
   copyPackageUrl,
 } from '../../../.config/rollup.dist.config.mjs'
 import { normalizePath } from '../../../scripts/lib/path.js'
+import constants from '../../../src/constants.mts'
 
 describe('PackageURL build output', () => {
   let root: string
@@ -100,6 +101,22 @@ describe('PackageURL build output', () => {
 })
 
 describe('npm distribution bundle configuration', () => {
+  it('ships the same retired token fingerprint in the SDK and CLI', async () => {
+    const [vendor, runtime] = await Promise.all([
+      readFile(new URL('../../../dist/vendor.js', import.meta.url), 'utf8'),
+      readFile(
+        new URL('../../../dist/runtime-constants.js', import.meta.url),
+        'utf8',
+      ),
+    ])
+    for (const code of [vendor, runtime]) {
+      expect(code.includes(constants.SOCKET_RETIRED_API_TOKEN_SHA256)).toBe(
+        true,
+      )
+      expect(/sktsec_t_[\w-]+_api/u.test(code)).toBe(false)
+    }
+  })
+
   it('publishes the CLI and package manager shims from distinct entry points', async () => {
     const configs = await createDistConfig()
     const core = configs.find(config => typeof config.input === 'object')

@@ -13,7 +13,7 @@ socket npx cowsay@1.6.0 hello
 
 `--help` shows the wrapper help. `--dry-run` exits before running npx.
 
-The wrapper can use Socket's default public API token. A custom token needs
+You can check public packages without a token. If you use a token, it needs
 the `packages:list` permission.
 
 For v1, put `sfw` on your `PATH`. Run [`socket sfw on`](../cli-reference.md#socket-sfw-on)

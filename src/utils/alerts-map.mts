@@ -18,6 +18,7 @@
  * - Respects filter configurations from socket.yml
  */
 
+import { tokenFailureMessage } from './api-token.mts'
 import { arrayUnique } from './arrays.mts'
 import { findSocketYmlSync } from './config.mts'
 import { debugDir } from './debug.mts'
@@ -107,7 +108,12 @@ export async function getAlertsMapFromPurls(
     : await setupSdk(sdkOptions)
   if (!sockSdkCResult.ok) {
     spinner?.stop()
-    throw new Error('Auth error: Run `socket login` first.')
+    throw new Error(
+      tokenFailureMessage(
+        sockSdkCResult.cause,
+        'Auth error: Run `socket login` first.',
+      ),
+    )
   }
   const sockSdk = sockSdkCResult.data
   const socketYmlResult = findSocketYmlSync()

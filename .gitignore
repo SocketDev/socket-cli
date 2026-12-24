@@ -206,6 +206,7 @@
 !/src/test/mocks/
 !/src/utils/
 !/src/utils/oauth.mts
+!/src/utils/api-token.mts
 !/src/utils/api-transport.mts
 !/src/utils/alert/
 !/src/utils/telemetry/

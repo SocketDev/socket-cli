@@ -283,6 +283,17 @@ it('requires a Mac for Keychain', async () => {
   ).rejects.toThrow('Keychain login needs macOS')
 })
 
+it('keeps the old login and explains how to replace a retired vault token', async () => {
+  const cause =
+    'This API token no longer works. Run `socket login` or replace SOCKET_CLI_API_TOKEN.'
+  state.sdk.mockResolvedValueOnce({ ok: false, cause })
+  await expect(
+    attemptStoredLogin({ ...vault, interactive: false }),
+  ).rejects.toThrow(cause)
+  expect(state.fetchOrganization).not.toHaveBeenCalled()
+  expect(readConfig()['apiToken']).toBe('old-token')
+})
+
 it.each(['sdk', 'orgs'])(
   'keeps the old login after a failed %s check',
   async step => {

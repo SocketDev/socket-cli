@@ -19,7 +19,7 @@ import { isDebug } from '../utils/debug.mts'
 import { findUp } from '../utils/fs.mts'
 import { parseNpmCliArgs } from '../utils/npm-paths.mts'
 import { getOwn } from '../utils/objects.mts'
-import { getDefaultApiToken, resolveDefaultApiToken } from '../utils/sdk.mts'
+import { resolveDefaultApiToken } from '../utils/sdk.mts'
 import { installNpmLinks, installNpxLinks } from '../utils/shadow-links.mts'
 import { withoutSocketTokens } from '../utils/socket-token-env.mts'
 import { spawn } from '../utils/spawn.mts'
@@ -124,7 +124,7 @@ export default async function shadowNpmBase(
       : isNpmLockfileScanCommand(npmArgs?.command ?? '')
   const shadowApiToken = needsSocketApiToken
     ? await resolveDefaultApiToken()
-    : getDefaultApiToken()
+    : undefined
 
   const stdio = ensureIpcInStdio(getOwn(spawnOpts, 'stdio'))
 
