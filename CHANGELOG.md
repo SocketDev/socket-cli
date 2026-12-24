@@ -4,40 +4,35 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Removed
-
-- Removed `socket optimize --images` and its image report. The command now updates package overrides only.
-
-### Security
-
-- `socket npm`, `socket npx`, `socket pnpm`, and `socket yarn` keep your Socket API token out of the environment that install scripts use.
-- `socket npm` and `socket npx` ignore `node-options` in the project’s `.npmrc`. Pass `--node-options` on the command line if you need it.
-- `socket scan create`, `socket scan reach`, and `socket fix` stop if a manifest link leads out of the project. Links inside still work.
-- Setup leaves `socket.json` links alone. Use a regular file to save your settings.
-- `socket pnpm` and `socket yarn` check packages even when flags come first. They keep file paths and download links out of package checks.
-- `socket npm` and `socket npx` now tell you when they cannot check a package. They no longer report a clean scan for skipped packages.
-- `socket pnpm install`, `update`, and `add` now scan the versions pnpm resolves before any package installs or runs scripts, including in projects without a `pnpm-lock.yaml`. If Socket blocks the install, your lockfile and `package.json` stay unchanged. Dependencies from local paths, git, or tarball URLs are listed as unscanned. If Socket cannot scan the resolved versions, or the command is a global update, the install stops unless `SOCKET_CLI_ACCEPT_RISKS=1` is set.
-
-## [1.27.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.0) - 2026-12-22
+## [1.27.1](https://github.com/SocketDev/socket-cli/releases/tag/v1.27.1) - 2026-12-24
 
 ### Added
 
-- Use `socket login` to choose read access or upload and compare scans. An admin must first set up the Socket CLI app for scan access.
-- The native preview can ship standalone downloads with checksums and signed build records. The install guide shows how to check them.
+- `socket login` lets you choose read access or access to upload and compare scans. An admin must first set up the Socket CLI app for scan access.
+- On a Mac, use `socket login --with-token` to save your API token in Keychain.
+- `socket login` can read your token from 1Password or Bitwarden. Socket saves the vault reference and leaves the token in your vault.
 
-### Changed
+### Deprecated
 
-- CLI reports keep the main command and select flag names. The CLI and Sentry also scrub more tokens from text and nested fields.
-- Updated the Coana CLI to v `15.16.8`.
+- `socket --help` now lists `socket optimize` as deprecated. You can still use it to set package overrides.
+
+### Fixed
+
+- `socket scan github` now exits with a nonzero code when a scan fails. Scripts can detect the failure even with `--json`.
+- `socket npm` and `socket npx` tell you when they skip a package check.
+- `socket pnpm` and `socket yarn` check packages even when flags come first. They skip file paths and download links.
 
 ### Security
 
-- Socket SDK 4.6.1 removes the retired shared API key from its bundles.
-
-- On macOS and Linux, the CLI now limits access to older `config.json` files and their settings folders to the owner when it loads them. If you used a shared machine, rotate your API token.
-- `socket scan github` no longer sends your GitHub token to a `githubApiUrl` set in a repository's `socket.json` unless that URL is `https://api.github.com` or you pass `--trust-socket-json`. Use `--github-api-url` or `SOCKET_CLI_GITHUB_API_URL` to point at GitHub Enterprise Server.
+- `socket pnpm install`, `socket pnpm add`, and `socket pnpm update` check the versions `pnpm` picks before it installs packages or runs scripts. This works even without a lockfile. If Socket blocks the install, it restores your lockfile and `package.json`.
+- `socket pnpm` warns when it skips local paths, Git sources, or tarball URLs. It stops global updates by default. If it cannot resolve package versions, it stops the install unless you set `SOCKET_CLI_ACCEPT_RISKS=1`.
+- `socket npm`, `socket npx`, `socket pnpm`, and `socket yarn` keep your Socket API token out of the environment for install scripts.
+- `socket npm` and `socket npx` ignore `node-options` in the project's `.npmrc`. Use `--node-options` on the command line if needed.
+- `socket scan github` rejects a custom GitHub API host in `socket.json` unless you pass `--trust-socket-json`. For GitHub Enterprise Server, set `--github-api-url` or `SOCKET_CLI_GITHUB_API_URL`.
+- `socket scan create`, `socket scan reach`, and `socket fix` stop if a manifest links outside your project. Links within the project still work.
+- Setup leaves `socket.json` alone if it is a symbolic link. Use a regular file to save your settings.
+- On macOS and Linux, Socket now limits access to older `config.json` files and their folders to the owner. If you used a shared machine, rotate your API token.
+- Socket removes more tokens from usage and error reports.
 
 ## [1.26.0](https://github.com/SocketDev/socket-cli/releases/tag/v1.26.0) - 2026-12-22
 
