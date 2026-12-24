@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  availableDiffAlerts,
   createDiffReportFailure,
   createSkippedDiffReport,
   mapDiffScanToReport,
@@ -406,6 +407,75 @@ describe('mapDiffScanToReport', () => {
     ])
   })
 
+  it('keeps a finding link separate from the package and alert links', () => {
+    const url = 'https://reports.example.org/finding?view=one#details'
+    const item = artifact({
+      alerts: [{ key: 'finding', type: 'odd/type?#', action: 'warn', url }],
+    })
+    const data = diffData({
+      added: [item],
+      updated: [],
+      removed: [],
+      replaced: [],
+      unchanged: [],
+    })
+    const links = {
+      purl: 'npm/%40example/widget@1.2.3',
+      package_url:
+        'https://socket.dev/npm/package/@example/widget/overview/1.2.3',
+      info_url: 'https://socket.dev/alerts/odd%2Ftype%3F%23',
+    }
+    expect(
+      availableDiffAlerts(data.diff_scan, false, 'alert')[0],
+    ).toMatchObject({ ...links, url })
+    expect(mapDiffScanToReport({ ok: true, data }).new_alerts[0]).toMatchObject(
+      { ...links, url: links.package_url },
+    )
+  })
+
+  it.each([
+    [
+      { type: 'maven', namespace: 'com.one' },
+      'https://socket.dev/maven/package/com.one:widget/overview/1.2.3',
+    ],
+    [
+      {
+        type: 'golang',
+        namespace: 'example.org/team',
+        version: 'v1.2.3+incompatible',
+      },
+      'https://socket.dev/golang/package/example.org/team/widget?section=overview&version=v1.2.3%2Bincompatible',
+    ],
+    [
+      { namespace: '/@example/' },
+      'https://socket.dev/npm/package/@example/widget/overview/1.2.3',
+    ],
+    [
+      { type: 'golang', name: 'example.org/team/widget', namespace: undefined },
+      'https://socket.dev/golang/package/example.org/team/widget?section=overview&version=1.2.3',
+    ],
+    [{ namespace: 'a//b' }, null],
+    [
+      { name: 'widget?#' },
+      'https://socket.dev/npm/package/@example/widget%3F%23/overview/1.2.3',
+    ],
+    [{ name: '..' }, null],
+    [{ version: '' }, null],
+    [{ namespace: '../scope' }, null],
+  ])(
+    'builds a package link only for a usable identity %j',
+    (overrides, expected) => {
+      const item = artifact({
+        ...overrides,
+        alerts: [{ key: 'finding', type: '', action: 'warn' }],
+      })
+      expect(mapFullScanAlerts([item] as never)[0]).toMatchObject({
+        package_url: expected,
+        info_url: null,
+      })
+    },
+  )
+
   it('maps full scan findings and skips artifacts without alerts', () => {
     const alerts = mapFullScanAlerts([
       artifact({ alerts: undefined }),
@@ -417,6 +487,9 @@ describe('mapDiffScanToReport', () => {
     expect(alerts).toEqual([
       expect.objectContaining({
         key: 'found',
+        info_url: 'https://socket.dev/alerts/envVars',
+        package_url:
+          'https://socket.dev/npm/package/@example/widget/overview/1.2.3',
         direct: true,
         warn: true,
         purl: 'npm/%40example/widget@1.2.3',
