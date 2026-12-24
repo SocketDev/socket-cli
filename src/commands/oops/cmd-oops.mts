@@ -1,5 +1,6 @@
 import { DRY_RUN_BAILING_NOW } from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -72,8 +73,7 @@ async function run(
   }
 
   if (markdown && !justThrow) {
-    process.exitCode = 1
-    logger.fail(
+    failCommand(
       failMsgWithBadge('Oops', 'This error was intentionally left blank'),
     )
     return

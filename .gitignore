@@ -957,6 +957,7 @@
 !/src/utils/escape-regexp.mts
 !/src/utils/extract-names.mts
 !/src/utils/extract-names.test.mts
+!/src/utils/fail-command.mts
 !/src/utils/fail-msg-with-badge.mts
 !/src/utils/filter-config.mts
 !/src/utils/fs.mts

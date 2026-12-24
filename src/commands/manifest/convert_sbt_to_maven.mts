@@ -5,6 +5,7 @@ import constants from '../../constants.mts'
 import { resolveBuildToolBin } from './scripts/build-tool.mts'
 import { isSea } from '../../sea/runtime.mts'
 import { errorMessage } from '../../utils/errors.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { replaceFileAtomically, safeReadFile } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
@@ -65,8 +66,7 @@ export async function convertSbtToMaven({
     if (checked.ok) {
       return true
     }
-    process.exitCode = 1
-    logger.fail(failMsgWithBadge(checked.message, checked.cause))
+    failCommand(failMsgWithBadge(checked.message, checked.cause))
     return false
   }
   if (out !== '-' && !validateOutput(path.resolve(cwd, out))) {
@@ -77,8 +77,7 @@ export async function convertSbtToMaven({
   try {
     selectedBin = resolveBuildToolBin('sbt', cwd, bin, isSea())
   } catch (error) {
-    process.exitCode = 1
-    logger.fail(error instanceof Error ? error.message : String(error))
+    failCommand(error instanceof Error ? error.message : String(error))
     return false
   }
 
@@ -109,8 +108,7 @@ export async function convertSbtToMaven({
       logger.groupEnd()
     }
     if (output.stderr) {
-      process.exitCode = 1
-      logger.fail('There were errors while running sbt')
+      failCommand('There were errors while running sbt')
       // (In verbose mode, stderr was printed above, no need to repeat it)
       if (!verbose) {
         logger.group('[VERBOSE] stderr:')
@@ -124,9 +122,8 @@ export async function convertSbtToMaven({
       match => match[1]!,
     )
     if (!poms.length) {
-      process.exitCode = 1
-      logger.fail(
-        'There were no errors from sbt but it seems to not have generated any poms either',
+      failCommand(
+        'sbt made no POM files. Check the project folder and run sbt makePom.',
       )
       return false
     }
@@ -137,8 +134,7 @@ export async function convertSbtToMaven({
       const pomPath = poms[0]!
       const contents = await safeReadFile(pomPath)
       if (contents === undefined) {
-        process.exitCode = 1
-        logger.fail(`Could not read generated POM at ${pomPath}`)
+        failCommand(`Could not read generated POM at ${pomPath}`)
         return false
       }
       logger.log('Result:\n```')
@@ -146,19 +142,12 @@ export async function convertSbtToMaven({
       logger.log('```')
       logger.success(`OK`)
     } else if (out === '-') {
-      process.exitCode = 1
       logger.error('')
-      logger.fail(
-        'Requested output target was stdout but there are multiple generated files',
+      failCommand(
+        'sbt made more than one POM file. Run again without --stdout to save them.',
       )
       logger.error('')
       poms.forEach(fn => logger.info('-', fn))
-      if (poms.length > 10) {
-        logger.error('')
-        logger.fail(
-          'Requested output target was stdout but there are multiple generated files',
-        )
-      }
       logger.error('')
       logger.info('Exiting now...')
       return false
@@ -220,8 +209,7 @@ export async function convertSbtToMaven({
         }
       }
       if (copied.length !== poms.length) {
-        process.exitCode = 1
-        logger.fail(`Copied ${copied.length} of ${poms.length} generated POMs`)
+        failCommand(`Copied ${copied.length} of ${poms.length} generated POMs`)
         return false
       }
       logger.success(
@@ -235,9 +223,8 @@ export async function convertSbtToMaven({
     }
     return true
   } catch (e) {
-    process.exitCode = 1
     spinner.stop()
-    logger.fail(
+    failCommand(
       'There was an unexpected error while running this' +
         (verbose ? '' : ' (use --verbose for details)'),
     )

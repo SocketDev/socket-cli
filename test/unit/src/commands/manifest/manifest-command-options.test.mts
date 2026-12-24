@@ -402,8 +402,9 @@ describe('Conda manifest paths', () => {
 it('reports empty auto discovery, then delegates once a lock input is present', async () => {
   await cmdManifestAuto.run([cwd], import.meta, context)
   expect(logger.fail).toHaveBeenCalledWith(
-    expect.stringContaining('unable to discover'),
+    'Could not find a supported project in this folder.',
   )
+  expect(process.exitCode).toBe(1)
   expect(generateAutoManifest).not.toHaveBeenCalled()
 
   await writeFile(path.join(cwd, 'environment.yml'), 'dependencies: []\n')

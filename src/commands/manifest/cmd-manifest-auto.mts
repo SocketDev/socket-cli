@@ -8,6 +8,7 @@ import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { debugDir } from '../../utils/debug.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -102,18 +103,11 @@ async function run(
   }
 
   if (!detected.count) {
-    logger.fail(
-      'Was unable to discover any targets for which we can generate manifest files...',
+    failCommand('Could not find a supported project in this folder.')
+    logger.info(
+      'Run `socket manifest auto` in the project folder or pass its path.',
     )
-    logger.log('')
-    logger.log(
-      '- Make sure this script would work with your target build (see `socket manifest --help` for your target).',
-    )
-    logger.log(
-      '- Make sure to run it from the correct dir (use --cwd to target another dir)',
-    )
-    logger.log('- Make sure the necessary build tools are available (`PATH`)')
-    process.exitCode = 1
+    logger.info('See `socket manifest --help` for supported build tools.')
     return
   }
 

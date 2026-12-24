@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 
 import constants from '../../constants.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
@@ -18,10 +19,7 @@ export async function outputScanView(
   outputKind: OutputKind,
 ): Promise<void> {
   if (!result.ok) {
-    process.exitCode = result.code ?? 1
-  }
-
-  if (!result.ok) {
+    process.exitCode = result.code || 1
     if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
       return
@@ -42,8 +40,9 @@ export async function outputScanView(
         await fs.writeFile(filePath, json, 'utf8')
         logger.info(`Data successfully written to ${fileLink(filePath)}`)
       } catch (e) {
-        process.exitCode = 1
-        logger.fail('There was an error trying to write the markdown to disk')
+        failCommand(
+          'Could not save the JSON file. Check the path and try again.',
+        )
         logger.error(e)
         logger.log(
           serializeResultJson({
@@ -99,8 +98,9 @@ View this report at: ${constants.SOCKET_WEBSITE_URL}/dashboard/org/${orgSlug}/sb
       await fs.writeFile(filePath, report, 'utf8')
       logger.log(`Data successfully written to ${fileLink(filePath)}`)
     } catch (e) {
-      process.exitCode = 1
-      logger.fail('There was an error trying to write the markdown to disk')
+      failCommand(
+        'Could not save the Markdown file. Check the path and try again.',
+      )
       logger.error(e)
     }
   } else {

@@ -8,6 +8,7 @@ import constants, {
 } from '../../constants.mts'
 import { withNativeUi } from '../../sea/native-ui.mts'
 import { debugDir, debugFn } from '../../utils/debug.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
@@ -265,8 +266,7 @@ These are the Socket.dev audit logs as per requested query.
 ${table}
 `
   } catch (e) {
-    process.exitCode = 1
-    logger.fail(
+    failCommand(
       `There was a problem converting the logs to Markdown, please try the \`${FLAG_JSON}\` flag`,
     )
     debugFn('error', 'Markdown conversion failed')

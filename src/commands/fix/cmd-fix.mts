@@ -17,6 +17,7 @@ import {
   getEcosystemChoicesForMeow,
   parseEcosystemChoices,
 } from '../../utils/ecosystem.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -412,10 +413,9 @@ async function run(
   const validatedPackageManagers: string[] = []
   for (const pm of packageManagersRaw) {
     if (!isValidPackageManager(pm)) {
-      logger.fail(
+      failCommand(
         `Invalid package manager: "${pm}". Valid values are: ${joinAnd([...ALL_PACKAGE_MANAGERS])}`,
       )
-      process.exitCode = 1
       return
     }
     validatedPackageManagers.push(pm)
@@ -461,10 +461,9 @@ async function run(
       /^CVE-/i.test(rawInput) ||
       rawInput.startsWith('pkg:'))
   ) {
-    logger.fail(
+    failCommand(
       `"${rawInput}" looks like a vulnerability identifier, not a directory path.\nDid you mean: socket fix ${FLAG_ID} ${rawInput}`,
     )
-    process.exitCode = 1
     return
   }
 
@@ -475,8 +474,7 @@ async function run(
 
   // Validate the target directory exists.
   if (!existsSync(cwd)) {
-    logger.fail(`Target directory does not exist: ${cwd}`)
-    process.exitCode = 1
+    failCommand(`Target directory does not exist: ${cwd}`)
     return
   }
 
@@ -488,8 +486,7 @@ async function run(
   try {
     assertValidExcludePaths(excludePathsPatterns)
   } catch (e) {
-    logger.fail((e as Error).message)
-    process.exitCode = 1
+    failCommand((e as Error).message)
     return
   }
 

@@ -10,6 +10,7 @@ import {
 import { writeSocketLegalArtifacts } from '../../../../../src/commands/scan/legal-artifacts.mts'
 import { outputDiffScan } from '../../../../../src/commands/scan/output-diff-scan.mts'
 import { mapDiffScanToPythonJson } from '../../../../../src/commands/scan/python-diff-json.mts'
+import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 vi.mock('../../../../../src/commands/scan/fetch-diff-scan.mts', () => ({
@@ -173,6 +174,57 @@ describe('handling diff scan results', () => {
       process.exitCode = previousCode
     }
   })
+
+  it.each([
+    { code: 0, apiPolicy: undefined, expected: 1 },
+    { code: 3, apiPolicy: undefined, expected: 3 },
+    { code: 3, apiPolicy: 0, expected: 0 },
+  ])(
+    'keeps the diff failure status when export fails (code $code, API policy $apiPolicy)',
+    async ({ apiPolicy, code, expected }) => {
+      const actual = await vi.importActual<
+        typeof import('../../../../../src/commands/scan/output-diff-scan.mts')
+      >('../../../../../src/commands/scan/output-diff-scan.mts')
+      vi.mocked(outputDiffScan).mockImplementationOnce(actual.outputDiffScan)
+      vi.mocked(fetchDiffScan).mockResolvedValueOnce({
+        ok: false,
+        code,
+        message: 'Diff unavailable',
+      })
+      vi.mocked(writeSocketLegalArtifacts).mockRejectedValueOnce(
+        new Error('Disk full'),
+      )
+      const original = process.exitCode
+      const fail = vi.spyOn(logger, 'fail').mockReturnValue(logger)
+      const log = vi.spyOn(logger, 'log').mockReturnValue(logger)
+      try {
+        process.exitCode = 0
+        if (apiPolicy !== undefined) {
+          setCiExitCodePolicy({
+            disableBlocking: false,
+            exitCodeOnApiError: apiPolicy,
+          })
+        }
+        await handleDiffScan({
+          ...diffArgs,
+          depth: 2,
+          file: '-',
+          strictBlocking: false,
+          licensesFile: 'licenses.json',
+        })
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining('Diff unavailable'),
+        )
+        expect(fail).toHaveBeenCalledWith('Disk full')
+        expect(process.exitCode).toBe(expected)
+      } finally {
+        setCiExitCodePolicy()
+        log.mockRestore()
+        fail.mockRestore()
+        process.exitCode = original
+      }
+    },
+  )
 
   it('calls the PR report callback only after a successful diff output', async () => {
     const result = {

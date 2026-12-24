@@ -117,7 +117,7 @@ describe('sbt POM conversion', () => {
 
     expect(process.exitCode).toBe(1)
     expect(loggerFail).toHaveBeenCalledWith(
-      'Requested output target was stdout but there are multiple generated files',
+      'sbt made more than one POM file. Run again without --stdout to save them.',
     )
   })
 
@@ -282,7 +282,7 @@ describe('sbt POM conversion', () => {
 
     expect(process.exitCode).toBe(1)
     expect(loggerFail).toHaveBeenCalledWith(
-      'There were no errors from sbt but it seems to not have generated any poms either',
+      'sbt made no POM files. Check the project folder and run sbt makePom.',
     )
   })
 })

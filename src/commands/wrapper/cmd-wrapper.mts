@@ -8,6 +8,7 @@ import { isSeaBuild } from '../../build-target.mts'
 import constants from '../../constants.mts'
 import { commonFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
+import { failCommand } from '../../utils/fail-command.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -119,20 +120,18 @@ async function run(
 
   // Only v1 aliases run sfw directly. Native aliases call Socket.
   if (enable && !isSeaBuild() && !which.sync('sfw', { nothrow: true })) {
-    logger.fail(
+    failCommand(
       'Install Socket Firewall and put sfw on your PATH, then run socket sfw on.',
     )
-    process.exitCode = 1
     return
   }
   const profiles = [constants.bashRcPath, constants.zshRcPath].filter(file =>
     existsSync(file),
   )
   if (!profiles.length) {
-    logger.fail(
+    failCommand(
       'No Bash or Zsh profile found. Create ~/.bashrc or ~/.zshrc, then try again.',
     )
-    process.exitCode = 1
     return
   }
   for (const file of profiles) {

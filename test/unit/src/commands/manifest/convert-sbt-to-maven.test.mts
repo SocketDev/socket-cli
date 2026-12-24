@@ -188,11 +188,11 @@ describe('convertSbtToMaven', () => {
 
     expect(process.exitCode).toBe(1)
     expect(mockLogger.fail).toHaveBeenCalledWith(
-      'Requested output target was stdout but there are multiple generated files',
+      'sbt made more than one POM file. Run again without --stdout to save them.',
     )
   })
 
-  it('adds a detailed error when stdout would contain more than ten POMs', async () => {
+  it('reports one error and lists every POM when there are more than ten', async () => {
     const cwd = makeTempDir()
     setupSuccess(
       Array.from(
@@ -203,7 +203,8 @@ describe('convertSbtToMaven', () => {
 
     await run(cwd, '-')
 
-    expect(mockLogger.fail).toHaveBeenCalledTimes(2)
+    expect(mockLogger.fail).toHaveBeenCalledOnce()
+    expect(process.exitCode).toBe(1)
     expect(mockLogger.info).toHaveBeenCalledWith(
       '-',
       '/service-10/target/pom.pom',
@@ -263,7 +264,7 @@ describe('convertSbtToMaven', () => {
 
     expect(process.exitCode).toBe(1)
     expect(mockLogger.fail).toHaveBeenCalledWith(
-      'There were no errors from sbt but it seems to not have generated any poms either',
+      'sbt made no POM files. Check the project folder and run sbt makePom.',
     )
   })
 
