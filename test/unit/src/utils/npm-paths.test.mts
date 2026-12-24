@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  getNpmCliCommand,
+  parseNpmCliArgs,
   resolveBinPathToJsEntry,
 } from '../../../../src/utils/npm-paths.mts'
 
@@ -96,7 +96,7 @@ describe('resolveBinPathToJsEntry', () => {
   })
 })
 
-describe('getNpmCliCommand', () => {
+describe('parseNpmCliArgs', () => {
   it.each([
     [['install', '-g', 'example'], 'install'],
     [['-g', 'install', 'example'], 'install'],
@@ -105,6 +105,16 @@ describe('getNpmCliCommand', () => {
     [['--', 'install', 'example'], 'install'],
     [['-g', '--version'], undefined],
   ])('finds the command in %j', (args, expected) => {
-    expect(getNpmCliCommand(args)).toBe(expected)
+    expect(parseNpmCliArgs(args).command).toBe(expected)
+  })
+})
+
+describe('parseNpmCliArgs node options', () => {
+  it.each([
+    [['install', '--node-options=--trace-warnings'], '--trace-warnings'],
+    [['install', '--node-options', '--trace-warnings'], '--trace-warnings'],
+    [['install', '--', '--node-options=--trace-warnings'], undefined],
+  ])('reads only the npm option in %j', (args, expected) => {
+    expect(parseNpmCliArgs(args).nodeOptions).toBe(expected)
   })
 })

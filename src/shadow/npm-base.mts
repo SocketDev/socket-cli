@@ -10,13 +10,12 @@ import constants, {
 import {
   isNpmAuditFlag,
   isNpmLoglevelFlag,
-  isNpmNodeOptionsFlag,
   isNpmProgressFlag,
 } from '../utils/agent.mts'
 import { cmdFlagsToString, isNpmLockfileScanCommand } from '../utils/cmd.mts'
 import { isDebug } from '../utils/debug.mts'
 import { findUp } from '../utils/fs.mts'
-import { getNpmCliCommand } from '../utils/npm-paths.mts'
+import { parseNpmCliArgs } from '../utils/npm-paths.mts'
 import { getOwn } from '../utils/objects.mts'
 import { getDefaultApiToken, resolveDefaultApiToken } from '../utils/sdk.mts'
 import { installNpmLinks, installNpxLinks } from '../utils/shadow-links.mts'
@@ -33,17 +32,13 @@ export type ShadowBinResult = {
   spawnPromise: SpawnResult<string, SpawnExtra | undefined>
 }
 
-// Length of the '--node-options=' prefix, used to slice the value out of an
-// npm '--node-options=<value>' argument.
-const NODE_OPTIONS_FLAG_PREFIX_LENGTH = '--node-options='.length
-
 /**
  * Build the '--node-options=<value>' argument passed to npm so its lifecycle
  * scripts run with our Node permission flags.
  *
  * npm assigns this value to NODE_OPTIONS for the scripts it runs, REPLACING any
  * inherited NODE_OPTIONS. To avoid clobbering the user's configuration we merge,
- * in order, the caller's existing process.env.NODE_OPTIONS and any
+ * in order, the caller's effective NODE_OPTIONS and any
  * '--node-options=<value>' npm argument ahead of our permission flags (issue
  * #1036).
  *
@@ -56,14 +51,10 @@ const NODE_OPTIONS_FLAG_PREFIX_LENGTH = '--node-options='.length
  */
 export function buildNpmNodeOptionsArg(
   envNodeOptions: string | undefined,
-  nodeOptionsArg: string | undefined,
+  cliNodeOptions: string | undefined,
   permArgs: string[] | readonly string[],
 ): string {
-  const value = [
-    envNodeOptions,
-    nodeOptionsArg ? nodeOptionsArg.slice(NODE_OPTIONS_FLAG_PREFIX_LENGTH) : '',
-    cmdFlagsToString(permArgs),
-  ]
+  const value = [envNodeOptions, cliNodeOptions, cmdFlagsToString(permArgs)]
     .filter(Boolean)
     .join(' ')
   return `--node-options=${value}`
@@ -89,7 +80,7 @@ export default async function shadowNpmBase(
   const isShadowNpm = binName === NPM
   const terminatorPos = args.indexOf('--')
   const rawBinArgs = terminatorPos === -1 ? args : args.slice(0, terminatorPos)
-  const nodeOptionsArg = rawBinArgs.findLast(isNpmNodeOptionsFlag)
+  const npmArgs = isShadowNpm ? parseNpmCliArgs(args) : undefined
   const progressArg = rawBinArgs.findLast(isNpmProgressFlag) !== '--no-progress'
   const otherArgs = terminatorPos === -1 ? [] : args.slice(terminatorPos)
   const permArgs =
@@ -110,7 +101,6 @@ export default async function shadowNpmBase(
 
   const useAudit = rawBinArgs.includes('--audit')
   const useDebug = isDebug('stdio')
-  const useNodeOptions = nodeOptionsArg || permArgs.length
   const binArgs = rawBinArgs.filter(
     a => !isNpmAuditFlag(a) && !isNpmProgressFlag(a),
   )
@@ -128,7 +118,7 @@ export default async function shadowNpmBase(
         !rawBinArgs.some(arg =>
           ['--help', '-h', '--version', '-v'].includes(arg),
         )
-      : isNpmLockfileScanCommand(getNpmCliCommand(args) ?? '')
+      : isNpmLockfileScanCommand(npmArgs?.command ?? '')
   const shadowApiToken = needsSocketApiToken
     ? await resolveDefaultApiToken()
     : getDefaultApiToken()
@@ -139,6 +129,12 @@ export default async function shadowNpmBase(
     ? await installNpmLinks(constants.shadowBinPath)
     : await installNpxLinks(constants.shadowBinPath)
 
+  const env = { ...process.env, ...constants.processEnv, ...spawnEnv }
+  const nodeOptionsFlag = buildNpmNodeOptionsArg(
+    env['NODE_OPTIONS'],
+    npmArgs?.nodeOptions,
+    permArgs,
+  )
   const spawnPromise = spawn(
     constants.execPath,
     [
@@ -153,15 +149,9 @@ export default async function shadowNpmBase(
       constants.shadowNpmInjectPath,
       realBinPath,
       ...noAuditArgs,
-      ...(useNodeOptions
-        ? [
-            buildNpmNodeOptionsArg(
-              process.env['NODE_OPTIONS'],
-              nodeOptionsArg,
-              permArgs,
-            ),
-          ]
-        : []),
+      // npx stops parsing at the package name. Set a default before it and
+      // leave the rest of its arguments for npx and the package to parse.
+      ...(isShadowNpm ? [] : [nodeOptionsFlag]),
       '--no-fund',
       // Add '--no-progress' to fix input being swallowed by the npm spinner.
       '--no-progress',
@@ -169,15 +159,14 @@ export default async function shadowNpmBase(
       // SOCKET_CLI_DEBUG environment variable is not truthy.
       ...logLevelArgs,
       ...binArgs,
+      // npm keeps the last value before the terminator. Always supply the
+      // merged value, even when empty, to override the project's .npmrc.
+      ...(isShadowNpm ? [nodeOptionsFlag] : []),
       ...otherArgs,
     ],
     {
       ...spawnOpts,
-      env: {
-        ...process.env,
-        ...constants.processEnv,
-        ...spawnEnv,
-      },
+      env,
       stdio,
     },
     extra,

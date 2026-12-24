@@ -129,4 +129,30 @@ describe('shadowNpxBin', () => {
     // Should include --no-progress in the final args since it was last.
     expect(spawnArgs).toContain('--no-progress')
   })
+
+  it('always passes --node-options', async () => {
+    vi.stubEnv('NODE_OPTIONS', '')
+    await shadowNpxBin(['cowsay', 'hello'])
+    vi.unstubAllEnvs()
+
+    const spawnArgs = mockSpawn.mock.calls[0][1] as string[]
+    expect(spawnArgs).toContain('--node-options=')
+    expect(spawnArgs.indexOf('--node-options=')).toBeLessThan(
+      spawnArgs.indexOf('cowsay'),
+    )
+  })
+  it('leaves node options after the package name with the package', async () => {
+    vi.stubEnv('NODE_OPTIONS', '')
+    try {
+      await shadowNpxBin(['package', '--node-options=--trace-warnings'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const spawnArgs = mockSpawn.mock.calls[0][1] as string[]
+    expect(spawnArgs).toContain('--node-options=')
+    expect(spawnArgs.slice(-2)).toEqual([
+      'package',
+      '--node-options=--trace-warnings',
+    ])
+  })
 })

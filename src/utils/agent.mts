@@ -34,10 +34,6 @@ export function isNpmLoglevelFlag(arg: string): boolean {
   return arg.startsWith('--loglevel=') || LOGLEVEL_FLAGS.has(arg)
 }
 
-export function isNpmNodeOptionsFlag(arg: string): boolean {
-  return arg.startsWith('--node-options=')
-}
-
 export function isNpmProgressFlag(arg: string): boolean {
   return PROGRESS_FLAGS.has(arg)
 }
