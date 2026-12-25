@@ -1,4 +1,4 @@
-import { BoxRenderable, TextAttributes, TextRenderable } from '@opentui/core'
+import { BoxRenderable, TextRenderable, t, underline } from '@opentui/core'
 
 import { writeLinkFrame } from './help/frame.mts'
 import { reportShortcut } from './help/modifiers.mts'
@@ -9,6 +9,7 @@ import {
   csvHint,
   csvName,
   reportLabels,
+  saveIcon,
 } from '../utils/terminal/report-actions.mts'
 import { reportText } from '../utils/terminal/report-csv.mts'
 import { isMac } from '../utils/terminal/session.mts'
@@ -46,9 +47,8 @@ export function mountReportFooter(
   const { finish, save } = csv
   const ctx = renderer.root.ctx
   const link = new TextRenderable(ctx, {
-    content: reportLabels.export,
+    content: t`${underline(reportLabels.export)} ${saveIcon}`,
     fg: terminalColors.text,
-    attributes: TextAttributes.UNDERLINE,
     selectable: false,
     flexShrink: 0,
   })
@@ -148,7 +148,12 @@ export function mountReportFooter(
       leave()
     }
     if (hovered && links.visible && panel.visible && hovered.height === 1) {
-      writeLinkFrame(renderer, hovered.x, hovered.y, hovered.plainText)
+      writeLinkFrame(
+        renderer,
+        hovered.x,
+        hovered.y,
+        hovered === link ? reportLabels.export : hovered.plainText,
+      )
     }
   })
   link.onMouseOver = link.onMouseMove = () => hover(link)
@@ -160,6 +165,7 @@ export function mountReportFooter(
   }
   link.onMouseDown = event => {
     if (event.button === 0) {
+      event.preventDefault()
       void edit()
     }
   }
@@ -186,6 +192,8 @@ export function mountReportFooter(
     }
   })
   return {
+    exportLink: link,
+    edit,
     press: legend.press,
     refresh() {
       tip.bg = palette().hover

@@ -4,7 +4,7 @@ import { shortcutFeedback } from '../../../src/utils/terminal/help/shortcuts.mts
 // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Browser keyboard labels.
 export const mac = /Mac|iPhone|iPad|iPod/u.test(window.navigator.platform)
 
-export function mountPreviewLegend(groups) {
+export function mountPreviewLegend(groups, actions = {}) {
   const legend = document.querySelector('.keys')
   const view = legend.closest('#view')
   // A resting pointer should not highlight a second row during navigation.
@@ -12,11 +12,6 @@ export function mountPreviewLegend(groups) {
     view.addEventListener('pointermove', () =>
       view.removeAttribute('data-keyboard'),
     )
-    view.addEventListener('keydown', event => {
-      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-        view.setAttribute('data-keyboard', '')
-      }
-    })
   }
   const keys = new Map()
   const buttons = [...view.querySelectorAll('[data-shortcut]')]
@@ -38,6 +33,14 @@ export function mountPreviewLegend(groups) {
     legend.replaceChildren()
     for (const { action, keys: labels } of next) {
       const group = document.createElement('span')
+      const handler = actions[action]
+      const target = handler ? document.createElement('button') : group
+      if (handler) {
+        target.type = 'button'
+        target.className = 'legend-action'
+        target.addEventListener('click', handler)
+        group.append(target)
+      }
       for (const [name, label] of Object.entries(labels)) {
         const key = document.createElement('kbd')
         key.textContent = label
@@ -46,9 +49,9 @@ export function mountPreviewLegend(groups) {
           key.title = name === 'pageup' ? 'Page Up' : 'Page Down'
         }
         keys.set(name, key)
-        group.append(key)
+        target.append(key)
       }
-      group.append(' ' + action)
+      target.append(' ' + action)
       legend.append(group)
     }
   }

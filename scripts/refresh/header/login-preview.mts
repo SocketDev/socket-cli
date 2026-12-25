@@ -23,12 +23,12 @@ export async function buildLoginPreview() {
   return await commandView({
     body: template
       .replace('LOGIN_QUESTION', loginLabels.question)
-      .replace('LOGIN_OPEN', loginLabels.open)
       .replace('LOGIN_WAITING', loginLabels.waiting)
       .replace('LOGIN_KEEP_OPEN', loginLabels.keepOpen)
+      .replace('LOGIN_OPEN', loginLabels.open)
       .replace('LOGIN_CANCEL', loginLabels.cancel)
       .replace('LOGIN_CHOICES', () =>
-        previewChoices('login-question', loginChoices),
+        previewChoices('login-question', loginChoices, true),
       )
       .replace('SOCKET_LOGO', () => logo.replaceAll('#f7f3ef', 'currentColor')),
     css,

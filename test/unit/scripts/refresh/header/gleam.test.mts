@@ -8,6 +8,7 @@ import { decodePngRgba, encodePng } from '@termless/core'
 import sharp from 'sharp'
 import { expect, it } from 'vitest'
 
+import { assertSamePngPixels } from '../../../../../scripts/assets/codecs/oxipng.mts'
 import {
   designPath,
   logoFields,
@@ -71,7 +72,6 @@ import {
   mapGleamPhase,
   replayIssue,
 } from '../../../../../scripts/refresh/header/timing.mts'
-import { assertSamePngPixels } from '../../../../../scripts/assets/codecs/oxipng.mts'
 import {
   canCropSheet,
   compactPng as compactPreview,
@@ -165,6 +165,10 @@ it(
     if (motion) {
       // Rebuild every sweep from the shipped tiles. Compare even transparent
       // pixels so a bad crop, offset or row wrap can't hide in a screenshot.
+      const poster = decodePngRgba(Buffer.from(artwork.dots, 'base64'))
+      expect(
+        Buffer.from(poster.data).equals(motion.frames[layout.loopFrame]!.data),
+      ).toBe(true)
       const atlas = decodePngRgba(readFileSync(sheetUrl))
       const restored = Buffer.alloc(layout.width * layout.height * 4)
       for (let i = 0; i < layout.loopFrame; i++) {
@@ -1710,6 +1714,18 @@ it('keeps the terminal background visible in the resting PNG and every sprite', 
   }
 })
 
+const peak = (data: Uint8Array, stride: number, row: number) => {
+  let best = 0
+  for (let x = 1; x < stride; x++) {
+    if (
+      data[(row * stride + x) * 4 + 3]! > data[(row * stride + best) * 4 + 3]!
+    ) {
+      best = x
+    }
+  }
+  return best
+}
+
 it('keeps the word gleam slanted in baked frames and live strips', () => {
   const width = 400
   const height = 61
@@ -1737,17 +1753,6 @@ it('keeps the word gleam slanted in baked frames and live strips', () => {
       pixels,
     ),
   ).toBe(true)
-  const peak = (data: Uint8Array, stride: number, row: number) => {
-    let best = 0
-    for (let x = 1; x < stride; x++) {
-      if (
-        data[(row * stride + x) * 4 + 3]! > data[(row * stride + best) * 4 + 3]!
-      ) {
-        best = x
-      }
-    }
-    return best
-  }
   for (const { data, stride } of [
     { data: baked, stride: width },
     { data: pixels, stride: strip.width },

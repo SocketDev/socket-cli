@@ -14,7 +14,7 @@ import {
 import { writeHelpFrame, writeLinkFrame } from './frame.mts'
 import {
   copyFeedbackMs,
-  headerLayers,
+  createHeaderPlayback,
   headerLogoGap,
 } from '../../utils/terminal/header/art.mts'
 import {
@@ -439,8 +439,7 @@ function animateLogo(
   graphics: ReturnType<typeof getHelpLogo>,
   env: NodeJS.ProcessEnv,
 ) {
-  let previous = -1
-  let previousOverlay = -1
+  const advanceFrame = createHeaderPlayback()
   let redraw = true
   let timer: ReturnType<typeof setTimeout> | undefined
   // Paint with the menu, before the display probes and atlas transfer.
@@ -491,23 +490,23 @@ function animateLogo(
       return
     }
     const elapsed = performance.now() - started
-    const { base, delay, overlay } = headerLayers(
-      graphics.frameEnds,
-      graphics.loopFrame,
-      elapsed,
-    )
-    if (base !== previous || overlay !== previousOverlay || redraw) {
-      const refresh = redraw || (previousOverlay >= 0 && overlay < 0)
+    const tick = advanceFrame(graphics, elapsed, elapsed, redraw)
+    if (tick.changed) {
       writeHelpFrame(
         renderer,
-        graphics.place(base, overlay, logo.x, logo.y, refresh, elapsed),
+        graphics.place(
+          tick.base,
+          tick.overlay,
+          logo.x,
+          logo.y,
+          tick.redraw,
+          elapsed,
+        ),
       )
-      previous = base
-      previousOverlay = overlay
       redraw = false
     }
-    if (delay) {
-      const remaining = started + elapsed + delay - performance.now()
+    if (tick.delay) {
+      const remaining = started + elapsed + tick.delay - performance.now()
       timer = setTimeout(advance, Math.max(1, Math.ceil(remaining)))
     }
   }

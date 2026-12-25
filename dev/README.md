@@ -87,8 +87,14 @@ Open [Socket CLI](https://socket-cli.localhost) and click the menu at the top le
 Click **ver¹** or **ver²** next to the theme button to switch between **v1** (npm)
 and **v2** (native). The v1 view shows the four-line text header npm
 uses when it can't draw the full logo. Your pick follows
-you to the next mockup. In login, use ↑ and ↓ to pick access and Enter
-to open the test page. Switch versions to compare the same sign-in.
+you to the next mockup and syncs across open tabs. In login, use ↑ and ↓
+to pick access and Enter to open the test page. Switch versions to compare the same sign-in.
+
+Try [`socket scan setup`](https://socket-cli.localhost/preview/command/scan/setup.html)
+to set defaults for a local scan or a GitHub scan. In v2, pick a scan
+and press **Begin**. The mockup also lets you go **Back** and read the
+changes to `socket.json`. It never writes a file or runs a scan.
+See [which parts match each build](../scripts/refresh/header/preview-sections.mts).
 
 Node 26 adds three mockups with sample data from OpenTUI.
 Try [`socket analytics`](https://socket-cli.localhost/preview/command/analytics.html),
@@ -96,17 +102,21 @@ Try [`socket analytics`](https://socket-cli.localhost/preview/command/analytics.
 [`socket threat-feed`](https://socket-cli.localhost/preview/command/threat-feed.html).
 In v1, these three pages show snapshots from the npm CLI. In v2,
 click **Top alert types** to show or hide more alerts. Use + or - to zoom.
-In a table, use ↑ and ↓ to
-move and Enter to open the row’s full details in the terminal. Press `esc` to
-return to the table.
+In a table, use ↑ and ↓ to move. Press Enter to see all the details.
+Press Esc to go back.
+
+Click a column name to sort. Drag its edge to resize it, or double-click
+the edge to fit the text. Drag the bar next to the details to give them
+more room. In Threat Feed, click a name or link that ends in **…**
+to see it all. Click again to fold it up.
 
 Click the command in the header to copy it. Click **csv 💾** to save a report.
 You can also press Command+S on Mac or Ctrl+S elsewhere. Pick a new name
 and folder. Browsers without a file picker use the download folder.
 
 Mockups start at 132 columns or less to fit the window. Drag an edge to
-resize one. Each saves its own size. Click **Reset terminal size** to
-restore the default for that mockup.
+resize one. Each page saves its size. Tables also save the sort order,
+column widths, and split. Use the reset button to clear that page's layout.
 
 A second Socket process opens the system dialog with Node 27 FFI.
 It uses AppKit on Mac, the common file dialog on Windows, and GTK 3 on Linux.

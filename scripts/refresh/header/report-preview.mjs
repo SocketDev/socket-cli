@@ -21,23 +21,39 @@ import { mountAnalyticsDashboard } from '../../../src/sea/opentui.mts'
 import { analyticsPalette } from '../../../src/utils/terminal/analytics-palette.mts'
 import { helpPalette } from '../../../src/utils/terminal/help/palette.mts'
 import {
-  reportNameShare,
+  reportPanePercent,
   reportTableLayout,
   reportTableRows,
+  reportTableTitle,
 } from '../../../src/utils/terminal/report-layout.mts'
 import { screenTitles } from '../../../src/utils/terminal/screen-titles.mts'
+import { leftClick, testFrames } from '../../test/termless/renderer.mts'
 
 // Only sample data. No API calls, local project data or credentials.
 const date = day => '2025-06-' + String(day).padStart(2, '0')
+const earlierAuditTypes = [
+  'repo.update',
+  'scan.create',
+  'scan.delete',
+  'token.create',
+  'token.revoke',
+  'user.invite',
+]
 const audits = [
   'repo.create',
   'user.invite',
   'scan.create',
   'token.create',
   'repo.update',
+  ...Array.from(
+    { length: 27 },
+    (_, index) => earlierAuditTypes[index % earlierAuditTypes.length],
+  ),
 ].map((type, index) => ({
   event_id: String(10432 - index),
-  created_at: date(20 - index) + 'T12:00:00Z',
+  created_at: new Date(Date.UTC(2025, 5, 20 - index, 12))
+    .toISOString()
+    .replace('.000Z', 'Z'),
   type,
   user_email: (index % 2 ? 'sam' : 'lee') + '@example.org',
   ip_address: '192.0.2.' + (10 + index),
@@ -80,13 +96,31 @@ const threats = [
     'Typosquat',
     'This example swaps two letters in a package name.',
   ],
-].map(([ecosystem, name, version, threatType, description], index) => ({
+  [
+    'npm',
+    'demo-long-url',
+    '1.0.0',
+    'Malware',
+    'This sample has a long URL with a long file name.',
+    'https://example.org/npm/package/demo-long-url/overview/1.0.0/files/' +
+      'scripts/install/optional-dependencies/platforms/linux/x64/' +
+      'this-is-a-long-file-name-for-testing-how-the-threat-details-url-wraps-in-a-narrow-terminal.js',
+  ],
+  [
+    'npm',
+    'demo-long-name-for-a-package-that-shows-how-the-threat-feed-wraps-text-' +
+      'when-the-full-package-name-and-version-are-wider-than-the-details-pane',
+    '2.4.1',
+    'Typosquat',
+    'This sample has a long package name.',
+  ],
+].map(([ecosystem, name, version, threatType, description, url], index) => ({
   id: index + 1,
   removedAt: null,
   packageHtmlUrl: 'https://example.org/packages/' + name,
   purl: `pkg:${ecosystem}/${name}@${version}`,
   createdAt: date(20 - index),
-  locationHtmlUrl: 'https://example.org/' + (index + 1),
+  locationHtmlUrl: url ?? 'https://example.org/' + (index + 1),
   description,
   threatType,
 }))
@@ -178,14 +212,14 @@ async function captureAnalytics(width, height, sections, alertTypes) {
       panel.paddingY = 0
       return root
     },
-    { width, height },
+    { width, height, ...testFrames },
   )
   try {
     const frames = []
     for (const action of ['start', 'toggle', 'zoom', 'toggle']) {
       if (action === 'toggle') {
         // eslint-disable-next-line no-await-in-loop -- Click the first cell of the native heading.
-        await screen.mockMouse.click(0, 0)
+        await screen.mockMouse.click(0, 0, ...leftClick)
       } else if (action === 'zoom') {
         screen.mockInput.pressKey('+')
       }
@@ -203,19 +237,20 @@ function renderCells(values) {
   return values.map(value => `<span>${escapeText(value)}</span>`).join('')
 }
 
-function tablePreview([title, data, details]) {
+function tablePreview([title, data, details, dateAt]) {
   const layout = reportTableLayout[title]
   const rows = reportTableRows(title, data).map(
     (row, index) =>
-      `<div class="report-row report-grid" id="report-row-${index}" role="option" aria-selected="${index === 0}" data-detail="${escapeText(details(index))}">${renderCells(row)}</div>`,
+      `<div class="report-row report-grid" id="report-row-${index}" role="option" aria-selected="${index === 0}" data-timestamp="${escapeText(dateAt(index))}" data-detail="${escapeText(details(index))}">${renderCells(row)}</div>`,
   )
-  return `<div class="report-body" style="--name-share:${reportNameShare}">
+  return `<div class="report-body">
       <section class="report-table" aria-label="${layout.label}">
-        <div class="report-heading">${layout.label} · ${rows.length}</div>
-        <div class="report-content terminal-scroll" role="listbox" tabindex="0" aria-label="${layout.label}" aria-activedescendant="report-row-0">
-          <div class="report-grid report-columns" aria-hidden="true">${renderCells(layout.headers)}</div>${rows.join('')}
+        <div class="report-content terminal-scroll">
+          <div class="report-grid report-columns">${layout.headers.map((label, index) => `<div class="report-column"${index === layout.headers.length - 1 ? ' data-date' : ''}><button type="button" class="report-sort">${escapeText(label)}</button><button type="button" class="report-resize" aria-description="Use Left and Right to resize. Press Enter to fit." aria-keyshortcuts="ArrowLeft ArrowRight Enter" aria-label="Resize ${escapeText(label)} column"></button></div>`).join('')}</div>
+          <div class="report-options" role="listbox" tabindex="0" aria-label="${layout.label}" aria-activedescendant="report-row-0">${rows.join('')}</div>
         </div>
       </section>
+      <div class="preview-divider" role="separator" tabindex="0" aria-label="Resize ${layout.label.toLowerCase()} and details" aria-orientation="vertical" aria-controls="report-detail" aria-valuemin="32" aria-valuemax="76" aria-valuenow="${100 - reportPanePercent}"></div>
       <section class="report-details" aria-label="${layout.details}">
         <div class="report-heading">${layout.details}</div>
         <pre id="report-detail" class="terminal-scroll" tabindex="-1"></pre>
@@ -246,7 +281,7 @@ async function analyticsPreview(data, wide) {
       ),
     )
   }
-  return `<div class="report-content analytics-content terminal-scroll" tabindex="0" aria-label="Charts">${frames.join('')}</div>`
+  return `<div class="report-content analytics-content terminal-scroll" tabindex="0" role="region" aria-label="Charts">${frames.join('')}</div>`
 }
 
 // The npm dashboards run in Blessed. Use the real terminal captures and
@@ -280,43 +315,41 @@ export async function buildReportPreviews(fixture, wide = [112, 62]) {
     ? formatDataOrg(data.analytics, value => value.slice(0, 10))
     : analytics
   const reports = ['analytics', 'audit-log', 'threat-feed']
-  const [css, client, dashboards] = await Promise.all([
+  const [css, client, dashboards, chart] = await Promise.all([
     readFile(new URL('report-frame.css', import.meta.url), 'utf8'),
     bundleHeaderClient('report-frame.mjs'),
     Promise.all(reports.map(npmDashboard)),
+    analyticsPreview(charts, wide),
   ])
-  const pages = []
-  for (const [index, name] of reports.entries()) {
-    const command = 'socket ' + name
-    const table =
-      name === 'audit-log'
-        ? auditLogTable(data.org, data.audits)
-        : name === 'threat-feed'
-          ? threatFeedTable(data.threats)
-          : undefined
-    const title = table?.[0] ?? screenTitles.analytics
-    const csv =
-      name === 'analytics'
-        ? analyticsCsv(exportData)
-        : name === 'audit-log'
-          ? auditLogCsv(data.org, data.audits)
-          : threatFeedCsv(data.threats)
-    const content = table
-      ? tablePreview(table)
-      : // eslint-disable-next-line no-await-in-loop -- Only analytics needs native frames.
-        await analyticsPreview(charts, wide)
-    // eslint-disable-next-line no-await-in-loop -- Build one standalone page per report.
-    const html = await commandView({
-      body: content,
-      npmOutput: dashboards[index],
-      csv,
-      client,
-      command,
-      css: css + (name === 'analytics' ? analyticsStyles : ''),
-      report: name,
-      title,
-    })
-    pages.push({ name, title, html })
-  }
-  return pages
+  return await Promise.all(
+    reports.map(async (name, index) => {
+      const command = 'socket ' + name
+      const table =
+        name === 'audit-log'
+          ? auditLogTable(data.org, data.audits)
+          : name === 'threat-feed'
+            ? threatFeedTable(data.threats)
+            : undefined
+      const title = table?.[0] ?? screenTitles.analytics
+      const csv =
+        name === 'analytics'
+          ? analyticsCsv(exportData)
+          : name === 'audit-log'
+            ? auditLogCsv(data.org, data.audits)
+            : threatFeedCsv(data.threats)
+      const content = table ? tablePreview(table) : chart
+      const html = await commandView({
+        body: content,
+        npmOutput: dashboards[index],
+        csv,
+        client,
+        command,
+        css: css + (name === 'analytics' ? analyticsStyles : ''),
+        label: table ? reportTableTitle(table[0], table[1].length) : undefined,
+        report: name,
+        title,
+      })
+      return { name, title, html }
+    }),
+  )
 }

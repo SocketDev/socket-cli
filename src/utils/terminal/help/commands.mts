@@ -1,5 +1,4 @@
 import { detailColumns, detailLeader } from './detail-layout.mts'
-
 import entries from './details.json' with { type: 'json' }
 
 export type CommandRows = Record<string, string>
@@ -10,6 +9,7 @@ export interface HelpSection {
   commands?: CommandRows
 }
 
+export const deprecatedSection = 'Deprecated'
 export const commandColumns = 22
 export const commandStackWidth = 64
 export const commandDetailGuide = '#515158'

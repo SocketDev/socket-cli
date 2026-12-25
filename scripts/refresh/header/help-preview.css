@@ -14,7 +14,10 @@
   --console-group-border: 1px solid light-dark(#79717b, #71717a);
 }
 :where(:focus-visible) {
-  outline-offset: -2px;
+  outline-offset: -1px;
+}
+.preview-tools button:focus-visible {
+  outline: 1px solid var(--control-accent);
 }
 .preview-choices .preview-choice {
   display: block;
@@ -54,6 +57,76 @@
   background: transparent;
   border: 1px solid var(--console-border);
   border-radius: 4px;
+}
+#view[data-version="v2"] .preview-start {
+  --choice-padding: clamp(0.5lh, calc(var(--preview-height, 26lh) / 24), 1.4lh);
+  --choice-action-gap: clamp(0.4lh, calc(var(--preview-height, 26lh) / 45), 0.85lh);
+  .preview-choice {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    padding: var(--choice-padding) 1.5ch;
+  }
+  .preview-choice-detail {
+    grid-column: 2 / -1;
+    margin-inline-start: 0;
+  }
+  .preview-choice-pane {
+    /* Give the marker its own gutter so the action centers on the label. */
+    display: grid;
+    grid-template-columns: calc(3.5ch + 1px) minmax(0, max-content) 1fr;
+    font-size: clamp(1em, 1.5cqi, 1.125em);
+    position: relative;
+    isolation: isolate;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 5px;
+  }
+  .preview-choice-surface {
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border: 1px solid transparent;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .preview-choice-pane:has(> .preview-inline-action:not([hidden])) {
+    .preview-choice-surface {
+      background: var(--selected-fill);
+      border-color: var(--selected-border);
+    }
+    .preview-choice {
+      background: transparent;
+      border-color: transparent;
+      padding-bottom: 0.25lh;
+    }
+    &:has(> .preview-choice:focus-visible) .preview-choice-surface {
+      outline: 1px solid var(--console-shortcut);
+      outline-offset: -1px;
+    }
+    .preview-choice:focus-visible {
+      outline: none;
+    }
+  }
+  .preview-inline-action {
+    grid-column: 2;
+    justify-self: center;
+    padding: clamp(0.4lh, calc(var(--preview-height, 26lh) / 44), 0.75lh) 2.5ch;
+    min-width: min(var(--choice-button-width), 100%);
+    max-width: 100%;
+    margin-block: var(--choice-action-gap) var(--choice-padding);
+  }
+}
+@media (pointer: coarse) {
+  #view[data-version="v2"] .preview-start .preview-inline-action {
+    min-height: 44px;
+  }
+}
+#view[data-version="v1"] .preview-choice-surface {
+  display: none;
+}
+#view[data-version="v1"] .preview-choice-pane {
+  display: contents;
 }
 .help-preview .preview-action:enabled:hover {
   color: var(--console-shortcut);
@@ -185,6 +258,61 @@
 #view:not([data-version="v1"]) > .npm-header,
 #view[data-version="v1"] > .head {
   display: none;
+}
+/* npm uses a line prompt and shows the commands for one answer at a time. */
+#view:not([data-version="v1"]) :is(.npm-link-label, .npm-hint) {
+  display: none;
+}
+#view[data-version="v1"]:has(.preview-choices) {
+  fieldset {
+    border: none;
+    padding: 0;
+  }
+  legend,
+  .report-footer,
+  .native-only,
+  .preview-choice[aria-checked="false"] .preview-choice-detail {
+    display: none;
+  }
+  .preview-question,
+  .npm-link-label {
+    margin: 0;
+    font-weight: bold;
+  }
+  .npm-hint {
+    font-weight: normal;
+  }
+  .preview-question::before {
+    content: "? " / "";
+    color: #85bde3;
+  }
+  .preview-choices {
+    position: relative;
+  }
+  .preview-choice {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    font: inherit;
+  }
+  .preview-choice:focus-visible {
+    outline: none;
+  }
+  .preview-choice[aria-checked="true"] {
+    color: var(--console-shortcut);
+  }
+  .preview-choice-detail {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+  }
+  code {
+    font-weight: normal;
+  }
 }
 .npm-header {
   flex: none;
@@ -437,6 +565,14 @@
     display: inline-block;
     width: var(--chevron-width);
   }
+  .list > [data-deprecated] > summary {
+    color: var(--console-label);
+  }
+  .list > [data-deprecated] {
+    --console-accent: var(--deprecated-accent);
+    --console-focus: var(--deprecated-border);
+    --console-selection: var(--deprecated-fill);
+  }
   .list details[open] > summary,
   .report-row[aria-selected="true"] {
     color: var(--console-accent);
@@ -445,6 +581,7 @@
   .list details[open] > summary::before {
     content: "▼";
   }
+  .list > details:not([open]) > summary:focus-visible,
   .list:not([data-keyboard]) details:not([open]) > summary:hover,
   #view:not([data-keyboard]) .report-row[aria-selected="false"]:hover {
     color: var(--console-shortcut);
@@ -453,9 +590,13 @@
       background: color-mix(in srgb, var(--console-hover), white 6%);
     }
   }
-  .list > details[open] > summary {
-    outline: 1px solid var(--console-focus);
+  .list > details[open] > summary,
+  .list details:not([open]) > summary:focus-visible {
+    outline: 1px solid var(--console-shortcut);
     outline-offset: -1px;
+  }
+  .list > details[open] > summary {
+    outline-color: var(--console-focus);
   }
   .commands {
     margin: 0 0 0 var(--chevron-width);
@@ -468,10 +609,6 @@
   }
   .commands details[open] > summary {
     outline: none;
-  }
-  .commands details:not([open]) > summary:focus-visible {
-    outline: 1px solid var(--console-shortcut);
-    outline-offset: -1px;
   }
   .commands dl {
     display: grid;
@@ -531,6 +668,29 @@
     --report-text: clamp(12px, 1.36cqi, 16px) / 1.45 var(--mono);
     color: var(--console-text);
   }
+  .preview-divider {
+    display: none;
+    cursor: col-resize;
+    touch-action: none;
+    width: 3ch;
+    margin-inline-start: -1.5ch;
+    justify-content: center;
+    z-index: 1;
+    &::before {
+      content: "";
+      width: 2px;
+      background: var(--console-rule);
+    }
+    &:is(:hover, :focus-visible, :active)::before {
+      background: var(--console-shortcut);
+    }
+    &:focus-visible {
+      outline: none;
+      &::before {
+        width: 4px;
+      }
+    }
+  }
   .report-body {
     display: flex;
     flex: 1;
@@ -550,13 +710,20 @@
   }
   &[data-wide] .report-body {
     flex-direction: row;
-    gap: 1ch;
+    gap: 0;
+    .report-table {
+      margin-inline-end: 1ch;
+    }
+    .preview-divider {
+      display: flex;
+      flex: none;
+      margin-inline-end: -1.5ch;
+    }
   }
   &[data-wide] .report-details {
-    flex: 0 1 var(--pane-width);
+    flex: 0 1 calc(100% - var(--preview-split, calc(100% - var(--pane-width))));
     max-height: none;
     border-block-start: 0;
-    border-inline-start: 1px solid var(--console-rule);
     padding: 0 0 0 var(--pane-gap);
   }
   .report-row {
@@ -600,11 +767,17 @@
   .report-links button {
     color: var(--console-text);
     cursor: pointer;
+  }
+  .report-links :where(button:not(#export), .report-export-label) {
     text-decoration: underline;
     text-underline-offset: 0.18em;
   }
-  .header-command:has([role="status"]:empty):is(:hover, :focus-visible) b,
   .report-links button:enabled:is(:hover, :focus-visible) {
+    color: var(--console-shortcut);
+  }
+  .header-command:has([role="status"]:empty):is(:hover, :focus-visible) b,
+  .report-links button:not(#export):enabled:is(:hover, :focus-visible),
+  .report-links button:enabled:is(:hover, :focus-visible) .report-export-label {
     color: var(--console-shortcut);
     cursor: pointer;
     text-decoration: underline dotted;
@@ -641,8 +814,15 @@
     border-radius: 5px;
     cursor: pointer;
   }
-  button:focus-visible {
-    outline: 2px solid var(--console-focus);
+  /* Leave room for the first glyph and the scrollbar inside each pane. */
+  .terminal-scroll:focus-visible,
+  .terminal-scroll:has(> [role="listbox"]:focus-visible) {
+    outline: 1px solid var(--console-shortcut);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+  :is(button, .login-link):focus-visible {
+    outline: 1px solid var(--console-shortcut);
   }
   [hidden] {
     display: none !important;

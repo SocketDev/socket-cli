@@ -9,11 +9,13 @@ import { nonInteractive } from './terminal/session.mts'
 import { withNativeUi } from '../sea/native-ui.mts'
 import { isSea } from '../sea/runtime.mts'
 
+import type { StartChoices } from './terminal/choices.mts'
 import type { NativePrompt } from '../sea/opentui.mts'
 
 type PromptContext = { signal?: AbortSignal; spinner?: typeof spinner }
 type PromptSeparator = InstanceType<typeof InquirerSeparator>
 type PromptOptions<Value = unknown> = {
+  startChoices?: StartChoices<Value>
   message?: string
   validate?: (value: string) => string | boolean
   choices?: ReadonlyArray<string | Choice<Value> | PromptSeparator>
@@ -69,17 +71,22 @@ function nativeSelect(config: PromptOptions, choices = config.choices) {
       value,
     }
   })
+  const visible = config.startChoices?.choices ?? options
+  if (!visible.length) {
+    return undefined
+  }
   return {
     prompt: {
       kind: 'select' as const,
+      ...(config.startChoices && { startChoices: config.startChoices }),
       message: config.message ?? '',
       options,
       selectedIndex: Math.max(
         0,
-        options.findIndex(option => option.value === config['default']),
+        visible.findIndex(option => option.value === config['default']),
       ),
     },
-    result: (index: number | string) => options[Number(index)]?.value,
+    result: (index: number | string) => visible[Number(index)]?.value,
   }
 }
 

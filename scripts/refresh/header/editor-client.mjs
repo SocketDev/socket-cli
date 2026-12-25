@@ -299,9 +299,6 @@ export function mountPanelControls(preferences, setPreference) {
     'panel-open-' + key + (desktop.matches ? '' : '-drawer')
 
   const timing = { duration: 190, easing }
-  const body = document.querySelector('.editor-main')
-  const preview = body.querySelector('.console-content')
-  const bodyAnimations = []
 
   const railObserver = new ResizeObserver(entries => {
     for (const { borderBoxSize, target } of entries) {
@@ -323,10 +320,6 @@ export function mountPanelControls(preferences, setPreference) {
         ? getComputedStyle(flyout).translate
         : undefined
     rail.animation?.cancel()
-    for (const animation of bodyAnimations) {
-      animation.cancel()
-    }
-    bodyAnimations.length = 0
     panel.toggleAttribute('data-open', open)
     flyout.inert = !open
     tab.setAttribute('aria-expanded', String(open))
@@ -339,20 +332,15 @@ export function mountPanelControls(preferences, setPreference) {
       )
     }
     if (motion && desktop.matches) {
-      // The rail opens in place. Recoil from the body's previous edge and
-      // counter the translation inside the preview so the logo stays still.
+      // Only the rail that changed should move. Keep the preview and
+      // the opposite edge at their final positions throughout the spring.
       const side = panel.id === 'shield-panel' ? 1 : -1
       const direction = open ? -side : side
-      const recoil = [10, -5, 2, -1, 0]
-      for (const element of [body, preview]) {
-        const sign = element === body ? direction : -direction
-        bodyAnimations.push(
-          element.animate(
-            recoil.map(px => ({ translate: sign * px + 'px 0' })),
-            { duration: timing.duration, easing: 'ease-out' },
-          ),
-        )
-      }
+      const target = open ? flyout : tab
+      rail.animation = target.animate(
+        [10, -5, 2, -1, 0].map(px => ({ translate: direction * px + 'px 0' })),
+        { duration: timing.duration, easing: 'ease-out' },
+      )
     }
     if (focus && (!open || desktop.matches)) {
       ;(open ? heading : tab).focus({ preventScroll: true })
@@ -454,6 +442,13 @@ function placedDots(part, suffix) {
     y: circle.cy.baseVal.value,
     radius: circle.r.baseVal.value,
   }))
+}
+
+function linkedMode() {
+  if (location.hash === '#compact') {
+    return 'compact'
+  }
+  return ['#text', '#sextants'].includes(location.hash) ? 'block' : undefined
 }
 
 export function mountHeaderEditor({
@@ -570,12 +565,6 @@ export function mountHeaderEditor({
   function nextIcon(mode) {
     const index = icons.findIndex(icon => icon.dataset.mode === mode)
     return icons[(index + 1) % icons.length]
-  }
-  function linkedMode() {
-    if (location.hash === '#compact') {
-      return 'compact'
-    }
-    return ['#text', '#sextants'].includes(location.hash) ? 'block' : undefined
   }
   function savedMode() {
     const mode = preferences['logo-mode']

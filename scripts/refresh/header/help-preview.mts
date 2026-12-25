@@ -1,16 +1,23 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+// eslint-disable-next-line n/no-unsupported-features/node-builtins -- Preview builds use Node 22.19+ with built-in type stripping.
+import { stripTypeScriptTypes } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { brotliDecompressSync, gzipSync } from 'node:zlib'
 
-import { babel } from '@rollup/plugin-babel'
 import jsonPlugin from '@rollup/plugin-json'
 import { rollup } from 'rollup'
 
 import { readHelpCatalog } from './help-commands.mts'
 import { previewFooter } from './preview-csv.mts'
+import { sectionsForPreview } from './preview-sections.mts'
+import { previewAnimationAssets } from './preview-sheet.mts'
 import pkg from '../../../package.json' with { type: 'json' }
 import { SEA_VERSION } from '../../../src/sea/version.mts'
+import {
+  type StartChoice,
+  choiceButtonCells,
+  choiceMarker,
+} from '../../../src/utils/terminal/choices.mts'
 import {
   copyFeedbackMs,
   headerImageColumns,
@@ -27,7 +34,6 @@ import {
   formatHeaderStatus,
   headerLabels,
 } from '../../../src/utils/terminal/header/metadata.mts'
-import { sheetUrl } from '../../../src/utils/terminal/header/sheet.mts'
 import sprites from '../../../src/utils/terminal/header/sprites.generated.json' with {
   type: 'json',
 }
@@ -36,8 +42,10 @@ import {
   commandDetailGuide,
   commandDetailLayout,
   commandStackWidth,
+  deprecatedSection,
 } from '../../../src/utils/terminal/help/commands.mts'
 import {
+  deprecatedSelection,
   helpPalette,
   terminalColors,
   terminalScrollbar,
@@ -55,7 +63,8 @@ import { screenTitles } from '../../../src/utils/terminal/screen-titles.mts'
 
 export function helpPaletteCss(theme: keyof typeof helpPalette) {
   const { accent, border, fill, hover, pressed, shortcut } = helpPalette[theme]
-  return `--console-accent: ${accent};
+  return `--choice-button-width: ${choiceButtonCells}ch;
+  --console-accent: ${accent};
   --console-focus: ${border};
   --console-hover: ${hover};
   --console-selection: ${fill};
@@ -73,19 +82,28 @@ export const escapeText = (s: string) =>
 
 export function previewChoices(
   labelId: string,
-  choices: ReadonlyArray<{ label: string; commands?: readonly string[] }>,
+  choices: ReadonlyArray<StartChoice & { value?: string }>,
+  inlineAction = false,
 ) {
   const groupId = escapeText(labelId)
   const rows = choices
-    .map(({ commands, label }, index) => {
+    .map(({ commands, description, label, value }, index) => {
       const id = `${groupId}-choice-${index}`
-      const detail = commands?.length
-        ? `<span id="${id}-commands" class="preview-choice-detail">${commands.map(command => '<code>' + escapeText(command) + '</code>').join(', ')}</span>`
+      const hint = commands?.length
+        ? commands
+            .map(command => '<code>' + escapeText(command) + '</code>')
+            .join(', ')
+        : escapeText(description ?? '')
+      const detail = hint
+        ? `<span id="${id}-commands" class="preview-choice-detail">${hint}</span>`
         : ''
-      return `<button type="button" class="preview-choice" role="radio" aria-checked="${index === 0}" tabindex="${index === 0 ? 0 : -1}" aria-labelledby="${id}"${detail ? ` aria-describedby="${id}-commands"` : ''}>
-        <span class="preview-choice-mark" aria-hidden="true">❯</span> <span id="${id}">${escapeText(label)}</span>
+      const button = `<button type="button" class="preview-choice" role="radio" value="${escapeText(value ?? label)}" aria-checked="${index === 0}" tabindex="${index === 0 ? 0 : -1}" aria-labelledby="${id}"${detail ? ` aria-describedby="${id}-commands"` : ''}>
+        <span class="preview-choice-mark" aria-hidden="true">${choiceMarker}</span> <span class="preview-choice-label" id="${id}">${escapeText(label)}</span>
         ${detail}
       </button>`
+      return inlineAction
+        ? `<div class="preview-choice-pane"><span class="preview-choice-surface" aria-hidden="true"></span>${button}</div>`
+        : button
     })
     .join('')
   return `<div class="preview-choices" role="radiogroup" aria-labelledby="${groupId}">${rows}</div>`
@@ -112,19 +130,21 @@ export async function bundleHeaderClient(
     | 'editor-client.mjs'
     | 'help-preview.mjs'
     | 'login-preview.mjs'
-    | 'report-frame.mjs',
+    | 'report-frame.mjs'
+    | 'scan-setup-preview.mjs',
 ) {
   const bundle = await rollup({
     input: fileURLToPath(new URL(entry, import.meta.url)),
     plugins: [
       (jsonPlugin as unknown as typeof jsonPlugin.default)(),
-      babel({
-        babelHelpers: 'bundled',
-        babelrc: false,
-        configFile: false,
-        extensions: ['.mts'],
-        presets: ['@babel/preset-typescript'],
-      }),
+      {
+        // These modules also run directly in Node. Strip the same types for
+        // Rollup without starting a second compiler for each preview.
+        name: 'preview-typescript',
+        transform(code, id) {
+          return id.endsWith('.mts') ? stripTypeScriptTypes(code) : null
+        },
+      },
     ],
   })
   try {
@@ -152,18 +172,10 @@ export async function renderSections() {
           return `<details name="help-commands" data-cmd="${escapeText(command)}"><summary>socket ${escapeText(command)}<span>${escapeText(description)}</span></summary><dl style="--detail-columns:${columns}ch">${details}</dl></details>`
         })
         .join('')
-      return `<details name="help-sections"${i === 0 ? ' open' : ''}><summary>${escapeText(name)}</summary><div class="commands">${rows}</div></details>`
+      const muted = name === deprecatedSection ? ' data-deprecated' : ''
+      return `<details name="help-sections"${muted}${i === 0 ? ' open' : ''}><summary>${escapeText(name)}</summary><div class="commands">${rows}</div></details>`
     })
     .join('')
-}
-
-// Browsers can stream gzip. Keep the CLI's exact delta bytes and block order.
-function browserBlocks(blocks: string[]) {
-  return blocks.map(block =>
-    gzipSync(brotliDecompressSync(Buffer.from(block, 'base64'))).toString(
-      'base64',
-    ),
-  )
 }
 
 const previewCommand = 'socket --help'
@@ -204,26 +216,13 @@ function previewCanvas(editable = false) {
   return `<canvas class="logo"${editable ? ' id="generated-header-logo" hidden' : ''} width="${layout.width}" height="${layout.height}" role="img" aria-label="Socket logo" data-layout='${JSON.stringify({ ...layout, compact })}' style="--still:url(data:image/png;base64,${dots})"></canvas>`
 }
 
-let previewSheet: Promise<string> | undefined
-
-export async function previewAnimationAssets() {
-  return await (previewSheet ??= (async () => {
-    const { masks } = sprites
-    const lightMasks = JSON.stringify({
-      frameCount: masks.frameCount,
-      framesPerBlock: masks.framesPerBlock,
-      shield: browserBlocks(masks.shield),
-      word: browserBlocks(masks.word),
-    })
-    const sheet = await readFile(sheetUrl, 'base64')
-    return `<script type="application/json" id="header-masks">${lightMasks}</script><script type="application/octet-stream" id="header-sheet">${sheet}</script>`
-  })())
-}
-
 const terminalStyles = `
   ${Object.entries(terminalColors)
     .map(([role, value]) => `--console-${role}: ${value};`)
     .join('\n  ')}
+  --deprecated-accent: ${deprecatedSelection.accent};
+  --deprecated-border: ${deprecatedSelection.border};
+  --deprecated-fill: ${deprecatedSelection.fill};
   --panel-gutter: ${panelGutter.pixels}px;
   --legend-gap: ${legendGap}ch;
   --pane-gap: ${reportPaneGap}ch;
@@ -282,11 +281,10 @@ export function blockIconPath() {
 }
 
 export async function renderDesignerPreview(template: string) {
-  const [shell, markup, meta, sheet] = await Promise.all([
+  const [shell, markup, meta] = await Promise.all([
     terminalShell(template),
     read('help-preview.html'),
     previewHeader(),
-    previewAnimationAssets(),
   ])
   const logo =
     `<div class="preview-mark">${previewCanvas(true)}` +
@@ -303,8 +301,10 @@ export async function renderDesignerPreview(template: string) {
   return shell
     .replace('HEADER_BLOCK_INSET', String(blockLogoGap - headerLogoGap))
     .replace('HELP_PREVIEW', () => preview)
-    .replace('HEADER_SHEET', () => sheet)
 }
+
+// Build one shell per run. Insert page-specific fields only after sharing it.
+let commandShell: Promise<string> | undefined
 
 // Every command uses one header, border, title and reopen button.
 export async function commandView({
@@ -330,8 +330,9 @@ export async function commandView({
   report?: string
   title: string
 }) {
+  sectionsForPreview(command)
   const [shell, meta, sheet] = await Promise.all([
-    commandTemplate(title).then(terminalShell),
+    (commandShell ??= commandTemplate('PREVIEW_TITLE').then(terminalShell)),
     previewHeader(command),
     previewAnimationAssets(),
   ])
@@ -342,7 +343,7 @@ export async function commandView({
     command: command.split(' --', 1)[0]!,
     cwd: '~',
   })
-  const markup = `<div class="shell">
+  const markup = `<h1>${escapeText(title)}</h1><div class="shell">
     <div id="view"${report ? ` data-report="${escapeText(report)}"` : ''}>
       <pre class="npm-header terminal-scroll">${escapeText(npmHeader)}</pre>
       ${previewHeaderRow(previewCanvas(), meta)}
@@ -356,6 +357,7 @@ export async function commandView({
     <button id="again" hidden>$ ${escapeText(command)} ↵</button>
   </div>`
   return shell
+    .replace('PREVIEW_TITLE', () => escapeText(title))
     .replace('</style>', () => css + '</style>')
     .replace('HELP_PREVIEW', () => markup)
     .replace('HELP_BEHAVIOR', () => client)

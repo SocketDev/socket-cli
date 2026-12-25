@@ -3,6 +3,7 @@ import { brotliCompressSync, inflateSync } from 'node:zlib'
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { checkHelpRows } from '../../../../../../scripts/lib/help-rows.mts'
 import { Spinner } from '../../../../../../src/utils/spinner.mts'
 import {
   headerImageColumns,
@@ -25,6 +26,7 @@ import { overrideLabel } from '../../../../../../src/utils/terminal/header/metad
 import {
   animateHelpHeader,
   clearTerminalHeaderImage,
+  cropOrigin,
   getHelpLogo,
   headerVersionLines,
   helpBarPixels,
@@ -41,7 +43,13 @@ import {
   particleTint,
   projectTextMotion,
 } from '../../../../../../src/utils/terminal/header/text-motion.mts'
-import { helpPalette } from '../../../../../../src/utils/terminal/help/palette.mts'
+import {
+  helpCornerKey,
+  helpPalette,
+} from '../../../../../../src/utils/terminal/help/palette.mts'
+import rowCorners from '../../../../../../src/utils/terminal/help/row-corners.generated.json' with {
+  type: 'json',
+}
 
 // The fake clock must not drive real macOS subprocesses.
 vi.mock(
@@ -413,16 +421,15 @@ it.each([
       }
       const frame = logo.place(base, overlay, 0, 0, false, t)
       expect(frame).not.toContain('a=T,')
-      const tile = /,p=1,x=(\d+),y=(\d+),w=(\d+),h=(\d+),c=\d+,z=2,/u.exec(
-        frame,
-      )
+      const tile =
+        /,p=1,(?:x=(\d+),)?(?:y=(\d+),)?w=(\d+),h=(\d+),c=\d+,z=2,/u.exec(frame)
       if (tile) {
         expect(Number(tile[4])).toBe(sprites.height)
         frames.push({
           base,
           overlay,
-          left: Number(tile[1]),
-          top: Number(tile[2]),
+          left: Number(tile[1] ?? 0),
+          top: Number(tile[2] ?? 0),
           columns: Number(tile[3]),
         })
       }
@@ -714,13 +721,38 @@ it.each(['light', 'dark'] as const)(
           offset: 0,
         })
         const pixels = inflateSync(Buffer.from(imagePayload(output), 'base64'))
-        expect(
-          pixels.equals(helpBarPixels(columns, fill, border, lines).pixels),
-        ).toBe(true)
+        const image = helpBarPixels(columns, fill, border, lines)
+        expect(image && pixels.equals(image.pixels)).toBe(true)
       }
     }
   },
 )
+
+it('has the right artwork for every Help row in each theme', () => {
+  checkHelpRows()
+})
+
+it('skips a truncated corner before reading its pixels', () => {
+  const tiles: Record<string, string> = rowCorners
+  const key = helpCornerKey('#123456')
+  try {
+    tiles[key] = 'AA=='
+    expect(helpBarPixels(80, '#123456')).toBeUndefined()
+  } finally {
+    delete tiles[key]
+  }
+})
+
+it('clears a stale row and keeps Help usable if artwork is unavailable', () => {
+  stubTerminal('iTerm.app')
+  const { missingRows, selection } = getHelpLogo()
+  const { border, fill } = helpPalette.dark
+  expect(selection(1, 2, 80, fill, border)).toContain('a=T,')
+  expect(selection(1, 3, 80, '#123456')).toContain('a=d,d=i,')
+  expect(selection(1, 3, 80, '#123456')).toBe('')
+  expect([...missingRows]).toEqual(['#123456/'])
+  expect(selection(1, 2, 80, fill, border)).toContain('a=p,')
+})
 
 it('restores the selection after a full repaint at the same coordinates', () => {
   stubTerminal('iTerm.app')
@@ -801,6 +833,13 @@ it('keeps the sheet on resize and frees it on exit', () => {
   expect(writes).toEqual([`\x1b_Ga=d,d=I,i=${id},q=2;\x1b\\`])
 })
 
+it('omits only the default source coordinates on Kitty placements', () => {
+  expect(cropOrigin(0, 0)).toBe('')
+  expect(cropOrigin(0, 81)).toBe('y=81,')
+  expect(cropOrigin(70, 0)).toBe('x=70,')
+  expect(cropOrigin(70, 81)).toBe('x=70,y=81,')
+})
+
 it('keeps the preview until both animated crops are placed', () => {
   stubTerminal('iTerm.app')
   const logo = getHelpLogo(60)
@@ -817,6 +856,7 @@ it('keeps the preview until both animated crops are placed', () => {
   expect(resized).toContain('\x1b[2;3H')
   expect(resized).toContain(',p=1,x=')
   expect(resized).toContain(',p=2,x=')
+  expect(resized).toMatch(/,p=2,x=\d+,w=/u)
   expect(resized).not.toContain('a=d,d=I,')
 })
 

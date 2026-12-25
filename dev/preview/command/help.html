@@ -15,9 +15,10 @@ body{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;gri
 .resize-grip[data-side="top"]{top:-7px}
 .resize-grip[data-side="bottom"]{bottom:-7px}
 .resize-grip:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--console-shortcut) 65%, transparent);
+  outline: 1px solid var(--control-accent);
   border-radius: 7px;
 }
+.preview-stage h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
 .preview-stage #console{height:var(--preview-height);display:flex;flex-direction:column}
 .preview-stage .shell{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
 .preview-stage #view,.preview-stage #view > fieldset{display:flex;flex-direction:column;flex:1;min-height:0}
@@ -50,22 +51,22 @@ body{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;gri
   white-space: nowrap;
 }
 HELP_STYLES</style></head><body>
-<div class="preview-tools" role="group" aria-label="Preview controls">
+<div class="preview-tools" role="region" aria-label="Preview controls">
     <button type="button" id="version-toggle" aria-controls="view" aria-label="Switch to v1 (npm)"><span>ver<sup>2</sup></span></button>
     THEME_BUTTON
     <button type="button" id="reset-size" aria-label="Reset terminal size" title="Reset terminal size" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 2 8"/></svg>
     </button>
 </div>
-<div class="preview-stage"><main id="console" class="help-preview console-window">
+<main class="preview-stage"><div id="console" class="help-preview console-window">
 <div class="chrome">
     <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
   </div>
 HELP_PREVIEW
 <output id="preview-dimensions" hidden></output>
-</main>
+</div>
 RESIZE_GRIPS
-</div><script>
+</main><script>
 (() => {
   "use strict"
   HEADER_COPY

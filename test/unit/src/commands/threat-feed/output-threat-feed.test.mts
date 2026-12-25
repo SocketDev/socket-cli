@@ -4,7 +4,10 @@ import path from 'node:path'
 
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { outputThreatFeed } from '../../../../../src/commands/threat-feed/output-threat-feed.mts'
+import {
+  outputThreatFeed,
+  threatFeedTable,
+} from '../../../../../src/commands/threat-feed/output-threat-feed.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
 
 import type { showNativeTable } from '../../../../../src/sea/opentui.mts'
@@ -66,6 +69,19 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+it.each([
+  ['pkg:npm/%40demo/widget@1.2.3', 'npm:@demo/widget@1.2.3'],
+  ['pkg:maven/org.example/widget@2?type=jar', 'maven:org.example/widget@2'],
+  ['pkg:npm/widget', 'npm:widget'],
+  ['pkg:npm/%ZZ@1', 'pkg:npm/%ZZ@1'],
+])(
+  'shows the package ID for %s without losing names or inventing versions',
+  (purl, label) => {
+    const [, , detailAt] = threatFeedTable([{ ...results[0]!, purl }])
+    expect(detailAt(0).split('\n')[0]).toBe('Package:      ' + label)
+  },
+)
+
 it('renders threat details inline and stays quiet on close', async () => {
   vi.stubEnv('SOCKET_SEA_BUILD', 'true')
   for (const key of ['stdin', 'stdout'] as const) {
@@ -80,14 +96,17 @@ it('renders threat details inline and stays quiet on close', async () => {
   const exportDir = await mkdtemp(path.join(tmpdir(), 'socket-report-export-'))
   const csv = path.join(exportDir, 'report.csv')
   try {
-    const [, , detailAt, save] = table.mock.calls[0]!
+    const [, , detailAt, save, dateAt] = table.mock.calls[0]!
+    expect(dateAt!(0)).toBe(results[0]!.createdAt)
+    expect(dateAt!(50)).toBe('')
     await expect(save(csv)).resolves.toBe(csv)
     expect(await readFile(csv, 'utf8')).toContain('second')
     expect(detailAt(50)).toBe('')
   } finally {
     await rm(exportDir, { recursive: true, force: true })
   }
-  expect(details).toContain('Name:         second')
+  expect(details.split('\n')[0]).toBe('Package:      npm:second@1.0.0')
+  expect(details).toContain('Threat URL:   https://example.com/advisory')
   expect(details).toContain('Description:  Threat in second')
   expect(log).not.toHaveBeenCalled()
 })

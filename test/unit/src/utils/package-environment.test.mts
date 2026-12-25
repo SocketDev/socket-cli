@@ -268,7 +268,6 @@ describe('package environment detection', () => {
     expect(mockSpawn).toHaveBeenCalledTimes(1)
     expect(mockSpawn).toHaveBeenCalledWith('/bin/bun', ['--version'], {
       cwd: '/bun-project',
-      shell: process.platform === 'win32',
     })
   })
 

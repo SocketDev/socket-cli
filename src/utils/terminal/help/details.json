@@ -72,7 +72,7 @@
     "-V, --version": "Print version"
   },
   "optimize": {
-    "--list-overrides": "List Socket-owned pnpm overrides",
+    "--list": "Show pnpm overrides and who added them",
     "--pin": "Pin overrides to the latest versions",
     "--prod": "Override production deps only",
     "--prune": "Prune unused Socket pnpm overrides"

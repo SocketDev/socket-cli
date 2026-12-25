@@ -39,6 +39,17 @@ export function gleamActivity(phase: number, duration: number) {
 export const gleamRadius = 3
 export type GleamColors = Record<'peak' | 'edge' | 'shield', readonly number[]>
 
+type HeaderSchedule = { frameEnds: readonly number[]; loopFrame: number }
+
+export function headerTiming(
+  layout: HeaderSchedule & {
+    periods: { shield: number; word: number }
+  },
+) {
+  const duration = layout.frameEnds[layout.loopFrame - 1] ?? 0
+  return { duration, ...gleamCycle(duration, layout.periods) }
+}
+
 // Cull the sweep and repeating particles independently. Keep both endpoints
 // exact even when a display period doesn't divide the animation duration.
 export function frameSchedule(
@@ -174,6 +185,24 @@ export function particleCrops(
   }
 }
 
+// The light mask and the tile it lights must use the same particle clock.
+export function headerCrops(
+  layout: Parameters<typeof particleCrops>[0] & { firstGleam: number },
+  base: number,
+  overlay: number,
+  elapsed: number,
+) {
+  const tracks = particleCrops(layout, elapsed + (layout.loopStartMs ?? 0))
+  return {
+    shield: tracks?.shield ?? spriteCrop(layout, base),
+    word: tracks?.word,
+    shieldFrame: tracks?.shield.index ?? base,
+    wordFrame: tracks?.word.index ?? base,
+    gleam:
+      overlay >= layout.firstGleam ? spriteCrop(layout, overlay) : undefined,
+  }
+}
+
 // The PNG stores the light tiles first and the particle tiles second.
 // They play concurrently. The offset in the sheet is not a playback delay.
 export function headerLayers(
@@ -201,6 +230,37 @@ export function headerLayers(
         ? ends[overlay]! - gleamElapsed
         : 0
   return { base, overlay, delay }
+}
+
+// Each display owns its clock. Skip repeated samples, but restore the whole
+// logo after a repaint, a rate change, or a stall that skipped the sweep end.
+export function createHeaderPlayback() {
+  let previousEnds: readonly number[] | undefined
+  let previousBase = -1
+  let previousOverlay = -1
+  return function advance(
+    { frameEnds, loopFrame }: HeaderSchedule,
+    elapsed: number,
+    phase = elapsed,
+    force = false,
+  ) {
+    const { base, delay, overlay } = headerLayers(
+      frameEnds,
+      loopFrame,
+      elapsed,
+      phase,
+    )
+    const redraw =
+      force ||
+      frameEnds !== previousEnds ||
+      (previousOverlay >= 0 && overlay < 0)
+    const changed =
+      redraw || base !== previousBase || overlay !== previousOverlay
+    previousEnds = frameEnds
+    previousBase = base
+    previousOverlay = overlay
+    return { base, overlay, delay, redraw, changed }
+  }
 }
 
 export function timedSpriteFrame(

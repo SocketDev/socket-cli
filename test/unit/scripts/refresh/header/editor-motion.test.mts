@@ -1,4 +1,4 @@
-/* global SVGPathElement DOMPoint OffscreenCanvasRenderingContext2D CanvasRenderingContext2D ImageBitmap HTMLElement HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
+/* global document SVGPathElement DOMPoint OffscreenCanvasRenderingContext2D CanvasRenderingContext2D ImageBitmap HTMLElement HTMLButtonElement HTMLCanvasElement HTMLInputElement HTMLSelectElement window */
 /* eslint-disable no-await-in-loop -- The test advances one browser playhead in order. */
 
 import { chromium } from 'playwright'
@@ -26,6 +26,56 @@ beforeAll(async () => {
 }, 30_000)
 
 afterAll(() => browser?.close())
+
+it('keeps the shield by the chevron and only moves the active rail', async () => {
+  const page = await browser.newPage()
+  onTestFinished(() => page.close())
+  await page.route('https://designer.test/header', route =>
+    route.fulfill({ contentType: 'text/html', body: html }),
+  )
+  await page.goto('https://designer.test/header')
+  const positions = await page.evaluate(() => {
+    const button = document.querySelector('#fallback-toggle')!
+    const heading = document.querySelector('#view > summary')!
+    function position() {
+      const icon = button.getBoundingClientRect()
+      const row = heading.getBoundingClientRect()
+      return {
+        gap: row.right - icon.right,
+        center: icon.y + icon.height / 2 - row.top - row.height / 2,
+        logo: document.querySelector('.preview-mark')!.getBoundingClientRect()
+          .x,
+      }
+    }
+    const samples = [position()]
+    for (const id of ['shield', 'letters', 'shield', 'letters']) {
+      const rail = document.getElementById(id + '-panel')!
+      const selector = rail.hasAttribute('data-open')
+        ? '.rail-heading'
+        : '.rail-tab'
+      const before = heading.getBoundingClientRect()
+      rail.querySelector<HTMLButtonElement>(selector)!.click()
+      const [animation] = rail.getAnimations({ subtree: true })
+      animation!.pause()
+      animation!.currentTime = 40
+      const after = heading.getBoundingClientRect()
+      const fixed = id === 'shield' ? 'right' : 'left'
+      if (before[fixed] !== after[fixed]) {
+        throw new Error('The opposite edge moved')
+      }
+      samples.push(position())
+      animation!.finish()
+      samples.push(position())
+    }
+    return samples
+  })
+  expect(positions[0]!.center).toBeCloseTo(0)
+  expect(positions[0]!.gap).toBeGreaterThan(20)
+  expect(positions[0]!.gap).toBeLessThan(40)
+  for (const position of positions) {
+    expect(position).toEqual(positions[0])
+  }
+})
 
 it.each(['bitmap', 'canvas', 'refused', 'mockup'])(
   'loops the gleam only in the Designer with %s rendering',

@@ -33,6 +33,7 @@ async function run(
   importMeta: ImportMeta,
   { parentName }: CliCommandContext,
 ): Promise<void> {
+  const native = isSeaBuild()
   const config: CliCommandConfig = {
     commandName: CMD_NAME,
     description,
@@ -40,15 +41,16 @@ async function run(
     flags: {
       ...commonFlags,
       ...outputFlags,
-      listOverrides: {
+      list: {
+        aliases: native ? [] : ['listOverrides'],
         type: 'boolean',
         default: false,
-        description: 'List pnpm override ownership and use',
+        description: 'Show who added each pnpm override and if it is in use',
       },
       pin: {
         type: 'boolean',
         default: false,
-        description: isSeaBuild()
+        description: native
           ? 'Use built-in versions (always pinned)'
           : 'Pin overrides to latest version',
       },
@@ -86,6 +88,12 @@ async function run(
     parentName,
   })
 
+  // Unknown flags are allowed. A read-only request must never apply changes.
+  if (native && Object.hasOwn(cli.flags, 'listOverrides')) {
+    failCommand('Use --list instead of --list-overrides.')
+    return
+  }
+
   // An old image command must never fall through to dependency changes.
   const removedFlag = ['images', 'image', 'write', 'csv'].find(flag =>
     Object.hasOwn(cli.flags, flag),
@@ -112,7 +120,7 @@ async function run(
     cwd,
     dryRun,
     prune: Boolean(cli.flags['prune']),
-    listOverrides: Boolean(cli.flags['listOverrides']),
+    listOverrides: Boolean(cli.flags['list']),
     pin: Boolean(pin),
     outputKind,
     prod: Boolean(prod),

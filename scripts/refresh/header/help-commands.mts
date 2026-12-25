@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { deprecatedSection } from '../../../src/utils/terminal/help/commands.mts'
 import descriptions from '../../../src/utils/terminal/help/details.json' with {
   type: 'json',
 }
@@ -29,7 +30,7 @@ export async function readHelpCatalog(native = true) {
   const catalog = helpCatalogForBuild(native)
   return native
     ? catalog
-    : { ...catalog, Deprecated: deprecatedHelpCommands(false) }
+    : { ...catalog, [deprecatedSection]: deprecatedHelpCommands(false) }
 }
 
 export function parseCommandHelp(help: string): CommandRows {

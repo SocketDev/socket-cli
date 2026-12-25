@@ -20,7 +20,60 @@ export const reportTableLayout = {
   },
 } as const
 
-export const reportNameShare = 0.52
+export function reportTableTitle(title: TableReportTitle, count: number) {
+  const label = reportTableLayout[title].label.toLowerCase()
+  return `${title} · ${count} ${count === 1 ? label.slice(0, -1) : label}`
+}
+
+export function isThreatLinkOrPackage(line: string) {
+  return line.startsWith('Package:') || line.startsWith('Threat URL:')
+}
+
+export function reportDetailParts(detail: string) {
+  return detail
+    .split(
+      /(^[ \t]*\w[\w .-]*:(?=[ \t]|$)|^Payload$|(?<= )\|(?= ID: )|(?<= \| )ID:(?= ))/gmu,
+    )
+    .map(
+      (text, index) =>
+        ({
+          text,
+          kind:
+            index % 2 === 0 ? 'value' : text === '|' ? 'separator' : 'label',
+        }) as const,
+    )
+}
+
+// A field stops being interactive as soon as it fits again.
+export function createFieldExpansion() {
+  const open = new Set<number>()
+  const clipped = new Set<number>()
+  return {
+    update(index: number, overflows: boolean) {
+      if (!overflows) {
+        clipped.delete(index)
+        open.delete(index)
+        return undefined
+      }
+      clipped.add(index)
+      return open.has(index)
+    },
+    toggle(index: number) {
+      if (!clipped.has(index)) {
+        return undefined
+      }
+      if (!open.delete(index)) {
+        open.add(index)
+      }
+      return open.has(index)
+    },
+    clear() {
+      open.clear()
+      clipped.clear()
+    },
+  }
+}
+
 export const reportPanePercent = 36
 export const reportPaneGap = 2
 export const reportPaneHeight = {

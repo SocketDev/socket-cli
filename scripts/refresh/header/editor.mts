@@ -40,6 +40,8 @@ import {
   headerMotionFingerprint,
   headerMotionProfile,
 } from './motion-asset.mts'
+import { previewAnimationAssets } from './preview-sheet.mts'
+import { buildScanSetupPreview } from './scan-setup-preview.mts'
 import { createEditorServer, reportPage } from './serve-editor.mts'
 import { measureTraffic } from './traffic.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
@@ -78,7 +80,7 @@ export function renderAppearance(
 }
 
 export async function buildLogoEditor() {
-  const [source, template, client, rawDesign, picker, appearance] =
+  const [source, template, client, rawDesign, picker, appearance, sheet] =
     await Promise.all([
       readLogo(),
       readFile(
@@ -89,6 +91,7 @@ export async function buildLogoEditor() {
       readFile(designPath, 'utf8'),
       readFile(new URL('outline-color.html', import.meta.url), 'utf8'),
       readFile(new URL('appearance.html', import.meta.url), 'utf8'),
+      previewAnimationAssets(),
     ])
   const outlines = logoOutlines(source)
   const fields = await logoFields(source)
@@ -103,6 +106,7 @@ export async function buildLogoEditor() {
     }),
   )
   const design = parseDesign(rawDesign)
+  // Insert the multi-megabyte sheet after all other substitutions.
   return (await renderDesignerPreview(template))
     .replace('SHIELD_APPEARANCE', () =>
       renderAppearance(appearance, picker, 'shield'),
@@ -196,6 +200,7 @@ export async function buildLogoEditor() {
       JSON.stringify({ refs: outlines, shield: shieldDefinition(source) }),
     )
     .replace('EDITOR_CLIENT', () => client)
+    .replace('HEADER_SHEET', () => sheet)
 }
 
 if (isMainModule(import.meta.url)) {
@@ -226,6 +231,7 @@ if (isMainModule(import.meta.url)) {
   )
   const directory = path.dirname(help)
   const login = reportPage(directory, 'login')
+  const setup = reportPage(directory, 'scan setup')
   async function writePage(target: string, build: () => Promise<string>) {
     await mkdir(path.dirname(target), { recursive: true })
     await writeFile(target, await build())
@@ -234,8 +240,9 @@ if (isMainModule(import.meta.url)) {
     writePage(file, buildLogoEditor),
     writePage(help, buildStandaloneHelp),
     writePage(login.file, buildLoginPreview),
+    writePage(setup.file, buildScanSetupPreview),
   ])
-  const reports = [login]
+  const reports = [login, setup]
   if (isBuiltin('node:ffi')) {
     const { buildReportPreviews } = await import('./report-preview.mjs')
     const previews = await buildReportPreviews()

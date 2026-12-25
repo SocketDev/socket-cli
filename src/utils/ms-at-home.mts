@@ -1,23 +1,22 @@
-export function msAtHome(isoTimeStamp: string): string {
-  const timeStart = Date.parse(isoTimeStamp)
-  const timeEnd = Date.now()
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
+let relativeTime: Intl.RelativeTimeFormat | undefined
 
-  const rtf = new Intl.RelativeTimeFormat('en', {
+export function msAtHome(isoTimeStamp: string): string {
+  const delta = Date.now() - Date.parse(isoTimeStamp)
+  if (!Number.isFinite(delta) || delta >= 7 * day) {
+    return isoTimeStamp.slice(0, 10)
+  }
+  relativeTime ??= new Intl.RelativeTimeFormat('en', {
     numeric: 'always',
     style: 'short',
   })
-
-  const delta = timeEnd - timeStart
-  if (delta < 60 * 60 * 1000) {
-    return rtf.format(-Math.round(delta / (60 * 1000)), 'minute')
-    // return Math.round(delta / (60 * 1000)) + ' min ago'
-  } else if (delta < 24 * 60 * 60 * 1000) {
-    return rtf.format(-(delta / (60 * 60 * 1000)).toFixed(1), 'hour')
-    // return (delta / (60 * 60 * 1000)).toFixed(1) + ' hr ago'
-  } else if (delta < 7 * 24 * 60 * 60 * 1000) {
-    return rtf.format(-(delta / (24 * 60 * 60 * 1000)).toFixed(1), 'day')
-    // return (delta / (24 * 60 * 60 * 1000)).toFixed(1) + ' day ago'
-  } else {
-    return isoTimeStamp.slice(0, 10)
+  if (delta < hour) {
+    return relativeTime.format(-Math.round(delta / minute), 'minute')
   }
+  if (delta < day) {
+    return relativeTime.format(-(delta / hour).toFixed(1), 'hour')
+  }
+  return relativeTime.format(-(delta / day).toFixed(1), 'day')
 }

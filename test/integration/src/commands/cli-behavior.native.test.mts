@@ -46,6 +46,59 @@ describe('native CLI behavior', () => {
   )
 
   it(
+    'lists pnpm overrides with --list and rejects the v1 flag before writing',
+    async ({ onTestFinished }) => {
+      const cwd = await mkdtemp(path.join(os.tmpdir(), 'socket-native-list-'))
+      onTestFinished(() => rm(cwd, { recursive: true, force: true }))
+      // Keep the native test independent of the host's pnpm and its cache.
+      const script = path.join(cwd, 'pnpm.cjs')
+      await writeFile(
+        script,
+        `#!/usr/bin/env node
+switch (process.argv[2]) {
+  case '--version': console.log('12.0.0'); break
+  case 'list': console.log('[]'); break
+  default: process.exitCode = 1
+}
+`,
+      )
+      await cmdShim(script, path.join(cwd, 'pnpm'))
+      await writeFile(path.join(cwd, 'package.json'), '{"name":"app"}')
+      await writeFile(
+        path.join(cwd, 'pnpm-lock.yaml'),
+        "lockfileVersion: '9.0'\n",
+      )
+      const workspace = path.join(cwd, 'pnpm-workspace.yaml')
+      const original = 'overrides:\n  gopd: 1.0.0\n'
+      await writeFile(workspace, original)
+      const run = (flag: string) =>
+        spawnSync(binary!, ['optimize', flag, '--json'], {
+          cwd,
+          encoding: 'utf8',
+          timeout: optimizeCommandTimeoutMs,
+          env: {
+            ...process.env,
+            PATH: cwd + path.delimiter + process.env['PATH'],
+            SOCKET_CLI_CONFIG: '{}',
+            NO_UPDATE_NOTIFIER: '1',
+          },
+        })
+      const legacy = run('--list-overrides')
+      expect(legacy.status, legacy.stderr).toBe(1)
+      expect(legacy.stderr).toContain('Use --list instead of --list-overrides.')
+      const current = run('--list')
+      expect(current.status, current.stderr || current.stdout).toBe(0)
+      expect(JSON.parse(current.stdout).data.overrides).toContainEqual(
+        expect.objectContaining({ selector: 'gopd', owner: 'untracked' }),
+      )
+      expect(await readFile(workspace, 'utf8')).toBe(original)
+      expect(await readdir(cwd)).not.toContain('.socket-optimize.json')
+    },
+    // Two CLI calls plus time for fixture I/O.
+    2 * optimizeCommandTimeoutMs + 5_000,
+  )
+
+  it(
     'uses the built-in archive for npm and leaves the requested version alone',
     async () => {
       const cwd = await mkdtemp(

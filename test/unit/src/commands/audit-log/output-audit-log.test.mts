@@ -419,7 +419,9 @@ describe('output-audit-log', () => {
     )
     const csv = path.join(exportDir, 'report.csv')
     try {
-      const [, , detailAt, save] = nativeTable.mock.calls[0]!
+      const [, , detailAt, save, dateAt] = nativeTable.mock.calls[0]!
+      expect(dateAt!(0)).toBe(FIXTURE.results[0]!.created_at)
+      expect(dateAt!(50)).toBe('')
       await expect(save(csv)).resolves.toBe(csv)
       expect(await readFile(csv, 'utf8')).toContain('122421')
       expect(detailAt(50)).toBe('')
@@ -429,7 +431,7 @@ describe('output-audit-log', () => {
     expect(title).toBe('Socket Audit Log')
     expect(detailsAt(1)).toContain('Organization: socket')
     expect(rows[1]).toContain('122421')
-    expect(detailsAt(1)).toContain('Event id: 122421')
+    expect(detailsAt(1)).toContain(' | ID: 122421\nCreated at:')
     expect(log).not.toHaveBeenCalled()
   })
 })

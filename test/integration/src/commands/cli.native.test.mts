@@ -268,21 +268,31 @@ describe('native Socket CLI', () => {
         env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '' },
       },
     )
-    await terminal.waitFor(
-      'Which scan command do you want to configure?',
-      30_000,
-    )
+    await terminal.waitFor('Which command do you want to set up?', 30_000)
     await terminal.waitForStable(150, 10_000)
-    const menu = await captureCheckpoint(terminal, 'menu')
+    // The shortcut name varies by OS. Check it directly and compare all
+    // rows above the legend with the same snapshot on every platform.
+    const enter = process.platform === 'darwin' ? '↵' : 'Enter'
+    const legend = '↑↓ Move   ' + enter + ' Begin   q/esc Quit'
+    const footer = terminal.findText(legend)
+    expect(footer).toBeTruthy()
+    const region = { firstRow: 0, rowCount: footer!.row }
+    const menu = await captureCheckpoint(terminal, 'menu', region)
     terminal.press('ArrowDown')
+    await terminal.waitFor('❯ socket scan github')
     await terminal.waitForStable(150, 10_000)
-    const github = await captureCheckpoint(terminal, 'github-selected')
-    terminal.press('ArrowDown')
-    await terminal.waitForStable(150, 10_000)
-    terminal.press('Enter')
+    expect(terminal.findText(legend)).toMatchObject({
+      row: footer!.row,
+      col: footer!.col,
+    })
+    const github = await captureCheckpoint(terminal, 'github-selected', region)
+    terminal.press('Escape')
     await expect
       .poll(() => terminal.exitInfo, { timeout: 30_000 })
       .toBe('exit=0')
+    await expect(
+      fs.readFile(path.join(cwd, 'socket.json')),
+    ).rejects.toMatchObject({ code: 'ENOENT' })
     normalizer.flush()
     const canceled = await captureCheckpoint(terminal, 'canceled')
     await expectTerminalAnimation(createRecording([menu, github, canceled]), {
@@ -365,7 +375,7 @@ describe('native Socket CLI', () => {
         env: { ...openTuiTerminalEnv, NO_COLOR: '', CI: '' },
       },
     )
-    await terminal.waitFor('Which scan command do you want to configure?')
+    await terminal.waitFor('Which command do you want to set up?')
     terminal.press('Enter')
     await terminal.waitFor('old-repo')
     terminal.type('new-repo')

@@ -6,11 +6,56 @@ import sharp from 'sharp'
 import { expect, it } from 'vitest'
 
 import { buildStandaloneHelp } from '../../../../../scripts/refresh/header/help-preview.mts'
+import {
+  previewSections,
+  sectionsForPreview,
+} from '../../../../../scripts/refresh/header/preview-sections.mts'
+import {
+  additionalFirewallTools,
+  unsupportedWrappers,
+} from '../../../../../src/sea/firewall-tools.mts'
 import { getHelpLogo } from '../../../../../src/utils/terminal/header/render.mts'
 import { rootHelpCatalog } from '../../../../../src/utils/terminal/help/catalog.mts'
 import { helpPalette } from '../../../../../src/utils/terminal/help/palette.mts'
 
 const preview = buildStandaloneHelp()
+
+it('requires a section list for each build and rejects conflicting claims', () => {
+  expect(() => sectionsForPreview('socket unknown')).toThrow(
+    'Declare the v1 and v2 sections',
+  )
+  for (const command of Object.keys(previewSections)) {
+    const builds = sectionsForPreview(command)
+    for (const version of ['v1', 'v2'] as const) {
+      const { matched, previewOnly = [], proposed = [] } = builds[version]
+      const sections = [...matched, ...proposed, ...previewOnly]
+      expect(matched.length, command).toBeGreaterThan(0)
+      expect(new Set(sections).size, command + ' ' + version).toBe(
+        sections.length,
+      )
+    }
+  }
+  expect(sectionsForPreview('socket scan setup').v2.proposed).toContain(
+    'JSON review pane',
+  )
+  expect(sectionsForPreview('socket login').v2.previewOnly).toContain(
+    'simulated approval',
+  )
+})
+
+it('describes each supported Firewall command in the preview', async () => {
+  const html = await preview
+  const tools = ['npm', 'npx', 'pnpm', 'yarn', ...additionalFirewallTools]
+    .filter(name => !unsupportedWrappers.has(name))
+    .sort()
+  const commands = rootHelpCatalog['Socket Firewall']
+  expect(Object.keys(commands)).toEqual(tools)
+  for (const [name, description] of Object.entries(commands)) {
+    expect(html).toContain(`socket ${name}<span>${description}</span>`)
+    expect(description).not.toBe(`Run ${name} with checks.`)
+  }
+  expect(commands.go).toContain('Linux')
+})
 
 it('uses the terminal still image and frame boundaries in the Help preview', async () => {
   const html = await preview
@@ -93,9 +138,9 @@ it.skipIf(!isBuiltin('node:ffi')).each(['dark', 'light'] as const)(
       theme === 'dark'
         ? html
         : html.slice(html.indexOf(':root[data-theme="light"]'))
-    const rgb = (property: string) => [
+    const rgb = (property: string, source = css) => [
       ...Buffer.from(
-        css.split('--console-' + property + ': #')[1]!.slice(0, 6),
+        source.split('--console-' + property + ': #')[1]!.slice(0, 6),
         'hex',
       ),
       255,
@@ -121,6 +166,11 @@ it.skipIf(!isBuiltin('node:ffi')).each(['dark', 'light'] as const)(
           .filter(line => /^[▼▶] (?!socket )/u.test(line))
           .map(line => line.slice(2)),
       ).toEqual(titles)
+      const deprecated = test
+        .captureSpans()
+        .lines.flatMap(line => line.spans)
+        .find(span => span.text.includes('▶ Deprecated'))!
+      expect(deprecated.fg.toInts()).toEqual(rgb('label', html))
       test.mockInput.pressKey('ARROW_RIGHT')
       test.mockInput.pressKey('RETURN')
       await test.renderOnce()

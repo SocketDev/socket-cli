@@ -1,30 +1,21 @@
 /// <reference lib="dom" />
 /* global document, getComputedStyle, HTMLImageElement, window */
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
-import { chromium } from 'playwright'
-import { expect, it, onTestFinished } from 'vitest'
+import { afterAll, expect, it } from 'vitest'
 
 import { buildStandaloneHelp } from '../../../../scripts/refresh/header/help-preview.mts'
 import { servePreviews } from '../../../../scripts/test/preview-server.mts'
+import { createPreviewBrowser } from '../../../lib/termless/preview-browser.mts'
+import { checkMintFocus } from '../../../lib/termless/preview-choices.mts'
 
 import type { Locator } from 'playwright'
 
-async function checkLinkHover(target: Locator) {
-  await target.hover()
-  expect(
-    await target.evaluate(el => {
-      const style = getComputedStyle(el)
-      return [
-        style.cursor,
-        style.color,
-        style.textDecorationLine,
-        style.textDecorationStyle,
-      ]
-    }),
-  ).toEqual(['pointer', 'rgb(146, 219, 210)', 'underline', 'dotted'])
-}
+const openPage = createPreviewBrowser()
 
 const reportsReady = isBuiltin('node:ffi')
   ? import('../../../../scripts/refresh/header/report-preview.mjs').then(
@@ -32,21 +23,81 @@ const reportsReady = isBuiltin('node:ffi')
     )
   : Promise.resolve([])
 
+// Open the actual standalone files. Sending four inline sprite sheets
+// through the browser debugger stalls unrelated keyboard and timer checks.
+let directory: string | undefined
+const filesReady = reportsReady.then(async reports => {
+  if (!reports.length) {
+    return []
+  }
+  const folder = await mkdtemp(path.join(tmpdir(), 'socket-reports-'))
+  directory = folder
+  return await Promise.all(
+    reports.map(async ({ html, name }) => {
+      const file = path.join(folder, name + '.html')
+      await writeFile(file, html)
+      return { name, url: pathToFileURL(file).href }
+    }),
+  )
+})
+afterAll(async () => {
+  if (directory) {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 it.skipIf(!isBuiltin('node:ffi'))(
+  'gives scroll panes the same rounded mint focus ring in both versions',
+  async ({ onTestFinished }) => {
+    const reports = await filesReady
+    const page = await openPage({ reducedMotion: 'reduce' }, onTestFinished)
+    async function checkPane(selector: string, target = selector) {
+      await page.locator(target).focus()
+      expect(
+        await page.locator(selector).evaluate(el => {
+          const style = getComputedStyle(el)
+          return [
+            style.outlineWidth,
+            style.outlineColor,
+            style.outlineOffset,
+            style.borderRadius,
+          ]
+        }),
+      ).toEqual(['1px', 'rgb(146, 219, 210)', '3px', '3px'])
+    }
+    /* eslint-disable no-await-in-loop -- Each page shares the same keyboard and version setting. */
+    for (const { name, url } of reports) {
+      await page.goto(url)
+      await page.keyboard.press('Tab')
+      if (name === 'analytics') {
+        await checkPane('.analytics-content')
+      } else {
+        await checkPane('.report-content', '.report-options')
+        await checkPane('#report-detail')
+      }
+      await page.locator('#version-toggle').press('Enter')
+      await checkPane('.npm-output')
+      await page.locator('#version-toggle').press('Enter')
+    }
+    /* eslint-enable no-await-in-loop */
+  },
+  15000,
+)
+
+it.concurrent.skipIf(!isBuiltin('node:ffi'))(
   'grows alert bars to the captured terminal widths once per report',
-  async () => {
-    const reports = await reportsReady
-    const browser = await chromium.launch({ channel: 'chrome' })
-    onTestFinished(() => browser.close())
-    const page = await browser.newPage({
-      viewport: { width: 1550, height: 950 },
-      reducedMotion: 'no-preference',
-    })
+  async ({ expect, onTestFinished }) => {
+    const reports = await filesReady
+    const page = await openPage(
+      {
+        viewport: { width: 1550, height: 950 },
+        reducedMotion: 'no-preference',
+      },
+      onTestFinished,
+    )
     await page.clock.install({ time: new Date(0) })
     await page.clock.pauseAt(new Date(1000))
-    await page.setContent(
-      reports.find(report => report.name === 'analytics')!.html,
-    )
+    await page.goto(reports.find(report => report.name === 'analytics')!.url)
     const active = page.locator('pre:visible')
     const bars = active.locator('[data-bar]')
     const lengths = async () =>
@@ -80,8 +131,11 @@ it.skipIf(!isBuiltin('node:ffi'))(
       Math.round((full[0]! * 8) / 28),
       Math.round((full[0]! * 4) / 28),
     ])
-    await toggle.click()
-    await toggle.click()
+    await toggle.focus()
+    await page.keyboard.press('Enter')
+    expect(await active.locator('[data-alerts]:focus').count()).toBe(1)
+    await page.keyboard.press('Space')
+    expect(await active.locator('[data-alerts]:focus').count()).toBe(1)
     expect(await lengths()).toEqual(expanded)
     await page.keyboard.press('+')
     expect(await lengths()).toEqual(expanded)
@@ -89,26 +143,42 @@ it.skipIf(!isBuiltin('node:ffi'))(
   30000,
 )
 
-it.skipIf(!isBuiltin('node:ffi'))(
+it.concurrent.skipIf(!isBuiltin('node:ffi'))(
   'replays native reports and their keyboard controls offline',
-  async () => {
-    const reports = await reportsReady
+  async ({ expect, onTestFinished }) => {
+    async function checkLinkHover(target: Locator) {
+      await target.hover()
+      expect(
+        await target.evaluate(el => {
+          const style = getComputedStyle(el)
+          return [
+            style.cursor,
+            style.color,
+            style.textDecorationLine,
+            style.textDecorationStyle,
+          ]
+        }),
+      ).toEqual(['pointer', 'rgb(146, 219, 210)', 'underline', 'dotted'])
+    }
+
+    const reports = await filesReady
     expect(reports.map(report => report.name)).toEqual([
       'analytics',
       'audit-log',
       'threat-feed',
     ])
-    const browser = await chromium.launch({ channel: 'chrome' })
-    onTestFinished(() => browser.close())
     await Promise.all(
-      reports.map(async ({ html, name }) => {
-        const page = await browser.newPage({
-          offline: true,
-          colorScheme: 'dark',
-          reducedMotion: 'reduce',
-        })
+      reports.map(async ({ name, url }) => {
+        const page = await openPage(
+          {
+            offline: true,
+            colorScheme: 'dark',
+            reducedMotion: 'reduce',
+          },
+          onTestFinished,
+        )
         page.setDefaultTimeout(10_000)
-        await page.setContent(html)
+        await page.goto(url)
         const active = page.locator(
           name === 'analytics'
             ? '.report-content pre:visible'
@@ -148,8 +218,15 @@ it.skipIf(!isBuiltin('node:ffi'))(
           'audit-log': 'Socket Audit Log',
           'threat-feed': 'Socket Threat Feed',
         }
-        expect(title).toBe(titles[name])
-        expect(await page.title()).toBe(title)
+        expect(title).toBe(
+          titles[name] +
+            (name === 'audit-log'
+              ? ' · 32 events'
+              : name === 'threat-feed'
+                ? ' · 7 threats'
+                : ''),
+        )
+        expect(await page.title()).toBe(titles[name])
         const link = page.getByRole('button', { name: 'Export CSV' })
         expect(await link.evaluate(el => getComputedStyle(el).fontSize)).toBe(
           await page
@@ -175,7 +252,14 @@ it.skipIf(!isBuiltin('node:ffi'))(
         expect(await page.locator('body').getAttribute('data-copied')).toBe(
           await command.textContent(),
         )
-        await checkLinkHover(link)
+        await checkLinkHover(link.getByText('csv', { exact: true }))
+        expect(
+          await link.evaluate(el => [
+            getComputedStyle(el).textDecorationLine,
+            getComputedStyle(el.querySelector('[aria-hidden]')!)
+              .textDecorationLine,
+          ]),
+        ).toEqual(['none', 'none'])
         expect(
           await command.evaluate(el => getComputedStyle(el).textDecorationLine),
         ).toBe('none')
@@ -293,7 +377,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
             'rgb(127, 180, 223)',
             'rgb(35, 46, 57)',
           ])
-          await active.press('ArrowUp')
+          await active.getByRole('listbox').press('ArrowUp')
           const up = page.locator('kbd[data-key="up"][data-pressed]')
           await expect
             .poll(() => up.evaluate(el => getComputedStyle(el).color))
@@ -309,6 +393,23 @@ it.skipIf(!isBuiltin('node:ffi'))(
           const detail = name === 'audit-log' ? 'user.invite' : 'demo-beta'
           const preview = page.locator('#report-detail')
           expect(await preview.innerText()).toContain(detail)
+          if (name === 'audit-log') {
+            expect(await preview.innerText()).toContain(
+              'Type: user.invite | ID: 10431\nCreated at:',
+            )
+            const label = preview.getByText('Type:', { exact: true })
+            const idLabel = preview.getByText('ID:', { exact: true })
+            expect(
+              await idLabel.evaluate(el => getComputedStyle(el).color),
+            ).toBe(await label.evaluate(el => getComputedStyle(el).color))
+            expect(
+              await label.evaluate(el => getComputedStyle(el).color),
+            ).not.toBe(await preview.evaluate(el => getComputedStyle(el).color))
+            const divider = preview.getByText('|', { exact: true })
+            expect(
+              await divider.evaluate(el => getComputedStyle(el).color),
+            ).toBe('rgb(115, 113, 124)')
+          }
           const footer = page.locator('.report-footer')
           const footerBox = (await footer.boundingBox())!
           const linkBox = (await link.boundingBox())!
@@ -411,9 +512,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
 )
 
 it('matches the Help terminal and remembers each mockup size separately', async () => {
-  const browser = await chromium.launch({ channel: 'chrome' })
-  onTestFinished(() => browser.close())
-  const page = await browser.newPage({
+  const page = await openPage({
     viewport: { width: 1728, height: 839 },
     reducedMotion: 'reduce',
   })
@@ -429,6 +528,50 @@ it('matches the Help terminal and remembers each mockup size separately', async 
   const bounds = () => page.locator('#console').boundingBox()
   const reset = page.locator('#reset-size')
   await page.goto(origin + '/help')
+  const heads = page.locator('#list > details > summary')
+  const opened = page.locator('#list > details[open] > summary')
+  const first = await heads.first().innerText()
+  const second = await heads.nth(1).innerText()
+  await heads.first().press('ArrowDown')
+  expect(await opened.innerText()).toBe(first)
+  expect(await page.locator(':focus').innerText()).toBe(second)
+  await page.keyboard.press('Enter')
+  expect(await opened.innerText()).toBe(second)
+  await page.keyboard.press('ArrowUp')
+  expect(await opened.innerText()).toBe(second)
+  expect(await page.locator(':focus').innerText()).toBe(first)
+  await checkMintFocus(heads.first())
+  await page.reload()
+  expect(await opened.innerText()).toBe(second)
+  expect(await page.locator(':focus').innerText()).toBe(first)
+  await page.keyboard.press('Space')
+  expect(await opened.innerText()).toBe(first)
+  await page.locator('#list > [data-deprecated] > summary').click()
+  await page.locator('[data-cmd="optimize"] > summary').click()
+  const selection = () =>
+    page.locator('#list details[open] > summary').evaluateAll(rows =>
+      rows.map(row => {
+        const style = getComputedStyle(row)
+        return [
+          style.color,
+          style.backgroundColor,
+          style.outlineStyle,
+          style.outlineColor,
+        ]
+      }),
+    )
+  const gray = ['rgb(203, 201, 208)', 'rgb(36, 38, 41)']
+  const selectedRows = [
+    [...gray, 'solid', 'rgb(148, 148, 157)'],
+    [...gray, 'none', gray[0]],
+  ]
+  expect(await selection()).toEqual(selectedRows)
+  const theme = page.locator('#theme-toggle')
+  await theme.click()
+  expect(await selection()).toEqual(selectedRows)
+  await theme.click()
+  await heads.first().click()
+  expect((await selection())[0]!.slice(0, 2)).not.toEqual(gray)
   const full = (await bounds())!
   await page.keyboard.press('q')
   await page.setViewportSize({ width: 920, height: 810 })
@@ -608,3 +751,322 @@ it('matches the Help terminal and remembers each mockup size separately', async 
     await restore(path)
   }
 }, 30000)
+
+it.concurrent.skipIf(!isBuiltin('node:ffi'))(
+  'moves the dragged edge and keeps arrow navigation after using the header',
+  async ({ expect, onTestFinished }) => {
+    const page = await openPage(
+      {
+        viewport: { width: 1440, height: 900 },
+      },
+      onTestFinished,
+    )
+    const audit = (await reportsReady).find(
+      report => report.name === 'audit-log',
+    )!
+    const url = await servePreviews(
+      new Map([['/', audit.html]]),
+      onTestFinished,
+    )
+    await page.goto(url)
+    const list = page.getByRole('listbox')
+    const selected = () => list.getAttribute('aria-activedescendant')
+    const event = page.getByRole('button', { name: 'Resize Event column' })
+    const actor = page.getByRole('button', { name: 'Resize Actor column' })
+    const start = (await event.boundingBox())!.x
+    const box = (await actor.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 64, y, { steps: 3 })
+    await page.mouse.up()
+    expect((await event.boundingBox())!.x).toBeCloseTo(start, 0)
+    expect((await actor.boundingBox())!.x).toBeCloseTo(box.x - 64, 0)
+    await page.reload()
+    expect((await actor.boundingBox())!.x).toBeCloseTo(box.x - 64, 0)
+    await actor.press('Control+ArrowRight')
+    expect((await actor.boundingBox())!.x).toBeCloseTo(box.x - 64, 0)
+    await actor.press('ArrowRight')
+    expect((await actor.boundingBox())!.x).toBeGreaterThan(box.x - 64)
+    await actor.press('ArrowDown')
+    expect(await selected()).toBe('report-row-1')
+    await page.getByRole('button', { name: 'Event', exact: true }).click()
+    expect(await selected()).toBe('report-row-1')
+    await page.keyboard.press('ArrowUp')
+    expect(await selected()).not.toBe('report-row-1')
+    expect(await list.evaluate(el => el === document.activeElement)).toBe(true)
+    await page.getByRole('button', { name: 'Reset Mockup' }).click()
+    expect((await event.boundingBox())!.x).toBeCloseTo(start, 0)
+    expect((await actor.boundingBox())!.x).toBeCloseTo(box.x, 0)
+
+    // The date is already at its minimum. Grow the table instead of
+    // moving the previous column or clipping the date.
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 64, y, { steps: 3 })
+    await page.mouse.up()
+    expect((await event.boundingBox())!.x).toBeCloseTo(start, 0)
+    expect((await actor.boundingBox())!.x).toBeCloseTo(box.x + 64, 0)
+    const scroll = page.locator('.report-table .report-content')
+    const overflow = () =>
+      scroll.evaluate(el => el.scrollWidth - el.clientWidth)
+    expect(await overflow()).toBeGreaterThan(60)
+    await actor.dblclick()
+    expect(await overflow()).toBe(0)
+    const fitted = (await actor.boundingBox())!.x
+    await page.reload()
+    expect((await actor.boundingBox())!.x).toBeCloseTo(fitted, 0)
+  },
+  15_000,
+)
+
+it.concurrent.skipIf(!isBuiltin('node:ffi'))(
+  'fits dates and remembers a separate sort and layout for each report until reset',
+  async ({ expect, onTestFinished }) => {
+    const page = await openPage(
+      {
+        viewport: { width: 1440, height: 900 },
+      },
+      onTestFinished,
+    )
+    const reports = await reportsReady
+    const origin = await servePreviews(
+      new Map(reports.map(report => ['/' + report.name, report.html])),
+      onTestFinished,
+    )
+    const audit = origin + '/audit-log'
+    const threats = origin + '/threat-feed'
+    await page.goto(audit)
+
+    const list = page.getByRole('listbox', { name: 'Events' })
+    const selected = await list.getAttribute('aria-activedescendant')
+    // Give the newest record a label that would sort first as plain text.
+    const firstRow = list.getByRole('option').first()
+    const oldestId = await list.getByRole('option').last().getAttribute('id')
+    await firstRow
+      .locator('span')
+      .last()
+      .evaluate(cell => {
+        cell.textContent = '1 min. ago'
+      })
+    await page.getByRole('button', { name: 'When', exact: true }).click()
+    expect(await firstRow.getAttribute('id')).toBe(oldestId)
+    expect(await list.getAttribute('aria-activedescendant')).toBe(selected)
+    const event = page.getByRole('button', { name: 'Event', exact: true })
+    await event.click()
+    expect(await list.getByRole('option').first().textContent()).toContain(
+      'repo.create',
+    )
+    await page.getByRole('button', { name: 'Event, sorted ascending' }).click()
+    expect(await list.getByRole('option').first().textContent()).toContain(
+      'user.invite',
+    )
+    expect(await list.getAttribute('aria-activedescendant')).toBe(selected)
+
+    const handle = page.getByRole('button', { name: 'Resize Event column' })
+    const firstCell = list.getByRole('option').first().locator('span').first()
+    const initial = (await firstCell.boundingBox())!.width
+    const box = (await handle.boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(24)
+    expect(box.height).toBeGreaterThanOrEqual(24)
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 60, y)
+    await page.mouse.up()
+    expect((await firstCell.boundingBox())!.width).toBeGreaterThan(initial + 50)
+    await handle.press('ArrowLeft')
+    expect((await firstCell.boundingBox())!.width).toBeLessThan(initial + 55)
+    expect(
+      await page
+        .getByRole('button', { name: 'Event, sorted descending' })
+        .count(),
+    ).toBe(1)
+    expect(await list.getAttribute('aria-activedescendant')).toBe(selected)
+    const scroll = page.locator('.report-table .report-content')
+    expect(await scroll.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(
+      true,
+    )
+    await scroll.hover()
+    await page.mouse.wheel(0, 160)
+    await expect
+      .poll(() => scroll.evaluate(el => el.scrollTop))
+      .toBeGreaterThan(0)
+
+    const dateFits = () =>
+      page
+        .locator('.report-row > :last-child')
+        .evaluateAll(
+          cells =>
+            cells.length > 0 &&
+            cells.every(
+              cell =>
+                cell.clientWidth > 0 && cell.scrollWidth <= cell.clientWidth,
+            ),
+        )
+    expect(await dateFits()).toBe(true)
+    const clipped = () =>
+      list
+        .locator('.report-row > span:first-child')
+        .evaluateAll(cells =>
+          cells.some(cell => cell.scrollWidth > cell.clientWidth),
+        )
+    async function narrowEvent() {
+      const bar = (await handle.boundingBox())!
+      await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(bar.x - 260, bar.y + bar.height / 2)
+      await page.mouse.up()
+      expect(await clipped()).toBe(true)
+    }
+    await narrowEvent()
+    await handle.dblclick()
+    expect(await clipped()).toBe(false)
+    const savedWidth = (await firstCell.boundingBox())!.width
+    await narrowEvent()
+    const header = page.locator('.report-column').first()
+    const gap = (await header.boundingBox())!.width - box.width - 3
+    await header.dblclick({ position: { x: gap, y: 6 } })
+    expect((await firstCell.boundingBox())!.width).toBeCloseTo(savedWidth)
+    expect(await clipped()).toBe(false)
+    expect(await list.getAttribute('aria-activedescendant')).toBe(selected)
+    await page.reload()
+    expect(
+      await page
+        .getByRole('button', { name: 'Event, sorted descending' })
+        .count(),
+    ).toBe(1)
+    expect((await firstCell.boundingBox())!.width).toBeCloseTo(savedWidth)
+
+    await page.goto(threats)
+    expect(await dateFits()).toBe(true)
+    const detail = page.locator('#report-detail')
+    const checkFullValue = async (name: string, ending: string) => {
+      const row = page.getByRole('option', { name: new RegExp(name, 'u') })
+      await row.click()
+      const fullText = await row.getAttribute('data-detail')
+      expect(fullText).toContain(ending)
+      expect(await detail.textContent()).toBe(fullText)
+      const line = detail
+        .locator('.report-detail-line')
+        .filter({ hasText: ending })
+      await expect.poll(() => line.getAttribute('aria-expanded')).toBe('false')
+      const box = (await line.boundingBox())!
+      expect(await line.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(
+        true,
+      )
+      await line.locator('.report-detail-label').click()
+      expect(await line.getAttribute('aria-expanded')).toBe('true')
+      expect((await line.boundingBox())!.height).toBeGreaterThan(box.height)
+      await line.click()
+      expect((await line.boundingBox())!.height).toBe(box.height)
+      await line.click({ position: { x: box.width - 4, y: box.height / 2 } })
+      expect(await line.getAttribute('aria-expanded')).toBe('true')
+      await line.press('Space')
+      expect(await line.getAttribute('aria-expanded')).toBe('false')
+      await line.press('Enter')
+      expect(await line.getAttribute('aria-expanded')).toBe('true')
+      await line.press('Control+ArrowDown')
+      expect(await detail.textContent()).toBe(fullText)
+      await line.press('ArrowDown')
+      expect(await detail.textContent()).not.toBe(fullText)
+      await page.keyboard.press('ArrowUp')
+      expect(await detail.textContent()).toBe(fullText)
+      await page.keyboard.press('Enter')
+      expect(await page.locator('.preview-divider').isVisible()).toBe(false)
+      expect(await detail.textContent()).toBe(fullText)
+      expect(await detail.getByRole('button').count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await expect.poll(() => line.getAttribute('aria-expanded')).toBe('false')
+      expect(
+        await detail.evaluate(el => el.scrollWidth <= el.clientWidth),
+      ).toBe(true)
+    }
+    await checkFullValue('demo-long-url', 'narrow-terminal.js')
+    await checkFullValue('demo-long-name', 'details-pane@2.4.1')
+    const reset = page.getByRole('button', { name: 'Reset Mockup' })
+    expect(await reset.isDisabled()).toBe(true)
+    const packageBar = page.getByRole('button', {
+      name: 'Resize Package column',
+    })
+    const longName = page.getByRole('option', { name: /demo-long-name/u })
+    const cell = longName.locator('span').first()
+    const handleBox = (await packageBar.boundingBox())!
+    const center = handleBox.x + handleBox.width / 2
+    await page.mouse.move(center, handleBox.y + 3)
+    await page.mouse.down()
+    await page.mouse.move(center, handleBox.y + 6)
+    await page.mouse.up()
+    expect(await reset.isDisabled()).toBe(true)
+    const defaultWidth = (await cell.boundingBox())!.width
+    await packageBar.dblclick()
+    expect((await cell.boundingBox())!.width).toBeGreaterThan(defaultWidth)
+    expect(await cell.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(
+      true,
+    )
+    expect(await longName.getAttribute('aria-selected')).toBe('true')
+    expect(await dateFits()).toBe(true)
+    expect(await page.locator('[data-sort]').count()).toBe(0)
+    await reset.click()
+    expect((await cell.boundingBox())!.width).toBeCloseTo(defaultWidth)
+    const split = page.locator('.preview-divider')
+    const bar = (await split.boundingBox())!
+    const left = bar.x + bar.width / 2
+    const top = bar.y + bar.height / 2
+    const table = page.locator('.report-table')
+    const before = (await table.boundingBox())!.width
+    await page.mouse.move(left, top)
+    await page.mouse.down()
+    await page.mouse.move(left - 120, top)
+    await page.mouse.up()
+    const moved = (await table.boundingBox())!.width
+    expect(moved).toBeCloseTo(before - 120, -1)
+    await split.press('ArrowLeft')
+    const narrower = (await table.boundingBox())!.width
+    expect(narrower).toBeLessThan(moved)
+    await page.reload()
+    expect((await table.boundingBox())!.width).toBeCloseTo(narrower)
+    await reset.click()
+    expect((await table.boundingBox())!.width).toBeCloseTo(before)
+    // Use the same prefix so lexical order would put 10 before 2.
+    await page.locator('.report-row > span:nth-child(2)').evaluateAll(cells => {
+      cells[0]!.textContent = 'Alert 10'
+      cells[1]!.textContent = 'Alert 2'
+    })
+    await page.getByRole('button', { name: 'Threat', exact: true }).click()
+    expect(
+      (
+        await page.locator('.report-row > span:nth-child(2)').allTextContents()
+      ).slice(0, 2),
+    ).toEqual(['Alert 2', 'Alert 10'])
+    await page
+      .getByRole('button', { name: 'Resize Package column' })
+      .press('ArrowRight')
+    const threatCell = page.locator('.report-row > span').first()
+    const savedThreatWidth = (await threatCell.boundingBox())!.width
+
+    await page.goto(audit)
+    expect((await firstCell.boundingBox())!.width).toBeCloseTo(savedWidth)
+    await reset.click()
+    expect(await reset.isDisabled()).toBe(true)
+    expect(await event.count()).toBe(1)
+    expect((await firstCell.boundingBox())!.width).toBeCloseTo(initial)
+    await page.reload()
+    expect(await reset.isDisabled()).toBe(true)
+
+    await page.goto(threats)
+    expect(
+      await page
+        .getByRole('button', { name: 'Threat, sorted ascending' })
+        .count(),
+    ).toBe(1)
+    expect((await threatCell.boundingBox())!.width).toBeCloseTo(
+      savedThreatWidth,
+    )
+    await page.setViewportSize({ width: 390, height: 780 })
+    expect(await dateFits()).toBe(true)
+  },
+  30000,
+)

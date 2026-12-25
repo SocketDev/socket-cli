@@ -15,7 +15,7 @@
   font: inherit;
   font-weight: 700;
 }
-.login-flow :is(#login-continue, #login-pending, #login-result, #login-cancel) {
+.login-flow :is(#login-pending, #login-result, #login-cancel) {
   margin-top: 1lh;
 }
 .login-flow .login-muted {
@@ -71,9 +71,6 @@
 #login-result-text .login-org {
   color: var(--console-accent);
 }
-#login-result-text .login-muted {
-  font-weight: normal;
-}
 .login-flow .preview-choice:disabled {
   cursor: default;
   background: transparent;
@@ -93,62 +90,21 @@
   }
 }
 
-/* npm uses a line prompt and shows the commands for one answer at a time. */
-#view:not([data-version="v1"]) :is(.npm-link-label, .npm-hint) {
-  display: none;
-}
-#view[data-version="v1"][data-report="login"] {
-  fieldset {
-    border: none;
-    padding: 0;
+#view[data-version="v2"][data-report="login"] {
+  .preview-choice:disabled[aria-checked="true"] {
+    padding-block: calc(var(--choice-padding) * 1.25);
   }
-  legend,
-  .report-footer,
+  .preview-choice:disabled[aria-checked="false"] {
+    padding-block: 0.25lh;
+  }
+}
+
+#view[data-version="v1"][data-report="login"] {
   #login-continue,
   #login-cancel,
   #login-pending [role="status"],
-  .login-note::before,
-  .preview-choice[aria-checked="false"] .preview-choice-detail {
+  .login-note::before {
     display: none;
-  }
-  #login-question,
-  .npm-link-label {
-    margin: 0;
-    font-weight: bold;
-  }
-  .npm-hint {
-    font-weight: normal;
-  }
-  #login-question::before {
-    content: "? " / "";
-    color: #85bde3;
-  }
-  .preview-choices {
-    position: relative;
-  }
-  .preview-choice {
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    background: transparent;
-    font: inherit;
-  }
-  .preview-choice:focus-visible {
-    outline: none;
-  }
-  .preview-choice[aria-checked="true"] {
-    color: var(--console-shortcut);
-  }
-  .preview-choice-detail {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    margin: 0;
-    font: inherit;
-    color: inherit;
-  }
-  code {
-    font-weight: normal;
   }
   #login-prompt:has(button:disabled) {
     display: flex;
