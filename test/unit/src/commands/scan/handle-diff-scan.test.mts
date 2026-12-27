@@ -326,6 +326,7 @@ describe('handling diff scan results', () => {
         retainedPackages: [],
         downgradedPackages: [],
       },
+      expect.any(Function),
     )
 
     vi.mocked(fetchDiffScan).mockResolvedValue({
@@ -410,6 +411,7 @@ describe('handling diff scan results', () => {
         reportUrl: null,
       },
       expect.any(Object),
+      expect.any(Function),
     )
     const [result] = vi.mocked(outputDiffScan).mock.calls[0]!
     const report = mapDiffScanToReport(result, { strictBlocking: true })
@@ -474,7 +476,12 @@ describe('handling diff scan results', () => {
         reportUrl: null,
       },
       expect.any(Object),
+      expect.any(Function),
     )
+    expect(onDiffReport.mock.calls[0]![3]()).toMatchObject({
+      decision: 'pass',
+      new_alerts: [],
+    })
   })
 
   it('skips full-scan lookup for newly added packages and non-strict comparisons', async () => {
@@ -542,6 +549,7 @@ describe('handling diff scan results', () => {
           reportUrl: null,
         },
         expect.any(Object),
+        expect.any(Function),
       )
     },
   )
