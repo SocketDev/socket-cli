@@ -114,10 +114,25 @@ describe('Slack webhook notifications', () => {
     )
   })
 
+  it('shows the decoded Go version without PURL qualifiers', () => {
+    const finding = {
+      ...report.findings[0]!,
+      purl: 'pkg:golang/example.org/team/widget@v1.2.3%2Bincompatible?artifact_id=tar-gz',
+    }
+    const message = JSON.stringify(formatSlackMessage(report, [finding]))
+    expect(message).toContain(
+      'golang/example.org/team/widget@v1.2.3+incompatible',
+    )
+    expect(message).not.toContain('artifact_id')
+  })
+
   it('escapes finding text, rejects unsafe links, and caps the visible findings', () => {
     const finding = {
       ...report.findings[0]!,
-      introducedBy: [['<app>', '1.0.0']] as Array<[string, string]>,
+      purl: 'npm/%40org/widget@2.0.0',
+      introducedBy: [['npm/@org/<app>@1.0.0', 'package.json']] as Array<
+        [string, string]
+      >,
       url: 'https://socket.dev/package/example|details',
     }
     const message = formatSlackMessage(
@@ -128,7 +143,9 @@ describe('Slack webhook notifications', () => {
     expect(message.blocks).toHaveLength(43)
     expect(content).toContain('1 more findings omitted')
     expect(content).toContain('example%7Cdetails')
-    expect(content).toContain('&lt;app&gt;')
+    expect(content).toContain('npm/@org/widget@2.0.0')
+    expect(content).toContain('npm/@org/&lt;app&gt;@1.0.0')
+    expect(content).not.toContain('@package.json')
     expect(content).not.toContain('javascript:')
   })
 

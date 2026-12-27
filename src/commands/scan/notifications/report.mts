@@ -1,4 +1,5 @@
-import { createPurlObject } from '../../../utils/purl.mts'
+import { scanPackageName } from '../diff-report.mts'
+import { createPurlObject, getPurlObject } from '../../../utils/purl.mts'
 
 import type { SocketArtifact } from '../../../utils/alert/artifact.mts'
 import type { DiffReport } from '../diff-report.mts'
@@ -23,6 +24,15 @@ export type NotificationFinding = {
     | undefined
   reachabilityTrace?: string | undefined
   originalSeverity?: string | undefined
+}
+
+export function formatFindingPackage(finding: NotificationFinding): string {
+  const purl = finding.purl && getPurlObject(finding.purl, { throws: false })
+  if (!purl) {
+    return finding.ecosystem + '/' + finding.packageName + '@' + finding.version
+  }
+  const name = scanPackageName(purl.name, purl.namespace ?? undefined)
+  return purl.type + '/' + name + (purl.version ? '@' + purl.version : '')
 }
 
 export type NotificationReport = {
