@@ -7,12 +7,13 @@ import {
   isInvalidFactsMarker,
   warnInvalidFacts,
 } from './invalid-facts-marker.mts'
+import { reportUrl } from './report-url.mts'
 import { queryApiSafeTextWithStatus, sendApiRequest } from '../../utils/api.mts'
 import { logger } from '../../utils/logger.mts'
 import { isRecord } from '../../utils/objects.mts'
 
-import type { ApiTextResult } from '../../utils/api.mts'
 import type { CResult } from '../../types.mts'
+import type { ApiTextResult } from '../../utils/api.mts'
 import type { SocketSdkData } from '@socketsecurity/sdk'
 
 type ExistingDiffScan = Extract<
@@ -163,12 +164,23 @@ async function fetchLegacyDiff(
 
 export async function fetchDiffScan(
   options: Parameters<typeof fetchDiffScanResult>[0],
-) {
+): Promise<CResult<DiffScanData>> {
   const result = await fetchDiffScanResult(options)
   if (!result.ok) {
     return result
   }
-  const artifacts = result.data?.diff_scan?.artifacts
+  const diff = result.data?.diff_scan
+  if (
+    diff &&
+    ((diff.before_full_scan?.id && diff.before_full_scan.id !== options.id1) ||
+      (diff.after_full_scan?.id && diff.after_full_scan.id !== options.id2))
+  ) {
+    return {
+      ok: false,
+      message: 'The comparison is for a different pair of scans.',
+    }
+  }
+  const artifacts = diff?.artifacts
   if (!artifacts) {
     return result
   }
@@ -235,8 +247,9 @@ async function fetchDiffScanResult({
   if (created?.incomplete === true || created?.diff_scan?.incomplete === true) {
     return { ok: true, data: created as DiffScanData }
   }
-  const diffScanId = created?.diff_scan?.id
-  if (typeof diffScanId !== 'string' || !diffScanId) {
+  const initial = created?.diff_scan
+  const diffScanId = initial?.id
+  if (!initial || typeof diffScanId !== 'string' || !diffScanId) {
     return { ok: true, data: created as DiffScanData }
   }
   const path = `${orgPath}/diff-scans/${encodeURIComponent(diffScanId)}?cached=true`
@@ -250,5 +263,32 @@ async function fetchDiffScanResult({
     return await fetchLegacyDiff(orgPath, id1, id2)
   }
   const parsed = parseDiffResponse(result.data.text, path)
-  return parsed.ok ? { ok: true, data: parsed.data as DiffScanData } : parsed
+  if (!parsed.ok) {
+    return parsed
+  }
+  const data = parsed.data as DiffScanData
+  const diff = data?.diff_scan
+  if (diff?.id && diff.id !== diffScanId) {
+    return { ok: false, message: 'The server returned a different comparison.' }
+  }
+  if (isRecord(diff)) {
+    diff.id ??= diffScanId
+    // Polling can omit links sent when the comparison was created.
+    if (!reportUrl(diff.html_url) && reportUrl(initial.html_url)) {
+      diff.html_url = initial.html_url
+    }
+    for (const key of ['before_full_scan', 'after_full_scan'] as const) {
+      const scan = diff[key]
+      const original = initial[key]
+      if (
+        scan?.id &&
+        scan.id === original?.id &&
+        !reportUrl(scan.html_url) &&
+        reportUrl(original.html_url)
+      ) {
+        scan.html_url = original.html_url
+      }
+    }
+  }
+  return { ok: true, data }
 }

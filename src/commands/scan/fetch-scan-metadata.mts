@@ -25,7 +25,17 @@ export async function fetchScanMetadata(
   }
   const sockSdk = sockSdkCResult.data
 
-  return await handleApiCall(sockSdk.getFullScanMetadata(orgSlug, scanId), {
-    description: 'meta data for a full scan',
-  })
+  const result = await handleApiCall(
+    sockSdk.getFullScanMetadata(orgSlug, scanId),
+    {
+      description: 'meta data for a full scan',
+    },
+  )
+  if (result.ok && result.data.id && result.data.id !== scanId) {
+    return {
+      ok: false,
+      message: 'The server returned metadata for a different scan.',
+    }
+  }
+  return result
 }

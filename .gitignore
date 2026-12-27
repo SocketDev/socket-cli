@@ -818,6 +818,7 @@
 !/src/commands/scan/reachability-units.mts
 !/src/commands/scan/reachability-units.test.mts
 !/src/commands/scan/report-flags.mts
+!/src/commands/scan/report-url.mts
 !/src/commands/scan/run-dynamic-sbom-inference.mts
 !/src/commands/scan/run-dynamic-sbom-inference.test.mts
 !/src/commands/scan/setup-scan-config.mts
