@@ -1,4 +1,3 @@
-import constants from '../../constants.mts'
 import { getNpmBinPath } from '../../utils/npm-paths.mts'
 import { spawn } from '../../utils/spawn.mts'
 
@@ -8,10 +7,6 @@ export async function runRawNpm(
   process.exitCode = 1
 
   const spawnPromise = spawn(getNpmBinPath(), argv as string[], {
-    // On Windows, npm is often a .cmd file that requires shell execution.
-    // The local spawn helper handles this properly
-    // when shell is true.
-    shell: constants.WIN32,
     stdio: 'inherit',
   })
 

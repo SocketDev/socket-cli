@@ -31,7 +31,6 @@ describe('Yarn generation detection', () => {
     expect(spawnSync).toHaveBeenCalledTimes(1)
     expect(spawnSync).toHaveBeenCalledWith('/test/bin/yarn', ['--version'], {
       encoding: 'utf8',
-      shell: false,
     })
   })
 

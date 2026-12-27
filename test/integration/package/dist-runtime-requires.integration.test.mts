@@ -1,11 +1,13 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { builtinModules } from 'node:module'
+import { builtinModules, createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { parseAst } from 'rollup/parseAst'
+import { parseAst } from 'rolldown/parseAst'
 import { describe, expect, it } from 'vitest'
 
+const require = createRequire(import.meta.url)
 const rootPath = fileURLToPath(new URL('../../../', import.meta.url))
 const distPath = path.join(rootPath, 'dist')
 
@@ -188,7 +190,38 @@ function findDistScripts(dirPath: string): string[] {
 // fresh `npm i -g socket` throws "Cannot find module" the first time that code
 // path runs — the dev tree hides it because devDependencies fill the gap.
 describe('dist runtime requires', () => {
-  it('name a Node builtin or a declared dependency', () => {
+  it.each(['npm', 'npx', 'pnpm', 'yarn'])(
+    'loads the %s wrapper as a function',
+    manager => {
+      expect(
+        require(path.join(distPath, `shadow-${manager}-bin.js`)),
+      ).toBeTypeOf('function')
+    },
+  )
+
+  it('reads the Node flags without loading the full vendor bundle', () => {
+    // Use a fresh process because the wrapper tests also load the CLI.
+    const script = `
+      const assert = require('node:assert/strict')
+      const { nodeCliFlags } = require('./constants.js').default
+      assert.ok(nodeCliFlags.length)
+      assert.ok(!require.cache[require.resolve('./vendor.js')])
+    `
+    execFileSync(process.execPath, ['-e', script], { cwd: distPath })
+  })
+
+  it('keeps the named and default exports used at startup', () => {
+    expect(require(path.join(distPath, 'constants.js'))).toMatchObject({
+      NPM: 'npm',
+      default: expect.objectContaining({ distCliPath: expect.any(String) }),
+    })
+    expect(require(path.join(distPath, 'spinner.js'))).toMatchObject({
+      Spinner: expect.any(Function),
+      default: expect.objectContaining({ start: expect.any(Function) }),
+    })
+  })
+
+  it('uses only Node builtins and declared dependencies', () => {
     if (!existsSync(distPath)) {
       throw new Error(
         `Missing build output at ${distPath}.\n` +
@@ -206,6 +239,11 @@ describe('dist runtime requires', () => {
       ...Object.keys(pkgJson.dependencies ?? {}),
       ...Object.keys(pkgJson.optionalDependencies ?? {}),
     ])
+
+    // The SDK bundles form-data. Rolldown bundles cross-spawn for the CLI.
+    // A fresh install must work without a second copy of either package.
+    expect(declared.has('form-data')).toBe(false)
+    expect(declared.has('cross-spawn')).toBe(false)
 
     const scriptPaths = findDistScripts(distPath)
     expect(scriptPaths.length).toBeGreaterThan(0)

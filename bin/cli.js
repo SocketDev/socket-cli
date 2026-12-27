@@ -18,13 +18,7 @@ void (async () => {
   const child = spawn(
     constants.execPath,
     [
-      ...constants.nodeNoWarningsFlags,
-      ...constants.nodeDebugFlags,
-      ...constants.nodeHardenFlags,
-      ...constants.nodeMemoryFlags,
-      ...(constants.ENV.INLINED_SOCKET_CLI_SENTRY_BUILD
-        ? ['--require', constants.instrumentWithSentryPath]
-        : []),
+      ...constants.nodeCliFlags,
       constants.distCliPath,
       ...process.argv.slice(2),
     ],
@@ -37,6 +31,11 @@ void (async () => {
     },
   )
   const childPromise = new Promise(resolve => {
+    child.once('error', error => {
+      console.error(`Could not start Socket CLI: ${error.message}`)
+      process.exitCode = 1
+      resolve()
+    })
     child.once('close', (code, signalName) => resolve({ code, signalName }))
   })
 

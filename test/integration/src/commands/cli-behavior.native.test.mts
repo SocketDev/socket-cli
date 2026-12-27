@@ -199,6 +199,11 @@ switch (process.argv[2]) {
           '--',
           '--config',
           'package-manager-value',
+          'one & two',
+          'a|b',
+          '"quoted"',
+          '%PATH%',
+          '',
           '--help',
           '--json',
         ]

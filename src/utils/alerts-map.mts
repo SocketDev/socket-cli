@@ -32,7 +32,7 @@ import { isNonEmptyString } from './strings.mts'
 import type { CompactSocketArtifact } from './alert/artifact.mts'
 import type { AlertFilter, AlertsByPurl } from './socket-package-alert.mts'
 import type { Spinner } from './spinner.mts'
-import type { LockfileObject } from '@pnpm/lockfile.fs'
+import type { LockfileObject } from '@pnpm/lockfile.types'
 
 export type GetAlertsMapFromPnpmLockfileOptions = {
   apiToken?: string | undefined

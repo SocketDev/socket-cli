@@ -1,4 +1,3 @@
-import constants from '../../constants.mts'
 import { getNpxBinPath } from '../../utils/npm-paths.mts'
 import { spawn } from '../../utils/spawn.mts'
 
@@ -8,10 +7,6 @@ export async function runRawNpx(
   process.exitCode = 1
 
   const spawnPromise = spawn(getNpxBinPath(), argv as string[], {
-    // On Windows, npx is often a .cmd file that requires shell execution.
-    // The local spawn helper handles this properly
-    // when shell is true.
-    shell: constants.WIN32,
     stdio: 'inherit',
   })
 

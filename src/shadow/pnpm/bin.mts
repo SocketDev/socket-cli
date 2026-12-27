@@ -160,10 +160,6 @@ export default async function shadowPnpmBin(
       cwd,
       env,
       stdio,
-      // On Windows, pnpm is often a .cmd file that requires shell execution.
-      // The local spawn helper handles this properly
-      // when shell is true.
-      shell: constants.WIN32,
     },
     extra,
   )

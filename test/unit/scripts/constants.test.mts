@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import constants from '../../../scripts/constants.js'
 
-describe('Rollup constants', () => {
+describe('Rolldown constants', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
   })

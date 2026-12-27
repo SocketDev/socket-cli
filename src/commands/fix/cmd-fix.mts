@@ -356,9 +356,6 @@ async function run(
     rangeStyle,
     showAffectedDirectDependencies,
     silence,
-    // We patched in this feature with `npx custompatch meow` at
-    // socket-cli/patches/meow#13.2.0.patch.
-    unknownFlags = [],
   } = cli.flags as {
     all: boolean
     allowOverrides: boolean
@@ -384,7 +381,6 @@ async function run(
     rangeStyle: RangeStyle
     showAffectedDirectDependencies: boolean
     silence: boolean
-    unknownFlags?: string[]
   }
 
   const dryRun = !!cli.flags['dryRun']
@@ -536,6 +532,5 @@ async function run(
     showAffectedDirectDependencies,
     silence,
     spinner,
-    unknownFlags,
   })
 }

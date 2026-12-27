@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawnSync as runExecutable } from 'node:child_process'
 import {
   accessSync,
   existsSync,
@@ -13,6 +13,7 @@ import {
   getBundledTool,
   isSea,
 } from '../../sea/runtime.mts'
+import { spawnSync } from '../../utils/spawn-sync.mts'
 
 import type { CliCommandContext } from '../../utils/meow-with-subcommands.mts'
 
@@ -135,13 +136,13 @@ async function run(
   }
 
   // Resolve and spawn the socket-patch Rust binary.
-  // On Windows, node_modules/.bin shims are .cmd scripts that require shell.
+  // Run an explicit executable directly. The npm install can use a shim.
   const binPath = explicitBinPath || resolveSocketPatchBin()
   try {
-    const result = spawnSync(binPath, [...argv], {
+    const launch = explicitBinPath ? runExecutable : spawnSync
+    const result = launch(binPath, [...argv], {
       stdio: 'inherit',
       env: spawnEnv,
-      shell: explicitBinPath ? false : constants.WIN32,
     })
 
     if (result.error) {

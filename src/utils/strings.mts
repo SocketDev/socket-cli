@@ -25,7 +25,7 @@ export function isNonEmptyString(value: unknown): value is string {
 }
 
 // Inlined ansi-regex from ansi-regex 6.2.2.
-// https://socket.dev/npm/package/ansi-regexp/overview/6.2.2
+// https://socket.dev/npm/package/ansi-regex/overview/6.2.2
 // MIT License
 // Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 function ansiRegex(): RegExp {
@@ -39,8 +39,10 @@ function ansiRegex(): RegExp {
   return new RegExp(`${osc}|${csi}`, 'g')
 }
 
+const ansiPattern = ansiRegex()
+
 export function stripAnsi(str: string): string {
-  return str.replace(ansiRegex(), '')
+  return str.replace(ansiPattern, '')
 }
 
 export function stripBom(str: string): string {

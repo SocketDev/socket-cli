@@ -29,7 +29,6 @@ export async function runSelfUpdateCheck(): Promise<void> {
 
   await updateNotifier({
     name: constants.SOCKET_CLI_BIN_NAME,
-    registryUrl: 'https://registry.npmjs.org/',
     ttl: force ? 0 : 86_400_000 /* 24 hours in milliseconds */,
     version,
     logCallback: (_name: string, version: string, latest: string) => {

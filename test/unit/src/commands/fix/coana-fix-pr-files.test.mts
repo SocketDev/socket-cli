@@ -114,7 +114,6 @@ describe('socket fix PR mode commits', () => {
     showAffectedDirectDependencies: false,
     silence: true,
     spinner: undefined,
-    unknownFlags: [],
   }
 
   let worktree: Worktree

@@ -8,7 +8,7 @@ import { isRecord } from './objects.mts'
 import { idToNpmPurl } from './spec.mts'
 import { stripBom } from './strings.mts'
 
-import type { LockfileObject, PackageSnapshot } from '@pnpm/lockfile.fs'
+import type { LockfileObject, PackageSnapshot } from '@pnpm/lockfile.types'
 import type { SemVer } from 'semver'
 
 export function extractOverridesFromPnpmLockSrc(lockfileContent: any): string {

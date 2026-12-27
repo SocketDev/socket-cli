@@ -162,7 +162,7 @@ export async function handleOptimize({
   }
 
   const config = { pin, prod, quiet: outputKind === 'json' }
-  // Select outside the try block so Rollup can drop the native code from npm.
+  // Select outside the try block so Rolldown can drop the native code from npm.
   const native = isSeaBuild() ? optimizeNative : undefined
   let result
   try {

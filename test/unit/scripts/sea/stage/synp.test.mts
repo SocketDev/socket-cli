@@ -30,7 +30,7 @@ async function createFixture(): Promise<{
   return { packageRoot, repositoryRoot, stageRoot }
 }
 
-function runRollupWithInventory(packages = []) {
+function runRolldownWithInventory(packages = []) {
   return async ({ outputRoot }: { outputRoot: string }): Promise<void> => {
     await fs.mkdir(path.join(outputRoot, 'bin'), { recursive: true })
     await fs.writeFile(path.join(outputRoot, 'bin/synp.js'), 'bundled worker')
@@ -41,7 +41,7 @@ function runRollupWithInventory(packages = []) {
   }
 }
 
-async function runRollupWithSymlink({ outputRoot }: { outputRoot: string }) {
+async function runRolldownWithSymlink({ outputRoot }: { outputRoot: string }) {
   await fs.mkdir(path.join(outputRoot, 'bin'), { recursive: true })
   await fs.writeFile(path.join(outputRoot, 'bin/synp.js'), 'worker')
   await fs.writeFile(
@@ -51,7 +51,7 @@ async function runRollupWithSymlink({ outputRoot }: { outputRoot: string }) {
   await fs.symlink('synp.js', path.join(outputRoot, 'bin/worker-link'))
 }
 
-async function runRollupWithMalformedInventory({
+async function runRolldownWithMalformedInventory({
   outputRoot,
 }: {
   outputRoot: string
@@ -71,7 +71,7 @@ afterEach(async () => {
 })
 
 describe('stageSynp', () => {
-  it('bundles the installed worker with the default Rollup command', async () => {
+  it('bundles the installed worker with the default Rolldown command', async () => {
     const { stageRoot } = await createFixture()
     const metadata: { version: string } = JSON.parse(
       await fs.readFile('node_modules/synp/package.json', 'utf8'),
@@ -85,7 +85,7 @@ describe('stageSynp', () => {
 
   it('stages the worker, license metadata, and sorted notice documents', async () => {
     const fixture = await createFixture()
-    const runRollup = runRollupWithInventory([
+    const runRolldown = runRolldownWithInventory([
       {
         licenseFiles: [{ path: 'z/LICENSE', sha256: 'z'.repeat(64) }],
         noticeFiles: [{ path: 'a/NOTICE', sha256: 'a'.repeat(64) }],
@@ -95,7 +95,7 @@ describe('stageSynp', () => {
 
     const result = await stageSynp(fixture.stageRoot, '1.1.0', {
       ...fixture,
-      runRollup,
+      runRolldown,
     })
 
     expect(result).toMatchObject({
@@ -141,7 +141,7 @@ describe('stageSynp', () => {
     await expect(
       stageSynp(fixture.stageRoot, '1.1.0', {
         ...fixture,
-        runRollup: runRollupWithInventory(),
+        runRolldown: runRolldownWithInventory(),
       }),
     ).rejects.toThrow('Installed Synp metadata does not match synp@1.1.0')
   })
@@ -152,10 +152,10 @@ describe('stageSynp', () => {
     await expect(
       stageSynp(fixture.stageRoot, '1.1.0', {
         ...fixture,
-        runRollup: async () => {},
+        runRolldown: async () => {},
       }),
     ).rejects.toThrow(
-      'Rollup did not produce the embedded Synp Worker entrypoint',
+      'Rolldown did not produce the embedded Synp Worker entrypoint',
     )
   })
 
@@ -164,7 +164,7 @@ describe('stageSynp', () => {
     await expect(
       stageSynp(fixture.stageRoot, '1.1.0', {
         ...fixture,
-        runRollup: runRollupWithSymlink,
+        runRolldown: runRolldownWithSymlink,
       }),
     ).rejects.toThrow('Unsupported Synp payload entry')
   })
@@ -174,7 +174,7 @@ describe('stageSynp', () => {
     await expect(
       stageSynp(fixture.stageRoot, '1.1.0', {
         ...fixture,
-        runRollup: runRollupWithMalformedInventory,
+        runRolldown: runRolldownWithMalformedInventory,
       }),
     ).rejects.toThrow(SyntaxError)
   })
