@@ -77,7 +77,7 @@ export function lockedSelectors(
         /^\/?((?:@[^/]+\/)?[^/@]+)[@/](\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?)(?:$|[(_])/u.exec(
           key,
         )
-      if (match) {
+      if (match && (!catalog || catalog.has(match[1]!))) {
         selectors.set(`${match[1]}@${match[2]}`, match[1]!)
       }
     }
@@ -89,7 +89,7 @@ export function lockedSelectors(
       }
       const match = /^((?:@[^/]+\/)?[^@]+)@(.+)$/u.exec(value['resolution'])
       const [, name, ref] = match ?? []
-      if (!name || !ref) {
+      if (!name || !ref || (catalog && !catalog.has(name))) {
         continue
       }
       const version = ref.startsWith('npm:') && semver.valid(ref.slice(4))
@@ -112,18 +112,18 @@ export function lockedSelectors(
 // its own lockfile graph, including peer suffixes and Yarn cache checksums.
 export async function planSettings(env: EnvDetails, plan: Selection) {
   const pnpm = env.agent === PNPM
-  const workspace = usesPnpmWorkspaceOverrides(env)
-    ? await readPnpmWorkspaceOverrides(env.pkgPath, { rootOnly: true })
-    : undefined
-  const editor = await readPackageJson(env.pkgPath, { editable: true })
+  const [workspace, editor, ledger] = await Promise.all([
+    usesPnpmWorkspaceOverrides(env)
+      ? readPnpmWorkspaceOverrides(env.pkgPath, { rootOnly: true })
+      : undefined,
+    readPackageJson(env.pkgPath, { editable: true }),
+    tracksPnpmOverrides(env) ? readOverrideLedger(env.pkgPath) : undefined,
+  ])
   const field = pnpm ? 'pnpm.overrides' : 'resolutions'
   const saved =
     workspace?.originalOverrides ?? readManifestOverrides(editor.content, field)
   const additions: Record<string, string> = Object.create(null)
   const filename = workspace ? PNPM_WORKSPACE_YAML : PACKAGE_JSON
-  const ledger = tracksPnpmOverrides(env)
-    ? await readOverrideLedger(env.pkgPath)
-    : undefined
   const { catalog, production } = plan
   const selectors = lockedSelectors(env.lockSrc, pnpm, catalog)
   const existing = new Set<string>()

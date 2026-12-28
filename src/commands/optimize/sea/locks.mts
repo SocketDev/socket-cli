@@ -4,6 +4,7 @@ import { VENDOR_DIR, vendorPath } from './catalog.mts'
 import { acceptsUpstreamVersion } from '../../../sea/paths/overrides.mts'
 import { safeNpa } from '../../../utils/npm-package-arg.mts'
 import { isRecord } from '../../../utils/objects.mts'
+import { parseUrl } from '../../../utils/url.mts'
 
 import type { Selection } from './catalog.mts'
 
@@ -11,7 +12,9 @@ type LockEntry = Record<string, unknown>
 
 export function explicitNpmSources(packages: LockEntry, plan: Selection) {
   const explicit = new Set<string>()
-  for (const [location, entry] of Object.entries(packages)) {
+  const registrySpecs = new Map<string, boolean>()
+  for (const location of Object.keys(packages)) {
+    const entry = packages[location]
     if (!isRecord(entry)) {
       continue
     }
@@ -25,12 +28,19 @@ export function explicitNpmSources(packages: LockEntry, plan: Selection) {
       if (!isRecord(dependencies)) {
         continue
       }
-      for (const [name, spec] of Object.entries(dependencies)) {
+      for (const name of Object.keys(dependencies)) {
+        const spec = dependencies[name]
         if (!plan.catalog.has(name) || typeof spec !== 'string') {
           continue
         }
-        const parsed = safeNpa(`${name}@${spec}`)
-        if (parsed?.registry && parsed.type !== 'alias') {
+        const input = `${name}@${spec}`
+        let registry = registrySpecs.get(input)
+        if (registry === undefined) {
+          const parsed = safeNpa(input)
+          registry = Boolean(parsed?.registry && parsed.type !== 'alias')
+          registrySpecs.set(input, registry)
+        }
+        if (registry) {
           continue
         }
         // A URL can point to the exact tarball the registry would pick.
@@ -68,7 +78,7 @@ export function rewriteNpmLock(
       'Use npm to create a v2 or v3 lockfile, then run socket optimize again.',
     )
   }
-  const explicitSources = explicitNpmSources(lock.packages, plan)
+  let explicitSources: Set<string> | undefined
   const selected = new Set<string>()
   let changed = false
   const rewrite = (
@@ -97,6 +107,11 @@ export function rewriteNpmLock(
       return
     }
     if (!legacy) {
+      // Inspect dependency edges only when a package is eligible for rewriting.
+      explicitSources ??= explicitNpmSources(lock.packages, plan)
+      if (explicitSources.has(selector)) {
+        return
+      }
       selected.add(selector)
     }
     plan.select(
@@ -137,9 +152,10 @@ export function rewriteNpmLock(
     }
     changed = true
   }
-  for (const [key, entry] of Object.entries(lock.packages)) {
+  for (const key of Object.keys(lock.packages)) {
+    const entry = lock.packages[key]
     const name = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/u.exec(key)?.[1]
-    if (name && isRecord(entry) && !explicitSources.has(key)) {
+    if (name && isRecord(entry)) {
       rewrite(entry, name, key)
     }
   }
@@ -148,7 +164,8 @@ export function rewriteNpmLock(
     if (!isRecord(deps)) {
       return
     }
-    for (const [name, entry] of Object.entries(deps)) {
+    for (const name of Object.keys(deps)) {
+      const entry = deps[name]
       if (!isRecord(entry)) {
         continue
       }
@@ -159,7 +176,7 @@ export function rewriteNpmLock(
       visit(entry['dependencies'], `${key}/`)
     }
   }
-  if (lock.lockfileVersion === 2) {
+  if (lock.lockfileVersion === 2 && selected.size) {
     visit(lock.dependencies, '')
   }
   if (!changed) {
@@ -173,14 +190,11 @@ export function rewriteNpmLock(
 }
 
 export function isRegistry(url: string, name: string) {
-  if (!URL.canParse(url)) {
-    return false
-  }
-  const { pathname, protocol } = new URL(url)
+  const parsed = parseUrl(url)
   return (
-    protocol === 'https:' &&
-    pathname.includes(`/${name}/-/`) &&
-    pathname.endsWith('.tgz')
+    parsed?.protocol === 'https:' &&
+    parsed.pathname.includes(`/${name}/-/`) &&
+    parsed.pathname.endsWith('.tgz')
   )
 }
 
@@ -189,13 +203,17 @@ export function rewriteClassicLock(source: string, plan: Selection) {
   const blocks = source.split(/(?=^[^\s#].*:\r?$)/mu)
   return blocks
     .map(block => {
-      const lines = block.split(eol)
-      const head = lines[0]!
+      const end = block.indexOf(eol)
+      const head = end === -1 ? block : block.slice(0, end)
       const name = /^"?((?:@[^/]+\/)?[^@"]+)@/u.exec(head)?.[1]
       if (!name || !head.endsWith(':')) {
         return block
       }
       const pkg = plan.catalog.get(name)
+      if (!pkg) {
+        return block
+      }
+      const lines = block.split(eol)
       const version = lines
         .find(line => line.startsWith('  version '))
         ?.match(/^ {2}version "?([^"\s]+)/u)?.[1]
@@ -204,7 +222,6 @@ export function rewriteClassicLock(source: string, plan: Selection) {
           .find(line => line.startsWith('  resolved '))
           ?.match(/^ {2}resolved "([^"]+)"(.*)$/u) ?? []
       if (
-        !pkg ||
         !version ||
         !acceptsUpstreamVersion(pkg, version) ||
         (plan.production &&
@@ -283,10 +300,26 @@ export function rewriteBunLock(source: string, plan: Selection) {
   if (start < 0) {
     throw new Error('Use a text bun.lock with a packages section.')
   }
+  let changed = false
   for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i]!
     if (/^ {2}\}/u.test(line)) {
       break
+    }
+    const selector = /^ {4}"([^"]+)": /u.exec(line)?.[1]
+    if (!selector) {
+      continue
+    }
+    const slash = selector.lastIndexOf('/')
+    // Match possible unscoped or scoped suffixes before parsing tuple JSON.
+    if (
+      !plan.catalog.has(selector.slice(slash + 1)) &&
+      (slash < 1 ||
+        !plan.catalog.has(
+          selector.slice(selector.lastIndexOf('/', slash - 1) + 1),
+        ))
+    ) {
+      continue
     }
     const match =
       /^( {4}"([^"]+)": )(\[.*?\])([ \t]*,?[ \t]*(?:\/\/[^\r]*)?\r?)$/u.exec(
@@ -313,7 +346,6 @@ export function rewriteBunLock(source: string, plan: Selection) {
     const at = spec.lastIndexOf('@')
     const name = spec.slice(0, at)
     const pkg = plan.catalog.get(name)
-    const selector = match[2]!
     if (!pkg || (selector !== name && !selector.endsWith(`/${name}`))) {
       continue
     }
@@ -352,8 +384,9 @@ export function rewriteBunLock(source: string, plan: Selection) {
     if (spec === after && integrity === pkg.integrity) {
       continue
     }
+    changed = true
     lines[i] =
       `${match[1]}["${after}", ${JSON.stringify(pkg.bin ? { bin: pkg.bin } : {})}, "${pkg.integrity}"]${match[4]}`
   }
-  return lines.join('\n')
+  return changed ? lines.join('\n') : source
 }

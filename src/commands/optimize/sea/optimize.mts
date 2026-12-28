@@ -6,6 +6,7 @@ import semver from 'semver'
 import {
   VENDOR_DIR,
   planArchives,
+  publishArchives,
   readCatalog,
   regularFile,
   selection,
@@ -30,7 +31,6 @@ import { logger } from '../../../utils/logger.mts'
 import { safeNpa } from '../../../utils/npm-package-arg.mts'
 import { isRecord } from '../../../utils/objects.mts'
 import { spawn } from '../../../utils/spawn.mts'
-import { writeAtomicallyWithoutOverwrite } from '../../../utils/write-new-file.mts'
 import { getDependencyEntries } from '../get-dependency-entries.mts'
 import { readManifestOverrides } from '../manifest-overrides.mts'
 import { applyOptimizationFiles } from '../optimization-transaction.mts'
@@ -259,10 +259,6 @@ export async function planNativeOptimization(
     }
   }
   const archives = await planArchives(pkgPath, resources, plan)
-  const changes = plan.changes.sort(
-    (a, b) =>
-      a.path.localeCompare(b.path) || a.selector.localeCompare(b.selector),
-  )
   const summary = {
     addedCount: plan.added.size,
     addedInWorkspaces: 0,
@@ -272,6 +268,7 @@ export async function planNativeOptimization(
       file => path.basename(file.filename) === PACKAGE_JSON,
     ),
   }
+  const { changes } = plan
   return { files, archives, changes, summary, refresh, ledgerFile }
 }
 
@@ -331,6 +328,10 @@ export async function optimizeNative(
   const { archives, changes, files, ledgerFile, refresh, summary } =
     await planNativeOptimization(env, prod, resources)
   if (dryRun) {
+    changes.sort(
+      (a, b) =>
+        a.path.localeCompare(b.path) || a.selector.localeCompare(b.selector),
+    )
     return { ok: true as const, data: { ...summary, changes } }
   }
   if (!changes.length && !ledgerFile) {
@@ -351,16 +352,7 @@ export async function optimizeNative(
     throw new Error(`Changed since planning: ${manifest.filename}`)
   }
   try {
-    if (archives.size) {
-      await vendorDirectory(env.pkgPath, true)
-    }
-    for (const [filename, bytes] of archives) {
-      // eslint-disable-next-line no-await-in-loop -- Record ownership before the next exclusive write.
-      await writeAtomicallyWithoutOverwrite(filename, temp =>
-        fs.writeFile(temp, bytes),
-      )
-      written.set(filename, bytes)
-    }
+    await publishArchives(env.pkgPath, archives, written)
     if (written.size && !(await matchesOriginal(manifest))) {
       throw new Error(`Changed since planning: ${manifest.filename}`)
     }

@@ -267,6 +267,30 @@ it('keeps an aliased source explicit even if its tarball URL looks like a regist
   expect(output.replaceAll('\r\n', '')).not.toContain('\n')
 })
 
+it('finds a scoped Bun package within a nested selector', () => {
+  const name = '@scope/pkg'
+  const scoped = { ...pkg, name }
+  const original = [
+    '{',
+    '  "packages": {',
+    '    "parent/@scope/pkg": ["@scope/pkg@2.0.2", "", {}, "sha512-upstream"],',
+    '    "parent/pkg-alias": ["@scope/pkg@2.0.2", "", {}, "sha512-upstream"],',
+    '  },',
+    '}',
+  ].join('\n')
+  const output = rewriteBunLock(original, selection(new Map([[name, scoped]])))
+  expect(output).toBe(
+    original.replace(
+      '["@scope/pkg@2.0.2", "", {}, "sha512-upstream"]',
+      '["@scope/pkg@' +
+        vendorPath(scoped) +
+        '", {}, "' +
+        scoped.integrity +
+        '"]',
+    ),
+  )
+})
+
 it('preserves unrecognized Bun tuples while rewriting a valid adjacent entry', () => {
   const original = [
     '{',
