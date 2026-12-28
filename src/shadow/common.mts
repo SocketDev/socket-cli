@@ -187,6 +187,7 @@ export async function scanPackagesAndLogAlerts(
 
   try {
     const alertsMap = await getAlertsMapFromPurls(packagePurls, {
+      allowPublic: true,
       apiToken,
       filter: acceptRisks
         ? { actions: ['error'], blocked: true }

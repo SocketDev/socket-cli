@@ -99,9 +99,25 @@ function getNpmBinPathDetails(): ReturnType<typeof findBinPathDetailsSync> {
   return _npmBinPathDetails
 }
 
+// These commands can reach the npm Arborist reify hook. Keep npm's own alias
+// and abbreviation rules so every spelling of a command takes the same path.
+const npmReifyCommands = new Set([
+  'ci',
+  'dedupe',
+  'exec',
+  'install',
+  'install-ci-test',
+  'install-test',
+  'link',
+  'prune',
+  'uninstall',
+  'update',
+])
+
 export function parseNpmCliArgs(args: readonly string[]): {
   command: string | undefined
   nodeOptions: string | undefined
+  scansPackages: boolean
 } {
   const npmPath = getNpmDirPath()
   const npmBin = getNpmBinPath()
@@ -122,10 +138,24 @@ export function parseNpmCliArgs(args: readonly string[]): {
     shorthands,
   })
   config.loadCLI()
-  const nodeOptions: unknown = config.data.get('cli')?.data['node-options']
+  const cli = config.data.get('cli')?.data
+  const nodeOptions: unknown = cli?.['node-options']
+  const [command, subcommand] = config.parsedArgv.remain
+  const { deref } = requireNpm(path.join(npmPath, 'lib/utils/cmd-list.js')) as {
+    deref(command: string | undefined): string | undefined
+  }
+  const canonical = deref(command)
+  const scansPackages =
+    !cli?.['usage'] &&
+    !cli?.['version'] &&
+    !cli?.['versions'] &&
+    canonical !== undefined &&
+    (npmReifyCommands.has(canonical) ||
+      (canonical === 'audit' && subcommand === 'fix'))
   return {
-    command: config.parsedArgv.remain[0],
+    command,
     nodeOptions: typeof nodeOptions === 'string' ? nodeOptions : undefined,
+    scansPackages,
   }
 }
 

@@ -34,7 +34,10 @@ vi.mock('../../../../../src/constants.mts', async importOriginal => {
     nodeHardenFlags: [],
     nodeMemoryFlags: [],
     processEnv: {},
-    ENV: { INLINED_SOCKET_CLI_SENTRY_BUILD: false },
+    ENV: {
+      INLINED_SOCKET_CLI_SENTRY_BUILD: false,
+      SOCKET_CLI_NO_API_TOKEN: true,
+    },
     SUPPORTS_NODE_PERMISSION_FLAG: false,
   }
   const internalsSymbol = actual.default.kInternalsSymbol

@@ -7,7 +7,8 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 
-import constants from '../../constants.mts'
+import { validateApiToken } from '../../utils/api-token.mts'
+import constants, { SOCKET_CLI_API_TOKEN_VARIABLES } from '../../constants.mts'
 import {
   cleanupBundledTool,
   getBundledTool,
@@ -92,6 +93,16 @@ async function run(
       'socket-patch self-update is unavailable in the standalone Socket build because it cannot replace the bundled executable.',
     )
   }
+  const patchToken = validateApiToken(
+    ENV.SOCKET_CLI_API_TOKEN?.trim() ||
+      process.env['SOCKET_API_TOKEN']?.trim() ||
+      process.env['SOCKET_API_KEY']?.trim(),
+  )
+  const tokenVariables = new Set([
+    ...SOCKET_CLI_API_TOKEN_VARIABLES,
+    'SOCKET_API_TOKEN',
+    'SOCKET_API_KEY',
+  ])
   let explicitBinPath = runningInSea
     ? ENV.SOCKET_CLI_SOCKET_PATCH_PATH
     : undefined
@@ -118,8 +129,13 @@ async function run(
   if (apiUrl) {
     spawnEnv['SOCKET_API_URL'] = apiUrl
   }
-  if (ENV.SOCKET_CLI_API_TOKEN) {
-    spawnEnv['SOCKET_API_TOKEN'] = ENV.SOCKET_CLI_API_TOKEN
+  for (const name of Object.keys(spawnEnv)) {
+    if (tokenVariables.has(name.toUpperCase())) {
+      spawnEnv[name] = undefined
+    }
+  }
+  if (patchToken) {
+    spawnEnv['SOCKET_API_TOKEN'] = patchToken
   }
   if (ENV.SOCKET_CLI_ORG_SLUG) {
     spawnEnv['SOCKET_ORG_SLUG'] = ENV.SOCKET_CLI_ORG_SLUG

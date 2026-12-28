@@ -84,8 +84,11 @@ const sourceProps = {
   SOCKET_GITHUB_ORG: 'SocketDev',
   SOCKET_IPC_HANDSHAKE: 'SOCKET_IPC_HANDSHAKE',
   SOCKET_OVERRIDE_SCOPE: '@socketoverride',
-  SOCKET_PUBLIC_API_TOKEN:
-    'sktsec_t_--RAN5U4ivauy4w37-6aoKyYPDt5ZbaT5JBVMqiwKo_api',
+  // An empty string requests a public lookup without loading saved credentials.
+  SOCKET_PUBLIC_API_TOKEN: '',
+  // Match the SDK's SHA-256 check without shipping the retired credential.
+  SOCKET_RETIRED_API_TOKEN_SHA256:
+    '9cab58b24140ee12c08e265729d246f9200f8ef9b1d884f90c06c4e6b69adf18',
   SOCKET_REGISTRY_NPM_ORG: 'socketregistry',
   SOCKET_REGISTRY_PACKAGE_NAME: '@socketsecurity/registry',
   SOCKET_REGISTRY_REPO_NAME: 'socket-registry',
