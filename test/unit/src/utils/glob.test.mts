@@ -206,7 +206,7 @@ describe('glob utilities', () => {
       ])
     })
 
-    it('disables fast-glob uniqueness when filtering', async () => {
+    it('ignores a request to keep every unique path during a filtered scan', async () => {
       mockTestFs({ [`${mockFixturePath}/package.json`]: '{}' })
       const globStreamSpy = vi.spyOn(fastGlob, 'globStream')
 
@@ -214,6 +214,7 @@ describe('glob utilities', () => {
         await globWithGitIgnore(['**/*'], {
           cwd: mockFixturePath,
           filter: filterJsonFiles,
+          unique: true,
         })
 
         expect(globStreamSpy).toHaveBeenLastCalledWith(
@@ -222,6 +223,34 @@ describe('glob utilities', () => {
         )
       } finally {
         globStreamSpy.mockRestore()
+      }
+    })
+
+    it('filters each path before asking the glob stream for the next one', async () => {
+      const rejected = path.join(mockFixturePath, 'not-a-manifest.txt')
+      const manifest = path.join(mockFixturePath, 'package.json')
+      const filter = vi.fn(filterJsonFiles)
+      const entries = {
+        async *[Symbol.asyncIterator]() {
+          yield rejected
+          expect(filter).toHaveBeenCalledExactlyOnceWith(rejected)
+          yield manifest
+        },
+      }
+      const realGlobStream = fastGlob.globStream
+      const globStream = vi
+        .spyOn(fastGlob, 'globStream')
+        .mockImplementation((patterns, options) =>
+          patterns[0] === '**/*'
+            ? (entries as unknown as ReturnType<typeof fastGlob.globStream>)
+            : realGlobStream(patterns, options),
+        )
+      try {
+        await expect(
+          globWithGitIgnore(['**/*'], { cwd: mockFixturePath, filter }),
+        ).resolves.toEqual([manifest])
+      } finally {
+        globStream.mockRestore()
       }
     })
 

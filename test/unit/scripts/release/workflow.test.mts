@@ -73,6 +73,11 @@ const workflow = parse(
     'utf8',
   ),
 ) as ReleaseWorkflow
+const stablePackCommand = 'bash scripts/release/pack-stable-npm.sh'
+const stablePackScript = readFileSync(
+  new URL('../../../../scripts/release/pack-stable-npm.sh', import.meta.url),
+  'utf8',
+)
 const githubReleaseWorkflow = parse(
   readFileSync(
     new URL(
@@ -112,9 +117,12 @@ describe('v1 release workflow contract', () => {
       PERMISSIONS: '{"contents":"write","pull_requests":"write"}',
       REPOSITORIES: '${{ github.event.repository.name }}',
     })
-    expect(
-      workflow.jobs['release-pr'].steps.map(step => step.name),
-    ).not.toContain('Install dependencies')
+    const releasePrCommands = workflow.jobs['release-pr'].steps
+      .map(step => step.run ?? '')
+      .join('\n')
+    expect(releasePrCommands).not.toMatch(
+      /^\s*(?:(?:command|exec)\s+)?(?:pnpm|npm|npx|corepack)(?:\s|$)/mu,
+    )
   })
 
   it('never writes to the release line from the workflow', () => {
@@ -305,6 +313,142 @@ describe('v1 release workflow contract', () => {
     }
   })
 
+  it.each([false, true])(
+    'restores the workspace after staging a stable release (pack failure: %s)',
+    { skip: process.platform === 'win32', timeout: 30_000 },
+    failPack => {
+      const root = fileURLToPath(new URL('../../../../', import.meta.url))
+      const step = workflow.jobs.verify.steps.find(
+        item => item.name === 'Build, pack, and smoke test stable packages',
+      )
+      expect(step?.run).toBe(stablePackCommand)
+      const cwd = mkdtempSync(path.join(tmpdir(), 'stable-release-readme-'))
+      const version = '1.2.3'
+      try {
+        writeFileSync(
+          path.join(cwd, 'package.json'),
+          JSON.stringify({
+            name: 'socket',
+            version: '0.0.0',
+            private: true,
+            socket: { publish: { npm: { version } } },
+          }),
+        )
+        writeFileSync(
+          path.join(cwd, 'README.md'),
+          ['coverage.svg', 'badge-follow-x.svg', 'badge-follow-bluesky.svg']
+            .map(name => `![Badge](assets/${name})`)
+            .join('\n'),
+        )
+        mkdirSync(path.join(cwd, 'scripts'))
+        writeFileSync(
+          path.join(cwd, 'scripts/install.sh'),
+          readFileSync(path.join(root, 'scripts/install.sh')),
+        )
+        const packageBefore = readFileSync(
+          path.join(cwd, 'package.json'),
+          'utf8',
+        )
+        const readmeBefore = readFileSync(path.join(cwd, 'README.md'), 'utf8')
+        const result = spawnSync(
+          'bash',
+          [
+            '-c',
+            `node() {
+              if [[ "$1" == '.github/scripts/smoke-test-tarball.mts' ]]; then
+                cmp README.md "$RUNNER_TEMP/packed-readme.md"
+                cp "$RUNNER_TEMP/packed-readme.md" "$RUNNER_TEMP/\${PKG##*/}.readme"
+                printf '%s\n' "$PKG" >> "$RUNNER_TEMP/packages.txt"
+              else
+                command node "$SOURCE_ROOT/$1"
+              fi
+            }
+            pnpm() {
+              [[ "$1" == pack ]]
+              if [[ "$FAIL_PACK" == true ]]; then
+                printf '%s\n' 'test pack failed' >&2
+                return 1
+              fi
+              jq -e --arg expected "$VERSION" '.version == $expected and (has("private") | not)' package.json >/dev/null
+              cp README.md "$RUNNER_TEMP/packed-readme.md"
+            }
+            env() {
+              [[ "$*" == *' pnpm run build:dist' ]]
+            }
+            ${stablePackScript}`,
+          ],
+          {
+            cwd,
+            env: {
+              ...process.env,
+              FAIL_PACK: String(failPack),
+              RUNNER_TEMP: cwd,
+              SOURCE_ROOT: root,
+              VERSION: version,
+            },
+            encoding: 'utf8',
+          },
+        )
+        expect(readFileSync(path.join(cwd, 'package.json'), 'utf8')).toBe(
+          packageBefore,
+        )
+        expect(readFileSync(path.join(cwd, 'README.md'), 'utf8')).toBe(
+          readmeBefore,
+        )
+        if (failPack) {
+          expect(result.status).toBe(1)
+          expect(result.stderr).toContain('test pack failed')
+          return
+        }
+        expect(result.status, result.stderr).toBe(0)
+        expect(
+          readFileSync(path.join(cwd, 'packages.txt'), 'utf8')
+            .trim()
+            .split(/\r?\n/u),
+        ).toEqual([
+          'socket',
+          '@socketsecurity/cli',
+          '@socketsecurity/cli-with-sentry',
+        ])
+        const base = `https://raw.githubusercontent.com/SocketDev/socket-cli/v${version}/assets/`
+        const expectedReadme = [
+          'coverage.svg',
+          'badge-follow-x.svg',
+          'badge-follow-bluesky.svg',
+        ]
+          .map(name => `![Badge](${base}${name})`)
+          .join('\n')
+        for (const name of ['socket', 'cli', 'cli-with-sentry']) {
+          expect(readFileSync(path.join(cwd, `${name}.readme`), 'utf8')).toBe(
+            expectedReadme,
+          )
+        }
+      } finally {
+        rmSync(cwd, { force: true, recursive: true })
+      }
+    },
+  )
+
+  it('runs the same stable pack steps in PR CI and rehearses the RC launcher', () => {
+    const ci = parse(
+      readFileSync(
+        new URL('../../../../.github/workflows/ci.yml', import.meta.url),
+        'utf8',
+      ),
+    ) as { jobs: { test: ReleaseJob } }
+    const rehearsal = ci.jobs.test.steps.find(
+      step =>
+        step.name === 'Rehearse stable npm packs and the native RC launcher',
+    )
+    expect(rehearsal?.if).toBe(
+      "matrix.suite == 'fast' && matrix.lane == 'linux-26'",
+    )
+    expect(rehearsal?.run).toContain(stablePackCommand)
+    expect(rehearsal?.run).toContain(
+      'pnpm pack:native root --out "$RUNNER_TEMP/launcher"',
+    )
+  })
+
   it('builds and tests each native package before the install check', () => {
     const steps = workflow.jobs['native-packages'].steps
     const commands = [
@@ -321,6 +465,19 @@ describe('v1 release workflow contract', () => {
         .flatMap(step => step.run?.split('\n').map(line => line.trim()) ?? [])
       expect(lines.filter(line => commands.includes(line))).toEqual(commands)
     }
+  })
+
+  it('builds native packages without fetching a Coana archive', () => {
+    const nativePackages = workflow.jobs['native-packages']
+    const steps = [nativePackages, ...nativePackages.steps]
+    for (const step of steps) {
+      const keys = Object.keys(step.env ?? {})
+      expect(keys).not.toContain('COANA_RELEASE_READ_TOKEN')
+      expect(keys).not.toContain('SOCKET_SEA_COANA_ARCHIVE')
+    }
+    const commands = nativePackages.steps.map(step => step.run ?? '').join('\n')
+    expect(commands).not.toContain('coana-tech/coana-package-manager')
+    expect(commands).not.toContain('SOCKET_SEA_COANA_ARCHIVE')
   })
 
   it('only shares Apple credentials with the native signing steps', () => {
@@ -1005,7 +1162,8 @@ console.log(JSON.stringify({ stage: { name, version, stageId: '12345678-1234-412
     expect(stable?.if).toBe(
       "steps.release-meta.outputs.version != '' && steps.reservation.outputs.run == ''",
     )
-    expect(stable?.run?.match(/^pack .+$/gmu)).toEqual([
+    expect(stable?.run).toBe(stablePackCommand)
+    expect(stablePackScript.match(/^pack .+$/gmu)).toEqual([
       'pack socket',
       'pack @socketsecurity/cli INLINED_SOCKET_CLI_LEGACY_BUILD=1',
       'pack @socketsecurity/cli-with-sentry INLINED_SOCKET_CLI_SENTRY_BUILD=1',

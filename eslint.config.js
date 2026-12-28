@@ -404,6 +404,40 @@ module.exports = [
     rules: { 'socket/command-failure': 'error' },
   },
   {
+    name: 'Portable path containment',
+    files: ['src/**/*.mts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name="startsWith"] > :matches(BinaryExpression[operator="+"][left.value=".."][right.property.name="sep"], TemplateLiteral[quasis.0.value.cooked=".."][expressions.0.property.name="sep"])',
+          message:
+            'Use isPathOutsideBase() to check both Windows path separators.',
+        },
+      ],
+    },
+  },
+  {
+    name: 'Type-only Vitest config imports',
+    files: ['.config/vitest*.config.mts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'vitest/config',
+              allowTypeImports: true,
+              message:
+                'Export a plain config object with satisfies UserConfig.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     name: 'Indexed loops in snapshot scripts',
     files: ['scripts/refresh/snapshots/**/*.mts'],
     rules: {

@@ -309,48 +309,58 @@ describe('spawnCoana local executable', () => {
     },
   )
 
-  it('fetches the default release on first use in SEA and reuses it in the same process', async () => {
-    vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
-    isSea.mockReturnValueOnce(true).mockReturnValueOnce(true)
-    getBundledTool.mockResolvedValue('/embedded/node')
-    const archive = await createArchive()
-    const artifact = releaseArtifact(
-      'https://downloads.socket.dev/coana/cli.tgz',
-    )
-    artifact.data.version = COANA_CLI_VERSION
-    Object.assign(artifact.data.components.cli, {
-      sha256: createHash('sha256').update(archive).digest('hex'),
-      size: archive.length,
-    })
-    sendApiRequest.mockResolvedValueOnce(artifact)
-    apiFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      body: Readable.from([archive]),
-    })
+  it.each([undefined, '20.1.0'])(
+    'fetches the requested release on first use in SEA and reuses it (pin: %s)',
+    async requested => {
+      vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')
+      isSea.mockReturnValueOnce(true).mockReturnValueOnce(true)
+      getBundledTool.mockResolvedValue('/embedded/node')
+      const archive = await createArchive()
+      const artifact = releaseArtifact(
+        'https://downloads.socket.dev/coana/cli.tgz',
+      )
+      const version = requested ?? COANA_CLI_VERSION
+      artifact.data.version = version
+      Object.assign(artifact.data.components.cli, {
+        sha256: createHash('sha256').update(archive).digest('hex'),
+        size: archive.length,
+      })
+      sendApiRequest.mockResolvedValueOnce(artifact)
+      apiFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        body: Readable.from([archive]),
+      })
 
-    const result = { ok: true, data: 'Coana output' }
-    await expect(
-      spawnCoana(['run', '.'], 'socket-org', { silence: true }),
-    ).resolves.toEqual(result)
-    await expect(
-      spawnCoana(['run', '.'], 'socket-org', { silence: true }),
-    ).resolves.toEqual(result)
+      const result = { ok: true, data: 'Coana output' }
+      await expect(
+        spawnCoana(['run', '.'], 'socket-org', {
+          coanaVersion: requested,
+          silence: true,
+        }),
+      ).resolves.toEqual(result)
+      await expect(
+        spawnCoana(['run', '.'], 'socket-org', {
+          coanaVersion: requested,
+          silence: true,
+        }),
+      ).resolves.toEqual(result)
 
-    expect(sendApiRequest).toHaveBeenCalledExactlyOnceWith(
-      'orgs/socket-org/coana-cli/artifacts',
-      {
-        body: { components: ['cli'], version: COANA_CLI_VERSION },
-        method: 'POST',
-      },
-    )
-    expect(apiFetch).toHaveBeenCalledOnce()
-    expect(spawn).toHaveBeenCalledTimes(2)
-    const [node, [wrapper]] = spawn.mock.calls[0]!
-    expect(node).toBe('/embedded/node')
-    expect(path.basename(wrapper)).toBe('cli-wrapper.mjs')
-    expect(spawn.mock.calls[1]?.[1][0]).toBe(wrapper)
-  })
+      expect(sendApiRequest).toHaveBeenCalledExactlyOnceWith(
+        'orgs/socket-org/coana-cli/artifacts',
+        {
+          body: { components: ['cli'], version },
+          method: 'POST',
+        },
+      )
+      expect(apiFetch).toHaveBeenCalledOnce()
+      expect(spawn).toHaveBeenCalledTimes(2)
+      const [node, [wrapper]] = spawn.mock.calls[0]!
+      expect(node).toBe('/embedded/node')
+      expect(path.basename(wrapper)).toBe('cli-wrapper.mjs')
+      expect(spawn.mock.calls[1]?.[1][0]).toBe(wrapper)
+    },
+  )
 
   it('restores the download status when a complete tarball fails its checksum', async () => {
     vi.stubEnv('SOCKET_CLI_COANA_LOCAL_PATH', '')

@@ -8,6 +8,8 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 
+import { isPathOutsideBase } from './path.mts'
+
 export type VaultProvider = '1password' | 'bitwarden'
 export type TokenSource = {
   provider: VaultProvider | 'keychain'
@@ -213,10 +215,7 @@ function runTool(
 
 function isInDirectory(directory: string, filename: string): boolean {
   const rel = path.relative(directory, filename)
-  return (
-    rel === '' ||
-    (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep))
-  )
+  return !isPathOutsideBase(rel)
 }
 
 function findVaultTool(name: 'op' | 'bw'): {

@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import * as tar from 'tar'
 
+import { validatePackagedManifest } from '../../scripts/release/packaged-manifest.mts'
 import {
   assertPackageContents,
   packageTarballPath,
@@ -68,6 +69,15 @@ try {
     )
   }
   if (!TARGET) {
+    validatePackagedManifest(manifest, {
+      artifact: path.basename(tarball),
+      expectedName: PKG,
+      target: 'npm',
+      version: VERSION,
+      ...(PKG === '@socketsecurity/cli'
+        ? { env: { INLINED_SOCKET_CLI_LEGACY_BUILD: '1' } }
+        : {}),
+    })
     const readme = readFileSync(path.join(installedPackage, 'README.md'), 'utf8')
     const base = `https://raw.githubusercontent.com/SocketDev/socket-cli/v${VERSION}/assets/`
     for (const badge of [

@@ -26,6 +26,7 @@
     "../src/sea/download-cache.mts",
     "../src/sea/firewall-tools.mts",
     "../scripts/setup/**/*.mts",
+    "../scripts/release/packaged-manifest.mts",
     "../scripts/release/packages.mts",
     "../scripts/refresh/**/*.mts",
     "../src/build-target.mts",

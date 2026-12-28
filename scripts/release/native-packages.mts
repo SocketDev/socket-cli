@@ -13,6 +13,10 @@ import { parseArgs } from 'node:util'
 
 import crossSpawn from 'cross-spawn'
 
+import {
+  readPackagedManifest,
+  validatePackagedManifest,
+} from './packaged-manifest.mts'
 import { nativeOptionalDependencies, nativePackageName } from './packages.mts'
 import {
   detectLinuxLibc,
@@ -142,6 +146,18 @@ async function main() {
     }
     if (result.status !== 0) {
       throw new Error('pnpm pack failed.')
+    }
+    if (kind === 'root') {
+      const artifact = `socket-${SEA_VERSION}.tgz`
+      const packed = readPackagedManifest(
+        await readFile(path.join(output, artifact)),
+      )
+      validatePackagedManifest(packed, {
+        artifact,
+        expectedName: 'socket',
+        target: 'sea',
+        version: SEA_VERSION,
+      })
     }
   } finally {
     await rm(stage, { recursive: true, force: true })

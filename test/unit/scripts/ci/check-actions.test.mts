@@ -272,6 +272,34 @@ describe('CI scheduling', () => {
     expect(e2e.on).toEqual({ workflow_dispatch: null })
   })
 
+  it('saves native downloads under the same cache key and path used to restore them', () => {
+    const steps = ci.jobs['native-cli-writer'].steps as Array<{
+      id?: string
+      if?: string
+      run?: string
+      uses?: string
+      with?: { key?: string; mode?: string; path?: string }
+    }>
+    const cacheSteps = steps.filter(
+      step => step.uses === './.github/actions/cache-downloads',
+    )
+    const restore = cacheSteps.find(step => step.with?.mode === 'restore')
+    const save = cacheSteps.find(step => step.with?.mode === 'save')
+
+    const build = steps.findIndex(step =>
+      step.run?.includes('pnpm run test:sea'),
+    )
+    expect(build).toBeGreaterThan(steps.indexOf(restore!))
+    expect(steps.indexOf(save!)).toBeGreaterThan(build)
+    expect(restore?.with?.key).toContain('matrix.target')
+    expect(restore?.with?.path).toBe('~/.cache/socket-sea/downloads/v1/blobs')
+    expect(save?.with?.key).toBe(restore?.with?.key)
+    expect(save?.with?.path).toBe(restore?.with?.path)
+    expect(save?.if).toContain(
+      `steps.${restore?.id}.outputs.cache-hit != 'true'`,
+    )
+  })
+
   it('enables fail-fast on every CI and E2E matrix', () => {
     for (const workflow of [ci, e2e]) {
       const jobs = Object.values<{

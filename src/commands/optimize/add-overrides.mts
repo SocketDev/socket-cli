@@ -28,7 +28,7 @@ import { globWorkspace } from '../../utils/glob.mts'
 import { safeNpa } from '../../utils/npm-package-arg.mts'
 import { hasOwn, isRecord, toSortedObject } from '../../utils/objects.mts'
 import { getManifestData, readPackageJson } from '../../utils/packages.mts'
-import { normalizePath } from '../../utils/path.mts'
+import { isPathOutsideBase, normalizePath } from '../../utils/path.mts'
 import { pEach } from '../../utils/promises.mts'
 import { getMajor } from '../../utils/semver.mts'
 import { spawn } from '../../utils/spawn.mts'
@@ -122,11 +122,7 @@ async function getWorkspaceMemberDirs(
     const filename = filenames[i]!
     const target = resolved[i]!
     const relative = path.relative(resolvedRoot, target)
-    if (
-      relative === '..' ||
-      relative.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relative)
-    ) {
+    if (isPathOutsideBase(relative)) {
       throw new Error(`Workspace manifest is outside the project: ${filename}`)
     }
     if (i > 0 && !seen.has(target)) {

@@ -222,6 +222,36 @@ describe('coana facts-file utils', () => {
       expect(readFileSync(target, 'utf8')).toBe('keep')
     })
 
+    it('lets only one upload own the compressed sidecar', async () => {
+      const cwd = mkdtempSync(path.join(tmpdir(), 'socket-coana-wrap-'))
+      const facts = '.socket.facts.json'
+      const sidecar = path.join(cwd, `${facts}.br`)
+      const source = '{"components":[]}'
+      try {
+        writeFileSync(path.join(cwd, facts), source)
+        const uploads = await Promise.all([
+          compressSocketFactsForUpload([facts], cwd),
+          compressSocketFactsForUpload([facts], cwd),
+        ])
+        const plain = uploads.filter(upload => upload.paths[0] === facts)
+        const compressed = uploads.filter(
+          upload => upload.paths[0] === `${facts}.br`,
+        )
+        expect(plain).toHaveLength(1)
+        expect(compressed).toHaveLength(1)
+
+        await plain[0]!.cleanup()
+        expect(brotliDecompressSync(readFileSync(sidecar)).toString()).toBe(
+          source,
+        )
+        await compressed[0]!.cleanup()
+        expect(existsSync(sidecar)).toBe(false)
+        expect(readFileSync(path.join(cwd, facts), 'utf8')).toBe(source)
+      } finally {
+        rmSync(cwd, { recursive: true, force: true })
+      }
+    })
+
     it('preserves an existing sidecar directory and resolves relative paths from the upload root', async () => {
       const wrapDir = mkdtempSync(path.join(tmpdir(), 'socket-coana-wrap-'))
       const facts = '.socket.facts.json'

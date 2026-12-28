@@ -138,11 +138,14 @@ describe('shadowNpmBin', () => {
     expect(mockResolveDefaultApiToken).not.toHaveBeenCalled()
   })
 
-  it('should resolve OAuth for npm install scans', async () => {
-    await shadowNpmBin(['install'])
+  it.each([{ args: ['install'] }, { args: ['--prefix=apps/web', 'install'] }])(
+    'resolves OAuth for an npm install with $args',
+    async ({ args }) => {
+      await shadowNpmBin(args)
 
-    expect(mockResolveDefaultApiToken).toHaveBeenCalledOnce()
-  })
+      expect(mockResolveDefaultApiToken).toHaveBeenCalledOnce()
+    },
+  )
 
   it('should handle readonly array correctly', async () => {
     const args: readonly string[] = ['install', '--no-progress'] as const

@@ -534,8 +534,21 @@ it.skipIf(process.platform !== 'darwin')(
       return text.lastIndexOf('\x1b[?1016h') > text.lastIndexOf('\x1b[?1006h')
     }
     await expect.poll(inPixels).toBe(true)
+    async function regainFocus(reply = '') {
+      const priorOutputLength = terminal.output.getText().length
+      terminal.type(`\x1b[O${reply}\x1b[I`)
+      await expect
+        .poll(() =>
+          terminal.output
+            .getText()
+            .slice(priorOutputLength)
+            .includes('\x1b[?1016h'),
+        )
+        .toBe(true)
+      await expect.poll(inPixels).toBe(true)
+    }
     async function switchTheme(mode: 1 | 2) {
-      terminal.type(`\x1b[O\x1b[?997;${mode}n\x1b[I`)
+      await regainFocus(`\x1b[?997;${mode}n`)
       await expect
         .poll(() => terminal.cell(heading.row, heading.col).fg)
         .toMatchObject(
@@ -548,6 +561,7 @@ it.skipIf(process.platform !== 'darwin')(
         .toMatchObject({ r: 146, g: 219, b: 210 })
       terminal.type('\x1b[<35;1;1M')
     }
+    await regainFocus()
     await switchTheme(2)
     await switchTheme(1)
     const press = `\x1b[<8;${command.col * 10 + 1};${command.row * 20 + 1}`

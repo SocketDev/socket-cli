@@ -1,8 +1,7 @@
 // Registry pages (npmjs.com) render the README from the published tarball,
 // where relative `assets/…` refs 404 — they only resolve when viewing the
 // repo on GitHub. Rewrite them to the release tag's raw-GitHub URL before the
-// packs, so every variant ships absolute, immutable asset URLs. The CI
-// workspace is ephemeral, so no restore pass is needed. Mirrors
+// packs, so every variant ships absolute, immutable asset URLs. Mirrors
 // socket-wheelhouse's publish-infra pin-readme pass; absolute refs are
 // untouched and the rewrite is idempotent — an already-absolute ref has no
 // leading `assets/` to pin.
