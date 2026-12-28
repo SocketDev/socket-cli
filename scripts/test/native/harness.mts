@@ -91,7 +91,10 @@ export async function createNativeTerminalFixture(
   rows = 30,
   env: NodeJS.ProcessEnv = process.env,
   cols = 100,
-  { normalize = true }: { normalize?: boolean } = {},
+  {
+    normalize = true,
+    normalizePatch = false,
+  }: { normalize?: boolean; normalizePatch?: boolean } = {},
 ): Promise<NativeTerminalFixture> {
   const { appVersion, nodeVersion, stage } = readNativeTestEnvironment(env)
   const cwd = path.join(stage, 'f')
@@ -104,8 +107,15 @@ export async function createNativeTerminalFixture(
     ...cliVersionRedactions(appVersion),
     { search: `v${nodeVersion}`, replacement: 'v<NODE_VERSION>' },
     { search: nodeVersion, replacement: '<NODE_VERSION>' },
-    { search: 'socket-patch.exe', replacement: 'socket-patch' },
   ]
+  // ConPTY can end a write on the last letter typed. Only patch snapshots
+  // should hold a trailing "s" while waiting for the rest of "socket-patch.exe".
+  if (normalizePatch) {
+    replacements.push({
+      search: 'socket-patch.exe',
+      replacement: 'socket-patch',
+    })
+  }
   // ConPTY may wrap at the last column instead of sending a newline.
   // Shortening a path before layout shifts the hit targets on following rows.
   const normalizer = normalizeBackendOutput(
@@ -143,7 +153,9 @@ export async function captureFlow(options: {
     flow,
     rows = 12,
   } = options
-  const fixture = await createNativeTerminalFixture(rows, process.env, cols)
+  const fixture = await createNativeTerminalFixture(rows, process.env, cols, {
+    normalizePatch: args[0] === 'patch',
+  })
   await options.prepare?.(fixture)
   await fixture.terminal.spawn([binary, ...args], {
     cwd: fixture.cwd,

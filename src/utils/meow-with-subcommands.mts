@@ -8,7 +8,7 @@ import {
   overrideCachedConfig,
   overrideConfigApiToken,
 } from './config.mts'
-import { isDebug } from './debug.mts'
+import { debugLog, isDebug } from './debug.mts'
 import { InputError } from './errors.mts'
 import { logger } from './logger.mts'
 import { getOwn, hasOwn, toSortedObject } from './objects.mts'
@@ -47,7 +47,7 @@ import {
   deprecatedHelpCommands,
   helpCatalogForBuild,
 } from './terminal/help/catalog.mts'
-import { commandColumns } from './terminal/help/commands.mts'
+import { commandColumns, deprecatedSection } from './terminal/help/commands.mts'
 import { warningRgb } from './terminal/help/palette.mts'
 import {
   canUseNativeUi,
@@ -749,6 +749,9 @@ export async function meowWithSubcommands(
     )) {
       const lines: string[] = []
       appendCommands(lines, commands)
+      if (title === deprecatedSection) {
+        deprecatedLines.push(...lines)
+      }
       sections.push({ title, lines, commands })
     }
     appendCommands(deprecatedLines, deprecatedHelpCommands(native))
@@ -848,9 +851,12 @@ export async function meowWithSubcommands(
     )
   }
 
-  // Keep legacy commands at the end of printed help and out of the browser.
+  // Printed help also lists legacy wrappers. Keep one Deprecated section last.
   const printSections = deprecatedLines.length
-    ? [...sections, { title: 'Deprecated', lines: deprecatedLines }]
+    ? [
+        ...sections.filter(section => section.title !== deprecatedSection),
+        { title: deprecatedSection, lines: deprecatedLines },
+      ]
     : sections
 
   // Parse it again. Config overrides should now be applied (may affect help).
@@ -941,6 +947,14 @@ export async function meowWithSubcommands(
         blockLogo,
       ),
     ).catch(() => false)
+    // Report each skipped style once, after the terminal has been restored.
+    if (graphics?.missingRows.size) {
+      debugLog(
+        'notice',
+        'Skipped Help artwork for %s',
+        [...graphics.missingRows].join(', '),
+      )
+    }
     if (shown) {
       process.exitCode = 0
       return

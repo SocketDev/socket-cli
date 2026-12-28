@@ -3,6 +3,12 @@ import { PassThrough } from 'node:stream'
 
 import { expect, it, vi } from 'vitest'
 
+import {
+  leftClick,
+  testFrames,
+} from '../../../../../scripts/test/termless/renderer.mts'
+import { checkCopyFeedback } from '../../../../lib/termless/copy-feedback.mts'
+
 const copyProcess = vi.hoisted(() => ({ execFile: vi.fn() }))
 
 vi.mock(import('node:child_process'), async loadActual => {
@@ -56,6 +62,7 @@ it.skipIf(!isBuiltin('node:ffi')).each([true, false])(
       '../../../../../src/sea/help/header.mts'
     )
     const test = await createTestRenderer({
+      ...testFrames,
       width: 84,
       height: 20,
       useMouse: true,
@@ -77,9 +84,13 @@ it.skipIf(!isBuiltin('node:ffi')).each([true, false])(
       )
       panel.add(label)
       await test.renderOnce()
-      await test.mockMouse.click(label.x + command.length + 2, label.y)
+      await test.mockMouse.click(
+        label.x + command.length + 2,
+        label.y,
+        ...leftClick,
+      )
       expect(clipboard).not.toHaveBeenCalled()
-      await test.mockMouse.click(label.x + 2, label.y)
+      await test.mockMouse.click(label.x + 2, label.y, ...leftClick)
       await test.renderOnce()
       expect(clipboard).toHaveBeenCalledExactlyOnceWith(command)
       expect(test.captureCharFrame()).toContain(
@@ -99,10 +110,8 @@ it.skipIf(!isBuiltin('node:ffi'))(
     const { helpDetails } = await import(
       '../../../../../src/sea/help/header.mts'
     )
-    const { copyFeedbackMs } = await import(
-      '../../../../../src/utils/terminal/header/art.mts'
-    )
     const test = await createTestRenderer({
+      ...testFrames,
       height: 20,
       useMouse: true,
       width: 84,
@@ -133,18 +142,15 @@ it.skipIf(!isBuiltin('node:ffi'))(
         modifiers,
       })
       expect(pointer).toHaveBeenLastCalledWith('default')
-      await test.mockMouse.click(label.x + 2, label.y, 0, { modifiers })
-      await test.renderOnce()
-      expect(clipboard).toHaveBeenCalledExactlyOnceWith(command)
-      expect(test.captureCharFrame()).toContain('Copied!')
-      await vi.waitFor(
-        async () => {
-          await test.renderOnce()
-          expect(test.captureCharFrame()).toContain(command)
-          expect(test.captureCharFrame()).not.toContain('Copied!')
-        },
-        { timeout: copyFeedbackMs + 1000 },
+      await checkCopyFeedback(
+        test,
+        label.x + 2,
+        label.y,
+        modifiers,
+        'Copied!',
+        command,
       )
+      expect(clipboard).toHaveBeenCalledExactlyOnceWith(command)
       panel.visible = false
       await test.renderOnce()
       expect(test.captureCharFrame()).not.toContain(command)
@@ -163,6 +169,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       '../../../../../src/sea/help/header.mts'
     )
     const test = await createTestRenderer({
+      ...testFrames,
       height: 20,
       useMouse: true,
       width: 84,
@@ -214,6 +221,7 @@ it.skipIf(!isBuiltin('node:ffi')).each([true, false])(
       '../../../../../src/sea/help/header.mts'
     )
     const test = await createTestRenderer({
+      ...testFrames,
       height: 20,
       useMouse: true,
       width: 84,
@@ -249,6 +257,7 @@ it.skipIf(!isBuiltin('node:ffi')).each([true, false])(
       panel.add(label)
       await test.renderOnce()
       await test.mockMouse.click(label.x + 2, label.y, 0, {
+        delayMs: 0,
         modifiers:
           process.platform === 'darwin' ? { alt: true } : { ctrl: true },
       })
@@ -280,7 +289,11 @@ it.skipIf(!isBuiltin('node:ffi') || process.platform !== 'darwin')(
     const { addHelpBlockLogo } = await import(
       '../../../../../src/sea/help/header.mts'
     )
-    const test = await createTestRenderer({ height: 20, width: 84 })
+    const test = await createTestRenderer({
+      ...testFrames,
+      height: 20,
+      width: 84,
+    })
     const { renderer } = test
     const interval = vi.spyOn(globalThis, 'setInterval')
     const cancel = vi.spyOn(globalThis, 'clearInterval')
@@ -348,6 +361,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       '../../../../../src/sea/help/header.mts'
     )
     const test = await createTestRenderer({
+      ...testFrames,
       height: 20,
       width: 84,
       useMouse: true,
@@ -375,10 +389,11 @@ it.skipIf(!isBuiltin('node:ffi'))(
       await test.renderOnce()
 
       const click = test.mockMouse.click(label.x + 2, label.y, 0, {
+        delayMs: 0,
         modifiers:
           process.platform === 'darwin' ? { alt: true } : { ctrl: true },
       })
-      await vi.waitFor(() => expect(completeCopy).toBeTypeOf('function'))
+      await test.waitFor(() => typeof completeCopy === 'function')
       await test.dispose()
       completeCopy?.(new Error('clipboard no longer available'))
       await click

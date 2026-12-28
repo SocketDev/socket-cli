@@ -2,6 +2,10 @@ import { isBuiltin } from 'node:module'
 
 import { expect, it, vi } from 'vitest'
 
+import {
+  leftClick,
+  testFrames,
+} from '../../../../scripts/test/termless/renderer.mts'
 import { reportLegend } from '../../../../src/utils/terminal/help/shortcuts.mts'
 
 function analyticsGroups() {
@@ -27,6 +31,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       .mockResolvedValueOnce('/tmp/sales q.csv')
       .mockResolvedValue(undefined)
     const test = await createTestRenderer({
+      ...testFrames,
       width: 76,
       height: 14,
       kittyKeyboard: true,
@@ -70,13 +75,17 @@ it.skipIf(!isBuiltin('node:ffi'))(
       await test.mockMouse.moveTo(col, row)
       await test.flush()
       expect(test.captureCharFrame()).toContain(hint)
-      expect(overlay).toHaveBeenCalledWith(renderer, col, row, 'csv 💾')
+      expect(overlay).toHaveBeenCalledWith(renderer, col, row, 'csv')
       overlay.mockClear()
       const underline = () =>
         test
           .captureSpans()
           .lines[row]!.spans.find(span => span.text.includes('csv'))!
           .attributes & TextAttributes.UNDERLINE
+      const icon = test
+        .captureSpans()
+        .lines[row]!.spans.find(span => span.text.includes('💾'))!
+      expect(icon.attributes & TextAttributes.UNDERLINE).toBe(0)
       expect(underline()).toBe(TextAttributes.UNDERLINE)
       expect(test.captureCharFrame().split('\n')[row]).toBe(lines[row])
       await test.mockMouse.moveTo(1, 0)
@@ -84,7 +93,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       expect(test.captureCharFrame()).not.toContain(hint)
       expect(underline()).toBe(TextAttributes.UNDERLINE)
       expect(overlay).not.toHaveBeenCalled()
-      await test.mockMouse.click(col, row)
+      await test.mockMouse.click(col, row, ...leftClick)
       await test.flush()
       expect(picker).toHaveBeenCalledWith(renderer, 'report.csv')
       expect(list.focused).toBe(true)
@@ -102,7 +111,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       expect(finish).not.toHaveBeenCalled()
       expect(save).toHaveBeenCalledTimes(1)
       mockInput.pressKey('q')
-      await expect.poll(() => finish.mock.calls.length).toBe(1)
+      expect(finish).toHaveBeenCalledOnce()
     } finally {
       picker.mockRestore()
       overlay.mockRestore()
@@ -120,6 +129,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
       '../../../../src/sea/csv-export.mts'
     )
     const test = await createTestRenderer({
+      ...testFrames,
       width: 76,
       height: 14,
       kittyKeyboard: true,
@@ -177,7 +187,7 @@ it.skipIf(!isBuiltin('node:ffi'))(
     const modifier =
       process.platform === 'darwin' ? { super: true } : { ctrl: true }
     mockInput.pressKey('s', modifier)
-    await expect.poll(() => save.mock.calls.length).toBe(1)
+    await test.waitFor(() => save.mock.calls.length === 1)
     mockInput.pressKey('s', modifier)
     mockInput.pressKey('q')
     expect(picker).toHaveBeenCalledOnce()

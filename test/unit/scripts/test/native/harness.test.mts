@@ -128,14 +128,31 @@ describe('native CLI harness utilities', () => {
     },
   )
 
-  it('normalizes the socket-patch Windows executable label before terminal layout', async () => {
-    const stage = await makeStage()
+  it('shows the last character of a prompt without waiting for another write', async () => {
     const fixture = await createNativeTerminalFixture(10, {
       SOCKET_CLI_NATIVE_TEST_BINARY: '/tmp/socket',
       SOCKET_CLI_NATIVE_TEST_NODE_VERSION: '26.13.0',
-      SOCKET_CLI_NATIVE_TEST_STAGE: stage,
+      SOCKET_CLI_NATIVE_TEST_STAGE: await makeStage(),
       SOCKET_CLI_NATIVE_TEST_VERSION: '2.1.1-rc.10',
     })
+    fixture.terminal.backend.feed(Buffer.from('acme-lab'))
+    fixture.terminal.backend.feed(Buffer.from('s'))
+    expect(fixture.terminal.screen.getText()).toContain('acme-labs')
+  })
+
+  it('normalizes the socket-patch Windows executable label before terminal layout', async () => {
+    const stage = await makeStage()
+    const fixture = await createNativeTerminalFixture(
+      10,
+      {
+        SOCKET_CLI_NATIVE_TEST_BINARY: '/tmp/socket',
+        SOCKET_CLI_NATIVE_TEST_NODE_VERSION: '26.13.0',
+        SOCKET_CLI_NATIVE_TEST_STAGE: stage,
+        SOCKET_CLI_NATIVE_TEST_VERSION: '2.1.1-rc.10',
+      },
+      100,
+      { normalizePatch: true },
+    )
     fixture.terminal.backend.feed(Buffer.from('Usage: socket-patch.e'))
     fixture.terminal.backend.feed(
       Buffer.from('xe apply <PATH>\r\nsocket-patch-tool.exe\r\n'),

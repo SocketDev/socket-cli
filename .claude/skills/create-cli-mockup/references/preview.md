@@ -20,6 +20,12 @@ output from test data.
 
 ## Match the CLI
 
+Add the command to [the list of screens](../../../../scripts/refresh/header/preview-sections.mts).
+For each build, put each part in one group. Use `matched` for parts
+you test against the CLI. Use `proposed` for a new idea. Use
+`previewOnly` for tools like a fake sign-in page. All pages share
+the mockup menu, reset, theme, and version buttons.
+
 Use the [design guide](../../../../docs/cli-design.md) to pick the mark and
 space for each row. Use the shared colors. On hover, the text and edge
 of a button turn mint. A key press and a click use the same fill.
@@ -32,6 +38,10 @@ Use the same page for both builds. For v1, pass the npm text or a
 saved terminal view to `commandView` as `npmOutput`. For v2, put the
 native screen in `body`. If both use one prompt, share the steps as
 login does. Keep the same choice when the user switches builds.
+
+Use the same [scan steps](../../../../src/utils/terminal/scan-setup.mts),
+[choice rules](../../../../src/utils/terminal/choices.mts), and
+[table widths](../../../../src/utils/terminal/report-columns.mts) in both places.
 
 ## Run the preview
 
@@ -48,7 +58,12 @@ If you added a new route, restart the server to see it.
 
 ## Check the screen
 
-Run the checks from the repo root. Check that the keys in the footer
+Run the checks from the repo root. Use [the terminal tests](../../../../test/lib/termless/tui-snapshots.mts)
+to run both builds with the same keys. Check the text and any saved file.
+For a visual match, compare [one section](../../../../test/lib/termless/preview-pixels.mts)
+at a time in both themes.
+
+Check that the keys in the footer
 do what they say. Switch from v2 to v1 and back. Reload the page in
 v1, then switch to v2 and try the keys again. Check v1 against the npm
 CLI and v2 against the native app. Use the same sample data for each
@@ -61,7 +76,8 @@ pnpm run test:sea test/integration/src/commands/tui.native.test.mts
 node --env-file=.env.test node_modules/vitest/vitest.mjs run \
   --config .config/vitest.assets.config.mts \
   test/unit/scripts/assets/login-preview.test.mts \
-  test/unit/scripts/assets/report-preview.test.mts
+  test/unit/scripts/assets/report-preview.test.mts \
+  test/unit/scripts/assets/scan-setup-preview.test.mts
 ~~~
 
 See the [preview guide](../../../../dev/README.md#build-and-preview) for more tools.

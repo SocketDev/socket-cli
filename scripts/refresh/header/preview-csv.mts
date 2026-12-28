@@ -1,4 +1,7 @@
-import { reportLabels } from '../../../src/utils/terminal/report-actions.mts'
+import {
+  reportLabels,
+  saveIcon,
+} from '../../../src/utils/terminal/report-actions.mts'
 
 export function previewFooter(csv?: string, action = '') {
   const controls =
@@ -9,7 +12,7 @@ export function previewFooter(csv?: string, action = '') {
   const link =
     csv === undefined
       ? ''
-      : `<div class="report-links">${action}<button id="export" type="button" aria-label="Export CSV">${reportLabels.export}</button></div>`
+      : `<div class="report-links">${action}<button id="export" type="button" aria-label="Export CSV"><span class="report-export-label">${reportLabels.export}</span> <span aria-hidden="true">${saveIcon}</span></button></div>`
   return `${controls}
       <div class="report-footer">
         <div class="keys"></div>

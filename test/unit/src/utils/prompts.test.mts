@@ -177,6 +177,29 @@ describe('SEA prompt routing', () => {
     )
   })
 
+  it('uses the selected card value when the npm list includes Cancel', async () => {
+    nativePrompt.mockResolvedValueOnce(1)
+    await expect(
+      select({
+        choices: [{ name: 'Cancel', value: '' }, 'create', 'github'],
+        default: 'github',
+        startChoices: {
+          title: 'Setup',
+          question: 'Which scan?',
+          action: 'Begin',
+          choices: [
+            { label: 'Scan here', value: 'create' },
+            { label: 'Scan GitHub', value: 'github' },
+          ],
+        },
+      }),
+    ).resolves.toBe('github')
+    expect(nativePrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ selectedIndex: 1 }),
+      expect.any(AbortSignal),
+    )
+  })
+
   it('returns false when the user selects No in a native confirmation', async () => {
     nativePrompt.mockResolvedValueOnce(1)
     await expect(

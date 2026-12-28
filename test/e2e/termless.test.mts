@@ -67,6 +67,9 @@ test('shows and cancels scan setup through the built socket CLI', async () => {
   await terminal.waitForStable(150, 10_000)
   terminal.press('Enter')
   await expect.poll(() => terminal.exitInfo, { timeout: 30_000 }).toBe('exit=0')
+  await expect(readFile(join(cwd, 'socket.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  })
   normalizer.flush()
   const canceled = await captureCheckpoint(terminal, 'canceled')
 

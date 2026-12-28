@@ -17,7 +17,9 @@ both sign-in choices without a real account.
    Use the shared frame, prompt rows, and key hints.
 3. Keep the words and steps with the command. Add new colors or keys
    to the shared files so each screen can use them.
-4. Add the page to the menu. [Build and open it](references/preview.md#run-the-preview)
+4. [List the parts](references/preview.md#match-the-cli) for v1 and v2. Say what works now,
+   what you want to try, and what only the mockup needs.
+5. Add the page to the menu. [Build and open it](references/preview.md#run-the-preview)
    with Portless.
 
 ## Try it as a user

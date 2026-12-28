@@ -77,10 +77,12 @@ describe('socket root command', async () => {
       for (const command of ['scan', 'fix', 'optimize', 'manifest', 'config']) {
         expect(stdout).toMatch(new RegExp(`^\\s+socket ${command}\\s+\\S`, 'm'))
       }
-      expect(stdout).toContain(native ? 'Run npm with checks.' : 'Use sfw npm.')
+      expect(stdout).toContain(
+        native ? 'Install Node.js packages.' : 'Use sfw npm.',
+      )
       if (native) {
         expect(stdout).toMatch(/^\s+socket <command> \[options\]/m)
-        expect(stdout).toContain('Run uv with checks.')
+        expect(stdout).toContain('Set up a Python project or run a tool.')
       } else {
         expect(stdout).toMatchInlineSnapshot(`
           "CLI for Socket.dev

@@ -98,6 +98,7 @@
 !/scripts/test/native/harness.mts
 !/scripts/test/terminal/output.mts
 !/scripts/test/termless/animation.mts
+!/scripts/test/termless/renderer.mts
 !/scripts/test/termless/svgo.mts
 !/scripts/test/preview-server.mts
 !/scripts/test/terminal-report.mts
@@ -179,6 +180,7 @@
 !/src/sea/dialog/
 !/src/sea/dialog/*.mts
 !/src/sea/screen.mts
+!/src/sea/start-choices.mts
 !/src/sea/native-ui.mts
 !/src/sea/firewall-tools.mts
 !/src/sea/firewall.mts
@@ -439,6 +441,7 @@
 !/scripts/test/native.mts
 !/scripts/lib/apple-signing.mts
 !/scripts/lib/digest-file.mts
+!/scripts/lib/help-rows.mts
 !/scripts/test/integration.mts
 !/scripts/update.mts
 !/scripts/utils/fs.js

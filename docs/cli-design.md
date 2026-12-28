@@ -9,8 +9,8 @@ or records. Each calls for a different cue.
 | --- | --- | --- |
 | Show or hide content directly below this row | `▶` closed, `▼` open | A help section, a command’s flags, or **Top alert types** |
 | Pick one answer to a prompt | `❯` beside the chosen answer | Access level |
-| Browse records in a list or table | `•` beside the current record | An audit event, threat, or image |
-| Run an action | No row marker | **Open browser** or **Cancel** |
+| Browse records in a list or table | `•` beside the current record | An audit event or threat |
+| Run an action | No row marker | **Continue in browser** or **Cancel** |
 
 **The key question is where the details appear.** A help command pushes
 the next row down when it opens. Its triangle turns down. An audit event
@@ -27,7 +27,11 @@ so the event keeps its bullet when you return.
 ```
 
 Point right while closed and down while open. Hover and focus leave the
-direction alone. If there is nothing to reveal, omit the triangle.
+direction alone. In Help, ↑ and ↓ move the highlight. The open section
+stays put. Press Enter, Space or → to open the new one. You can also
+click its name.
+
+If there is nothing to reveal, omit the triangle.
 For example, **Top alert types** only gets a triangle when there are
 more than two alert types.
 
@@ -70,7 +74,7 @@ own control. Keep the bullet separate from status icons and chart dots.
 
 - Keep a question close to its choices. In a mockup, leave half a line
   before the choices and a full line before the next action. The rows
-  have padding too. Keep the button still when the choice changes.
+  have padding too. Center the button under the chosen label.
 - Reserve two terminal cells per row, one for the marker and one for
   a space. Leave both cells blank on unmarked rows. Align headings,
   descriptions, and wrapped lines with the label. Moving the marker
@@ -88,6 +92,29 @@ own control. Keep the bullet separate from status icons and chart dots.
 
 ## Build and check
 
+Share the rules for each screen. Let the browser and the CLI draw it.
+Both use the [same clock rules](../src/utils/terminal/header/art.mts) to
+pick each frame of the shield and skip frames that have not changed.
+Use the [same table controls](../src/utils/terminal/report-columns.mts)
+to sort rows and size columns.
+
+When you change a Help row, add its colors to
+[helpRowStyles](../src/utils/terminal/help/palette.mts). Run
+`node scripts/refresh/header/command-rows.mts` to save the corners
+from both themes. Run `pnpm check:assets src/utils/terminal/help`
+to check each tile. The native build runs this check too. If a tile is
+missing, Help still shows the text and fill. Run
+`SOCKET_CLI_DEBUG=1 socket --help` and quit to see which styles it skipped.
+
+The [Help test](../test/unit/src/sea/help/deterministic-navigation.fuzz.test.mts)
+tries each pair of actions and each screen size on its list. A seed sets
+the order. On Node 26 with FFI, use the seed from a failed test to play
+it back.
+
+```sh
+FUZZ_SEED=2070 pnpm test:unit deterministic-navigation.fuzz
+```
+
 Use the row’s state to draw its marker. In browser mockups, use
 `details[open]` or `aria-expanded` for disclosure, `aria-checked` for a
 single choice, and `aria-selected` for report rows. Keep decorative
@@ -99,9 +126,9 @@ markers out of accessible names.
 | Single choice | [Login mockup](../scripts/refresh/header/login-preview.mts), [shared choices](../scripts/refresh/header/preview-choices.mjs) |
 | Record | [Native report list](../src/sea/screen.mts), [report mockup](../scripts/refresh/header/report-frame.css) |
 
-**Current exception.** The native [scan setup prompt](../test/snapshots/termless/cli.native.socket-scan-setup.menu.svg)
-still uses OpenTUI’s default `▶` for the selected answer. Use the login
-mockup’s `❯` for new single-choice prompts.
+[Scan setup](../test/snapshots/termless/cli.native.socket-scan-setup.menu.svg)
+and sign-in share the [same controls](../src/sea/start-choices.mts).
+Use `❯` for the chosen row. Show the button in that row only.
 
 [Preview the screens](../dev/README.md#build-and-preview) in both themes.
 Use the mouse, then the arrow keys. Check that the marker follows the

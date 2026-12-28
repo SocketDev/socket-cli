@@ -1,9 +1,16 @@
-import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  realpath,
+  writeFile,
+} from 'node:fs/promises'
 import path from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { openTuiTerminalEnv } from './opentui-env.mts'
+import { createPreviewBrowser } from './preview-browser.mts'
 import { terminalSnapshotPaths } from '../../../scripts/paths/terminal-tests.mts'
 import {
   captureCheckpoint,
@@ -14,6 +21,7 @@ import { createTuiApiFixture } from '../native/tui-api.mts'
 
 import type { TestTerminal } from '@termless/core'
 
+export const openTerminalPage = createPreviewBrowser()
 const terminalRows = 34
 const analyticsRows = 52
 const analyticsRoute = '/analytics/org/7'
@@ -49,6 +57,140 @@ export function describeTuiSnapshots(
     rows: number,
   ) => Promise<{ cwd: string; terminal: TestTerminal }>,
 ): void {
+  // macOS has Chrome. Every platform runs the real build and checks the file.
+  async function openPreview(flow: 'login' | 'setup', terminal: TestTerminal) {
+    if (process.platform === 'darwin') {
+      const { openPromptPreview } = await import('./prompt-preview.mts')
+      return await openPromptPreview(variant, flow, terminal, openTerminalPage)
+    }
+    return undefined
+  }
+
+  it.each(['create', 'github'] as const)(
+    'saves the scan %s defaults shown in the preview',
+    async target => {
+      const { cwd, terminal } = await createFixture(terminalRows)
+      const home = await realpath(cwd)
+      const file = path.join(cwd, 'socket.json')
+      const local = { repo: 'demo-app', workspace: 'acme-corp', branch: 'main' }
+      const create = target === 'create'
+      const org = 'acme-labs'
+      if (create) {
+        await writeFile(
+          file,
+          JSON.stringify({ defaults: { scan: { create: local } } }),
+        )
+      }
+      const native = variant === 'sea'
+      await terminal.spawn(
+        [
+          ...command,
+          'scan',
+          'setup',
+          '--config',
+          '{}',
+          ...(native ? ['--header=compact'] : []),
+        ],
+        {
+          cwd,
+          env: {
+            ...openTuiTerminalEnv,
+            ...headlessSession,
+            HOME: home,
+            USERPROFILE: home,
+            XDG_DATA_HOME: home,
+            LOCALAPPDATA: home,
+            NO_MOTION: '1',
+            NO_UPDATE_NOTIFIER: '1',
+            VITEST: '',
+            CI: '',
+            NO_COLOR: '',
+            SOCKET_CLI_API_TOKEN: '',
+            GITHUB_API_URL: 'https://api.github.com',
+          },
+        },
+      )
+      async function wait(question: string) {
+        await expect
+          .poll(() => terminal.screen.getText(), {
+            timeout: 15_000,
+            interval: 25,
+          })
+          .toContain(question)
+      }
+      await wait(native ? 'Which command do you want' : 'Which scan command')
+      if (native) {
+        terminal.type('\x1b[?997;1n')
+        await terminal.waitForStable(150)
+      }
+      const preview = await openPreview('setup', terminal)
+      const page = preview?.page
+      async function advance(question: string) {
+        terminal.press('Enter')
+        await page?.keyboard.press('Enter')
+        await wait(question)
+      }
+      if (!create) {
+        terminal.press('ArrowDown')
+        await page?.keyboard.press('ArrowDown')
+        await terminal.waitForStable(150)
+      }
+      await preview?.compareChoice()
+      if (create) {
+        await advance('(--repo)')
+        await advance('(--workspace)')
+        await advance('(--branch)')
+        await advance('(--auto-manifest)')
+      } else {
+        await advance('(--all)')
+      }
+      // Both CLIs start on "leave default". The v2 preview groups it with "no".
+      terminal.press('ArrowUp')
+      await page?.keyboard.press(native ? 'ArrowDown' : 'ArrowUp')
+      await terminal.waitForStable(150)
+      if (create) {
+        await advance('(--report)')
+      } else {
+        await advance('(--github-api-url)')
+        await advance('(--org-github)')
+        if (native) {
+          await wait('Enter Submit')
+          // Paste one complete value. ConPTY can split a run of key events
+          // across repaints. Check both the visible text and the saved config.
+          terminal.type('\x1b[200~' + org + '\x1b[201~')
+        } else {
+          terminal.type(org)
+        }
+        await wait(org)
+        await page?.getByRole('textbox').fill(org)
+      }
+      await advance('Do you want to write')
+      const expected = {
+        defaults: {
+          scan: {
+            [target]: create
+              ? { ...local, autoManifest: true }
+              : { all: true, orgGithub: org },
+          },
+        },
+      }
+      const shown =
+        page &&
+        JSON.parse((await page.locator('#setup-defaults').textContent())!)
+      terminal.press('Enter')
+      await expect
+        .poll(() => terminal.exitInfo, { timeout: 15_000 })
+        .toBe('exit=0')
+      const saved = JSON.parse(await readFile(file, 'utf8'))
+      // A new file also has a version and a banner outside the defaults.
+      expect(saved.defaults).toEqual(expected.defaults)
+      if (page) {
+        expect({ defaults: saved.defaults }).toEqual(shown)
+      }
+    },
+    60_000,
+  )
+
   it(`shows the ${variant} login access choices before opening a browser`, async () => {
     const { cwd, terminal } = await createFixture(30)
     const home = await realpath(cwd)
@@ -83,18 +225,22 @@ export function describeTuiSnapshots(
       terminal.type('\x1b[?997;1n')
     }
     await terminal.waitForStable(200)
+    const preview = await openPreview('login', terminal)
+    await preview?.compareChoice()
     // Omit the host-specific header and platform key labels.
     const firstRow = terminal.screen
       .getText()
       .split('\n')
       .findIndex(row => row.includes('Access level?'))
     expect(firstRow).toBeGreaterThanOrEqual(0)
-    const region = { firstRow, rowCount: variant === 'sea' ? 10 : 5 }
+    const region = { firstRow, rowCount: variant === 'sea' ? 15 : 5 }
     const read = await captureCheckpoint(terminal, 'read', region)
     expect(terminal.screen.getText()).toContain('socket package score')
     terminal.press('ArrowDown')
+    await preview?.page.keyboard.press('ArrowDown')
     await terminal.waitFor('socket scan create')
     await terminal.waitForStable(200)
+    await preview?.compareChoice()
     const scan = await captureCheckpoint(terminal, 'scan', region)
     expect(scan.svg).not.toBe(read.svg)
     terminal.type(variant === 'sea' ? 'q' : '\x03')
@@ -219,7 +365,12 @@ export function describeTuiSnapshots(
         const preview =
           variant === 'sea' && process.platform === 'darwin'
             ? await import('./report-preview.mts').then(module =>
-                module.compareDashboard(terminal, flow, analyticsRows),
+                module.compareDashboard(
+                  terminal,
+                  flow,
+                  analyticsRows,
+                  openTerminalPage,
+                ),
               )
             : undefined
         const nativeAnalytics = flow === 'analytics' && variant === 'sea'

@@ -5,10 +5,14 @@ import { execFileSync } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { deprecatedSection } from '../../../src/utils/terminal/help/commands.mts'
 import descriptions from '../../../src/utils/terminal/help/details.json' with {
   type: 'json',
 }
 import { isMainModule } from '../../lib/is-main-module.mts'
+import { runMain } from '../../lib/run-main.mts'
+
+import type { ScriptMeta } from '../../lib/run-main.mts'
 
 import type { CommandRows } from '../../../src/utils/terminal/help/commands.mts'
 
@@ -29,7 +33,7 @@ export async function readHelpCatalog(native = true) {
   const catalog = helpCatalogForBuild(native)
   return native
     ? catalog
-    : { ...catalog, Deprecated: deprecatedHelpCommands(false) }
+    : { ...catalog, [deprecatedSection]: deprecatedHelpCommands(false) }
 }
 
 export function parseCommandHelp(help: string): CommandRows {
@@ -68,7 +72,7 @@ export function parseCommandHelp(help: string): CommandRows {
   return rows
 }
 
-if (isMainModule(import.meta.url)) {
+async function main(): Promise<void> {
   const file = process.argv[2]
   if (!file) {
     throw new Error('Pass the path to the native Socket CLI binary')
@@ -104,4 +108,13 @@ if (isMainModule(import.meta.url)) {
     new URL('../../../src/utils/terminal/help/details.json', import.meta.url),
     JSON.stringify(commands, null, 2) + '\n',
   )
+}
+
+const SCRIPT_META: ScriptMeta = {
+  describe: 'reads command help from a native Socket CLI binary',
+  help: 'Usage: node scripts/refresh/header/help-commands.mts <native-cli>',
+}
+
+if (isMainModule(import.meta.url)) {
+  runMain(main, SCRIPT_META)
 }

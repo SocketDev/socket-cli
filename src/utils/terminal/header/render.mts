@@ -3,14 +3,14 @@ import { stripVTControlCharacters } from 'node:util'
 import { brotliDecompressSync, constants, deflateSync } from 'node:zlib'
 
 import {
+  createHeaderPlayback,
   frameSchedule,
-  gleamCycle,
+  headerCrops,
   headerFps,
   headerImageColumns,
   headerInkColumns,
-  headerLayers,
   headerLogoGap,
-  particleCrops,
+  headerTiming,
   sheetPatch,
   spriteCrop,
 } from './art.mts'
@@ -34,6 +34,7 @@ import {
   sheetUrl,
 } from './sheet.mts'
 import sprites from './sprites.generated.json' with { type: 'json' }
+import { helpCornerKey } from '../help/palette.mts'
 import rowCorners from '../help/row-corners.generated.json' with {
   type: 'json',
 }
@@ -54,17 +55,20 @@ const restingFrame = -1
 const inlineDetailColumn = headerImageColumns + headerLogoGap
 const textPadding = ' '.repeat(headerTextColumns + 1)
 const inlinePadding = ' '.repeat(inlineDetailColumn)
-const { frameEnds } = sprites
-const graphicDuration = sprites.loopStartMs ?? frameEnds.at(-1) ?? 0
-const { cycleMs: graphicCycle, replayLights } = gleamCycle(
-  graphicDuration,
-  sprites.periods,
-)
+const {
+  cycleMs: graphicCycle,
+  duration: graphicDuration,
+  replayLights,
+} = headerTiming(sprites)
 const graphicsStart = '\x1b_Ga=T,'
 // iTerm2 uses s/v for the aspect ratio of width-only PNG placements.
 const frameSize = `s=${sprites.width},v=${sprites.height}`
 const stillId = process.pid * 128
 const sheetId = stillId + 1
+const placeSheet = '\x1b_Ga=p,i=' + sheetId + ',p='
+// The shield uses the same dimensions on every tick of the particle loop.
+const loopColumns = (headerImageColumns * sprites.loopWidth) / sprites.width
+const loopSize = `w=${sprites.loopWidth},h=${sprites.height},c=${loopColumns},C=1,q=`
 const uploadedImageIds = new Set<number>()
 let placedImage: number | undefined
 
@@ -127,10 +131,14 @@ export function helpBarPixels(
   border?: string,
   lines = 1,
 ) {
-  const corner = Buffer.from(
-    corners[`${fill ?? ''}/${border ?? ''}`]!,
-    'base64',
-  )
+  const encoded = corners[helpCornerKey(fill, border)]
+  if (typeof encoded !== 'string') {
+    return undefined
+  }
+  const corner = Buffer.from(encoded, 'base64')
+  if (corner.length !== 6 * 6 * 4) {
+    return undefined
+  }
   const width = Math.min(columns, 512) * 10
   const height = (lines + 2) * barCellHeight
   const pixels = Buffer.alloc(width * height * 4)
@@ -159,7 +167,7 @@ export function helpBarPixels(
 
 // A placement moves with the scrollbox. Reuse its uploaded pixels until
 // the palette or column count changes, independently of the logo clock.
-function helpBar(index: number) {
+function helpBar(index: number, missingRows: Set<string>) {
   // Keep two image IDs per bar so moving back to a shorter command only
   // moves a placement. The sheet and its two light strips occupy IDs 0–2.
   const first = sheetId + 3 + index * 2
@@ -174,6 +182,16 @@ function helpBar(index: number) {
   let previous: Bar | undefined
   let last = ''
   let placed = first
+  function hide(repaint: boolean) {
+    if (repaint) {
+      cached = undefined
+    }
+    if (!last) {
+      return ''
+    }
+    last = ''
+    return deleteInlineImage(placed, false)
+  }
   return (
     x: number,
     y: number,
@@ -188,14 +206,7 @@ function helpBar(index: number) {
       previous = undefined
     }
     if (columns <= 0) {
-      if (repaint) {
-        cached = undefined
-      }
-      if (!last) {
-        return ''
-      }
-      last = ''
-      return deleteInlineImage(placed, false)
+      return hide(repaint)
     }
     const { lines, offset, rows } = view ?? { lines: 1, offset: 0, rows: 3 }
     const key = `${columns}:${lines}:${fill}:${border}`
@@ -208,14 +219,15 @@ function helpBar(index: number) {
       previous = cached
       cached = match
     } else if (!cached || cached.key !== key) {
+      const image = helpBarPixels(columns, fill, border, lines)
+      if (!image) {
+        missingRows.add(helpCornerKey(fill, border))
+        // OpenTUI still paints the text and fill. Remove any old outline.
+        return hide(repaint)
+      }
       previous = repaint ? undefined : cached
       repaint = true
-      const { height, pixels, width } = helpBarPixels(
-        columns,
-        fill,
-        border,
-        lines,
-      )
+      const { height, pixels, width } = image
       // Fit three RGBA scanlines in the history to match repeating edges.
       const windowBits = Math.max(
         13,
@@ -282,6 +294,7 @@ export function sheetForRate(fps: number) {
 }
 
 export function getHelpLogo(fps = headerFps) {
+  const missingRows = new Set<string>()
   const transport: LightTransport = {}
   let schedule = frameSchedule(sprites, fps)
   return {
@@ -291,11 +304,12 @@ export function getHelpLogo(fps = headerFps) {
       schedule = frameSchedule(sprites, rate)
       fps = rate
     },
-    selection: helpBar(0),
-    hover: helpBar(1),
-    commandFocus: helpBar(2),
-    commandHover: helpBar(3),
-    commandOpen: helpBar(4),
+    missingRows,
+    selection: helpBar(0, missingRows),
+    hover: helpBar(1, missingRows),
+    commandFocus: helpBar(2, missingRows),
+    commandHover: helpBar(3, missingRows),
+    commandOpen: helpBar(4, missingRows),
     dots: sprites.dots,
     get frameEnds() {
       return schedule.frameEnds
@@ -510,12 +524,18 @@ function transmitLight(
   return transmit(id, `${command}d,${params}`, data.toString('base64'))
 }
 
+// Kitty defaults both source coordinates to zero on each placement.
+export function cropOrigin(x: number, y: number) {
+  return (x ? `x=${x},` : '') + (y ? `y=${y},` : '')
+}
+
 function placeLight(
   base: number,
   overlay: number,
   part: 'shield' | 'word',
   transport: LightTransport,
   mode: 'help' | 'inline',
+  restore: boolean,
 ) {
   if (!opening) {
     return liveLight(base, overlay, part, transport)
@@ -542,7 +562,8 @@ function placeLight(
       clear +
       atColumn(
         strip.left / cell,
-        `\x1b_Ga=p,i=${openingId},p=${placement},x=${tile % opening.width},y=${Math.floor(tile / opening.width)},w=${strip.width},h=${height},c=${strip.width / cell},z=2,C=1,q=${quiet};\x1b\\`,
+        `\x1b_Ga=p,i=${openingId},p=${placement},${cropOrigin(tile % opening.width, Math.floor(tile / opening.width))}w=${strip.width},h=${height},c=${strip.width / cell},z=2,C=1,q=${quiet};\x1b\\`,
+        restore,
       )
     )
   }
@@ -658,48 +679,50 @@ function placeLayers(
       }
     }
   }
-  const tracks = particleCrops(sprites, elapsed + (sprites.loopStartMs ?? 0))
-  const { height, left, top, width } =
-    tracks?.shield ?? spriteCrop(sprites, base)
+  const { gleam, shield, shieldFrame, word, wordFrame } = headerCrops(
+    sprites,
+    base,
+    overlay,
+    elapsed,
+  )
+  const { height, left, top, width } = shield
   const cols = (headerImageColumns * width) / sprites.width
   // Only interactive help can handle an error reply on redraw.
   const quiet = mode === 'help' && redraw ? 1 : 2
+  const size =
+    width === sprites.loopWidth
+      ? loopSize
+      : `w=${width},h=${height},c=${cols},C=1,q=`
   let output =
-    clear +
-    `\x1b_Ga=p,i=${sheetId},p=1,x=${left},y=${top},w=${width},h=${height},c=${cols},C=1,q=${quiet};\x1b\\`
+    clear + `${placeSheet}1,x=${left},y=${top},${size}${quiet};\x1b\\`
+  // The frame restores the cursor. Only return to the origin if a later
+  // layer still needs to be positioned relative to it.
+  const drawWord = (word || redraw) && width < sprites.width
   let tail = ''
   if (sprites.light.shield && (overlay >= 0 || redraw)) {
     tail += placeLight(
-      tracks?.shield.index ?? base,
+      shieldFrame,
       overlay,
       'shield',
       transport,
       mode,
+      sprites.light.word || drawWord,
     )
   }
   if (sprites.light.word && (overlay >= 0 || redraw)) {
-    tail += placeLight(
-      tracks?.word.index ?? base,
-      overlay,
-      'word',
-      transport,
-      mode,
-    )
+    tail += placeLight(wordFrame, overlay, 'word', transport, mode, drawWord)
   }
-  if ((tracks || redraw) && width < sprites.width) {
-    tail += `\x1b[${cols}C\x1b_Ga=p,i=${sheetId},p=2,x=${tracks?.word.left ?? width},y=${tracks?.word.top ?? 0},w=${sprites.width - width},h=${height},c=${headerImageColumns - cols},C=1,q=2;\x1b\\`
+  if (drawWord) {
+    tail += `\x1b[${cols}C${placeSheet}2,${cropOrigin(word?.left ?? width, word?.top ?? 0)}w=${sprites.width - width},h=${height},c=${headerImageColumns - cols},C=1,q=2;\x1b\\`
   }
   // While only the live dots are lit the baked sweep can be transparent.
   // Place a blank tile once to erase a previous sweep, even after a stall.
-  const visible = overlay >= sprites.firstGleam
-  if (visible || transport.gleamVisible) {
-    transport.gleamVisible = visible
-    const light = spriteCrop(sprites, Math.max(0, overlay))
+  if (gleam || transport.gleamVisible) {
+    transport.gleamVisible = Boolean(gleam)
+    const light = gleam ?? spriteCrop(sprites, Math.max(0, overlay))
     const cell = sprites.width / headerImageColumns
     const move = light.offset / cell
-    // Kitty starts at row zero when y is omitted.
-    const row = light.top ? `y=${light.top},` : ''
-    const placement = `\x1b_Ga=p,i=${sheetId},p=3,x=${light.left},${row}w=${light.width},h=${height},c=${light.width / cell},z=1,C=1,q=2;\x1b\\`
+    const placement = `${placeSheet}3,${cropOrigin(light.left, light.top)}w=${light.width},h=${height},c=${light.width / cell},z=1,C=1,q=2;\x1b\\`
     // Both callers restore the cursor at the end of a frame. Only step
     // back here if another layer still needs the logo origin.
     output += atColumn(move, placement, tail.length > 0)
@@ -924,7 +947,7 @@ export function trackWorkingHeader(
   }
   const stdoutBytes = stdout.bytesWritten
   let stderrBytes = stderr.bytesWritten
-  let lastOverlay = restingFrame
+  const advanceFrame = createHeaderPlayback()
   let lastFrame = restingFrame
   let lastText: string | undefined
   let blocks: ReturnType<typeof createBlockFrame> | undefined
@@ -1018,16 +1041,17 @@ export function trackWorkingHeader(
             triedLights = true
             output += prepareLights(transport, fps)
           }
-          const tick = headerLayers(frameEnds, playback.loopFrame, time, phase)
-          const base = source(tick.base)
-          const overlay = source(tick.overlay)
-          const redraw =
-            placedImage !== sheetId || (overlay < 0 && lastOverlay >= 0)
-          if (redraw || base !== lastFrame || overlay !== lastOverlay) {
+          const tick = advanceFrame(
+            playback,
+            time,
+            phase,
+            placedImage !== sheetId,
+          )
+          if (tick.changed) {
             const layers = placeLayers(
-              base,
-              overlay,
-              redraw,
+              source(tick.base),
+              source(tick.overlay),
+              tick.redraw,
               time,
               'inline',
               transport,
@@ -1036,8 +1060,6 @@ export function trackWorkingHeader(
               placedImage === stillId ? deleteInlineImage(stillId, false) : ''
             output += `\x1b[?2026h${repaintMark('\x1b[1C' + layers, rowsUp)}${remove}\x1b[?2026l`
             placedImage = sheetId
-            lastFrame = base
-            lastOverlay = overlay
           }
         }
       } else if (time >= 0) {

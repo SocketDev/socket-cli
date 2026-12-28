@@ -294,7 +294,7 @@ async function attemptOAuthLogin(
     logger.success(
       loginLabels.success +
         outcome.org +
-        (access === 'read' ? loginLabels.read : '.'),
+        (interactive ? '.' : loginLabels.read),
     )
     logger.log(loginHint(access).join(''))
   }

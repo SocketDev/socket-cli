@@ -1,15 +1,17 @@
 import path from 'node:path'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   existsSyncMock,
+  findUpMock,
   npmExecPath,
   resolveBinPathSyncMock,
   spawnMock,
   whichBinMock,
 } = vi.hoisted(() => ({
   existsSyncMock: vi.fn((_file: unknown) => false),
+  findUpMock: vi.fn<() => Promise<string | undefined>>(async () => undefined),
   npmExecPath: { value: '/fake/npm-cli.js' },
   resolveBinPathSyncMock: vi.fn(() => '/fake/npm-cli.js'),
   spawnMock: vi.fn(async () => ({ stdout: '11.6.0' })),
@@ -34,11 +36,10 @@ vi.mock('../../../../src/utils/bin.mts', () => ({
 
 vi.mock('../../../../src/utils/fs.mts', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../../src/utils/fs.mts')>()),
-  findUp: vi.fn(async () => undefined),
+  findUp: findUpMock,
 }))
 
 // Mock constants to simulate Windows platform for these tests.
-// These tests specifically verify Windows-specific npm version detection behavior.
 vi.mock('../../../../src/constants.mts', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../../../../src/constants.mts')>()
@@ -48,6 +49,9 @@ vi.mock('../../../../src/constants.mts', async importOriginal => {
       get(target, key, receiver) {
         if (key === 'WIN32') {
           return true
+        }
+        if (key === 'pnpmExecPath') {
+          return '/tools/pnpm.cmd'
         }
         if (key === 'npmExecPath') {
           return npmExecPath.value
@@ -62,13 +66,33 @@ const { detectPackageEnvironment } = await import(
   '../../../../src/utils/package-environment.mts'
 )
 
-describe('detectPackageEnvironment - Windows npm version detection', () => {
+describe('detectPackageEnvironment - Windows package manager versions', () => {
   beforeEach(() => {
     existsSyncMock.mockReset().mockReturnValue(false)
     npmExecPath.value = '/fake/npm-cli.js'
     resolveBinPathSyncMock.mockReset().mockReturnValue('/fake/npm-cli.js')
     spawnMock.mockReset().mockResolvedValue({ stdout: '11.6.0' })
     whichBinMock.mockReset().mockResolvedValue('npm')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('runs the pnpm shim directly in the native CLI', async () => {
+    vi.stubEnv('SOCKET_SEA_BUILD', 'true')
+    findUpMock.mockResolvedValueOnce('/project/pnpm-lock.yaml')
+    existsSyncMock.mockImplementation(file => file === '/tools/pnpm.cmd')
+    resolveBinPathSyncMock.mockReturnValue('/tools/pnpm.cjs')
+    spawnMock.mockResolvedValue({ stdout: '12.0.0' })
+
+    const details = await detectPackageEnvironment({ cwd: '/project' })
+
+    expect(details.agent).toBe('pnpm')
+    expect(details.agentVersion?.major).toBe(12)
+    expect(spawnMock).toHaveBeenCalledWith('/tools/pnpm.cmd', ['--version'], {
+      cwd: '/project',
+    })
   })
 
   it('detects npm version when resolved to JS entrypoint', async () => {
@@ -104,14 +128,9 @@ describe('detectPackageEnvironment - Windows npm version detection', () => {
     expect(details.agent).toBe('npm')
     expect(details.agentVersion?.major).toBe(10)
 
-    expect(spawnMock).toHaveBeenCalledWith(
-      expect.any(String),
-      ['--version'],
-      expect.objectContaining({
-        cwd: process.cwd(),
-        shell: true,
-      }),
-    )
+    expect(spawnMock).toHaveBeenCalledWith(expect.any(String), ['--version'], {
+      cwd: process.cwd(),
+    })
   })
 
   it('uses direct spawn when resolved to non-JS executable', async () => {
@@ -126,14 +145,9 @@ describe('detectPackageEnvironment - Windows npm version detection', () => {
     expect(details.agent).toBe('npm')
     expect(details.agentVersion?.major).toBe(9)
 
-    expect(spawnMock).toHaveBeenCalledWith(
-      expect.any(String),
-      ['--version'],
-      expect.objectContaining({
-        cwd: process.cwd(),
-        shell: true,
-      }),
-    )
+    expect(spawnMock).toHaveBeenCalledWith(expect.any(String), ['--version'], {
+      cwd: process.cwd(),
+    })
   })
 
   it('keeps a relative npm command instead of looking for a Windows shim', async () => {

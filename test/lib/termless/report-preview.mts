@@ -1,44 +1,47 @@
 /// <reference lib="dom" />
-/* global getComputedStyle */
+/* global getComputedStyle, requestAnimationFrame */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { chromium } from 'playwright'
-import { expect, onTestFinished, vi } from 'vitest'
+import { expect, vi } from 'vitest'
 
 import {
   cellFontSize,
   cellWidth,
   compareLegend,
-  expectPreviewPixels,
-  paintTerminal,
+  compareSection,
 } from './preview-pixels.mts'
 import { buildReportPreviews } from '../../../scripts/refresh/header/report-preview.mjs'
+import { servePreviews } from '../../../scripts/test/preview-server.mts'
 import { terminalScrollbar } from '../../../src/utils/terminal/help/palette.mts'
 import {
   panelGutter,
   panelInset,
 } from '../../../src/utils/terminal/help/resize.mts'
 import {
+  isThreatLinkOrPackage,
   reportLayout,
   reportPaneGap,
 } from '../../../src/utils/terminal/report-layout.mts'
 import { reportFixture } from '../native/tui-api.mts'
 
+import type { OpenPage } from './preview-browser.mts'
 import type { TestTerminal } from '@termless/core'
 import type { Locator } from 'playwright'
 
-async function openPreview(terminal: TestTerminal, html: string) {
-  const browser = await chromium.launch({ channel: 'chrome' })
-  onTestFinished(() => browser.close())
-  const context = await browser.newContext({
+async function openPreview(
+  terminal: TestTerminal,
+  html: string,
+  openPage: OpenPage,
+) {
+  const page = await openPage({
     viewport: { width: 1800, height: 1080 },
     colorScheme: 'dark',
     reducedMotion: 'reduce',
   })
-  const page = await context.newPage()
   page.setDefaultTimeout(5000)
-  await page.setContent(html)
+  const origin = await servePreviews(new Map([['/', html]]))
+  await page.goto(origin)
   const command = await page.locator('.header-command b').innerText()
   const title = await page.locator('legend').innerText()
   const frame = terminal.findText('╭─ ' + title)
@@ -47,11 +50,12 @@ async function openPreview(terminal: TestTerminal, html: string) {
   const legend = await compareLegend(page, terminal)
   const keys = terminal.findText(legend.map(group => group.text).join('   '))
   const link = page.locator('#export')
-  const csv = terminal.findText(await link.innerText())!
-  await compareInk(terminal, link, await link.innerText())
+  const label = await link.innerText()
+  const csv = terminal.findText(label)!
+  await compareInk(terminal, link, label)
   expect(keys?.row).toBe(csv.row)
   expect(keys!.col).toBeLessThan(csv.col)
-  const native = await context.newPage()
+  const native = await page.context().newPage()
   const flow = await page.locator('#view').getAttribute('data-report')
   const left = 1 + panelInset
   const firstRow = frame!.row + 1 + panelGutter.rows
@@ -75,6 +79,10 @@ async function openPreview(terminal: TestTerminal, html: string) {
     const height = rows * lineHeight
     const clip = { x: 0, y: 0, width, height }
     await page.mouse.move(1799, 1079)
+    // Compare the selected row at rest. Keyboard focus adds a browser ring.
+    if (selector === '.report-table') {
+      await page.locator('.report-options').blur()
+    }
     await page.locator(selector).waitFor({ state: 'visible' })
     const style = await page.addStyleTag({
       content: `
@@ -88,8 +96,14 @@ async function openPreview(terminal: TestTerminal, html: string) {
         background:var(--console-bg);
         & pre { font:var(--report-text) }
         & .report-heading { margin-bottom:0 }
+        /* Round fractional Menlo advances to the closest whole pixel at the clip edge. */
+        & #report-detail .report-detail-line { width:calc(100% + 0.5px) }
         & .report-grid { padding-block:0; border-bottom:0; border-radius:0 }
         & .report-grid span { overflow:visible }
+        /* Compare header text at terminal cell positions, without browser controls. */
+        & .report-column { display:block }
+        & .report-sort { display:contents }
+        & .report-resize { display:none }
         & .terminal-scroll { overflow:visible; padding:0 }
         & #list { line-height:${lineHeight}px }
         /* A terminal can't center one cell between two columns. */
@@ -98,19 +112,20 @@ async function openPreview(terminal: TestTerminal, html: string) {
     `,
     })
     async function capture(theme: 'dark' | 'light') {
+      // The grid fits its columns after the terminal-sized section is mounted.
+      await page.evaluate(
+        () =>
+          new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      )
       const expected = await page.screenshot({ clip })
-      await paintTerminal(native, terminal, {
-        left: x,
-        firstRow: y,
-        columns,
-        rows,
-        lineHeight,
-      })
-      await expectPreviewPixels(
+      await compareSection(
         [flow, theme, state].join('-'),
+        native,
+        terminal,
+        { left: x, firstRow: y, columns, rows, lineHeight },
         expected,
-        await native.screenshot({ clip }),
-        width,
         height,
       )
     }
@@ -247,6 +262,7 @@ export async function compareDashboard(
   terminal: TestTerminal,
   flow: string,
   rows: number,
+  openPage: OpenPage,
 ) {
   const reports = await (pages ??= buildReportPreviews(reportFixture, [
     terminal.cols,
@@ -256,6 +272,7 @@ export async function compareDashboard(
     await openPreview(
       terminal,
       reports.find(report => report.name === flow)!.html,
+      openPage,
     )
   const csv = decodeURIComponent(
     (await page.locator('#download').getAttribute('href'))!.split(',')[1]!,
@@ -294,7 +311,7 @@ export async function compareDashboard(
     await compareInk(terminal, selected, values[0]!)
     const screen = terminal.screen.getText()
     for (const label of await page
-      .locator('.report-heading, .report-columns span')
+      .locator('.report-heading, .report-sort')
       .allTextContents()) {
       expect(screen).toContain(label)
     }
@@ -303,10 +320,20 @@ export async function compareDashboard(
       '.report-table',
       'table',
       tableWidth - 2,
-      2 + (await page.getByRole('option').count()),
+      1 + (await page.getByRole('option').count()),
     )
     await pixels('.report-details', 'details', sideWidth, bodyRows, sideLeft)
-    const detail = await page.locator('#report-detail').innerText()
+    // CSS clips the line on screen but leaves the original value in the DOM.
+    const detail = (await page.locator('#report-detail').textContent())!
+      .split('\n')
+      .map(line =>
+        flow === 'threat-feed' &&
+        isThreatLinkOrPackage(line) &&
+        line.length > sideWidth
+          ? line.slice(0, sideWidth - 1) + '…'
+          : line,
+      )
+      .join('')
     const pane = screen
       .split('\n')
       .map(line => line.split('│').at(-2))
