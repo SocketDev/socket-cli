@@ -12,12 +12,12 @@ import {
   writeFullReachSarif,
 } from '../../../../../src/commands/ci/report-files.mts'
 import { checkCiManifestChanges } from '../../../../../src/commands/ci/skip-unchanged-manifests.mts'
+import { mapDiffScanToReport } from '../../../../../src/commands/scan/diff-report.mts'
 import { fetchCreateOrgFullScan } from '../../../../../src/commands/scan/fetch-create-org-full-scan.mts'
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
 import { fetchScanData } from '../../../../../src/commands/scan/fetch-report-data.mts'
 import { createGitLabDependencyReport } from '../../../../../src/commands/scan/gitlab-dependency-report.mts'
 import { handlePrDiffScan } from '../../../../../src/commands/scan/handle-diff-scan.mts'
-import { mapDiffScanToPythonJson } from '../../../../../src/commands/scan/python-diff-json.mts'
 import { queryApiSafeJson } from '../../../../../src/utils/api.mts'
 import { setCiExitCodePolicy } from '../../../../../src/utils/ci-exit-code.mts'
 import { logger } from '../../../../../src/utils/logger.mts'
@@ -108,8 +108,6 @@ function run(...flags: string[]) {
   return cmdCI.run(
     [
       '--disable-ignore',
-      '--json-format',
-      'python-v1',
       '--json-file',
       file('report.json'),
       '--summary-file',
@@ -154,6 +152,15 @@ function mockDiff(blocked: boolean, incomplete = false) {
   } as never)
 }
 
+async function expectSavedSummary() {
+  const saved = JSON.parse(await read('report.json'))
+  const logs = vi.mocked(logger.log).mock.calls
+  expect(logs).toHaveLength(1)
+  const { data, ...summary } = JSON.parse(String(logs[0]?.[0]))
+  expect(data.diff_scan).toBeDefined()
+  expect(saved).toEqual(summary)
+}
+
 it.each([false, true])(
   'saves just the support file for a PR with blocking=%s',
   async blocked => {
@@ -174,7 +181,7 @@ it.each([false, true])(
 )
 
 it.each([false, true])(
-  'saves the same diff it prints with blocking=%s',
+  'saves a summary of the diff it prints with blocking=%s',
   async blocked => {
     mockDiff(blocked)
     await run(
@@ -211,7 +218,7 @@ it.each([false, true])(
     )
     expect(fetchDiffScan).toHaveBeenCalledOnce()
     expect(process.exitCode).toBe(blocked ? 1 : 0)
-    expect(logger.log).toHaveBeenCalledWith(await read('report.json'))
+    await expectSavedSummary()
     expect(await read('summary.txt')).toContain(
       blocked ? 'Blocking' : 'No issues found',
     )
@@ -342,7 +349,7 @@ it.each([
     await run('--gitlab-security-file', file('gitlab.json'))
     expect(process.exitCode).toBe(code)
     expect(await read(path)).toBe('prior run')
-    expect(logger.log).toHaveBeenCalledWith(await read('report.json'))
+    await expectSavedSummary()
     expect(await read('summary.txt')).toContain(
       blocked ? 'Blocking' : 'No issues found',
     )
@@ -413,7 +420,7 @@ it('does not fetch or export when a complete report lacks its head scan ID', asy
   if (!result.ok) {
     throw new Error('Expected a completed fixture diff')
   }
-  const report = mapDiffScanToPythonJson(result)
+  const report = mapDiffScanToReport(result)
   await writeCiReports(
     parseCiReportFlags({ gitlabSecurityFile: file('gitlab.json') }),
     { ...report, head_scan_id: null },
@@ -552,7 +559,7 @@ it('refuses to export reachable SARIF when the comparison has no reach facts', a
       sarifReachability: 'reachable',
       reach: true,
     }),
-    mapDiffScanToPythonJson(result),
+    mapDiffScanToReport(result),
     'team',
     result.data.diff_scan,
   )

@@ -4,8 +4,8 @@ process.env['SOCKET_CLI_API_BASE_URL'] = 'https://api.socket.dev/v0/'
 import nock from 'nock'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { mapDiffScanToReport } from '../../../../../src/commands/scan/diff-report.mts'
 import { fetchDiffScan } from '../../../../../src/commands/scan/fetch-diff-scan.mts'
-import { mapDiffScanToPythonJson } from '../../../../../src/commands/scan/python-diff-json.mts'
 
 const BASE_HOST = 'https://api.socket.dev'
 
@@ -108,7 +108,7 @@ describe('fetchDiffScan', () => {
         ok: true,
         data: { diff_scan: { source: 'legacy' } },
       })
-      expect(mapDiffScanToPythonJson(result)).toMatchObject({
+      expect(mapDiffScanToReport(result)).toMatchObject({
         comparison_status: 'complete',
         diff_scan_id: null,
         diff_url: 'https://socket.dev/legacy-report',
@@ -181,7 +181,7 @@ describe('fetchDiffScan', () => {
         id2: 'after',
         orgSlug: 'test-org',
       })
-      expect(mapDiffScanToPythonJson(result)).toMatchObject({
+      expect(mapDiffScanToReport(result)).toMatchObject({
         comparison_status: 'incomplete',
         decision: 'unknown',
       })
@@ -206,7 +206,7 @@ describe('fetchDiffScan', () => {
       id2: 'scan-after',
       orgSlug: 'test-org',
     })
-    expect(mapDiffScanToPythonJson(result)).toMatchObject({
+    expect(mapDiffScanToReport(result)).toMatchObject({
       comparison_status: 'incomplete',
       incomplete_fields: ['diff_scan.artifacts.unchanged'],
     })
@@ -235,7 +235,7 @@ describe('fetchDiffScan', () => {
       orgSlug: 'test-org',
     })
     expect(result.ok).toBe(false)
-    expect(mapDiffScanToPythonJson(result)).toMatchObject({
+    expect(mapDiffScanToReport(result)).toMatchObject({
       decision: 'unknown',
       report_url: null,
       diff_url: null,

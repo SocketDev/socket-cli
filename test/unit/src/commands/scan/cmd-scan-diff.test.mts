@@ -106,8 +106,7 @@ describe('socket scan diff', async () => {
             --file              Path to a local file where the output should be saved. Use \`-\` to force stdout.
             --interactive       Ask for input. Use --no-interactive to answer no.
             --json              Output as JSON
-            --json-file         Save the Python-compatible diff JSON to this file
-            --json-format       Use python-v1 to enable --json. Cannot use with --markdown.
+            --json-file         Save the JSON report to this file
             --legal             Save the Socket legal bundle, including the package license inventory
             --legal-format      Choose the legal export format: socket or fossa
             --license-file      Save the Socket license inventory to this file
@@ -204,8 +203,7 @@ describe('socket scan diff', async () => {
     [
       'scan',
       'diff',
-      '--json-format',
-      'python-v1',
+      '--json',
       FLAG_ORG,
       'fakeOrg',
       FLAG_DRY_RUN,
@@ -214,7 +212,7 @@ describe('socket scan diff', async () => {
       'before-id',
       'after-id',
     ],
-    'should select Python JSON without requiring --json',
+    'accepts JSON output',
     async cmd => {
       const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(code).toBe(0)
@@ -226,8 +224,7 @@ describe('socket scan diff', async () => {
     [
       'scan',
       'diff',
-      '--json-format',
-      'python-v1',
+      '--json',
       FLAG_MARKDOWN,
       FLAG_ORG,
       'fakeOrg',
@@ -237,14 +234,12 @@ describe('socket scan diff', async () => {
       'before-id',
       'after-id',
     ],
-    'should reject Python JSON with Markdown output',
+    'rejects JSON with Markdown output',
     async cmd => {
       const { code, stdout } = await spawnSocketCli(binCliPath, cmd)
       expect(code).toBe(2)
       expect(stdout).toContain('Input error')
-      expect(stdout).toContain(
-        '--json-format python-v1 cannot be combined with --markdown',
-      )
+      expect(stdout).toContain('flags can not be used at the same time')
     },
   )
   cmdit(

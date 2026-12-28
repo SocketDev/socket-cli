@@ -1,7 +1,7 @@
 import { createPurlObject } from '../../../utils/purl.mts'
 
 import type { SocketArtifact } from '../../../utils/alert/artifact.mts'
-import type { PythonDiffJson } from '../python-diff-json.mts'
+import type { DiffReport } from '../diff-report.mts'
 
 export type NotificationFinding = {
   packageName: string
@@ -411,7 +411,7 @@ export function createScanNotificationReport(
 }
 
 export function createDiffNotificationReport(
-  result: PythonDiffJson,
+  result: DiffReport,
   context: NotificationContext,
 ): NotificationReport {
   const findings: NotificationFinding[] = result.new_alerts.map(alert => ({

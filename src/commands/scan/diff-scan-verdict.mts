@@ -5,15 +5,18 @@ import type { DiffScanData } from './fetch-diff-scan.mts'
 
 type DiffScan = DiffScanData['diff_scan']
 
+function isAlertList(value: unknown): boolean {
+  return value == null || (Array.isArray(value) && value.every(isRecord))
+}
+
 function isArtifactBucket(value: unknown): boolean {
   return (
     Array.isArray(value) &&
     value.every(
       artifact =>
         isRecord(artifact) &&
-        (artifact['alerts'] == null ||
-          (Array.isArray(artifact['alerts']) &&
-            artifact['alerts'].every(isRecord))),
+        isAlertList(artifact['alerts']) &&
+        isAlertList(artifact['existingAlerts']),
     )
   )
 }

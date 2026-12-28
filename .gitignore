@@ -796,7 +796,7 @@
 !/src/commands/scan/output-delete-scan.mts
 !/src/commands/scan/output-diff-scan.mts
 !/src/commands/scan/python-config.mts
-!/src/commands/scan/python-diff-json.mts
+!/src/commands/scan/diff-report.mts
 !/src/commands/scan/output-diff-scan.test.mts
 !/src/commands/scan/output-list-scans.mts
 !/src/commands/scan/output-scan-config-result.mts

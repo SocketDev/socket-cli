@@ -48,7 +48,7 @@ For the Python examples, set `PR_NUMBER` to the PR number from GitHub.
 | Block on old alerts too | `socketcli --scm github --strict-blocking` | `socket ci --strict-blocking` |
 | Update a GitHub PR comment without a scan | `socketcli --scm github` on `issue_comment` | Run [`socket ci` on new replies](../../commands/ci.md#handle-github-pr-replies). |
 | Turn off ignore comments | `socketcli --scm github --disable-ignore` | `socket ci --disable-ignore` |
-| Print the PR result as JSON | `socketcli --scm github --enable-json` | `socket ci --json-format python-v1` |
+| Print the PR result as JSON | `socketcli --scm github --enable-json` | `socket ci` |
 | Check a GitLab merge request | `socketcli --scm gitlab` | `socket ci` |
 | Link an Azure PR to its scan | `socketcli --integration azure` | `socket ci` in the [PR build](../../../workflows/azure-pipelines.yml) |
 | Check a PR in Buildkite or Bitbucket Pipelines | `socketcli --scm api --target-path .` | `socket ci` |
@@ -77,7 +77,7 @@ running the PR job. Use the same workspace and scan type for both jobs.
 
 ## Read the result
 
-In a PR job, `socket ci --json-format python-v1` shows what the check did.
+In a PR job, `socket ci` shows what the check did.
 
 | `comparison_status` | What to check |
 | --- | --- |
@@ -103,7 +103,7 @@ new scan. For a single scan, replace `SCAN` with its ID. Run the Python report e
 | Task | Socket Python CLI | Socket CLI |
 | --- | --- | --- |
 | Compare changes | `socketcli --enable-diff --base-scan-id BASE --enable-json` | `socket scan diff BASE HEAD --json` |
-| Save the PR result and link | `socketcli --enable-json --json-file diff.json --report-link-file link.txt` | `socket scan diff BASE HEAD --json-format python-v1 --json-file diff.json --report-link-file link.txt` |
+| Save the PR result and link | `socketcli --enable-json --json-file diff.json --report-link-file link.txt` | `socket scan diff BASE HEAD --json --json-file diff.json --report-link-file link.txt` |
 | List the files sent | `socketcli --save-submitted-files-list files.json` | `socket scan create --save-submitted-files-list files.json` |
 | Save a copy of the files | `socketcli --save-manifest-tar files.tar.gz` | `socket scan create --save-manifest-tar files.tar.gz` |
 | Make a GitLab report | `socketcli --enable-gitlab-security` | `socket ci --enable-gitlab-security` |
@@ -121,12 +121,11 @@ To save all reports at once, run the command below. It saves the JSON, a
 summary, a link, and a list of parts (SBOM) for the new scan if available.
 
 ```sh
-socket scan diff BASE HEAD --json-format python-v1 --save-report
+socket scan diff BASE HEAD --json --save-report
 ```
 
 For a branch scan, run `socket ci --save-report`. The JSON and text files
-describe the full scan. Use a base or a pull request for Python-compatible diff
-JSON. If a pull request job cannot compare scans, its JSON and text files record
+describe the full scan. Use a base or a pull request to compare scans. If a pull request job cannot compare scans, its JSON and text files record
 the error.
 
 The Socket CLI command for full SARIF reads a local facts file from a reach scan.

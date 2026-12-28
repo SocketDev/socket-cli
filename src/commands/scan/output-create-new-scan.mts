@@ -2,9 +2,9 @@ import open from 'open'
 import terminalLink from 'terminal-link'
 
 import {
-  type PythonDiffJsonContext,
-  createPythonDiffJsonFailure,
-} from './python-diff-json.mts'
+  type DiffReportContext,
+  createDiffReportFailure,
+} from './diff-report.mts'
 import { reportLink, reportUrl } from './report-url.mts'
 import constants from '../../constants.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
@@ -29,8 +29,7 @@ export type CreateNewScanOptions = {
   failureKind?: 'api' | 'infrastructure' | 'usage' | undefined
   interactive?: boolean | undefined
   outputKind?: OutputKind | undefined
-  pythonJsonFormat?: boolean | undefined
-  pythonJsonContext?: PythonDiffJsonContext | undefined
+  diffReportContext?: DiffReportContext | undefined
   // Set when --reach-fallback-to-regular-scan downgraded the run, so machine
   // consumers can tell a degraded scan from a full one.
   reachabilityFallback?: ReachabilityFallback | undefined
@@ -42,11 +41,10 @@ export async function outputCreateNewScan(
   options?: CreateNewScanOptions | undefined,
 ) {
   const {
+    diffReportContext,
     failureKind = 'infrastructure',
     interactive = false,
     outputKind = 'text',
-    pythonJsonContext,
-    pythonJsonFormat = false,
     reachabilityFallback,
     spinner = constants.spinner,
   } = { __proto__: null, ...options } as CreateNewScanOptions
@@ -57,7 +55,7 @@ export async function outputCreateNewScan(
       options?.reportFiles,
       result,
       options?.fullScanArtifacts,
-      pythonJsonContext,
+      diffReportContext,
     )
   }
 
@@ -66,29 +64,25 @@ export async function outputCreateNewScan(
   spinner?.stop()
 
   if (outputKind === 'json') {
-    if (pythonJsonFormat) {
+    const payload = reachabilityFallback
+      ? { ...result, reachabilityFallback }
+      : result
+    if (diffReportContext && options?.fullScanArtifacts === false) {
       const error = result.ok
-        ? createPythonDiffJsonFailure(
+        ? createDiffReportFailure(
             'Scan comparison could not be completed',
             'The full scan did not return a usable scan ID.',
-            pythonJsonContext,
+            diffReportContext,
           )
-        : createPythonDiffJsonFailure(
+        : createDiffReportFailure(
             result.message,
             result.cause,
-            pythonJsonContext,
+            diffReportContext,
           )
-      logger.log(`${JSON.stringify(error, null, 2)}\n`)
-      if (wasSpinning) {
-        spinner.start()
-      }
-      return
+      logger.log(serializeResultJson({ ...error, ...payload }))
+    } else {
+      logger.log(serializeResultJson(payload))
     }
-
-    const payload: CResult<FullScanResult['data']> & {
-      reachabilityFallback?: ReachabilityFallback | undefined
-    } = reachabilityFallback ? { ...result, reachabilityFallback } : result
-    logger.log(serializeResultJson(payload))
     if (wasSpinning) {
       spinner.start()
     }
