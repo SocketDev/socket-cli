@@ -20,9 +20,8 @@ import {
 } from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
-  assertOpenTuiSigningTeam,
   persistNativeSigningReceipt,
-  prepareNativeTestBinary,
+  prepareNativeReleaseBinary,
 } from '../lib/apple-signing.mts'
 import { digestFile } from '../lib/digest-file.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
@@ -89,11 +88,11 @@ async function main() {
         throw new Error('SEA manifest does not match the native package.')
       }
       await chmod(staged, 0o755)
-      const signing = await prepareNativeTestBinary({
+      const signing = await prepareNativeReleaseBinary({
         binaryPath: staged,
+        payloads: receipt.payloads,
         sourceSha256,
       })
-      assertOpenTuiSigningTeam(receipt.payloads, signing)
       const writes = await Promise.allSettled([
         persistNativeSigningReceipt(signing, path.join(stage, 'signing.json')),
         writeFile(path.join(stage, 'manifest.json'), receiptText),

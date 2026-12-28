@@ -572,25 +572,20 @@ it.skipIf(process.platform !== 'darwin')(
     expect(libraries).toHaveLength(1)
     const library = path.join(temp, libraries[0]!)
     const { binary: staged, stage } = readNativeTestEnvironment()
-    const receiptPath = process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH']!
-    const [receiptText, manifestText] = await Promise.all([
-      readFile(receiptPath, 'utf8'),
-      readFile(
-        path.join(stage, `${path.parse(staged).name}.manifest.json`),
-        'utf8',
-      ),
-    ])
-    if (JSON.parse(receiptText).mode === 'developer-id') {
-      const { payloads } = JSON.parse(manifestText) as {
-        payloads: Array<{ id: string; sha256?: string; teamId?: string }>
-      }
-      const payload = payloads.find(({ id }) => id === 'opentui')
-      expect(payload).toBeDefined()
-      expect(verifyAppleLibrarySignature(library)).toBe(payload?.teamId)
+    const manifestText = await readFile(
+      path.join(stage, `${path.parse(staged).name}.manifest.json`),
+      'utf8',
+    )
+    const { payloads } = JSON.parse(manifestText) as {
+      payloads: Array<{ id: string; sha256?: string; teamId?: string }>
+    }
+    const payload = payloads.find(({ id }) => id === 'opentui')
+    if (payload) {
+      expect(verifyAppleLibrarySignature(library)).toBe(payload.teamId)
       const digest = createHash('sha256')
         .update(await readFile(library))
         .digest('hex')
-      expect(digest).toBe(payload?.sha256)
+      expect(digest).toBe(payload.sha256)
     }
     const light = (await createSystemAppearanceReader()?.()) === 'light'
     const rows = terminal.screen.getText().split('\n')

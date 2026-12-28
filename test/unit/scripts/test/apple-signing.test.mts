@@ -1,15 +1,23 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   assertOpenTuiSigningTeam,
+  nativeBuildReceipt,
   persistNativeSigningReceipt,
-  prepareNativeTestBinary,
+  prepareNativeReleaseBinary,
 } from '../../../../scripts/lib/apple-signing.mts'
+import { stageReleaseOpenTui } from '../../../../scripts/sea/stage/opentui.mts'
 
+const library = {
+  id: 'opentui',
+  teamId: 'ABCDEFGHIJ',
+  file: 'dist/opentui/libopentui.dylib',
+  sha256: 'b'.repeat(64),
+}
 const dirs: string[] = []
 afterEach(async () => {
   await Promise.all(
@@ -25,29 +33,106 @@ async function fixture() {
   const sourceSha256 = createHash('sha256')
     .update('unsigned payload')
     .digest('hex')
-  return { binaryPath, sourceSha256 }
+  return { binaryPath, sourceSha256, payloads: [library] }
 }
 
-describe('native test signing policy', () => {
-  it('allows unsigned local mode', async () => {
-    const file = await fixture()
-    expect(
-      (await prepareNativeTestBinary({ ...file, env: {}, platform: 'darwin' }))
-        .mode,
-    ).toBe('unsigned-local')
+const release = {
+  SOCKET_CLI_RELEASE_SIGNING: '1',
+  GITHUB_EVENT_NAME: 'workflow_dispatch',
+  GITHUB_WORKFLOW_REF:
+    'SocketDev/socket-cli/.github/workflows/publish-npm.yml@refs/heads/v1.x',
+}
+
+const credentials = {
+  APPLE_TEAM_ID: 'ABCDEFGHIJ',
+  APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
+  APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
+}
+
+describe('native signing policy', () => {
+  it.each([
+    ['darwin', 'true', 'ad-hoc'],
+    ['darwin', 'false', 'ad-hoc'],
+    ['linux', 'true', 'unsigned-ci'],
+    ['win32', '1', 'unsigned-ci'],
+    ['win32', 'false', 'unsigned-local'],
+  ])('keeps the original %s build in CI=%s', (platform, CI, mode) => {
+    expect(nativeBuildReceipt('digest', platform, { CI })).toEqual({
+      mode,
+      sourceSha256: 'digest',
+      stagedSha256: 'digest',
+    })
   })
-  it('allows explicitly uncredentialed CI with an unsigned receipt', async () => {
-    const file = await fixture()
-    expect(
-      (
-        await prepareNativeTestBinary({
-          ...file,
-          env: { CI: 'true' },
-          platform: 'darwin',
-        })
-      ).mode,
-    ).toBe('unsigned-ci')
+
+  it.each([{}, { ...release, SOCKET_CLI_RELEASE_SIGNING: '0' }])(
+    'ignores inherited credentials and the old test switch outside releases',
+    async env => {
+      const file = await fixture()
+      const receipt = await prepareNativeReleaseBinary({
+        ...file,
+        platform: 'darwin',
+        env: {
+          ...credentials,
+          ...env,
+          SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: '1',
+        },
+        runner() {
+          throw new Error('Unexpected signing command')
+        },
+      })
+      expect(receipt.mode).toBe('ad-hoc')
+      expect(receipt.stagedSha256).toBe(file.sourceSha256)
+    },
+  )
+
+  it.each([
+    { GITHUB_EVENT_NAME: 'push' },
+    {
+      GITHUB_WORKFLOW_REF: release.GITHUB_WORKFLOW_REF.replace(
+        'publish-npm',
+        'ci',
+      ),
+    },
+    {
+      GITHUB_WORKFLOW_REF: release.GITHUB_WORKFLOW_REF.replace('v1.x', 'other'),
+    },
+    {
+      GITHUB_WORKFLOW_REF: release.GITHUB_WORKFLOW_REF.replace(
+        'SocketDev',
+        'fork',
+      ),
+    },
+  ])('blocks signing outside the release workflow, %j', async context => {
+    await expect(
+      prepareNativeReleaseBinary({
+        ...(await fixture()),
+        platform: 'darwin',
+        env: { ...release, ...context, ...credentials },
+      }),
+    ).rejects.toThrow('Only the v1.x release workflow')
   })
+
+  it('never uses the real signer in Vitest, even with release credentials', async () => {
+    await expect(
+      prepareNativeReleaseBinary({
+        ...(await fixture()),
+        platform: 'darwin',
+        env: { ...release, ...credentials },
+      }),
+    ).rejects.toThrow('fake signing runner')
+  })
+
+  it('does not treat a library as permission to sign', async () => {
+    await expect(
+      prepareNativeReleaseBinary({
+        ...(await fixture()),
+        kind: 'library',
+        platform: 'darwin',
+        env: credentials,
+      }),
+    ).rejects.toThrow('OpenTUI signing needs a Mac release')
+  })
+
   it('signs and verifies configured credentials before issuing a Developer ID receipt', async () => {
     const file = await fixture()
     const calls: string[] = []
@@ -55,10 +140,11 @@ describe('native test signing policy', () => {
     let captureOptions:
       | { stdio?: unknown; timeout?: unknown; maxBuffer?: unknown }
       | undefined
-    const receipt = await prepareNativeTestBinary({
+    const receipt = await prepareNativeReleaseBinary({
       ...file,
       platform: 'darwin',
       env: {
+        ...release,
         APPLE_DEVELOPER_ID_IDENTITY:
           'Developer ID Application: Example (ABCDEFGHIJ)',
         APPLE_TEAM_ID: 'ABCDEFGHIJ',
@@ -101,7 +187,9 @@ describe('native test signing policy', () => {
         return { status: 0, stdout: '', stderr: '' }
       },
     })
-    expect(calls.some(call => call.includes('codesign --force'))).toBe(true)
+    expect(
+      calls.filter(call => call.includes('codesign --force')),
+    ).toHaveLength(1)
     expect(
       calls.some(call => call.startsWith('security delete-keychain ')),
     ).toBe(true)
@@ -118,29 +206,28 @@ describe('native test signing policy', () => {
   it('rejects partial credentials and failed signing', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: { APPLE_TEAM_ID: 'ABCDEFGHIJ' },
+        env: { ...release, APPLE_TEAM_ID: 'ABCDEFGHIJ' },
       }),
     ).rejects.toThrow(/incomplete/)
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: { APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'password-only' },
+        env: {
+          ...release,
+          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'password-only',
+        },
       }),
     ).rejects.toThrow(/incomplete/)
     const calls: string[] = []
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => {
           calls.push(`${command} ${args.join(' ')}`)
           return args[0] === 'delete-keychain'
@@ -157,14 +244,10 @@ describe('native test signing policy', () => {
   it('rejects an ad hoc signature', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => ({
           status: 0,
           stdout:
@@ -182,12 +265,9 @@ describe('native test signing policy', () => {
   it('fails closed when signature is required but credentials are absent', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
-        env: {
-          CI: 'true',
-          SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: '1',
-        },
+        env: release,
         platform: 'darwin',
       }),
     ).rejects.toThrow(/credentials are missing/)
@@ -195,14 +275,10 @@ describe('native test signing policy', () => {
   it('rejects signatures from another team', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => ({
           status: 0,
           stdout:
@@ -224,14 +300,10 @@ describe('native test signing policy', () => {
     let keychainPassword = ''
     let failure: unknown
     try {
-      await prepareNativeTestBinary({
+      await prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => {
           calls.push(`${command} ${args.join(' ')}`)
           if (command === 'security' && args[0] === 'create-keychain') {
@@ -286,14 +358,10 @@ describe('native test signing policy', () => {
     const file = await fixture()
     const updates: string[][] = []
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => {
           if (command === 'security' && args[0] === 'list-keychains') {
             if (args[3] === '-s') {
@@ -319,14 +387,10 @@ describe('native test signing policy', () => {
     const file = await fixture()
     let caught: unknown
     try {
-      await prepareNativeTestBinary({
+      await prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => {
           if (command === 'security' && args[0] === 'find-identity') {
             return {
@@ -360,10 +424,11 @@ describe('native test signing policy', () => {
   it('rejects an explicit identity that matches ambiguous keychain rows', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
         env: {
+          ...release,
           APPLE_DEVELOPER_ID_IDENTITY:
             'Developer ID Application: Example (ABCDEFGHIJ)',
           APPLE_TEAM_ID: 'ABCDEFGHIJ',
@@ -384,14 +449,10 @@ describe('native test signing policy', () => {
   it('rejects entitlements that are present but not enabled', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
-        env: {
-          APPLE_TEAM_ID: 'ABCDEFGHIJ',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-          APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-        },
+        env: { ...release, ...credentials },
         runner: (command, args) => ({
           status: 0,
           stdout:
@@ -441,15 +502,11 @@ describe('OpenTUI library signing', () => {
   ])('checks the library signature and team %s (%s)', async (team, failure) => {
     const file = await fixture()
     const calls: string[][] = []
-    const result = prepareNativeTestBinary({
+    const result = prepareNativeReleaseBinary({
       ...file,
       platform: 'darwin',
       kind: 'library',
-      env: {
-        APPLE_TEAM_ID: 'ABCDEFGHIJ',
-        APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12: 'cDEy',
-        APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS: 'p12-password',
-      },
+      env: { ...release, ...credentials },
       runner(command, args) {
         calls.push([command, ...args])
         let stdout = ''
@@ -497,43 +554,71 @@ TeamIdentifier=${team}
   it('requires a Developer ID when asked to sign a library', async () => {
     const file = await fixture()
     await expect(
-      prepareNativeTestBinary({
+      prepareNativeReleaseBinary({
         ...file,
         platform: 'darwin',
         kind: 'library',
-        env: {},
+        env: release,
       }),
     ).rejects.toThrow('Required Apple signing credentials are missing.')
   })
 
-  it('requires a library from the executable team only for Developer ID builds', () => {
-    const sha256 = 'digest'
-    const signing = {
-      mode: 'developer-id' as const,
-      sourceSha256: sha256,
-      stagedSha256: sha256,
-      teamId: 'ABCDEFGHIJ',
-    }
-    const library = {
-      id: 'opentui',
-      teamId: signing.teamId,
-      file: 'dist/opentui/libopentui.dylib',
-      sha256: 'b'.repeat(64),
-    }
-    for (const payloads of [
-      [],
-      [library, library],
-      [{ ...library, teamId: 'ZZZZZZZZZZ' }],
-      [{ ...library, file: 'other.dylib' }],
-      [{ ...library, sha256: 'bad' }],
-    ]) {
-      expect(() => assertOpenTuiSigningTeam(payloads, signing)).toThrow(
-        'same Apple team',
-      )
-    }
-    expect(() => assertOpenTuiSigningTeam([library], signing)).not.toThrow()
+  it.each([
+    { payloads: [] },
+    { payloads: [library, library] },
+    { payloads: [{ ...library, teamId: 'ZZZZZZZZZZ' }] },
+    { payloads: [{ ...library, file: 'other.dylib' }] },
+    { payloads: [{ ...library, sha256: 'bad' }] },
+  ])(
+    'blocks a bad library before signing the CLI, case %#',
+    async ({ payloads }) => {
+      const runner = vi.fn()
+      await expect(
+        prepareNativeReleaseBinary({
+          ...(await fixture()),
+          payloads,
+          platform: 'darwin',
+          env: { ...release, ...credentials },
+          runner,
+        }),
+      ).rejects.toThrow('same Apple team')
+      expect(runner).not.toHaveBeenCalled()
+    },
+  )
+
+  it('accepts one library from the same Apple team', () => {
     expect(() =>
-      assertOpenTuiSigningTeam([], { ...signing, mode: 'unsigned-local' }),
+      assertOpenTuiSigningTeam([library], credentials.APPLE_TEAM_ID),
     ).not.toThrow()
+  })
+
+  it('passes only the signed library path to the build', async () => {
+    const { binaryPath } = await fixture()
+    const root = path.dirname(binaryPath)
+    const output = path.join(root, 'outputs')
+    const env = { ...release, RUNNER_TEMP: root, GITHUB_OUTPUT: output }
+    let signed = ''
+    await stageReleaseOpenTui(env, async stage => {
+      signed = path.join(stage, 'libopentui.dylib')
+      await writeFile(signed, 'signed')
+      return signed
+    })
+    expect(await readFile(output, 'utf8')).toBe(`library=${signed}\n`)
+    expect(await readFile(signed, 'utf8')).toBe('signed')
+  })
+
+  it('leaves no output or staged copy on a dry run or signing failure', async () => {
+    const { binaryPath } = await fixture()
+    const root = path.dirname(binaryPath)
+    const env = { RUNNER_TEMP: root, GITHUB_OUTPUT: path.join(root, 'outputs') }
+    const fail = vi.fn().mockRejectedValue(new Error('Signing failed'))
+    await expect(stageReleaseOpenTui(env, fail)).rejects.toThrow(
+      'Mac release workflow',
+    )
+    expect(fail).not.toHaveBeenCalled()
+    await expect(
+      stageReleaseOpenTui({ ...env, ...release }, fail),
+    ).rejects.toThrow('Signing failed')
+    expect(await readdir(root)).toEqual(['socket'])
   })
 })

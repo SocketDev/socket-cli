@@ -504,7 +504,9 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       commands.findIndex(command => command.includes('--build-sea')),
     )
     expect(commands.some(command => command.startsWith('zip '))).toBe(true)
-    expect(commands.some(command => command.startsWith('codesign '))).toBe(true)
+    expect(commands.filter(command => command.startsWith('codesign '))).toEqual(
+      [expect.stringMatching(/^codesign --sign - /u)],
+    )
     await expect(
       fs.readFile(path.join(output, 'socket-darwin-arm64'), 'utf8'),
     ).resolves.toBe('built SEA')
