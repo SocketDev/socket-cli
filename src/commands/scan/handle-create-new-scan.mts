@@ -129,6 +129,8 @@ export type GeneratedScanFiles = {
 // In place of manifest discovery: the scan holds these targets' dependencies
 // alone.
 export type BazelScan = {
+  // The options the targets are built with.
+  flags: string[]
   root: string
   targets: string[]
 }
@@ -287,6 +289,7 @@ async function createNewScan(
       logger.info('Generating Socket facts for the Bazel targets ...')
       const result = await runBazelFacts({
         context: factsContext,
+        flags: bazel.flags,
         root: bazel.root,
         targets: bazel.targets,
       })

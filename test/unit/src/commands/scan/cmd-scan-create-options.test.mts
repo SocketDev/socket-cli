@@ -134,15 +134,55 @@ it('uses Bazel targets alone and passes a negative pattern after the separator',
   expect(handleCreateNewScan).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       autoManifest: false,
-      bazel: { root: cwd, targets: ['//app/...', '-//app/legacy/...'] },
+      bazel: {
+        flags: [],
+        root: cwd,
+        targets: ['//app/...', '-//app/legacy/...'],
+      },
       branchName: 'release',
       targets: ['.'],
     }),
   )
 })
 
+it('passes the Bazel options as separate arguments, a quoted one whole', async () => {
+  await writeFile(path.join(cwd, 'MODULE.bazel'), '')
+
+  await run(
+    '--org=fixture',
+    '--no-interactive',
+    '.',
+    '--bazel',
+    `--bazel-flags=-c opt --config=release --define='app=my app'`,
+    '--',
+    '//app/...',
+  )
+
+  expect(handleCreateNewScan).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      bazel: {
+        flags: ['-c', 'opt', '--config=release', '--define=app=my app'],
+        root: cwd,
+        targets: ['//app/...'],
+      },
+    }),
+  )
+})
+
 it.each([
   { flags: ['--bazel', '.'], message: 'needs the target patterns' },
+  {
+    flags: ['.', '--bazel-flags=--config=release'],
+    message: 'sets the options of a --bazel scan',
+  },
+  {
+    flags: ['--bazel', '.', '--bazel-flags', '-c opt', '--', '//app/...'],
+    message: 'attached with `=`',
+  },
+  {
+    flags: ['--bazel', '.', '--bazel-flags=', '--', '//app/...'],
+    message: 'attached with `=`',
+  },
   {
     flags: ['--bazel', '.', '-//app/old/...', '--', '//app/...'],
     message: 'before `--` is read as flags',

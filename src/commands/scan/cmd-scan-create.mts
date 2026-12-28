@@ -61,6 +61,7 @@ import {
   readOrDefaultSocketJsonUp,
   readSocketJsonChain,
 } from '../../utils/socket-json.mts'
+import { splitBazelFlags } from '../manifest/bazel/query-runner.mts'
 import { detectManifestActions } from '../manifest/detect-manifest-actions.mts'
 import { EXCLUDE_PATHS_HINTS } from '../manifest/run-manifest-facts.mts'
 
@@ -101,6 +102,12 @@ const generalFlags: MeowFlags = {
     hidden: true,
     description:
       'Scan local Bazel targets after -- in one workspace root. Supports JVM, Python, JavaScript, Rust and Go. Reachability covers the targets Coana can analyze. Fails if none qualify. Example: socket scan create . --bazel -- //app/... -//app/legacy/...',
+  },
+  bazelFlags: {
+    type: 'string',
+    hidden: true,
+    description:
+      "Options the --bazel targets are built with, attached with =. Quote values with spaces. Example: --bazel-flags='--config=release --platforms=//:linux'",
   },
   branch: {
     type: 'string',
@@ -345,6 +352,8 @@ async function run(
   const dashDash = argv.indexOf('--')
   const bazelTargets =
     bazelScan && dashDash !== -1 ? argv.slice(dashDash + 1) : []
+  const bazelFlagsInput = cli.flags['bazelFlags'] as string | undefined
+  const bazelFlags = splitBazelFlags(bazelFlagsInput)
 
   let {
     autoManifest,
@@ -457,7 +466,7 @@ async function run(
     isBazelWorkspace(bazelRoot) &&
     (await validateReachabilityTarget(targets, cwd)).isInsideCwd
   const bazel: BazelScan | undefined = isValidBazelRoot
-    ? { root: bazelRoot, targets: bazelTargets }
+    ? { flags: bazelFlags, root: bazelRoot, targets: bazelTargets }
     : undefined
 
   // We're going to need an api token to suggest data because those suggestions
@@ -581,6 +590,21 @@ async function run(
       message:
         '--bazel scans the Bazel targets alone and cannot be combined with --auto-manifest, --dynamic-sbom-inference or --uv-members',
       fail: 'select one source of generated SBOMs',
+    },
+    {
+      nook: true,
+      test: bazelFlagsInput === undefined || bazelScan,
+      message: '--bazel-flags sets the options of a --bazel scan',
+      fail: 'add --bazel or drop --bazel-flags',
+    },
+    {
+      nook: true,
+      // The parser reads a separate argument that starts with `-` as a flag of
+      // its own, and leaves --bazel-flags empty.
+      test: bazelFlagsInput === undefined || !!bazelFlags.length,
+      message:
+        "--bazel-flags needs its options attached with `=`, for example `--bazel-flags='--config=release'`",
+      fail: 'no Bazel options',
     },
     {
       nook: true,

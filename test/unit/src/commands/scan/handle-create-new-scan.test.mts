@@ -336,7 +336,9 @@ describe('handleCreateNewScan excludePaths', () => {
     vi.mocked(runBazelFacts).mockResolvedValueOnce(null)
     await expect(
       handleCreateNewScan(
-        createConfig({ bazel: { root: '/repo', targets: ['//app:all'] } }),
+        createConfig({
+          bazel: { flags: [], root: '/repo', targets: ['//app:all'] },
+        }),
       ),
     ).rejects.toThrow(
       'Socket facts generation failed for the Bazel targets //app:all',
@@ -621,7 +623,7 @@ describe('handleCreateNewScan excludePaths', () => {
           createConfig({
             cwd,
             targets: [cwd],
-            bazel: { root: cwd, targets: ['//app:all'] },
+            bazel: { flags: [], root: cwd, targets: ['//app:all'] },
             reach: {
               ...makeReachabilityOptions(),
               runReachabilityAnalysis: true,
