@@ -164,11 +164,20 @@ it('rejects missing scans and guards against missing credentials before fetching
   expect(handleScanReport).not.toHaveBeenCalled()
 })
 
+it.each([
+  'https://example.org/wrong?token=private',
+  'https://user@example.org/dashboard/org/team/sbom/old',
+])('rejects a URL that is not a usable scan link', async url => {
+  await run(cmdScanDiff, url, 'new')
+  expect(handleDiffScan).not.toHaveBeenCalled()
+  expect(JSON.stringify(vi.mocked(logger.fail).mock.calls)).not.toContain(url)
+})
+
 it('orders the before and after scans from dashboard URLs and enables legal JSON output', async () => {
-  const prefix = `${SOCKET_WEBSITE_URL}/dashboard/org/SocketDev/sbom/`
+  const prefix = `${SOCKET_WEBSITE_URL}/dashboard/org/another-team/sbom/`
   await run(
     cmdScanDiff,
-    prefix + 'old',
+    prefix + 'old?keep=yes#view',
     prefix + 'new',
     '--json-format=python-v1',
     '--strict-blocking',
