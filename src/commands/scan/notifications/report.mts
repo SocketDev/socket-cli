@@ -1,4 +1,5 @@
 import { scanPackageName } from '../diff-report.mts'
+import { reportUrl } from '../report-url.mts'
 import { createPurlObject, getPurlObject } from '../../../utils/purl.mts'
 
 import type { SocketArtifact } from '../../../utils/alert/artifact.mts'
@@ -431,7 +432,7 @@ export function createDiffNotificationReport(
     alertType: alert.type,
     severity: alert.severity ?? 'unknown',
     action: alert.action ?? 'unknown',
-    url: alert.url ?? undefined,
+    url: reportUrl(alert.package_url) ?? reportUrl(alert.url) ?? undefined,
     advisoryId: advisoryId(alert.props),
     purl: alert.purl ?? undefined,
     introducedBy: alert.introduced_by,
