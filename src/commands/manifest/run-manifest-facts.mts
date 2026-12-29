@@ -756,10 +756,12 @@ export async function runManifestFacts(
 // when it builds them.
 export async function runBazelFacts({
   context = {},
+  flags,
   root,
   targets,
 }: {
   context?: SocketFactsContext | undefined
+  flags: string[]
   root: string
   targets: string[]
 }): Promise<RunManifestFactsOutcome> {
@@ -776,9 +778,9 @@ export async function runBazelFacts({
     socketFactsRequest(
       {
         bin,
-        buildOpts: [],
+        buildOpts: flags,
         cwd: dir,
-        // Scan create takes none of the build options as flags, and no path is
+        // Scan create takes none of the hinted options as flags, and no path is
         // excluded.
         hints: { ...AUTO_MANIFEST_HINTS, flags: new Set() },
         ...(purposeOf(context) === 'reachability'

@@ -105,7 +105,7 @@ describe('Bazel facts generation', () => {
       new Error('Bazel unavailable'),
     )
     const error = vi.spyOn(logger, 'fail').mockReturnValue(logger)
-    expect(await runBazelFacts({ root: cwd, targets })).toBeNull()
+    expect(await runBazelFacts({ flags: [], root: cwd, targets })).toBeNull()
     expect(error).toHaveBeenCalledWith('Bazel unavailable')
     expect(spawnCoana).not.toHaveBeenCalled()
     expect(process.exitCode).toBe(1)
@@ -114,7 +114,7 @@ describe('Bazel facts generation', () => {
     vi.mocked(resolveBazelBinary).mockResolvedValueOnce('bazel')
     coanaAnswers({ status: 'empty' })
     const error = vi.spyOn(logger, 'fail').mockReturnValue(logger)
-    expect(await runBazelFacts({ root: cwd, targets })).toBeNull()
+    expect(await runBazelFacts({ flags: [], root: cwd, targets })).toBeNull()
     expect(error).toHaveBeenCalledWith(expect.stringContaining('//lib:all'))
     expect(process.exitCode).toBe(1)
   })
@@ -134,11 +134,19 @@ describe('Bazel facts generation', () => {
       purpose: 'reachability',
     }
     expect(
-      await runBazelFacts({ root: cwd, targets, context: { workDir } }),
+      await runBazelFacts({
+        context: { workDir },
+        flags: ['--config=release'],
+        root: cwd,
+        targets,
+      }),
     ).toMatchObject({ targetPath })
     expect(calls[0]?.request).toMatchObject({
       tool: 'bazel',
-      config: { reachability: { build: 'compile' } },
+      config: {
+        buildOpts: ['--config=release'],
+        reachability: { build: 'compile' },
+      },
     })
   })
 })
