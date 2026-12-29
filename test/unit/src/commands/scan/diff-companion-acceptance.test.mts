@@ -42,7 +42,7 @@ function completeDiff(added: Array<Record<string, unknown>> = []) {
   }
 }
 
-describe('Python diff JSON and companion artifact acceptance', () => {
+describe('Scan diff JSON and companion artifact acceptance', () => {
   let directory: string | undefined
 
   afterEach(async () => {
@@ -78,7 +78,6 @@ describe('Python diff JSON and companion artifact acceptance', () => {
       id2: 'head',
       orgSlug: 'example',
       outputKind: 'json',
-      pythonJsonFormat: true,
       strictBlocking: false,
     })
     expect(process.exitCode).toBe(7)
@@ -125,7 +124,7 @@ describe('Python diff JSON and companion artifact acceptance', () => {
       expectedExitCode: 0,
     },
   ])(
-    'writes matching versioned JSON and all companions for a $name',
+    'writes full JSON, a saved summary, and all companions for a $name',
     async ({ expectedDecision, expectedExitCode, expectedSummary, result }) => {
       directory = await fs.mkdtemp(path.join(os.tmpdir(), 'socket-diff-e2e-'))
       fetchDiffScan.mockResolvedValue({ ok: true, data: result })
@@ -147,15 +146,16 @@ describe('Python diff JSON and companion artifact acceptance', () => {
         id2: 'head-id',
         orgSlug: 'example',
         outputKind: 'json',
-        pythonJsonFormat: true,
         strictBlocking: false,
       })
 
       const emitted = JSON.parse(await fs.readFile(versionedJson, 'utf8'))
       const saved = JSON.parse(await fs.readFile(paths.jsonFile!, 'utf8'))
-      expect(saved).toEqual(emitted)
+      const { data, ...summary } = emitted
+      expect(data.diff_scan).toBeDefined()
+      expect(saved).toEqual(summary)
       expect(saved).toMatchObject({
-        schema_version: 'python-v1',
+        schema_version: '1',
         comparison_status: 'complete',
         decision: expectedDecision,
         base_scan_id: 'base-id',

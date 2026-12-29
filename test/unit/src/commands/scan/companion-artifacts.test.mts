@@ -10,7 +10,7 @@ import {
   writeArtifactFiles,
   writeCompanionArtifacts,
 } from '../../../../../src/commands/scan/companion-artifacts.mts'
-import { createSkippedPythonDiffJson } from '../../../../../src/commands/scan/python-diff-json.mts'
+import { createSkippedDiffReport } from '../../../../../src/commands/scan/diff-report.mts'
 
 const queryApiSafeJson = vi.hoisted(() => vi.fn())
 vi.mock('../../../../../src/utils/api.mts', () => ({ queryApiSafeJson }))
@@ -40,7 +40,7 @@ describe('companion artifacts', () => {
   })
   it('writes the versioned report, the verdict, the report URL and the head scan SBOM', async () => {
     const report = {
-      ...createSkippedPythonDiffJson(),
+      ...createSkippedDiffReport(),
       comparison_status: 'complete' as const,
       decision: 'pass' as const,
       head_scan_id: 'head',
@@ -55,7 +55,11 @@ describe('companion artifacts', () => {
       sbomFile: path.join(directory, 'bom'),
       reportLinkFile: path.join(directory, 'link'),
     }
-    await writeCompanionArtifacts(report, 'team', paths)
+    const rawReport = {
+      ...report,
+      data: { diff_scan: { artifacts: { unchanged: ['pkg'] } } },
+    }
+    await writeCompanionArtifacts(rawReport, 'team', paths)
     expect(queryApiSafeJson.mock.calls[0]?.[0]).toBe(
       'orgs/team/export/cdx/head',
     )
@@ -72,7 +76,7 @@ describe('companion artifacts', () => {
   })
   it('records a skipped comparison without fetching an SBOM or inventing a link', async () => {
     const summaryFile = path.join(directory, 'summary')
-    await writeCompanionArtifacts(createSkippedPythonDiffJson(), 'team', {
+    await writeCompanionArtifacts(createSkippedDiffReport(), 'team', {
       summaryFile,
       reportLinkFile: path.join(directory, 'link'),
     })
@@ -85,7 +89,7 @@ describe('companion artifacts', () => {
   it('keeps the diff report and explains why the SBOM could not be exported', async () => {
     const jsonFile = path.join(directory, 'json')
     const sbomFile = path.join(directory, 'sbom')
-    const report = createSkippedPythonDiffJson()
+    const report = createSkippedDiffReport()
     await expect(
       writeCompanionArtifacts(report, 'team', { sbomFile }),
     ).rejects.toThrow('head scan ID')

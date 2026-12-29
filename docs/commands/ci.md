@@ -104,15 +104,15 @@ projects. Run `socket ci --help` for all options.
 
 By default, `socket ci` skips a PR comparison when a clean checkout has
 an available base commit, at least one supported manifest is discoverable, and
-no supported manifest or lockfile changed in the PR range. The JSON result is
+no supported manifest or lockfile changed in the PR range. The JSON result includes
 `{ "ok": true, "skipped": true, "reason": "no-manifest-changes" }` so CI can
 distinguish this successful no-op from a clean scan. The command runs a normal
 scan when the base commit or file patterns are unavailable, the checkout is
 dirty, symlinks or submodules make the inputs uncertain, no supported manifests are discoverable, or auto-manifest generation is
 enabled.
 
-Use `--json-format python-v1` to get Python's diff JSON. Run in a PR or pick
-a base. See [scan diff](scan-diff.md) for fields and status codes.
+On a PR or with a base scan, `socket ci` shows the same scan IDs, links,
+and findings as [`socket scan diff --json`](scan-diff.md).
 
 For help with a scan, run `socket ci --support-file support.json`.
 Use a new file. It lists the CLI version, the result, and the scan ID if known.
@@ -208,8 +208,7 @@ reliable baseline exists.
 Azure validation builds use the target parent of the merge commit when the
 other parent matches the PR source commit. The diff scan carries the PR URL.
 The full-scan API accepts the provider and PR number only for PR attribution.
-With `--json-format python-v1`, a missing baseline produces an incomplete
-comparison. An upload error or blocking scan keeps its own exit code.
+A missing base scan leaves the comparison incomplete. An upload error or blocking scan keeps its own exit code.
 
 ## Post GitHub results from Buildkite
 

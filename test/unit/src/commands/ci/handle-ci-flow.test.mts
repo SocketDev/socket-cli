@@ -236,7 +236,7 @@ describe('CI scan orchestration', () => {
 
       for (const sha of [commitSha, unicode, ascii, missing]) {
         // eslint-disable-next-line no-await-in-loop -- One CI invocation at a time.
-        await handleCi(false, false, false, { cwd, ref: { commitSha: sha } })
+        await handleCi(false, false, { cwd, ref: { commitSha: sha } })
       }
 
       expect(
@@ -273,20 +273,10 @@ describe('CI scan orchestration', () => {
     )
   })
 
-  it('returns a Python-compatible usage error on a branch pipeline', async () => {
-    await handleCi(true, true)
-    expect(mocks.setCiExitCode).toHaveBeenCalledWith('usage')
-    expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
-      comparison_status: 'unsupported',
-      error: { message: expect.stringContaining('pull request comparison') },
-    })
-    expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
-  })
-
   it('passes branch report paths to the full scan', async () => {
     const reportFiles = parseCiReportFlags({ saveReport: true })
 
-    await handleCi(false, false, false, { reportFiles })
+    await handleCi(false, false, { reportFiles })
 
     expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({ fullScanArtifacts: true, reportFiles }),
@@ -301,7 +291,7 @@ describe('CI scan orchestration', () => {
     const summaryFile = path.join(dir, 'summary.txt')
     const reportFiles = parseCiReportFlags({ jsonFile, summaryFile })
     try {
-      await handleCi(false, false, false, { reportFiles })
+      await handleCi(false, false, { reportFiles })
 
       const output = JSON.parse(mocks.loggerLog.mock.calls[0]![0])
       expect(output.comparison_status).toBe('unsupported')
@@ -329,7 +319,7 @@ describe('CI scan orchestration', () => {
       })
     })
 
-    await handleCi(false, false, false, { reportOnlyFullScan: true })
+    await handleCi(false, false, { reportOnlyFullScan: true })
 
     expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
     expect(mocks.gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
@@ -358,7 +348,7 @@ describe('CI scan orchestration', () => {
       message: 'No matching PR scan baseline found',
     })
 
-    await handleCi(false, false, false, { disableBlocking: true })
+    await handleCi(false, false, { disableBlocking: true })
 
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
     expect(mocks.gitLabApiRequest).toHaveBeenCalledExactlyOnceWith({
@@ -371,7 +361,7 @@ describe('CI scan orchestration', () => {
     })
   })
 
-  it('uses the explicit scan branch and commit in Python JSON', async () => {
+  it('uses the explicit scan branch and commit in JSON', async () => {
     mocks.detectCiPullRequestContext.mockResolvedValue({
       number: 42,
       provider: 'github',
@@ -379,13 +369,13 @@ describe('CI scan orchestration', () => {
     vi.stubEnv('GITHUB_HEAD_REF', 'side')
     vi.stubEnv('GITHUB_SHA', 'abc123')
     const commitSha = 'e'.repeat(40)
-    await handleCi(true, true, false, {
+    await handleCi(true, false, {
       ref: { branch: 'refs/heads/release', commitSha },
     })
     expect(mocks.handleCreateNewScan.mock.calls[0]![0]).toMatchObject({
       branchName: 'release',
       commitHash: commitSha,
-      pythonJsonContext: { branch: 'release', commitSha },
+      diffReportContext: { branch: 'release', commitSha },
     })
   })
 
@@ -405,14 +395,13 @@ describe('CI scan orchestration', () => {
   })
 
   it('compares a branch build with an explicit scan ID without reading PR comments', async () => {
-    await handleCi(false, true, false, { baseScanId: 'chosen' })
+    await handleCi(false, false, { baseScanId: 'chosen' })
 
     expect(mocks.selectBaselineScan).not.toHaveBeenCalled()
     expect(mocks.readPrIgnoreCommands).not.toHaveBeenCalled()
     expect(mocks.handleCreateNewScan).toHaveBeenCalledWith(
       expect.objectContaining({
         baselineScanId: 'chosen',
-        pythonJsonFormat: true,
       }),
     )
   })
@@ -445,7 +434,7 @@ describe('CI scan orchestration', () => {
       BITBUCKET_BRANCH: 'release/test',
       BITBUCKET_COMMIT: 'head',
     },
-  ])('identifies a failed branch comparison in Python JSON (%j)', async env => {
+  ])('identifies a failed branch comparison in JSON (%j)', async env => {
     for (const key of Object.keys(getCiEnv())) {
       vi.stubEnv(key, undefined)
     }
@@ -457,7 +446,7 @@ describe('CI scan orchestration', () => {
       message: 'No matching PR scan baseline found',
     })
 
-    await handleCi(false, true, false, { baseCommitSha: 'b'.repeat(40) })
+    await handleCi(false, false, { baseCommitSha: 'b'.repeat(40) })
 
     expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
       comparison_status: 'incomplete',
@@ -475,7 +464,7 @@ describe('CI scan orchestration', () => {
       provider: 'github',
     })
     const baseCommitSha = 'b'.repeat(40)
-    await handleCi(false, false, false, {
+    await handleCi(false, false, {
       baseCommitSha,
       baselineStrategy: 'repo-head',
       workspaceScan: { name: 'web', targets: ['apps/web'] },
@@ -502,7 +491,7 @@ describe('CI scan orchestration', () => {
       provider: 'github',
     })
 
-    await handleCi(false, false, false, {
+    await handleCi(false, false, {
       baselineStrategy: 'repo-head',
       workspace: 'my-workspace',
     })
@@ -522,7 +511,7 @@ describe('CI scan orchestration', () => {
   it('keeps an explicit scan ID ahead of repository-head lookup', async () => {
     mocks.detectCiPullRequestContext.mockResolvedValue({ number: 42 })
 
-    await handleCi(false, false, false, {
+    await handleCi(false, false, {
       baseScanId: 'chosen',
       baselineStrategy: 'repo-head',
     })
@@ -541,7 +530,7 @@ describe('CI scan orchestration', () => {
       message: 'No matching repository head scan found',
     })
 
-    await handleCi(false, true, false, { baselineStrategy: 'repo-head' })
+    await handleCi(false, false, { baselineStrategy: 'repo-head' })
 
     expect(mocks.setCiExitCode).toHaveBeenCalledWith('infrastructure', 3)
     expect(JSON.parse(mocks.loggerLog.mock.calls[0]![0])).toMatchObject({
@@ -571,7 +560,7 @@ describe('CI scan orchestration', () => {
       const branchName = useOverrides ? 'next' : 'release'
       const workspace = useOverrides ? 'another-team' : 'team'
 
-      await handleCi(false, true, false, {
+      await handleCi(false, false, {
         baseCommitSha,
         workspaceScan: { name: 'web', targets: ['apps/web'] },
         ...(useOverrides
@@ -597,7 +586,7 @@ describe('CI scan orchestration', () => {
           repoName,
           workspace,
           targets: ['apps/web'],
-          pythonJsonContext: expect.objectContaining({
+          diffReportContext: expect.objectContaining({
             branch: branchName,
             repo: repoName,
           }),
@@ -630,7 +619,6 @@ describe('CI scan orchestration', () => {
       await handleCi(
         false,
         false,
-        false,
         branchFlag ? { ref: { branch: branchFlag } } : {},
       )
 
@@ -658,7 +646,7 @@ describe('CI scan orchestration', () => {
       message: 'No matching PR scan baseline found',
     })
 
-    await handleCi(false, false, false, { baseCommitSha: 'b'.repeat(40) })
+    await handleCi(false, false, { baseCommitSha: 'b'.repeat(40) })
 
     expect(mocks.setCiExitCode).toHaveBeenCalledWith('infrastructure', 3)
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
@@ -677,11 +665,16 @@ describe('CI scan orchestration', () => {
     await handleCi(false)
 
     expect(mocks.setCiExitCode).toHaveBeenCalledWith('api', 404)
-    expect(mocks.loggerLog).toHaveBeenCalledWith(JSON.stringify(failure))
+    expect(JSON.parse(mocks.loggerLog.mock.calls.at(-1)![0])).toMatchObject({
+      ...failure,
+      comparison_status: 'incomplete',
+      decision: 'unknown',
+      error: { message: failure.message },
+    })
     expect(mocks.handleCreateNewScan).not.toHaveBeenCalled()
   })
 
-  it('reports the workspace repository in Python JSON when its baseline is missing', async () => {
+  it('reports the workspace repository in JSON when its baseline is missing', async () => {
     mocks.detectCiPullRequestContext.mockResolvedValue({
       number: 42,
       provider: 'github',
@@ -691,7 +684,7 @@ describe('CI scan orchestration', () => {
       message: 'No matching PR scan baseline found',
     })
 
-    await handleCi(false, true, false, {
+    await handleCi(false, false, {
       workspaceScan: { name: 'api', targets: ['apps/api'] },
     })
 
@@ -752,7 +745,7 @@ describe('CI scan orchestration', () => {
     mocks.constants.ENV.SOCKET_CLI_GITHUB_TOKEN = 'test-token'
     const targets = ['apps/api', 'packages/core']
     const manifestDiscovery = { excludedEcosystems: ['pypi'] }
-    await handleCi(false, false, false, {
+    await handleCi(false, false, {
       manifestDiscovery,
       workspaceScan: { name: 'api', targets },
     })
@@ -988,7 +981,7 @@ it('rejects manual PR details when CI already found a PR', async () => {
     provider: 'github',
   })
   await expect(
-    handleCi(false, false, false, {
+    handleCi(false, false, {
       manualPr: {
         number: 13,
         provider: undefined,

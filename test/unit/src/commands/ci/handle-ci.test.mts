@@ -251,14 +251,14 @@ it('uses GH_TOKEN to publish the finished CI report and update comments on rerun
       includeDirs: ['coverage'],
       excludedEcosystems: ['pypi'],
     }
-    await handleCi(false, false, false, { manifestDiscovery })
+    await handleCi(false, false, { manifestDiscovery })
     expect(discover).toHaveBeenCalledWith(
       ['.'],
       expect.anything(),
       expect.objectContaining(manifestDiscovery),
     )
     expect(process.exitCode).toBe(0)
-    await handleCi(false, false, true)
+    await handleCi(false, true)
     expect(process.exitCode).toBe(1)
     process.exitCode = 0
     expect(comments.map(c => c.body)).toEqual([

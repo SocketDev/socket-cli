@@ -4,6 +4,11 @@ import util from 'node:util'
 import colors from 'yoctocolors-cjs'
 
 import { writeArtifactFiles } from './companion-artifacts.mts'
+import {
+  type DiffReportContext,
+  availableDiffAlerts,
+  mapDiffScanToReport,
+} from './diff-report.mts'
 import { createDiffScanSarif } from './diff-sarif.mts'
 import {
   getDiffScanBlocking,
@@ -11,11 +16,6 @@ import {
 } from './diff-scan-verdict.mts'
 import { dispatchScanNotifications } from './notifications/dispatch.mts'
 import { createDiffNotificationReport } from './notifications/report.mts'
-import {
-  type PythonDiffJsonContext,
-  availableDiffAlerts,
-  mapDiffScanToPythonJson,
-} from './python-diff-json.mts'
 import { reportLink, reportUrl } from './report-url.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
@@ -30,12 +30,11 @@ export async function outputDiffScan(
   result: CResult<DiffScanData>,
   {
     depth,
+    diffReportContext = {},
     file,
     includeSarifAlert,
     notificationContext,
     outputKind,
-    pythonJsonContext = {},
-    pythonJsonFormat = false,
     sarif = false,
     strictBlocking,
   }: {
@@ -46,19 +45,19 @@ export async function outputDiffScan(
     notificationContext?:
       | { repository?: string | undefined; branch?: string | undefined }
       | undefined
-    pythonJsonFormat?: boolean | undefined
     sarif?: boolean | undefined
     includeSarifAlert?: Parameters<typeof createDiffScanSarif>[3]
-    pythonJsonContext?: PythonDiffJsonContext | undefined
+    diffReportContext?: DiffReportContext | undefined
   },
-): Promise<void> {
+): Promise<ReturnType<typeof mapDiffScanToReport> | undefined> {
+  const writeJson =
+    outputKind === 'json' || (outputKind !== 'markdown' && !!file)
   if (!result.ok) {
     setCiExitCode('api', result.code ?? 1)
-    if (pythonJsonFormat) {
-      await handlePythonJson(
-        mapDiffScanToPythonJson(result, pythonJsonContext),
-        file,
-      )
+    if (writeJson && !sarif) {
+      const report = mapDiffScanToReport(result, diffReportContext)
+      await handleJson(report, file)
+      return report
     } else if (outputKind === 'json') {
       logger.log(serializeResultJson(result))
     } else {
@@ -102,9 +101,13 @@ export async function outputDiffScan(
     return
   }
 
-  if (pythonJsonFormat || notificationContext) {
-    const payload = mapDiffScanToPythonJson(result, {
-      ...pythonJsonContext,
+  if (incomplete.length) {
+    logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
+  }
+
+  if (writeJson || notificationContext) {
+    const payload = mapDiffScanToReport(result, {
+      ...diffReportContext,
       strictBlocking,
     })
     if (notificationContext) {
@@ -123,14 +126,10 @@ export async function outputDiffScan(
         ),
       )
     }
-    if (pythonJsonFormat) {
-      await handlePythonJson(payload, file)
-      return
+    if (writeJson) {
+      await handleJson(payload, file)
+      return payload
     }
-  }
-
-  if (incomplete.length) {
-    logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
   }
 
   const dashboardUrl = reportUrl(diffScan?.html_url)
@@ -138,17 +137,9 @@ export async function outputDiffScan(
     ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(dashboardUrl)}`
     : ''
 
-  // When forcing json, or dumping to file, serialize to string such that it
-  // won't get truncated. The only way to dump the full raw JSON to stdout is
-  // to use `--json --file -` (the dash is a standard notation for stdout)
-  if (outputKind === 'json' || file) {
-    await handleJson(result, file, dashboardMessage)
-    return
-  }
-
   if (outputKind === 'markdown') {
     if (!incomplete.length) {
-      await handleMarkdown(result.data)
+      await handleMarkdown(result.data, file)
     }
     return
   }
@@ -171,11 +162,11 @@ export async function outputDiffScan(
   logger.info(dashboardMessage)
 }
 
-async function handlePythonJson(
-  payload: ReturnType<typeof mapDiffScanToPythonJson>,
+async function handleJson(
+  report: ReturnType<typeof mapDiffScanToReport>,
   file: string,
 ): Promise<void> {
-  const json = `${JSON.stringify(payload, null, 2)}\n`
+  const json = serializeResultJson(report)
   if (file && file !== '-') {
     try {
       await fs.promises.writeFile(file, json)
@@ -190,148 +181,135 @@ async function handlePythonJson(
   logger.log(json)
 }
 
-async function handleJson(
-  data: CResult<DiffScanData>,
-  file: string,
-  dashboardMessage: string,
-) {
-  const json = serializeResultJson(data)
-
-  if (file && file !== '-') {
-    logger.log(`Writing json to \`${file}\``)
-    fs.writeFile(file, json, err => {
-      if (err) {
-        logger.fail(`Writing to \`${file}\` failed...`)
-        logger.error(err)
-      } else {
-        logger.success(`Data successfully written to \`${fileLink(file)}\``)
-      }
-      logger.error(dashboardMessage)
-    })
-  } else {
-    // only .log goes to stdout
-    logger.info(`\n Diff scan result: \n`)
-    logger.log(json)
-    logger.info(dashboardMessage)
-  }
-}
-
-async function handleMarkdown(data: DiffScanData) {
+async function handleMarkdown(data: DiffScanData, file: string) {
+  const lines: string[] = []
   const diffScan = data.diff_scan
   const beforeScan = diffScan.before_full_scan
   const afterScan = diffScan.after_full_scan
 
-  logger.log('# Scan diff result')
-  logger.log('')
-  logger.log('This Socket.dev report shows the changes between two scans:')
+  lines.push('# Scan diff result')
+  lines.push('')
+  lines.push('This Socket.dev report shows the changes between two scans:')
   for (const scan of [beforeScan, afterScan]) {
-    logger.log(`- ${reportLink(scan.id, scan.html_url)}`)
+    lines.push(`- ${reportLink(scan.id, scan.html_url)}`)
   }
-  logger.log('')
+  lines.push('')
   if (reportUrl(diffScan.html_url)) {
-    logger.log(
+    lines.push(
       `You can ${reportLink('view this report in your dashboard', diffScan.html_url)}`,
     )
-    logger.log('')
+    lines.push('')
   }
-  logger.log('## Changes')
-  logger.log('')
-  logger.log(`- Added packages: ${diffScan.artifacts.added.length}`)
+  lines.push('## Changes')
+  lines.push('')
+  lines.push(`- Added packages: ${diffScan.artifacts.added.length}`)
 
   if (diffScan.artifacts.added.length > 0) {
     diffScan.artifacts.added
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.added)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        lines.push(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
     if (diffScan.artifacts.added.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.added.length - 10} more`)
+      lines.push(`  ... and ${diffScan.artifacts.added.length - 10} more`)
     }
   }
 
-  logger.log(`- Removed packages: ${diffScan.artifacts.removed.length}`)
+  lines.push(`- Removed packages: ${diffScan.artifacts.removed.length}`)
   if (diffScan.artifacts.removed.length > 0) {
     diffScan.artifacts.removed
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.removed)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        lines.push(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
     if (diffScan.artifacts.removed.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.removed.length - 10} more`)
+      lines.push(`  ... and ${diffScan.artifacts.removed.length - 10} more`)
     }
   }
 
-  logger.log(`- Replaced packages: ${diffScan.artifacts.replaced.length}`)
+  lines.push(`- Replaced packages: ${diffScan.artifacts.replaced.length}`)
   if (diffScan.artifacts.replaced.length > 0) {
     diffScan.artifacts.replaced
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.replaced)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        lines.push(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
     if (diffScan.artifacts.replaced.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.replaced.length - 10} more`)
+      lines.push(`  ... and ${diffScan.artifacts.replaced.length - 10} more`)
     }
   }
 
-  logger.log(`- Updated packages: ${diffScan.artifacts.updated.length}`)
+  lines.push(`- Updated packages: ${diffScan.artifacts.updated.length}`)
   if (diffScan.artifacts.updated.length > 0) {
     diffScan.artifacts.updated
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.updated)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        lines.push(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
       })
     if (diffScan.artifacts.updated.length > 10) {
-      logger.log(`  ... and ${diffScan.artifacts.updated.length - 10} more`)
+      lines.push(`  ... and ${diffScan.artifacts.updated.length - 10} more`)
     }
   }
 
   const unchanged = diffScan.artifacts.unchanged ?? []
-  logger.log(`- Unchanged packages: ${unchanged.length}`)
+  lines.push(`- Unchanged packages: ${unchanged.length}`)
   if (unchanged.length > 0) {
     const firstUpToTen = unchanged.slice(0, 10)
     for (const artifact of firstUpToTen) {
-      logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+      lines.push(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
     }
     if (unchanged.length > 10) {
-      logger.log(`  ... and ${unchanged.length - 10} more`)
+      lines.push(`  ... and ${unchanged.length - 10} more`)
     }
   }
 
-  logger.log('')
-  logger.log(`## Scan ${beforeScan.id}`)
-  logger.log('')
-  logger.log(
+  lines.push('')
+  lines.push(`## Scan ${beforeScan.id}`)
+  lines.push('')
+  lines.push(
     'This Scan was considered to be the "base" / "from" / "before" Scan.',
   )
-  logger.log('')
+  lines.push('')
   for (const { 0: key, 1: value } of Object.entries(beforeScan)) {
     if (key === 'pull_request' && !value) {
       continue
     }
     if (!['id', 'organization_id', 'repository_id', 'html_url'].includes(key)) {
-      logger.group(
+      lines.push(
         `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
       )
-      logger.groupEnd()
     }
   }
 
-  logger.log('')
-  logger.log(`## Scan ${afterScan.id}`)
-  logger.log('')
-  logger.log('This Scan was considered to be the "head" / "to" / "after" Scan.')
-  logger.log('')
+  lines.push('')
+  lines.push(`## Scan ${afterScan.id}`)
+  lines.push('')
+  lines.push('This Scan was considered to be the "head" / "to" / "after" Scan.')
+  lines.push('')
   for (const { 0: key, 1: value } of Object.entries(afterScan)) {
     if (key === 'pull_request' && !value) {
       continue
     }
     if (!['id', 'organization_id', 'repository_id', 'html_url'].includes(key)) {
-      logger.group(
+      lines.push(
         `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
       )
-      logger.groupEnd()
     }
   }
 
-  logger.log('')
+  lines.push('')
+  const content = lines.join('\n')
+  if (file && file !== '-') {
+    try {
+      await fs.promises.writeFile(file, content)
+    } catch (e) {
+      setCiExitCode('infrastructure', 3)
+      logger.fail(`Writing Markdown to \`${file}\` failed.`)
+      logger.error(e)
+    }
+  } else {
+    for (const line of lines) {
+      logger.log(line)
+    }
+  }
 }

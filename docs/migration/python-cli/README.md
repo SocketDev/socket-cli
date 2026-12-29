@@ -44,7 +44,7 @@ socket ci
 ```
 
 If a script reads the output of `socketcli --enable-json`, use
-`socket ci --json-format python-v1` in the new PR job.
+`socket ci` in the new PR job.
 For other hosts, see [CI settings](../../commands/ci.md).
 
 ## Check the results

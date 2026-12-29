@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import { resolveCompanionPaths } from './companion-artifacts.mts'
+import { InputError } from '../../utils/errors.mts'
 
 import type { MeowFlags } from '../../flags.mts'
 
@@ -21,7 +22,7 @@ export const diffReportFlags: MeowFlags = {
   },
   jsonFile: {
     type: 'string',
-    description: 'Save the Python-compatible diff JSON to this file',
+    description: 'Save the JSON report to this file',
   },
   summaryFile: {
     type: 'string',
@@ -73,6 +74,11 @@ export function hasDuplicatePaths(paths: string[]): boolean {
 }
 
 export function parseDiffReportFlags(flags: Record<string, unknown>) {
+  if (flags['jsonFormat'] !== undefined) {
+    throw new InputError(
+      'Drop --json-format. Use `socket scan diff --json` or `socket ci`.',
+    )
+  }
   const legalFormat = String(flags['legalFormat'] ?? '')
   const fossa = legalFormat === 'fossa'
   const companionPaths = resolveCompanionPaths(

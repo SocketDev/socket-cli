@@ -5,7 +5,7 @@ import { queryApiSafeJson } from '../../utils/api.mts'
 import { InputError, isErrnoException } from '../../utils/errors.mts'
 import { isRecord } from '../../utils/objects.mts'
 
-import type { PythonDiffJson } from './python-diff-json.mts'
+import type { DiffReport } from './diff-report.mts'
 
 export type CompanionPaths = {
   jsonFile?: string | undefined
@@ -47,7 +47,7 @@ export async function fetchCycloneDxExport(
   return result.data
 }
 
-function summaryText(report: PythonDiffJson): string {
+function summaryText(report: DiffReport): string {
   if (report.comparison_status !== 'complete') {
     return `Comparison ${report.comparison_status}. Decision: ${report.decision}.\n`
   }
@@ -129,16 +129,20 @@ export async function writeArtifactFiles(
 }
 
 export async function writeCompanionArtifacts(
-  report: PythonDiffJson,
+  report: DiffReport,
   orgSlug: string,
   paths: CompanionPaths,
   extraFiles: readonly ArtifactFile[] = [],
 ): Promise<void> {
   const files = [...extraFiles]
   if (paths.jsonFile) {
+    // The saved summary uses the versioned fields. Keep raw scan data in CLI JSON.
+    const { data: _rawScan, ...summary } = report as DiffReport & {
+      data?: unknown
+    }
     files.push({
       path: paths.jsonFile,
-      content: `${JSON.stringify(report, null, 2)}\n`,
+      content: `${JSON.stringify(summary, null, 2)}\n`,
     })
   }
   if (paths.summaryFile) {

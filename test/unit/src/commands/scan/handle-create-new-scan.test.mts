@@ -212,21 +212,26 @@ describe('handleCreateNewScan excludePaths', () => {
   })
 
   it.each([false, true])(
-    'records missing input as usage before scanning (Python JSON: %s)',
-    async pythonJsonFormat => {
+    'records missing input as usage before scanning (JSON: %s)',
+    async comparison => {
       setCiExitCodePolicy({ disableBlocking: true })
       mockGetPackageFilesForScan.mockResolvedValueOnce([])
       const previousCode = process.exitCode
       try {
         await handleCreateNewScan(
-          createConfig({ pythonJsonFormat, outputKind: 'json' }),
+          createConfig({
+            ...(comparison
+              ? { fullScanArtifacts: false, diffReportContext: {} }
+              : {}),
+            outputKind: 'json',
+          }),
         )
         expect(process.exitCode).toBe(2)
         expect(ciExitCodeState.kind).toBe('usage')
-        if (pythonJsonFormat) {
+        if (comparison) {
           expect(outputCreateNewScan).toHaveBeenCalledWith(
             expect.objectContaining({ ok: false, message: 'Input error' }),
-            expect.objectContaining({ pythonJsonFormat: true }),
+            expect.objectContaining({ fullScanArtifacts: false }),
           )
         }
         expect(mockFetchCreateOrgFullScan).not.toHaveBeenCalled()
@@ -281,10 +286,17 @@ describe('handleCreateNewScan excludePaths', () => {
         }),
       )
 
-      expect(JSON.parse(readFileSync(jsonFile, 'utf8'))).toMatchObject({
-        comparison_status: 'incomplete',
-        error: { cause: 'No reliable PR baseline was available.' },
-      })
+      const { handleScanReport } = await import(
+        '../../../../../src/commands/scan/handle-scan-report.mts'
+      )
+      expect(handleScanReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          companionPaths: expect.objectContaining({ jsonFile }),
+          incompleteDiffContext: expect.objectContaining({
+            newScan: expect.objectContaining({ id: expect.any(String) }),
+          }),
+        }),
+      )
       expect(warn).toHaveBeenCalledWith(
         '--strict-blocking applies only when comparing two scans.',
       )
@@ -386,8 +398,8 @@ describe('handleCreateNewScan excludePaths', () => {
   )
 
   it.each([false, true])(
-    'reports refused uploads in JSON and CI files (Python format %s)',
-    async pythonJsonFormat => {
+    'reports refused uploads in JSON and CI files (comparison: %s)',
+    async comparison => {
       const cwd = mkdtempSync(path.join(tmpdir(), 'socket-scan-root-'))
       const project = path.join(cwd, 'project')
       const workDir = path.join(cwd, 'work')
@@ -410,7 +422,10 @@ describe('handleCreateNewScan excludePaths', () => {
             cwd: workDir,
             targets: [project],
             outputKind: 'json',
-            pythonJsonFormat,
+            fullScanArtifacts: false,
+            diffReportContext: comparison
+              ? { requested: { oldId: 'base', newId: 'head' } }
+              : undefined,
             reportFiles: parseCiReportFlags({ jsonFile }),
           }),
         )
@@ -420,12 +435,15 @@ describe('handleCreateNewScan excludePaths', () => {
         const error = {
           cause: expect.stringContaining('resolves outside the scan root'),
         }
-        expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toMatchObject(
-          pythonJsonFormat ? { error } : { ok: false, ...error },
-        )
-        expect(JSON.parse(readFileSync(jsonFile, 'utf8'))).toMatchObject({
+        const report = {
           error,
-        })
+          old_scan_id: comparison ? 'base' : null,
+          new_scan_id: comparison ? 'head' : null,
+        }
+        expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toMatchObject(
+          comparison ? report : { ok: false, ...error },
+        )
+        expect(JSON.parse(readFileSync(jsonFile, 'utf8'))).toMatchObject(report)
       } finally {
         setCiExitCodePolicy()
         process.exitCode = previousCode

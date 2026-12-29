@@ -179,7 +179,7 @@ it('orders the before and after scans from dashboard URLs and enables legal JSON
     cmdScanDiff,
     prefix + 'old?keep=yes#view',
     prefix + 'new',
-    '--json-format=python-v1',
+    '--json',
     '--strict-blocking',
     '--file=diff.json',
     '--legal-format=fossa',
@@ -193,8 +193,7 @@ it('orders the before and after scans from dashboard URLs and enables legal JSON
       fossa: true,
       licensesFile: 'fossa-sbom.json',
       outputKind: 'json',
-      pythonJsonFormat: true,
-      pythonJsonContext: { legalMode: true },
+      diffReportContext: { legalMode: true },
       companionPaths: expect.objectContaining({
         jsonFile: 'fossa-analyze.json',
         summaryFile: 'fossa-test.txt',
@@ -204,7 +203,6 @@ it('orders the before and after scans from dashboard URLs and enables legal JSON
 })
 
 it.each([
-  { args: ['--json-format=old'], message: 'Supported versioned JSON format' },
   {
     args: ['--sarif', '--markdown'],
     message: '--sarif cannot be combined with --markdown',
