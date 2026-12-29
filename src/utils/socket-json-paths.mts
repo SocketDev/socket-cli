@@ -1,9 +1,12 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 
+import { isPathOutsideBase } from './path.mts'
 import { SOCKET_JSON } from '../constants.mts'
 
 import type { CResult } from '../types.mts'
+
+export { isPathOutsideBase } from './path.mts'
 
 export type ManifestPathSource = 'cli' | 'socket.json' | 'default'
 
@@ -26,20 +29,6 @@ function canonicalizeForContainment(filePath: string): string {
     throw new Error(`Expected a directory at ${existingPath}`)
   }
   return path.join(resolved, rest)
-}
-
-export function isPathOutsideBase(relative: string): boolean {
-  if (
-    relative.charCodeAt(0) === 46 /* . */ &&
-    relative.charCodeAt(1) === 46 /* . */
-  ) {
-    if (relative.length === 2) {
-      return true
-    }
-    const code = relative.charCodeAt(2)
-    return code === 47 /* / */ || code === 92 /* \ */
-  }
-  return path.win32.isAbsolute(relative)
 }
 
 export function isPathInsideDir(dir: string, filePath: string): boolean {

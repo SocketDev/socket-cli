@@ -5,6 +5,7 @@ import path from 'node:path'
 
 import constants from '../../constants.mts'
 import { withTmpDir } from '../../utils/fs.mts'
+import { isPathOutsideBase } from '../../utils/path.mts'
 import { spawn } from '../../utils/spawn.mts'
 
 import type { RepoInfo } from '../../utils/git.mts'
@@ -86,11 +87,7 @@ export async function withFixCheckout<T>(
     .toString()
     .replace(process.platform === 'win32' ? /\r?\n$/u : /\n$/u, '')
   const target = path.relative(await realpath(root), await realpath(cwd))
-  if (
-    target === '..' ||
-    target.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(target)
-  ) {
+  if (isPathOutsideBase(target)) {
     throw new Error('Select a directory within the target Git checkout.')
   }
 

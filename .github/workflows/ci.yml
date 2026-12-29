@@ -324,6 +324,16 @@ jobs:
           SFW_CUSTOM_REGISTRIES: bypass:127.0.0.1
         run: pnpm run test:unit:ci
 
+      - name: Rehearse stable npm packs and the native RC launcher
+        if: matrix.suite == 'fast' && matrix.lane == 'linux-26'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export VERSION
+          VERSION=$(node -p 'require("./package.json").socket.publish.npm.version')
+          bash scripts/release/pack-stable-npm.sh
+          pnpm pack:native root --out "$RUNNER_TEMP/launcher"
+
       - name: Mid • CLI integration tests
         if: matrix.suite == 'mid'
         env: *loopback_test_env
@@ -349,7 +359,7 @@ jobs:
         run: |
           test "$(node --version)" = v18.20.8
           npm install --prefix "$RUNNER_TEMP/socket-consumer" --engine-strict --no-audit --no-fund "$RUNNER_TEMP/socket-pack/"*.tgz
-          node test/integration/runtime/packageurl-node18.test.mjs "$RUNNER_TEMP/socket-consumer/node_modules/socket"
+          node test/integration/runtime/installed-cli-node18.test.mjs "$RUNNER_TEMP/socket-consumer/node_modules/socket"
           test "$("$RUNNER_TEMP/socket-consumer/node_modules/.bin/socket" --version)" = "$(node -p "require('./package.json').version")"
 
       - name: Build for E2E tests

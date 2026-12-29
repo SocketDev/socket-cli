@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { InputError } from '../../utils/errors.mts'
 import { isDirSync } from '../../utils/fs.mts'
+import { isPathOutsideBase } from '../../utils/path.mts'
 
 import type { MeowFlags } from '../../flags.mts'
 
@@ -66,11 +67,7 @@ export function resolveWorkspaceScan(
       )
     }
     const relative = path.relative(root, realpathSync(absolute))
-    if (
-      relative === '..' ||
-      relative.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relative)
-    ) {
+    if (isPathOutsideBase(relative)) {
       throw new InputError(
         `--sub-path must stay inside the scan root. Got '${dir}'.`,
       )

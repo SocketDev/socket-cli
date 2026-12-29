@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import {
   checkRelease,
@@ -21,6 +21,8 @@ import {
   nativeTargets,
   releasePackagesForVersion,
 } from '../../../../scripts/release/packages.mts'
+
+vi.mock('node:child_process', { spy: true })
 
 const version = '2.1.1-rc.3'
 const tag = `v${version}`
@@ -107,7 +109,23 @@ it('uses the exact bytes in each npm package and writes portable checksums', asy
       )
       return `${createHash('sha256').update(target).digest('hex')}  socket-${target}${ext}\n`
     })
+    vi.mocked(execFileSync).mockClear()
     await prepare(dir, version)
+    // An absolute Windows path can look like a remote archive to GNU tar.
+    const tarCalls = vi
+      .mocked(execFileSync)
+      .mock.calls.filter(([command]) => command === 'tar')
+    expect(tarCalls).toEqual(
+      nativeTargets.map(target => [
+        'tar',
+        [
+          '-xOzf',
+          `socketsecurity-socket-cli-${target}-${version}.tgz`,
+          target.startsWith('win32-') ? 'package/socket.exe' : 'package/socket',
+        ],
+        expect.objectContaining({ cwd: join(dir, 'native') }),
+      ]),
+    )
     const sums = readFileSync(join(dir, 'assets', 'SHA256SUMS'), 'utf8')
     expect(sums).toBe(lines.join(''))
   } finally {

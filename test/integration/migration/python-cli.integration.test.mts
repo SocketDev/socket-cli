@@ -382,3 +382,38 @@ it(
     expect(calls).toEqual(['GET /orgs/team/full-scans'])
   },
 )
+
+it(
+  'keeps server scan IDs and raw alerts in standard JSON',
+  { timeout: testTimeoutMs },
+  async () => {
+    const result = await run([
+      'scan',
+      'diff',
+      'base',
+      'head',
+      '--org',
+      'team',
+      '--json',
+      '--strict-blocking',
+    ])
+    expect(result.code, result.stderr + result.stdout).toBe(1)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      ok: true,
+      data: {
+        diff_scan: {
+          id: 'diff',
+          before_full_scan: { id: 'base' },
+          after_full_scan: { id: 'head', html_url: reportUrl },
+          artifacts: {
+            unchanged: [{ alerts: [{ key: 'existing', action: 'error' }] }],
+          },
+        },
+      },
+    })
+    expect(calls).toEqual([
+      'POST /orgs/team/diff-scans/from-ids',
+      'GET /orgs/team/diff-scans/diff',
+    ])
+  },
+)

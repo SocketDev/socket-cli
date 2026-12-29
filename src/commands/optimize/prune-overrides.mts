@@ -1,4 +1,3 @@
-import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,23 +5,25 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { isMap, parseAllDocuments, parseDocument } from 'yaml'
 
-import { listPnpmLockfileNames } from './package-managers/pnpm/dependency-graph.mts'
 import { applyOptimizationFiles } from './optimization-transaction.mts'
 import {
   overrideInventory,
   planLedgerUpdate,
   readOverrideLedger,
 } from './override-ledger.mts'
-import { assertPnpmOverrideChanges } from './package-managers/pnpm/overrides.mts'
 import constants, {
   PACKAGE_JSON,
   PNPM,
   PNPM_LOCK_YAML,
   PNPM_WORKSPACE_YAML,
 } from '../../constants.mts'
+import { listPnpmLockfileNames } from './package-managers/pnpm/dependency-graph.mts'
+import { assertPnpmOverrideChanges } from './package-managers/pnpm/overrides.mts'
+import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { globWorkspace } from '../../utils/glob.mts'
 import { isRecord } from '../../utils/objects.mts'
+import { isPathOutsideBase } from '../../utils/path.mts'
 import { pEach } from '../../utils/promises.mts'
 import { spawn } from '../../utils/spawn.mts'
 
@@ -63,12 +64,7 @@ async function readInputs(root: string) {
   const manifests = await globWorkspace(PNPM, root)
   const files = new Map<string, string>()
   async function capture(relative: string, optional = false) {
-    if (
-      !relative ||
-      relative === '..' ||
-      relative.startsWith('..' + path.sep) ||
-      path.isAbsolute(relative)
-    ) {
+    if (!relative || isPathOutsideBase(relative)) {
       throw new Error('Resolver inputs must be inside the workspace.')
     }
     const filename = path.join(root, relative)

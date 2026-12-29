@@ -42,7 +42,7 @@ function run(...args: string[]) {
 it('normalizes package managers, deduplicates selectors and passes workspace filters', async () => {
   await run(
     cwd,
-    '--package-managers=npm,pnpm',
+    '--package-managers=npm,pnpm,bun',
     '--id=pkg:npm/fixture@1',
     '--purl=pkg:npm/fixture@1',
     '--include=apps/*',
@@ -63,7 +63,7 @@ it('normalizes package managers, deduplicates selectors and passes workspace fil
       include: ['apps/*'],
       orgSlug: 'fixture',
       outputKind: 'json',
-      packageManagers: ['NPM', 'PNPM'],
+      packageManagers: ['NPM', 'PNPM', 'BUN'],
     }),
   )
 })

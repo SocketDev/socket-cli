@@ -275,6 +275,10 @@ describe('shadowPnpm', () => {
       expect.anything(),
       undefined,
     )
+    const [, resolveCall, installCall] = mockSpawn.mock.invocationCallOrder
+    const [scanCall] = mockGetAlertsMapFromPurls.mock.invocationCallOrder
+    expect(resolveCall).toBeLessThan(scanCall!)
+    expect(scanCall).toBeLessThan(installCall!)
   })
 
   it('resolves install-test as install so tests do not run early', async () => {

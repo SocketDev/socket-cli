@@ -87,6 +87,13 @@ describe('installed package smoke test', () => {
 
   describe('stable README badges', () => {
     const base = `https://raw.githubusercontent.com/SocketDev/socket-cli/v${stableVersion}/assets/`
+    const bins = {
+      socket: 'bin/cli.js',
+      'socket-npm': 'bin/npm-cli.js',
+      'socket-npx': 'bin/npx-cli.js',
+      'socket-pnpm': 'bin/pnpm-cli.js',
+      'socket-yarn': 'bin/yarn-cli.js',
+    }
     const readme = [
       `<img src="${base}coverage.svg?v=abc" alt="Coverage">`,
       `![X](${base}badge-follow-x.svg)`,
@@ -101,7 +108,7 @@ describe('installed package smoke test', () => {
           JSON.stringify({
             name: 'socket',
             version: stableVersion,
-            bin: { socket: 'socket.cjs' },
+            bin: bins,
           }),
         )
         .mockReturnValue(readme)
@@ -115,6 +122,22 @@ describe('installed package smoke test', () => {
         path.join(consumer, 'node_modules', 'socket', 'README.md'),
         'utf8',
       )
+    })
+
+    it('fails if the installed package is missing a wrapper', async () => {
+      const { 'socket-yarn': _yarn, ...binsWithoutYarn } = bins
+      vi.mocked(readFileSync)
+        .mockReset()
+        .mockReturnValueOnce(
+          JSON.stringify({
+            name: 'socket',
+            version: stableVersion,
+            bin: binsWithoutYarn,
+          }),
+        )
+
+      await expect(smokeTest()).rejects.toThrow('Tarball CLI bin map mismatch')
+      expect(rmSync).toHaveBeenCalledOnce()
     })
 
     it.each(['coverage.svg', 'badge-follow-x.svg', 'badge-follow-bluesky.svg'])(

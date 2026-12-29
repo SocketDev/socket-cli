@@ -7,6 +7,7 @@ import { isMap, isScalar, parseDocument } from 'yaml'
 import { OVERRIDES, PNPM_WORKSPACE_YAML } from '../../../../constants.mts'
 import { findUp } from '../../../../utils/fs.mts'
 import { getOwn, isRecord } from '../../../../utils/objects.mts'
+import { isPathOutsideBase } from '../../../../utils/path.mts'
 
 import type { PnpmOrYarnOverrides } from '../../types.mts'
 import type { Document } from 'yaml'
@@ -31,11 +32,7 @@ export async function readPnpmWorkspaceOverrides(
         fs.realpath(filename),
       ])
       const relative = path.relative(root, target)
-      if (
-        relative === '..' ||
-        relative.startsWith('..' + path.sep) ||
-        path.isAbsolute(relative)
-      ) {
+      if (isPathOutsideBase(relative)) {
         throw new Error(
           `Workspace settings point outside the project: ${filename}`,
         )

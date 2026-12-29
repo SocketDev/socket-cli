@@ -10,7 +10,7 @@ import {
   pathsToGlobPatterns,
   stripTrailingSlash,
 } from './glob.mts'
-import { normalizePath } from './path.mts'
+import { isPathOutsideBase, normalizePath } from './path.mts'
 import constants, { NODE_MODULES, NPM } from '../constants.mts'
 
 import type { SocketYml } from './socket-yml/parse.mts'
@@ -182,11 +182,7 @@ export async function getPackageFilesForScan(
     let relative = path.relative(cwd, absolute)
     if (path.isAbsolute(p) && canonicalCwd !== path.resolve(cwd)) {
       const canonicalRelative = path.relative(canonicalCwd, absolute)
-      if (
-        canonicalRelative !== '..' &&
-        !canonicalRelative.startsWith(`..${path.sep}`) &&
-        !path.isAbsolute(canonicalRelative)
-      ) {
+      if (!isPathOutsideBase(canonicalRelative)) {
         relative = canonicalRelative
       }
     }

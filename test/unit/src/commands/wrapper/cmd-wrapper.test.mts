@@ -43,6 +43,9 @@ describe('socket wrapper', async () => {
       )
       const enabled = await run('sfw', 'on')
       expect(enabled.code, enabled.stderr).toBe(0)
+      expect(enabled.stderr).toContain(
+        'Run `socket sfw off` to remove the aliases.',
+      )
       const installed = await fs.readFile(profile, 'utf8')
       expect(installed).toContain('alias npm="sfw npm"')
       expect(installed).toContain('alias npx="sfw npx"')

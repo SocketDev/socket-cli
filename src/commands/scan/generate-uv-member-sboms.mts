@@ -17,6 +17,7 @@ import {
 import { InputError, getErrorMessage } from '../../utils/errors.mts'
 import { isDirSync } from '../../utils/fs.mts'
 import { logger } from '../../utils/logger.mts'
+import { isPathOutsideBase } from '../../utils/path.mts'
 import { spawn } from '../../utils/spawn.mts'
 
 import type { GeneratedScanFiles } from './handle-create-new-scan.mts'
@@ -203,12 +204,7 @@ export function resolveUvMemberDirs(targets: string[], cwd: string): string[] {
   for (const target of targets) {
     const memberDir = path.resolve(cwd, target)
     const relativeDir = path.relative(cwd, memberDir)
-    if (
-      relativeDir === '..' ||
-      relativeDir.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relativeDir) ||
-      !isDirSync(memberDir)
-    ) {
+    if (isPathOutsideBase(relativeDir) || !isDirSync(memberDir)) {
       throw new InputError(
         `--uv-members requires every TARGET to be a directory inside --cwd, but got ${target}`,
       )

@@ -93,3 +93,17 @@ export function normalizePath(pathLike: string | Buffer | URL): string {
   }
   return prefix + collapsed
 }
+
+export function isPathOutsideBase(relative: string): boolean {
+  if (
+    relative.charCodeAt(0) === 46 /* . */ &&
+    relative.charCodeAt(1) === 46 /* . */
+  ) {
+    if (relative.length === 2) {
+      return true
+    }
+    const code = relative.charCodeAt(2)
+    return code === 47 /* / */ || code === 92 /* \ */
+  }
+  return path.win32.isAbsolute(relative)
+}
