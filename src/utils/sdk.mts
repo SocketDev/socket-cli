@@ -16,7 +16,7 @@
  * - createSocketSdk: Create configured SDK instance
  * - getDefaultApiToken: Retrieve API token from config/env
  * - getDefaultProxyUrl: Retrieve proxy URL from config/env
- * - getPublicApiToken: Get public API token constant
+ * - getPublicApiToken: Resolve a helper token or use public access
  * - setupSdk: Initialize Socket SDK with authentication
  *
  * User Agent:
@@ -35,6 +35,13 @@ import {
   createUserAgentFromPkgJson,
 } from '@socketsecurity/sdk'
 
+import constants, {
+  CONFIG_KEY_API_BASE_URL,
+  CONFIG_KEY_API_PROXY,
+  CONFIG_KEY_API_TOKEN,
+  CONFIG_KEY_AUTH_TYPE,
+} from '../constants.mts'
+import { validateApiToken } from './api-token.mts'
 import { getExtraCaCerts } from './api-transport.mts'
 import {
   getConfigValueOrUndef,
@@ -46,14 +53,8 @@ import { errorMessage } from './errors.mts'
 import { logger } from './logger.mts'
 import { readOAuthCredentials, resolveOAuthAccessToken } from './oauth.mts'
 import { isNonEmptyString } from './strings.mts'
-import { readStoredToken, tokenApiOrigin } from './token-store.mts'
-import constants, {
-  CONFIG_KEY_API_BASE_URL,
-  CONFIG_KEY_API_PROXY,
-  CONFIG_KEY_API_TOKEN,
-  CONFIG_KEY_AUTH_TYPE,
-} from '../constants.mts'
 import { trackCliEvent } from './telemetry/integration.mts'
+import { readStoredToken, tokenApiOrigin } from './token-store.mts'
 import { isUrl } from './url.mts'
 
 import type { TokenSource } from './token-store.mts'
@@ -137,7 +138,8 @@ export function getDefaultProxyUrl(): string | undefined {
 
 export { getExtraCaCerts }
 
-export function getDefaultApiToken(): string | undefined {
+// Preflight and the header must still work while replacing an old login.
+function readDefaultApiToken(): string | undefined {
   if (constants.ENV.SOCKET_CLI_NO_API_TOKEN) {
     return undefined
   }
@@ -153,6 +155,10 @@ export function getDefaultApiToken(): string | undefined {
   const key = getConfigValueOrUndef(CONFIG_KEY_API_TOKEN)
 
   return isNonEmptyString(key) ? key : undefined
+}
+
+export function getDefaultApiToken(): string | undefined {
+  return validateApiToken(readDefaultApiToken())
 }
 
 /** Whether saved OAuth auth is active instead of a flag or explicit token. */
@@ -207,7 +213,7 @@ export function getVisibleTokenPrefix(): string {
   ) {
     return 'oauth'
   }
-  const apiToken = getDefaultApiToken()
+  const apiToken = readDefaultApiToken()
   return apiToken
     ? apiToken.slice(
         TOKEN_PREFIX_LENGTH,
@@ -217,7 +223,7 @@ export function getVisibleTokenPrefix(): string {
 }
 
 export function hasDefaultApiToken(): boolean {
-  if (getDefaultApiToken()) {
+  if (readDefaultApiToken()) {
     return true
   }
   if (
@@ -251,9 +257,9 @@ export async function resolveDefaultApiToken(options?: {
   if (constants.ENV.SOCKET_CLI_NO_API_TOKEN) {
     return undefined
   }
-  const environmentToken = constants.ENV.SOCKET_CLI_API_TOKEN
-  if (isNonEmptyString(environmentToken)) {
-    return environmentToken
+  const defaultToken = getDefaultApiToken()
+  if (defaultToken) {
+    return defaultToken
   }
   const authType = getConfigValueOrUndef(CONFIG_KEY_AUTH_TYPE)
   if (authType === 'external-token') {
@@ -288,7 +294,9 @@ export async function resolveDefaultApiToken(options?: {
     if (pending) {
       return await pending
     }
-    const lookup = readStoredToken(source, signal)
+    const lookup = readStoredToken(source, signal).then(token =>
+      validateApiToken(token),
+    )
     if (!signal) {
       pendingTokenReads.set(source, lookup)
     }
@@ -303,8 +311,7 @@ export async function resolveDefaultApiToken(options?: {
     }
   }
   if (authType !== 'oauth') {
-    const configured = getConfigValueOrUndef(CONFIG_KEY_API_TOKEN)
-    return isNonEmptyString(configured) ? configured : undefined
+    return undefined
   }
 
   // Explicit config is read-only and must never consult persisted OAuth state.
@@ -338,10 +345,14 @@ export async function resolveDefaultApiToken(options?: {
       )
     }
   }
-  return await resolveOAuthAccessToken(directory, {
+  const accessToken = await resolveOAuthAccessToken(directory, {
     apiProxy: options?.apiProxy ?? getDefaultProxyUrl(),
     signal: options?.signal,
   })
+  if (!accessToken) {
+    throw new Error('The saved session was removed. Run `socket login` again.')
+  }
+  return validateApiToken(accessToken)
 }
 
 export type SetupSdkOptions = {
@@ -355,7 +366,10 @@ async function resolveSdkApiToken(
   options: SetupSdkOptions,
 ): Promise<CResult<string | undefined>> {
   try {
-    const data = options.apiToken ?? (await resolveDefaultApiToken(options))
+    const data =
+      options.apiToken === undefined
+        ? await resolveDefaultApiToken(options)
+        : validateApiToken(options.apiToken)
     return { ok: true, data }
   } catch (error) {
     return {
@@ -398,10 +412,9 @@ export async function setupPurlClient(
   const sdkOptions = getSdkOptions(opts)
   return {
     ok: true,
-    data:
-      token.data && token.data !== constants.SOCKET_PUBLIC_API_TOKEN
-        ? new SocketSdk(token.data, sdkOptions)
-        : new SocketPurlClient(sdkOptions),
+    data: token.data
+      ? new SocketSdk(token.data, sdkOptions)
+      : new SocketPurlClient(sdkOptions),
   }
 }
 

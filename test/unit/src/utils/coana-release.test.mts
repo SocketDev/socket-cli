@@ -123,6 +123,7 @@ describe('spawnCoana', () => {
   })
 
   beforeEach(() => {
+    overrideCachedConfig('{}')
     forTest.coanaCliDirs.clear()
     vi.spyOn(api, 'sendApiRequest').mockImplementation(async (_path, options) =>
       artifactsResponse(
@@ -137,6 +138,7 @@ describe('spawnCoana', () => {
   })
 
   afterEach(() => {
+    resetConfigForTesting()
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
   })

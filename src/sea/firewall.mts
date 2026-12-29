@@ -2,15 +2,16 @@ import { constants as osConstants } from 'node:os'
 
 import which from 'which'
 
+import { commonFlags } from '../flags.mts'
 import {
   additionalFirewallTools,
-  firewallEdition,
   firewallInstallHelp,
+  firewallToken,
   isMissingFirewall,
   unsupportedWrappers,
 } from './firewall-tools.mts'
 import { cleanupBundledTool, getBundledTool, isSea } from './runtime.mts'
-import { commonFlags } from '../flags.mts'
+import { validateApiToken } from '../utils/api-token.mts'
 import { InputError } from '../utils/errors.mts'
 import { logger } from '../utils/logger.mts'
 import { meowOrExit } from '../utils/meow-with-subcommands.mts'
@@ -154,9 +155,10 @@ export function firewallCommand(
       }
 
       // Keep an installed edition. A clean machine uses the verified SEA copy.
+      const token = validateApiToken(firewallToken(process.env))
       const bundled =
         isSea() && !which.sync('sfw', { nothrow: true })
-          ? await getBundledTool(firewallEdition(process.env))
+          ? await getBundledTool(token ? 'sfw' : 'sfw-free')
           : undefined
       try {
         process.exitCode = await runFirewall(bundled ?? 'sfw', name, forwarded)

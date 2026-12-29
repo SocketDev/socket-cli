@@ -163,7 +163,11 @@ describe('Alerts Map', () => {
 
     it('stops the spinner and reports an authentication error when SDK setup fails', async () => {
       const spinner = { start: vi.fn(), stop: vi.fn() }
-      mockSetupSdk.mockResolvedValue({ ok: false, message: 'unauthorized' })
+      mockSetupSdk.mockResolvedValue({
+        ok: false,
+        message: 'unauthorized',
+        cause: 'private-token',
+      })
 
       await expect(
         getAlertsMapFromPurls(['pkg:npm/lodash@4.17.21'], { spinner }),

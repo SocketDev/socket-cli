@@ -14,7 +14,7 @@ socket npm exec cowsay
 `--help` shows the wrapper help. `--dry-run` exits before running npm. The
 wrapper filters out Socket flags but forwards `--json` to npm.
 
-The wrapper can use Socket's default public API token. A custom token needs
+You can check public packages without a token. If you use a token, it needs
 the `packages:list` permission.
 
 For v1, put `sfw` on your `PATH`. Run [`socket sfw on`](../cli-reference.md#socket-sfw-on)
