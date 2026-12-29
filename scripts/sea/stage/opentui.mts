@@ -1,12 +1,17 @@
-import { copyFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 
 import {
   detectLinuxLibc,
   seaNativeToolPaths,
 } from '../../../src/sea/paths/native-tools.mts'
-import { prepareNativeTestBinary } from '../../lib/apple-signing.mts'
+import {
+  prepareNativeReleaseBinary,
+  releaseSigningRequested,
+} from '../../lib/apple-signing.mts'
 import { digestFile } from '../../lib/digest-file.mts'
+import { isMainModule } from '../../lib/is-main-module.mts'
+import { runMain } from '../../lib/run-main.mts'
 
 export const SIGNED_OPENTUI_PATH = 'SOCKET_CLI_NATIVE_TEST_SIGNED_OPENTUI'
 
@@ -37,7 +42,7 @@ export async function signOpenTuiLibrary(
   // Sign a private copy. The installed dependency can be shared by other builds.
   await copyFile(source, binaryPath)
   const sourceSha256 = await digestFile(binaryPath)
-  await prepareNativeTestBinary({
+  await prepareNativeReleaseBinary({
     binaryPath,
     sourceSha256,
     kind: 'library',
@@ -77,4 +82,29 @@ export function selectOpenTuiLibrary(
     throw new Error(`Missing OpenTUI library ${expected}`)
   }
   return library
+}
+
+export async function stageReleaseOpenTui(
+  env: NodeJS.ProcessEnv = process.env,
+  sign = signOpenTuiLibrary,
+): Promise<void> {
+  const { GITHUB_OUTPUT, RUNNER_TEMP } = env
+  if (!releaseSigningRequested(env) || !RUNNER_TEMP || !GITHUB_OUTPUT) {
+    throw new Error('Run this step in the Mac release workflow.')
+  }
+  const stage = await mkdtemp(path.join(RUNNER_TEMP, 'opentui-'))
+  try {
+    const library = await sign(stage, env)
+    await appendFile(GITHUB_OUTPUT, `library=${library}\n`)
+  } catch (error) {
+    await rm(stage, { recursive: true, force: true })
+    throw error
+  }
+}
+
+if (isMainModule(import.meta.url)) {
+  runMain(stageReleaseOpenTui, {
+    describe: 'signs the OpenTUI library for a Mac release',
+    help: 'Usage: node scripts/sea/stage/opentui.mts',
+  })
 }

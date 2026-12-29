@@ -10,7 +10,7 @@ import { seaNativeToolPaths } from '../../src/sea/paths/native-tools.mts'
 import type { SpawnSyncOptions } from 'node:child_process'
 
 export type SigningReceipt = {
-  mode: 'unsigned-local' | 'unsigned-ci' | 'developer-id'
+  mode: 'unsigned-local' | 'unsigned-ci' | 'ad-hoc' | 'developer-id'
   sourceSha256: string
   stagedSha256: string
   teamId?: string
@@ -97,14 +97,33 @@ function safeCodesignFailure(
   )
 }
 
-export function appleSigningRequested(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(
-    env['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE'] === '1' ||
-      env['APPLE_DEVELOPER_ID_IDENTITY']?.trim() ||
-      env['APPLE_TEAM_ID']?.trim() ||
-      env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12'] ||
-      env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS'],
-  )
+// build:sea already signs the Mac executable with codesign --sign -.
+export function nativeBuildReceipt(
+  sourceSha256: string,
+  platform: string = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): SigningReceipt {
+  const ci = env['CI'] === 'true' || env['CI'] === '1'
+  return {
+    mode:
+      platform === 'darwin' ? 'ad-hoc' : ci ? 'unsigned-ci' : 'unsigned-local',
+    sourceSha256,
+    stagedSha256: sourceSha256,
+  }
+}
+
+export function releaseSigningRequested(env: NodeJS.ProcessEnv): boolean {
+  if (env['SOCKET_CLI_RELEASE_SIGNING'] !== '1') {
+    return false
+  }
+  if (
+    env['GITHUB_EVENT_NAME'] !== 'workflow_dispatch' ||
+    env['GITHUB_WORKFLOW_REF'] !==
+      'SocketDev/socket-cli/.github/workflows/publish-npm.yml@refs/heads/v1.x'
+  ) {
+    throw new Error('Only the v1.x release workflow can request signing.')
+  }
+  return true
 }
 
 export function verifyAppleLibrarySignature(
@@ -137,39 +156,39 @@ ${result.stderr}`
   return team
 }
 
+type NativePayload = {
+  id: string
+  teamId?: string
+  file?: string
+  sha256?: string
+}
+
 export function assertOpenTuiSigningTeam(
-  payloads: ReadonlyArray<{
-    id: string
-    teamId?: string
-    file?: string
-    sha256?: string
-  }>,
-  signing: SigningReceipt,
+  payloads: readonly NativePayload[],
+  teamId: string,
 ): void {
-  if (signing.mode !== 'developer-id') {
-    return
-  }
   const libraries = payloads.filter(payload => payload.id === 'opentui')
   const [library] = libraries
   if (
     libraries.length !== 1 ||
-    !signing.teamId ||
-    library?.teamId !== signing.teamId ||
+    !teamId ||
+    library?.teamId !== teamId ||
     library.file !== seaNativeToolPaths('opentui', 'darwin').binary ||
     typeof library.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(library.sha256)
   ) {
     throw new Error(
-      'Expected one OpenTUI library with a valid path and hash, signed by the same Apple team as Socket. Run pnpm test:sea before packaging.',
+      'Expected one OpenTUI library with a valid path and hash, signed by the same Apple team as Socket. Stage the signed library before building the release.',
     )
   }
 }
 
-export async function prepareNativeTestBinary(options: {
+export async function prepareNativeReleaseBinary(options: {
   binaryPath: string
   sourceSha256: string
   platform?: string
   kind?: 'library'
+  payloads?: readonly NativePayload[]
   env?: NodeJS.ProcessEnv
   runner?: Runner
 }): Promise<SigningReceipt> {
@@ -181,40 +200,41 @@ export async function prepareNativeTestBinary(options: {
   if ((await digestFile(binaryPath)) !== sourceSha256) {
     throw new Error('Staged native binary changed before signing.')
   }
+  if (!releaseSigningRequested(env)) {
+    if (library) {
+      throw new Error('OpenTUI signing needs a Mac release.')
+    }
+    return nativeBuildReceipt(sourceSha256, platform, env)
+  }
   const identity = env['APPLE_DEVELOPER_ID_IDENTITY']?.trim()
   const teamId = env['APPLE_TEAM_ID']?.trim()
   const certificate = env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12']
   const password = env['APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS']
   const configured = Boolean(identity || teamId || certificate || password)
-  const required =
-    library || env['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE'] === '1'
-  if (configured && (!teamId || !certificate?.trim() || !password?.trim())) {
+  if (!configured) {
+    throw new Error('Required Apple signing credentials are missing.')
+  }
+  if (!teamId || !certificate?.trim() || !password?.trim()) {
     throw new Error(
       'Apple signing credentials are incomplete (APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12, APPLE_DEVELOPER_ID_APPLICATION_CERTS_P12_PASS, and APPLE_TEAM_ID are required).',
     )
-  }
-  if (required && !configured) {
-    throw new Error('Required Apple signing credentials are missing.')
-  }
-  if (!configured) {
-    return {
-      mode:
-        env['CI'] === 'true' || env['CI'] === '1'
-          ? 'unsigned-ci'
-          : 'unsigned-local',
-      sourceSha256,
-      stagedSha256: sourceSha256,
-    }
   }
   if (platform !== 'darwin') {
     throw new Error(
       'Apple signing credentials were configured on a non-macOS host.',
     )
   }
-  if (!/^[A-Z0-9]{10}$/.test(teamId!)) {
+  if (!/^[A-Z0-9]{10}$/.test(teamId)) {
     throw new Error('APPLE_TEAM_ID is invalid.')
   }
 
+  // Fail before using the certificate if the build lost the signed library.
+  if (!library) {
+    assertOpenTuiSigningTeam(options.payloads ?? [], teamId)
+  }
+  if (process.env['VITEST'] && !options.runner) {
+    throw new Error('Unit tests must use a fake signing runner.')
+  }
   const tempDir = await fs.mkdtemp(
     path.join(os.tmpdir(), 'socket-native-sign-'),
   )
@@ -243,7 +263,7 @@ export async function prepareNativeTestBinary(options: {
   let authority = ''
   let signingError: Error | undefined
   try {
-    await fs.writeFile(p12Path, Buffer.from(certificate!, 'base64'), {
+    await fs.writeFile(p12Path, Buffer.from(certificate, 'base64'), {
       mode: 0o600,
     })
     if (!library) {
@@ -285,7 +305,7 @@ export async function prepareNativeTestBinary(options: {
         '-k',
         keychain,
         '-P',
-        password!,
+        password,
         '-T',
         '/usr/bin/codesign',
       ],
@@ -362,10 +382,10 @@ export async function prepareNativeTestBinary(options: {
     if (signed.error || signed.status !== 0) {
       throw safeCodesignFailure(signArgs, signed, [
         keychainPassword,
-        password!,
-        certificate!,
+        password,
+        certificate,
         identity ?? '',
-        teamId!,
+        teamId,
       ])
     }
     if (library) {
@@ -469,7 +489,7 @@ export async function prepareNativeTestBinary(options: {
     mode: 'developer-id',
     sourceSha256,
     stagedSha256: await digestFile(binaryPath),
-    teamId: teamId!,
+    teamId,
     authority,
   }
 }

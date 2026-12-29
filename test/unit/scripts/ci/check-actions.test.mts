@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -215,6 +216,19 @@ runs:
 describe('CI scheduling', () => {
   const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
   const e2e = parse(readFileSync('.github/workflows/e2e-tests.yml', 'utf8'))
+
+  it('keeps Apple and Azure signing out of routine builds and tests', () => {
+    const root = '.github/workflows'
+    for (const name of readdirSync(root)) {
+      if (name === 'publish-npm.yml' || !/\.ya?ml$/u.test(name)) {
+        continue
+      }
+      const workflow = parse(readFileSync(path.join(root, name), 'utf8'))
+      expect(JSON.stringify(workflow), name).not.toMatch(
+        /APPLE_(?:DEVELOPER_ID|TEAM_ID|ID|APP_SPECIFIC_PASSWORD)|AZURE_(?:CLIENT|TENANT|[A-Z_]*SIGNING)|SOCKET_CLI_RELEASE_SIGNING|notarytool|signtool|trusted-signing|artifact-signing/iu,
+      )
+    }
+  })
 
   it('uses registered pnpm scripts and keeps their names sorted', () => {
     const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {

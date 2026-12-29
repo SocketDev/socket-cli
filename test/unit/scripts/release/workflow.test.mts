@@ -323,16 +323,28 @@ describe('v1 release workflow contract', () => {
     }
   })
 
-  it('only shares Apple credentials with the native signing steps', () => {
-    const steps = workflow.jobs['native-packages'].steps.filter(step =>
+  it('keeps release signing out of the native test step', () => {
+    const job = workflow.jobs['native-packages']
+    const build = job.steps.find(step => step.run === 'pnpm test:sea')
+    expect(JSON.stringify([workflow.env, job.env, build])).not.toMatch(
+      /APPLE_|AZURE_|SOCKET_CLI_RELEASE_SIGNING|signtool|artifact-signing|trusted-signing/iu,
+    )
+    expect(build?.env?.['SOCKET_CLI_NATIVE_TEST_SIGNED_OPENTUI']).toBe(
+      '${{ steps.sign-opentui.outputs.library }}',
+    )
+    expect(job.if).toContain(
+      "github.repository == 'SocketDev/socket-cli' && github.ref == 'refs/heads/v1.x'",
+    )
+    const steps = job.steps.filter(step =>
       Object.keys(step.env ?? {}).some(key => key.startsWith('APPLE_')),
     )
+    expect(steps[0]?.if).toBe("${{ !inputs.dry-run && runner.os == 'macOS' }}")
     expect(steps.map(step => step.run)).toEqual([
-      'pnpm test:sea',
+      'node scripts/sea/stage/opentui.mts',
       'pnpm pack:native platform --out "$RUNNER_TEMP/platform"',
     ])
     for (const step of steps) {
-      expect(step.env?.['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE']).toBe(
+      expect(step.env?.['SOCKET_CLI_RELEASE_SIGNING']).toBe(
         "${{ !inputs.dry-run && runner.os == 'macOS' && '1' || '0' }}",
       )
       for (const [name, value] of Object.entries(step.env ?? {})) {

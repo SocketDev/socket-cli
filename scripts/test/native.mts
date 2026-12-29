@@ -7,10 +7,8 @@ import process from 'node:process'
 import { nativeTarget } from '../../src/sea/paths/native-tools.mts'
 import { SEA_VERSION } from '../../src/sea/version.mts'
 import {
-  appleSigningRequested,
-  assertOpenTuiSigningTeam,
+  nativeBuildReceipt,
   persistNativeSigningReceipt,
-  prepareNativeTestBinary,
 } from '../lib/apple-signing.mts'
 import { digestFile } from '../lib/digest-file.mts'
 import { isMainModule } from '../lib/is-main-module.mts'
@@ -21,10 +19,7 @@ import {
 } from '../paths/terminal-tests.mts'
 import { assertSnapshotDependenciesCurrent } from '../refresh/snapshots/dependencies.mts'
 import { fingerprintSeaBuildInputs } from '../sea/build/input-fingerprint.mts'
-import {
-  SIGNED_OPENTUI_PATH,
-  signOpenTuiLibrary,
-} from '../sea/stage/opentui.mts'
+import { SIGNED_OPENTUI_PATH } from '../sea/stage/opentui.mts'
 
 import type { ScriptMeta } from '../lib/run-main.mts'
 import type { SpawnSyncOptions } from 'node:child_process'
@@ -180,9 +175,7 @@ async function main(): Promise<number> {
   if (withApi && !apiToken) {
     throw new Error('--with-api requires SOCKET_CLI_API_TOKEN')
   }
-  const vitestArgs = userArgs.filter(
-    arg => arg !== '--require-apple-signature' && arg !== '--with-api',
-  )
+  const vitestArgs = userArgs.filter(arg => arg !== '--with-api')
   const updatesSnapshots = vitestArgs.some(
     arg => arg === '-u' || arg === '--update',
   )
@@ -197,9 +190,6 @@ async function main(): Promise<number> {
   ) {
     await assertSnapshotDependenciesCurrent()
   }
-  const requireSignature =
-    userArgs.includes('--require-apple-signature') ||
-    process.env['SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE'] === '1'
   const stageRoot = process.env['RUNNER_TEMP']
     ? path.resolve(process.env['RUNNER_TEMP'])
     : os.tmpdir()
@@ -255,19 +245,6 @@ async function main(): Promise<number> {
     process.env['SOCKET_CLI_NATIVE_TEST_ARTIFACTS'] = artifactsDir
     process.env['SOCKET_CLI_NATIVE_TEST_RECEIPT_PATH'] = receiptPath
     const buildEnv = sanitizeNativeEnvironment(process.env)
-    const signingEnv = {
-      ...process.env,
-      ...(requireSignature
-        ? { SOCKET_CLI_NATIVE_TEST_REQUIRE_APPLE_SIGNATURE: '1' }
-        : {}),
-    }
-    delete buildEnv[SIGNED_OPENTUI_PATH]
-    if (process.platform === 'darwin' && appleSigningRequested(signingEnv)) {
-      buildEnv[SIGNED_OPENTUI_PATH] = await signOpenTuiLibrary(
-        stageDir,
-        signingEnv,
-      )
-    }
     let inputsSha256 = await fingerprintSeaBuildInputs(ROOT, buildEnv)
     if (await hasCurrentBuild(inputsSha256)) {
       console.log('Reusing the SEA build for the current inputs.')
@@ -295,12 +272,7 @@ async function main(): Promise<number> {
     const sourceDigest = manifest.payloads.find(
       payload => payload.id === 'socket-vfs',
     )!.sha256!
-    const receipt = await prepareNativeTestBinary({
-      binaryPath,
-      sourceSha256: sourceDigest,
-      env: signingEnv,
-    })
-    assertOpenTuiSigningTeam(manifest.payloads, receipt)
+    const receipt = nativeBuildReceipt(sourceDigest)
     await persistNativeSigningReceipt(receipt, receiptPath)
 
     process.env['SOCKET_CLI_NATIVE_TEST_BINARY'] = binaryPath
@@ -359,6 +331,7 @@ async function main(): Promise<number> {
       fs.writeFile(process.env['npm_config_globalconfig']!, ''),
     ])
     const childEnv = sanitizeNativeEnvironment(process.env)
+    delete childEnv[SIGNED_OPENTUI_PATH]
     const version = spawnSync(binaryPath, ['--version'], {
       cwd: ROOT,
       env: childEnv,
