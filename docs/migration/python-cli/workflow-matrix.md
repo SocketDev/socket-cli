@@ -50,7 +50,7 @@ For the Python examples, set `PR_NUMBER` to the PR number from GitHub.
 | Turn off ignore comments | `socketcli --scm github --disable-ignore` | `socket ci --disable-ignore` |
 | Print the PR result as JSON | `socketcli --scm github --enable-json` | `socket ci --json-format python-v1` |
 | Check a GitLab merge request | `socketcli --scm gitlab` | `socket ci` |
-| Link an Azure PR to its scan | `socketcli --integration azure` | `socket ci` in the [PR build](../../../workflows/azure-pipelines.yml) |
+| Link an Azure PR to its scan | `socketcli --integration azure` | `socket ci` in the [PR build](../../examples/workflows/azure-pipelines.yml) |
 | Check a PR in Buildkite or Bitbucket Pipelines | `socketcli --scm api --target-path .` | `socket ci` |
 
 On Buildkite and Bitbucket Pipelines, `socket ci` reads the PR number and target
