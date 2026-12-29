@@ -176,6 +176,68 @@ it('previews without writes, applies once, repairs missing archives and rejects 
   expect(await fs.readFile(archive, 'utf8')).toBe('changed')
 })
 
+it('rolls back a batch of archives without replacing a concurrent write', async () => {
+  const { archive, lockPath, resources, root, run } = await project()
+  const other = {
+    ...pkg,
+    name: 'other',
+    file: 'other-1.0.0-0123456789abcdef0123.tgz',
+  }
+  const otherArchive = path.join(root, vendorPath(other))
+  await fs.writeFile(
+    path.join(resources, 'index.json'),
+    JSON.stringify([pkg, other]),
+  )
+  await fs.writeFile(path.join(resources, other.file), bytes)
+  const lock = JSON.stringify({
+    lockfileVersion: 3,
+    packages: {
+      [key]: upstream,
+      'node_modules/other': {
+        version: '2.0.0',
+        resolved: 'https://registry.npmjs.org/other/-/other-2.0.0.tgz',
+      },
+    },
+  })
+  await fs.writeFile(lockPath, lock)
+
+  const link = fs.link
+  const linking = vi
+    .spyOn(fs, 'link')
+    .mockImplementation(async (source, target) => {
+      if (target === otherArchive) {
+        await fs.writeFile(target, 'concurrent write', { flag: 'wx' })
+      }
+      await link(source, target)
+    })
+  try {
+    await expect(run()).rejects.toMatchObject({ code: 'EEXIST' })
+    expect(linking).toHaveBeenCalledTimes(2)
+    expect(await fs.readFile(lockPath, 'utf8')).toBe(lock)
+    expect(await fs.readFile(otherArchive, 'utf8')).toBe('concurrent write')
+    expect(await fs.readdir(path.dirname(archive))).toEqual([other.file])
+  } finally {
+    linking.mockRestore()
+  }
+})
+
+it('cleans up a staged file when its first removal fails', async () => {
+  const { archive, run } = await project()
+  const unlink = vi
+    .spyOn(fs, 'unlink')
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Temporary cleanup failure'), { code: 'EBUSY' }),
+    )
+  try {
+    await expect(run()).resolves.toMatchObject({ ok: true })
+    expect(unlink).toHaveBeenCalledOnce()
+    expect(await fs.readdir(path.dirname(archive))).toEqual([pkg.file])
+    expect(await fs.readFile(archive)).toEqual(bytes)
+  } finally {
+    unlink.mockRestore()
+  }
+})
+
 it('refuses to write through a project symlink', async () => {
   const { lockPath, root, run } = await project()
   await fs.symlink(
@@ -608,10 +670,11 @@ it('previews both npm lockfiles and applies replacements to both', async () => {
   expect(await run(true)).toMatchObject({
     ok: true,
     data: {
-      changes: expect.arrayContaining([
-        expect.objectContaining({ path: 'npm-shrinkwrap.json' }),
-        expect.objectContaining({ path: 'package-lock.json' }),
-      ]),
+      changes: [
+        { path: local },
+        { path: 'npm-shrinkwrap.json' },
+        { path: 'package-lock.json' },
+      ],
     },
   })
   expect(await fs.readFile(shrinkwrap, 'utf8')).toBe(env.lockSrc)
@@ -796,6 +859,19 @@ it('rejects a catalog entry whose built-in archive name is invalid', async () =>
   selected.selected.add(invalid)
   await expect(planArchives(root, resources, selected)).rejects.toThrow(
     'Invalid built-in archive name.',
+  )
+})
+
+it('only retains pnpm and Yarn selectors that are in the catalog', () => {
+  const catalog = new Map([[pkg.name, pkg]])
+  const pnpm =
+    pnpmLock + '  other@3.0.0:\n    resolution: {integrity: sha512-other}\n'
+  const yarn = berryLock + '"other@npm:^3":\n  resolution: "other@npm:3.0.0"\n'
+  expect(lockedSelectors(pnpm, true, catalog)).toEqual(
+    new Map([['hasown@2.0.0', 'hasown']]),
+  )
+  expect(lockedSelectors(yarn, false, catalog)).toEqual(
+    new Map([['hasown', 'hasown']]),
   )
 })
 

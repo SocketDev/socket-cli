@@ -3,6 +3,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import { SEA_OVERRIDE_INDEX } from '../../../sea/paths/overrides.mts'
+import { getErrorMessageOr } from '../../../utils/errors.mts'
+import { logger } from '../../../utils/logger.mts'
 
 import type { EmbeddedOverride } from '../../../sea/paths/overrides.mts'
 import type { OptimizationChange } from '../optimization-transaction.mts'
@@ -115,6 +117,7 @@ export async function vendorDirectory(root: string, create: boolean) {
       await fs.mkdir(dir)
     }
   }
+  return dir
 }
 
 export async function planArchives(
@@ -126,14 +129,14 @@ export async function planArchives(
   if (!selection.selected.size) {
     return archives
   }
-  await vendorDirectory(root, false)
+  const directory = await vendorDirectory(root, false)
   await Promise.all(
     [...selection.selected].map(async pkg => {
       if (!/^[a-z0-9._-]+\.tgz$/u.test(pkg.file)) {
         throw new Error('Invalid built-in archive name.')
       }
       const filename = path.join(root, vendorPath(pkg))
-      const exists = await regularFile(filename)
+      const exists = Boolean(directory) && (await regularFile(filename))
       const bytes = await fs.readFile(
         exists ? filename : path.join(resources, pkg.file),
       )
@@ -161,4 +164,55 @@ export async function planArchives(
     }),
   )
   return archives
+}
+
+// Stage all archives on the destination filesystem. Each link publishes one
+// complete archive without replacing a file that appeared after planning.
+export async function publishArchives(
+  root: string,
+  archives: ReadonlyMap<string, Buffer>,
+  written: Map<string, Buffer>,
+): Promise<void> {
+  if (!archives.size) {
+    return
+  }
+  const directory = (await vendorDirectory(root, true))!
+  const stage = await fs.mkdtemp(path.join(directory, '.socket-artifact-'))
+  try {
+    const entries = [...archives]
+    const batchSize = 8
+    for (let start = 0; start < entries.length; start += batchSize) {
+      // Wait for every write in the batch before either continuing or rolling back.
+      // eslint-disable-next-line no-await-in-loop -- Bound in-flight writes and finish them before rollback.
+      const results = await Promise.allSettled(
+        entries
+          .slice(start, start + batchSize)
+          .map(async ([filename, bytes]) => {
+            const staged = path.join(stage, path.basename(filename))
+            await fs.writeFile(staged, bytes, { flag: 'wx' })
+            await fs.link(staged, filename)
+            written.set(filename, bytes)
+            // Retry any failed cleanup when removing the staging folder.
+            await fs.unlink(staged).catch(() => {})
+          }),
+      )
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          throw result.reason
+        }
+      }
+    }
+  } finally {
+    try {
+      await fs
+        .rmdir(stage)
+        .catch(() =>
+          fs.rm(stage, { force: true, maxRetries: 3, recursive: true }),
+        )
+    } catch (error) {
+      logger.warn(
+        `Could not remove ${stage}. ${getErrorMessageOr(error, 'Remove this temporary directory.')}`,
+      )
+    }
+  }
 }
