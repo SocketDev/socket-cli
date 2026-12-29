@@ -1,3 +1,4 @@
+import { formatFindingPackage } from './report.mts'
 import { createHash } from 'node:crypto'
 
 import { apiFetch } from '../../../utils/api.mts'
@@ -142,13 +143,6 @@ function manifestText(finding: NotificationFinding): string {
   )
 }
 
-function packageText(finding: NotificationFinding): string {
-  return (
-    finding.purl ||
-    `${finding.ecosystem}/${finding.packageName}@${finding.version}`
-  )
-}
-
 function adfTable(findings: NotificationFinding[]): AdfNode {
   const rows = [
     {
@@ -162,7 +156,7 @@ function adfTable(findings: NotificationFinding[]): AdfNode {
       ],
     },
     ...findings.map(finding => {
-      const packageName = packageText(finding)
+      const packageName = formatFindingPackage(finding)
       const packageUrl = safeLink(finding.url)
       const advisory = finding.advisoryId ? ` (${finding.advisoryId})` : ''
       return {

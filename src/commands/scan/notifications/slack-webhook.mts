@@ -1,4 +1,8 @@
-import { summarize, summarizeReachability } from './report.mts'
+import {
+  formatFindingPackage,
+  summarize,
+  summarizeReachability,
+} from './report.mts'
 import { apiFetch } from '../../../utils/api.mts'
 import { logger } from '../../../utils/logger.mts'
 
@@ -228,16 +232,14 @@ export function formatSlackMessage(
     },
   ]
   for (const finding of findings.slice(0, MAX_FINDINGS)) {
-    const name = escapeMrkdwn(
-      `${finding.ecosystem}/${finding.packageName}@${finding.version}`,
-    )
+    const name = escapeMrkdwn(formatFindingPackage(finding))
     const advisory = finding.advisoryId
       ? ` · ${escapeMrkdwn(finding.advisoryId)}`
       : ''
     const url = safeLink(finding.url)
     const link = url ? `<${url}|${name}>` : name
     const source = finding.introducedBy?.length
-      ? ` · Introduced by ${escapeMrkdwn(finding.introducedBy.map(([name, version]) => `${name}@${version}`).join(', '))}`
+      ? ` · Introduced by ${escapeMrkdwn(finding.introducedBy.map(([source]) => source).join(', '))}`
       : ''
     const manifests = finding.manifests
       ? ` · Manifest ${escapeMrkdwn(finding.manifests)}`
