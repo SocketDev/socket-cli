@@ -12,25 +12,20 @@ import type { CommandRows } from '../../utils/terminal/help/commands.mts'
 import type { Palette } from '../screen.mts'
 import type { CliRenderer, ScrollBoxRenderable } from '@opentui/core'
 
+type Selection = { accent: string; fill: string }
 type DetailRow = ReturnType<typeof commandDetailLayout>['rows'][number]
 
 export function paintHelpRow(
   row: BoxRenderable,
   label: TextRenderable,
   colors: Palette,
-  active: boolean,
+  selection: Selection | undefined,
   hovered: boolean,
+  idleColor: string = terminalColors.ink,
 ) {
-  label.fg = active
-    ? colors.accent
-    : hovered
-      ? colors.shortcut
-      : terminalColors.ink
-  row.backgroundColor = active
-    ? colors.fill
-    : hovered
-      ? colors.hover
-      : 'transparent'
+  label.fg = selection?.accent ?? (hovered ? colors.shortcut : idleColor)
+  row.backgroundColor =
+    selection?.fill ?? (hovered ? colors.hover : 'transparent')
 }
 
 export function commandList(
@@ -40,6 +35,7 @@ export function commandList(
   heading: BoxRenderable,
   palette: () => Palette,
   graphic: boolean,
+  selection?: Selection,
 ) {
   const ctx = renderer.root.ctx
   const body = new BoxRenderable(ctx, { flexShrink: 0, paddingLeft: 2 })
@@ -137,7 +133,13 @@ export function commandList(
     row.border = bordered
     row.paddingX = bordered ? 1 : 2
     row.paddingY = graphic || bordered ? 0 : 1
-    paintHelpRow(row, name, colors, open, hovered)
+    paintHelpRow(
+      row,
+      name,
+      colors,
+      open ? (selection ?? colors) : undefined,
+      hovered,
+    )
   }
   function paint() {
     for (let i = 0; i < entries.length; i++) {
@@ -174,6 +176,11 @@ export function commandList(
       old.name.content = `▶ socket ${old.command}`
       paintRow(previous)
     }
+    // Closing the old details can move the new heading by a full page.
+    const current = entries[focused]
+    if (current) {
+      scroll.scrollChildIntoView(current.row)
+    }
     const entry = entries[expanded]
     if (entry) {
       if (previous !== expanded) {
@@ -200,10 +207,13 @@ export function commandList(
     }
   }
   function revealDetails(entry: (typeof entries)[number]) {
-    if (!entry.details.visible) {
+    // A later key can move focus while the detail rows are being laid out.
+    if (!entry.details.visible || entries[focused] !== entry) {
       return
     }
-    if (entry.details.height + entry.row.height > scroll.height) {
+    // Include the gap below graphical headings when checking what fits.
+    const height = entry.details.y + entry.details.height - entry.row.y
+    if (height > scroll.viewport.height) {
       scroll.scrollChildIntoView(entry.row, { align: 'start' })
     } else {
       scroll.scrollChildIntoView(entry.details)
@@ -267,6 +277,9 @@ export function commandList(
     body,
     headings,
     setHover,
+    blur() {
+      setFocus(-1)
+    },
     activate(index: number) {
       focus(index)
       toggle()

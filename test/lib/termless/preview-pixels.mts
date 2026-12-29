@@ -24,16 +24,19 @@ export const cellFontSize = 16.61
 
 export async function compareLegend(page: Page, terminal: TestTerminal) {
   const legend = await page.locator('.keys > span').evaluateAll(groups =>
-    groups.map(group => ({
-      text: group.textContent,
-      colors: Array.from(group.childNodes).flatMap(node => {
-        const element = node instanceof Element ? node : group
-        const [r, g, b] = getComputedStyle(element)
-          .color.match(/\d+/gu)!
-          .map(Number)
-        return Array.from(node.textContent ?? '', () => ({ r, g, b }))
-      }),
-    })),
+    groups.map(group => {
+      const content = group.querySelector('button') ?? group
+      return {
+        text: content.textContent,
+        colors: Array.from(content.childNodes).flatMap(node => {
+          const element = node instanceof Element ? node : content
+          const [r, g, b] = getComputedStyle(element)
+            .color.match(/\d+/gu)!
+            .map(Number)
+          return Array.from(node.textContent ?? '', () => ({ r, g, b }))
+        }),
+      }
+    }),
   )
   for (const { colors, text } of legend) {
     const match = terminal.findText(text)
@@ -93,6 +96,7 @@ export async function paintTerminal(
       const rgb = (color: { r: number; g: number; b: number }) =>
         `rgb(${color.r},${color.g},${color.b})`
       const canvas = getComputedStyle(document.body).backgroundColor
+      const fragment = document.createDocumentFragment()
       for (const [r, row] of cells.entries()) {
         let previousColor = ''
         for (const [c, cell] of row.entries()) {
@@ -111,15 +115,16 @@ export async function paintTerminal(
           if (cell.fg) {
             span.style.color = rgb(cell.fg)
           }
-          const background = span.cloneNode(false) as HTMLSpanElement
-          background.style.zIndex = '0'
+          // The canvas already paints the default background.
+          const filled = cell.bg && span.style.backgroundColor !== canvas
+          if (filled) {
+            const background = span.cloneNode(false) as HTMLSpanElement
+            background.style.zIndex = '0'
+            fragment.append(background)
+          }
           // Chart spans paint their background at each color boundary.
           // Keep the rest transparent so adjacent glyphs and Kitty bars can overlap.
-          if (
-            bars.length ||
-            span.style.backgroundColor === canvas ||
-            previousColor === span.style.color
-          ) {
+          if (bars.length || !filled || previousColor === span.style.color) {
             span.style.background = 'transparent'
           }
           previousColor = span.style.color
@@ -128,9 +133,17 @@ export async function paintTerminal(
           if (c === row.length - 1) {
             span.style.overflow = 'hidden'
           }
-          document.body.append(background, span)
+          // Keep underlined spaces and backgrounds that cover a glyph edge.
+          if (
+            cell.underline ||
+            (cell.char && cell.char !== ' ') ||
+            span.style.backgroundColor !== 'transparent'
+          ) {
+            fragment.append(span)
+          }
         }
       }
+      document.body.append(fragment)
       return Promise.all(
         bars.map(async bar => {
           const img = document.createElement('img')
@@ -143,6 +156,23 @@ export async function paintTerminal(
     },
     { cells, bars, left, firstRow, lineHeight, offset, width: cellWidth },
   )
+}
+
+// Capture the DOM before painting the PTY, which can reuse the same page.
+// Help checks its scrollbar separately because the thumb rounds to whole cells.
+export async function compareSection(
+  name: string,
+  page: Page,
+  terminal: TestTerminal,
+  region: Parameters<typeof paintTerminal>[2],
+  expected: Buffer,
+  height: number,
+  skipRight = 0,
+) {
+  const width = region.columns * cellWidth
+  await paintTerminal(page, terminal, region)
+  const actual = await page.screenshot({ clip: { x: 0, y: 0, width, height } })
+  await expectPreviewPixels(name, expected, actual, width - skipRight, height)
 }
 
 export async function expectPreviewPixels(
@@ -168,6 +198,10 @@ export async function expectPreviewPixels(
         .toBuffer(),
     ),
   )
+  // Locate the first differing pixel only when the full buffers differ.
+  if (a.equals(b)) {
+    return
+  }
   const mismatch = a.findIndex((value, i) => value !== b[i])
   if (mismatch !== -1) {
     throw new Error(

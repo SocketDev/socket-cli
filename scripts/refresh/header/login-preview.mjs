@@ -1,8 +1,12 @@
 /* global document, window */
-import { mountPreviewChoices } from './preview-choices.mjs'
+import { mountChoiceAction, mountPreviewChoices } from './preview-choices.mjs'
 import { mac, mountPreviewLegend } from './preview-legend.mjs'
 import { mountCommandPreview } from './preview-size.mjs'
-import { loginLegend } from '../../../src/utils/terminal/help/shortcuts.mts'
+import { choiceMarker } from '../../../src/utils/terminal/choices.mts'
+import {
+  loginLegend,
+  promptLegend,
+} from '../../../src/utils/terminal/help/shortcuts.mts'
 import {
   loginChoices,
   loginHint,
@@ -94,39 +98,41 @@ function mountLogin(initialResult) {
   const link = pending.querySelector('#login-url')
   const group = prompt.querySelector('.preview-choices')
   const hint = prompt.querySelector('.npm-hint')
-  const choices = mountPreviewChoices(group, start)
-  group.addEventListener('keydown', event => {
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      hint.hidden = true
-    }
-  })
   const options = [...prompt.querySelectorAll('.preview-choice')]
+  const place = mountChoiceAction(group, openButton)
+  const { feedback, refresh } = mountPreviewLegend([])
+  const choices = mountPreviewChoices(group, start, placeAction, feedback)
   const resultText = result.querySelector('#login-result-text')
   const resultHint = result.querySelector('#login-result-hint')
-  const { refresh } = mountPreviewLegend([])
   let channel
   let browserTab
 
+  function placeAction(index, animate = false) {
+    place({ animate, hidden: currentStage !== prompt || index < 0, index })
+    if (currentStage === prompt) {
+      refresh(promptLegend(mac, index < 0 ? 'Select' : openButton.textContent))
+    }
+  }
+
+  let currentStage = prompt
   function show(stage) {
+    currentStage = stage
     const choosing = stage === prompt
     examples.hidden = stage !== examples
     prompt.hidden = stage === examples
-    openButton.hidden = !choosing
+    placeAction(choices.index)
     hint.hidden = !choosing
     for (const option of options) {
       option.disabled = !choosing
       option.querySelector('.preview-choice-mark').textContent = choosing
-        ? '❯'
+        ? choiceMarker
         : '✓'
     }
     pending.hidden = stage !== pending
     result.hidden = stage !== result
-    refresh(
-      loginLegend(
-        mac,
-        choosing ? 'choose' : stage === pending ? 'pending' : 'done',
-      ),
-    )
+    if (!choosing) {
+      refresh(loginLegend(mac, stage === pending ? 'pending' : 'done'))
+    }
   }
 
   function stopWaiting() {
@@ -144,7 +150,7 @@ function mountLogin(initialResult) {
   function reset() {
     stopWaiting()
     show(prompt)
-    choices.reset(true)
+    choices.reset(true, window.location.hash === '#pick' && !npm() ? -1 : 0)
   }
 
   function openBrowser() {
@@ -184,15 +190,7 @@ function mountLogin(initialResult) {
       const name = document.createElement('span')
       name.className = 'login-org'
       name.textContent = org
-      resultText.replaceChildren('✓ ' + loginLabels.success, name)
-      if (choices.index === 0) {
-        const access = document.createElement('span')
-        access.className = 'login-muted'
-        access.textContent = loginLabels.read
-        resultText.append(access)
-      } else {
-        resultText.append('.')
-      }
+      resultText.replaceChildren('✓ ' + loginLabels.success, name, '.')
     } else {
       resultText.textContent = loginLabels.canceled
     }
@@ -208,11 +206,11 @@ function mountLogin(initialResult) {
     result.querySelector('#login-restart').focus()
   }
 
-  // A mouse click can also submit the selected npm answer in the mockup.
-  group.addEventListener('click', event => {
-    hint.hidden = true
-    if (npm() && !openButton.hidden && event.target.closest('[role="radio"]')) {
-      start()
+  view.addEventListener('versionchange', () => {
+    if (npm() && choices.index < 0) {
+      choices.select(0)
+    } else {
+      placeAction(choices.index)
     }
   })
   openButton.addEventListener('click', start)
@@ -229,6 +227,12 @@ function mountLogin(initialResult) {
     openBrowser()
   })
   document.addEventListener('keydown', event => {
+    if (
+      event.isComposing ||
+      document.querySelector('#preview-links:popover-open')
+    ) {
+      return
+    }
     if (
       !view.hidden &&
       npm() &&
@@ -276,7 +280,11 @@ function mountLogin(initialResult) {
   window.addEventListener('hashchange', () => {
     if (window.location.hash === '#callouts') {
       showExamples()
-    } else if (!examples.hidden) {
+    } else if (
+      currentStage === examples ||
+      currentStage === prompt ||
+      window.location.hash === '#pick'
+    ) {
       reset()
     }
   })
@@ -284,7 +292,7 @@ function mountLogin(initialResult) {
     showExamples()
   } else if (initialResult === undefined) {
     show(prompt)
-    choices.reset(true)
+    choices.reset(true, window.location.hash === '#pick' && !npm() ? -1 : 0)
   } else {
     choices.select(scope === 'scan' ? 1 : 0)
     finish(initialResult)

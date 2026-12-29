@@ -17,21 +17,11 @@
 .report-content {
   flex: 1;
   min-height: 0;
-  outline: none;
 }
 .report-grid {
   display: grid;
-  /* Use whole terminal cells for the marker, two gaps and optional date. */
-  --date-width: 10ch;
-  --name-width: round(
-    down,
-    (100% - 2ch - var(--date-width)) *
-    var(--name-share),
-    1ch
-  );
-  grid-template-columns: 2ch calc(var(--name-width) + 2ch) minmax(0, 1fr) var(
-      --date-width
-    );
+  grid-template-columns: 2ch var(--report-tracks, 1fr 1fr 12ch);
+  min-width: var(--report-minimum, 0);
   padding: 0.09lh 0 0.09lh 1ch;
 }
 .report-grid::before {
@@ -45,7 +35,7 @@
   white-space: nowrap;
 }
 .report-grid span:first-child,
-#console:not([data-hide-date]) .report-grid span:nth-child(2) {
+.report-grid span:nth-child(2) {
   padding-inline-end: 2ch;
 }
 .report-columns {
@@ -65,11 +55,11 @@
 #view:not([data-keyboard]) .report-grid[aria-selected="false"]:hover::before {
   content: "•" / "";
 }
-#console[data-hide-date] .report-grid {
-  --date-width: 0ch;
+.report-detail-separator {
+  color: var(--console-border);
 }
-#console[data-hide-date] .report-grid span:last-child {
-  display: none;
+.report-detail-label {
+  color: var(--console-hint);
 }
 #report-detail {
   min-height: 0;
@@ -78,14 +68,46 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+#report-detail .report-detail-line {
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  &[aria-expanded] {
+    cursor: pointer;
+    border-radius: 3px;
+    &:is(:hover, :focus-visible) {
+      background: var(--console-hover);
+      .report-detail-label {
+        color: var(--console-shortcut);
+      }
+    }
+    &:focus-visible {
+      outline: 1px solid var(--console-shortcut);
+      outline-offset: -1px;
+    }
+    &:active {
+      background: var(--console-pressed);
+    }
+  }
+  &:not([aria-expanded="true"]) wbr {
+    display: none;
+  }
+  &[aria-expanded="true"] {
+    white-space: pre-wrap;
+    user-select: text;
+  }
+}
+#console[data-wide] [data-full-details] .preview-divider {
+  display: none;
+}
 #console [data-full-details] .report-details {
   flex: 1;
   max-height: none;
   border: 0;
   padding: 0;
-}
-[data-full-details] #report-detail:focus {
-  outline: none;
 }
 .analytics-content {
   container: analytics / inline-size;
@@ -148,4 +170,94 @@
   display: inline-block;
   width: 1ch;
   font-style: normal;
+}
+
+.report-options:focus {
+  outline: none;
+}
+.report-column {
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  min-width: 0;
+}
+#console .report-column button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+#console .report-sort {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#console .report-sort:is(:hover, :focus-visible) {
+  color: var(--console-shortcut);
+}
+.report-sort:not([data-sort]):is(:hover, :focus-visible)::after,
+.report-sort[data-sort="ascending"]::after {
+  content: " ↑" / "";
+}
+.report-sort[data-sort="descending"]::after {
+  content: " ↓" / "";
+}
+#console .report-resize {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.4ch;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.report-resize::after {
+  content: "";
+  width: 1px;
+  height: 65%;
+  background: var(--console-rule);
+}
+.report-resize:is(:hover, :focus-visible, :active)::after {
+  background: var(--console-shortcut);
+}
+[data-column-fit] {
+  overflow-x: auto;
+}
+[data-column-fit] .report-row > :last-child {
+  text-overflow: clip;
+}
+
+#console .keys .legend-action {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+}
+#console .keys .legend-action:is(:hover, :focus-visible) {
+  color: var(--console-shortcut);
+  text-decoration: underline dotted;
+}
+[data-column-fit]
+  .report-options:focus-visible
+  .report-row[aria-selected="true"] {
+  outline: 1px solid var(--console-shortcut);
+  outline-offset: -1px;
+}
+[data-column-fit] .report-row > :not(:last-child) {
+  padding-inline-end: clamp(0.75ch, 1.35cqi, 2ch);
+}
+#console:not([data-wide]) .report-body:has([data-column-fit]) {
+  .report-table {
+    flex: 0 1 auto;
+    max-height: 58%;
+  }
+  .report-details {
+    flex: 1;
+    max-height: none;
+  }
 }

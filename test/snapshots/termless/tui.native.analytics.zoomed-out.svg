@@ -482,7 +482,8 @@
 <tspan x="220.8 230.4 240 249.6 259.2" fill="#92dbd2">q/esc</tspan>
 <tspan x="268.8 278.4 288 297.6 307.2" fill="#bbb3be"> Quit</tspan>
 <tspan x="316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2 844.8 854.4 864 873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6" fill="#fff">                                                                               </tspan>
-<tspan x="1075.2 1084.8 1094.4 1104" fill="#e3e2e5" text-decoration="underline">csv </tspan>
+<tspan x="1075.2 1084.8 1094.4" fill="#e3e2e5" text-decoration="underline">csv</tspan>
+<tspan x="1104" fill="#e3e2e5"> </tspan>
 </text><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" x="1113.6" y="980" width="19.2" height="20"><path fill="#31373d" d="M4 36s-4 0-4-4V4s0-4 4-4h26c1 0 2 1 2 1l3 3s1 1 1 2v26s0 4-4 4H4z"/><path fill="#55acee" d="M5 19v-1s0-2 2-2h21c2 0 2 2 2 2v1H5z"/><path fill="#e1e8ed" d="M5 32.021V19h25v13s0 2-2 2H7c-2 0-2-1.979-2-1.979zM10 3s0-1 1-1h18c1.048 0 1 1 1 1v10s0 1-1 1H11s-1 0-1-1V3zm12 10h5V3h-5v10z"/></svg><text x="0" y="994" xml:space="preserve" font-family="'JetBrains Mono', 'Noto Sans Symbols 2', monospace" font-size="14" fill="#d4d4d4">
 <tspan x="1132.8" fill="#fff"> </tspan>
 <tspan x="1142.4" fill="#73717c">│</tspan>

@@ -46,6 +46,7 @@ import { errorMessage } from '../../src/utils/errors.mts'
 import { quotePowerShell } from '../../src/utils/quote-powershell.mts'
 import { verifyAppleLibrarySignature } from '../lib/apple-signing.mts'
 import { digestFile } from '../lib/digest-file.mts'
+import { checkHelpRows } from '../lib/help-rows.mts'
 
 const SEA_DIRECTORY = fileURLToPath(new URL('../../src/sea', import.meta.url))
 const REPOSITORY_ROOT = path.resolve(SEA_DIRECTORY, '../..')
@@ -898,6 +899,7 @@ async function main(mainOptions: MainOptions = {}): Promise<void> {
       `SEA builds are unavailable on ${hostPlatform}-${hostArch}. Supported hosts: ${TARGETS.map(([, , triple]) => triple).join(', ')}`,
     )
   }
+  checkHelpRows()
   if (!mainOptions.readmeUpdateAlreadyDone) {
     await (mainOptions.updateReadme ?? updateSeaReadmeVersion)(
       path.join(seaDirectory, 'README.md'),

@@ -19,6 +19,20 @@ const quit = {
   keys: { q: 'q', separator: '/', escape: 'esc' },
 }
 
+export function promptLegend(
+  mac: boolean,
+  action: string,
+  control: 'choice' | 'input' | 'action' = 'choice',
+): LegendGroup[] {
+  return [
+    ...(control === 'choice' ? [move] : []),
+    { action, keys: { enter: helpShortcuts(mac).enter } },
+    control === 'input'
+      ? { action: quit.action, keys: { escape: quit.keys.escape } }
+      : quit,
+  ]
+}
+
 export function loginLegend(
   mac: boolean,
   stage: 'choose' | 'pending' | 'done',
@@ -26,13 +40,7 @@ export function loginLegend(
   if (stage === 'pending') {
     return [{ action: loginLabels.cancel, keys: quit.keys }]
   }
-  return stage === 'choose'
-    ? [
-        move,
-        { action: loginLabels.open, keys: { enter: helpShortcuts(mac).enter } },
-        quit,
-      ]
-    : [quit]
+  return stage === 'choose' ? promptLegend(mac, loginLabels.open) : [quit]
 }
 
 // Keep navigation first, then view controls and exits.

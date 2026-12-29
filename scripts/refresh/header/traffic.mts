@@ -3,7 +3,7 @@
 import { statSync } from 'node:fs'
 
 import { playbackRates, sampleTime } from './highlights.mts'
-import { headerLayers } from '../../../src/utils/terminal/header/art.mts'
+import { createHeaderPlayback } from '../../../src/utils/terminal/header/art.mts'
 import {
   createBlockFrame,
   headerRow,
@@ -97,23 +97,18 @@ function measureGraphics(fps: number, local: boolean) {
   graphics.opening = bytes(logo.prepareLights())
   graphics.openingShared = graphics.sharedBytes
   graphics.sharedBytes = 0
-  let last = -1,
-    previous = -1
+  const advance = createHeaderPlayback()
   for (let i = 0; i < fps * seconds; i++) {
     const t = sampleTime(i, fps)
-    const { base, overlay } = headerLayers(
-      logo.frameEnds,
-      logo.loopFrame,
+    const { base, changed, overlay, redraw } = advance(
+      logo,
       t,
       t % logo.cycleMs,
     )
-    if (base === last && overlay === previous) {
+    if (!changed) {
       continue
     }
-    const redraw = i === 0 || (previous >= 0 && overlay < 0)
     const output = logo.place(base, overlay, 2, 1, redraw, t)
-    last = base
-    previous = overlay
     graphics.writes++
     const size = bytes(output)
     graphics.total += size

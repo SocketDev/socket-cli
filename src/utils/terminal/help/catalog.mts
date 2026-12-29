@@ -1,7 +1,4 @@
-import {
-  additionalFirewallTools,
-  unsupportedWrappers,
-} from '../../../sea/firewall-tools.mts'
+import { deprecatedSection } from './commands.mts'
 
 import type { rootCommands } from '../../../commands.mts'
 
@@ -45,14 +42,27 @@ const sharedCommands = {
   },
 } satisfies Record<string, HelpCommands>
 
+const deprecatedCommands = {
+  optimize: 'Set package overrides.',
+} satisfies HelpCommands
+
 export const rootHelpCatalog = {
   ...sharedCommands,
-  'Socket Firewall': Object.fromEntries(
-    ['npm', 'npx', 'pnpm', 'yarn', ...additionalFirewallTools]
-      .filter(tool => !unsupportedWrappers.has(tool))
-      .sort()
-      .map(tool => [tool, `Run ${tool} with checks.`]),
-  ),
+  'Socket Firewall': {
+    bundle: 'Install gems from a Gemfile (Enterprise).',
+    bundler: 'Manage gems for a Ruby app (Enterprise).',
+    cargo: 'Fetch crates and build Rust projects.',
+    gem: 'Install and update Ruby gems (Enterprise).',
+    go: 'Fetch Go modules (Enterprise on Linux).',
+    npm: 'Install Node.js packages.',
+    npx: 'Run a tool from an npm package.',
+    nuget: 'Restore .NET packages (Enterprise).',
+    pip: 'Install Python packages.',
+    pnpm: 'Install Node.js packages from a shared store.',
+    uv: 'Set up a Python project or run a tool.',
+    yarn: 'Sync packages with yarn.lock.',
+  },
+  [deprecatedSection]: deprecatedCommands,
 }
 
 export function helpCatalogForBuild(native: boolean) {
@@ -61,8 +71,9 @@ export function helpCatalogForBuild(native: boolean) {
 
 export function deprecatedHelpCommands(native: boolean) {
   return {
-    ...(native ? {} : { npm: 'Use sfw npm.', npx: 'Use sfw npx.' }),
-    optimize: 'Set package overrides.',
+    ...(native
+      ? {}
+      : { npm: 'Use sfw npm.', npx: 'Use sfw npx.', ...deprecatedCommands }),
     wrapper: 'Use socket sfw on or off.',
     'raw-npm': 'Run npm without Socket checks.',
     'raw-npx': 'Run npx without Socket checks.',

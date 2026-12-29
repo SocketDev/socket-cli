@@ -5,6 +5,7 @@ import {
   helpLegend,
   helpShortcuts,
   loginLegend,
+  promptLegend,
   reportLegend,
   shortcutFeedback,
 } from '../../../../../../src/utils/terminal/help/shortcuts.mts'
@@ -48,9 +49,22 @@ it.each([
 ])('shares the login navigation and quit labels (Mac: %s)', (mac, enter) => {
   const [move] = reportLegend('table')
   const [quit] = reportLegend('empty')
+  expect(promptLegend(mac, 'Next')).toEqual([
+    move,
+    { action: 'Next', keys: { enter } },
+    quit,
+  ])
+  expect(promptLegend(mac, 'Reset Mockup', 'action')).toEqual([
+    { action: 'Reset Mockup', keys: { enter } },
+    quit,
+  ])
+  expect(promptLegend(mac, 'Next', 'input')).toEqual([
+    { action: 'Next', keys: { enter } },
+    { action: 'Quit', keys: { escape: 'esc' } },
+  ])
   expect(loginLegend(mac, 'choose')).toEqual([
     move,
-    { action: 'Open browser', keys: { enter } },
+    { action: 'Continue in browser', keys: { enter } },
     quit,
   ])
   expect(loginLegend(mac, 'pending')).toEqual([

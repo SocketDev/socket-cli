@@ -6,8 +6,13 @@ import { withNativeUi } from '../../sea/native-ui.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
+import { getPurlObject } from '../../utils/purl.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
-import { reportCsv, saveCsv } from '../../utils/terminal/report-csv.mts'
+import {
+  reportCsv,
+  reportText,
+  saveCsv,
+} from '../../utils/terminal/report-csv.mts'
 import { screenTitles } from '../../utils/terminal/screen-titles.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
 
@@ -40,8 +45,7 @@ export async function outputThreatFeed(
   }
 
   const { results } = result.data
-  const tableData = threatFeedTable(results)
-  const [, formattedOutput, detailsAt] = tableData
+  const [title, formattedOutput, detailsAt, dateAt] = threatFeedTable(results)
   const logSelection = (index: number | undefined) => {
     if (index !== undefined && formattedOutput[index]) {
       logger.log(`Last selection:\n${detailsAt(index)}`)
@@ -51,8 +55,12 @@ export async function outputThreatFeed(
   if (isSeaBuild()) {
     if (canUseNativeUi()) {
       await withNativeUi(ui =>
-        ui.showNativeTable(...tableData, file =>
-          saveCsv(file, threatFeedCsv(results)),
+        ui.showNativeTable(
+          title,
+          formattedOutput,
+          detailsAt,
+          file => saveCsv(file, threatFeedCsv(results)),
+          dateAt,
         ),
       )
     } else {
@@ -137,7 +145,7 @@ export async function outputThreatFeed(
       '  Version',
       '  Threat type',
       '  Detected at',
-      ' Details',
+      ' Threat URL',
     ],
     data: formattedOutput,
   })
@@ -201,34 +209,39 @@ export function threatFeedTable(results: ThreatResult[]) {
     const row = rows[index]
     return row ? formatDetailBox(row, results[index]!.description) : ''
   }
-  return [screenTitles.threatFeed, rows, detailsAt] as const
+  const dateAt = (index: number) => results[index]?.createdAt ?? ''
+  return [screenTitles.threatFeed, rows, detailsAt, dateAt] as const
 }
 
 function formatDetailBox(selectedRow: string[], description: string): string {
+  const [ecosystem, name, version] = selectedRow
+  const packageId =
+    (ecosystem ? ecosystem + ':' : '') +
+    name +
+    (version?.trim() ? '@' + version.trim() : '')
   return (
-    `Ecosystem:    ${selectedRow[0]?.trim()}\n` +
-    `Name:         ${selectedRow[1]?.trim()}\n` +
-    `Version:      ${selectedRow[2]?.trim()}\n` +
+    `Package:      ${packageId}\n` +
     `Threat type:  ${selectedRow[3]?.trim()}\n` +
     `Detected at:  ${selectedRow[4]?.trim()}\n` +
-    `Details:      ${selectedRow[5]?.trim()}\n` +
+    `Threat URL:   ${selectedRow[5]?.trim()}\n` +
     `Description:  ${description?.trim() ?? ''}`
   )
 }
 
 function formatResults(data: ThreatResult[]) {
   return data.map(d => {
-    const ecosystem = d.purl.split('pkg:')[1]!.split('/')[0]!
-    const name = d.purl.split('/')[1]!.split('@')[0]!
-    const version = d.purl.split('@')[1]!
-
+    // Scope and version are separate parts. A feed entry may omit the version.
+    const pkg = getPurlObject(d.purl, { throws: false })
+    const name = pkg?.namespace
+      ? pkg.namespace + '/' + pkg.name
+      : (pkg?.name ?? d.purl)
     const timeDiff = msAtHome(d.createdAt)
 
     // Note: the spacing works around issues with the table; it refuses to pad!
     return [
-      ecosystem,
-      decodeURIComponent(name),
-      ` ${version}`,
+      pkg?.type ?? '',
+      reportText(name),
+      ' ' + reportText(pkg?.version ?? ''),
       ` ${d.threatType}`,
       ` ${timeDiff}`,
       d.locationHtmlUrl,

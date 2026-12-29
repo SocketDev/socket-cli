@@ -34,7 +34,8 @@ it('keeps the logo, bars and ten seconds of motion within budget', () => {
   const report = measureTraffic()
   expect(report.seconds).toBe(10)
   expect(report.columns).toBe(92)
-  budget('Resting logo', report.still, 14_500)
+  // Use the first particle frame for reduced motion and during loading.
+  budget('First frame', report.still, 16_500)
   budget('Moving the logo', report.move, 60)
   budget('Opening highlights', report.cacheBytes, 615_000)
   const { height, width } = sprites.opening[120]
@@ -69,13 +70,13 @@ it('keeps the logo, bars and ten seconds of motion within budget', () => {
     // Base64 adds a third. Leave room for chunk headers too.
     budget(`${label} sheet upload`, direct, limit.sheet * 1.35)
     budget(`${label} first five seconds peak`, graphics.openingPeak, 240)
-    budget(`${label} largest frame`, graphics.peak, 240)
+    budget(`${label} largest frame`, graphics.peak, 210)
     budget(
       `${label} direct preload and motion`,
       graphics.opening + graphics.total,
       limit.direct,
     )
-    budget(`${label} direct motion`, graphics.total, graphics.writes * 112)
+    budget(`${label} direct motion`, graphics.total, graphics.writes * 109)
     budget(
       `${label} first five seconds`,
       graphics.firstFive,
@@ -86,7 +87,7 @@ it('keeps the logo, bars and ten seconds of motion within budget', () => {
       local.opening + local.openingShared + local.total + local.sharedBytes,
       limit.local,
     )
-    budget(`${label} shared stream`, local.total, local.writes * 112)
+    budget(`${label} shared stream`, local.total, local.writes * 109)
     budget(`${label} Unicode block motion`, blocks.total, limit.blocks)
   }
 })

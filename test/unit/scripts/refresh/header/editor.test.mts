@@ -1,4 +1,7 @@
-import { readFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { expect, it, vi } from 'vitest'
 
@@ -47,11 +50,71 @@ import {
   renderSections,
 } from '../../../../../scripts/refresh/header/help-preview.mts'
 import {
+  previewAnimationAssets,
+  previewSheets,
+} from '../../../../../scripts/refresh/header/preview-sheet.mts'
+import { createEditorServer } from '../../../../../scripts/refresh/header/serve-editor.mts'
+import {
   mapGleamPhase,
   retimeGleamPhase,
 } from '../../../../../scripts/refresh/header/timing.mts'
 import { gleamCycle } from '../../../../../src/utils/terminal/header/art.mts'
 import { helpPalette } from '../../../../../src/utils/terminal/help/palette.mts'
+
+it('links only matching artwork and preserves text around it', async () => {
+  const sheets = await previewSheets()
+  const inline = await previewAnimationAssets()
+  const page = '▶ ' + inline + ' ✓'
+  const linked = sheets.link(Buffer.from(page))
+  expect(linked).toBe(sheets.link(page))
+  expect(linked).toMatch(/^▶ .*data-compact=.* ✓$/u)
+  const stale = page.replace('data-inline', 'data-inline old')
+  expect(sheets.link(Buffer.from(stale)) === stale).toBe(true)
+})
+
+it('refreshes both encodings after edits and file replacements', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'socket-preview-'))
+  const file = join(dir, 'help.html')
+  const server = createEditorServer(join(dir, 'editor.html'), file, [])
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Missing preview port')
+    }
+    const url =
+      'http://127.0.0.1:' + address.port + '/preview/command/help.html'
+    const read = async (encoding: string) => {
+      const response = await fetch(url, {
+        headers: { 'Accept-Encoding': encoding },
+      })
+      expect(response.headers.get('content-encoding')).toBe(
+        encoding === 'gzip' ? 'gzip' : null,
+      )
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      return await response.text()
+    }
+    await writeFile(file, '<body>first')
+    const initial = await read('gzip')
+    expect(initial).toContain('Preview menu')
+    expect(initial).toContain('first')
+    expect(await read('identity')).toBe(initial)
+    expect(await read('gzip')).toBe(initial)
+    await writeFile(file, '<body>changed')
+    expect(await read('gzip')).toContain('changed')
+    const next = join(dir, 'new.html')
+    await writeFile(next, '<body>updated')
+    await rename(next, file)
+    expect(await read('identity')).toContain('updated')
+    expect(await read('gzip')).toContain('updated')
+    await rm(file)
+    expect((await fetch(url)).ok).toBe(false)
+  } finally {
+    server.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 it('decodes little-endian distance fields without losing the high byte', () => {
   const field = {
@@ -490,14 +553,20 @@ it('aligns CI flags and keeps exceptionally long fix flags from widening the col
 })
 
 it('builds the standalone page with importable editor and brush mounts', async () => {
-  const html = await buildLogoEditor()
-  const help = await buildStandaloneHelp()
+  const [html, help, header] = await Promise.all([
+    buildLogoEditor(),
+    buildStandaloneHelp(),
+    previewHeader(),
+  ])
   expect(html).toContain('<title>Designer › Header</title>')
   expect(help).toContain('<title>Socket Help</title>')
-  expect(help).not.toContain('data-cmd="optimize"')
+  const last = help.split('<details name="help-sections"').at(-1)
+  expect(last).toMatch(/^ data-deprecated><summary>Deprecated<\/summary>/u)
+  expect(last).toContain('data-cmd="optimize"')
+  expect(help.match(/data-cmd="optimize"/gu)).toHaveLength(1)
+  expect(help).not.toContain('Optimize deps')
   const deprecated = help.split('\n\n  Deprecated\n')[1]?.split('</pre>')[0]
   expect(deprecated).toMatch(/socket optimize\s+Set package overrides\./u)
-  const header = await previewHeader()
   expect(header).toContain('aria-label="Copy socket --help"')
   expect(header).toContain(
     '<span class="unset">·</span> <span class="unset">no org</span> <span class="unset">·</span> token <span class="bad">disabled</span>',

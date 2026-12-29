@@ -14,10 +14,10 @@
     </div>
     <a class="login-link" href="#">Back to sign-in</a>
   </section>
-  <section id="login-prompt">
-    <p id="login-question">LOGIN_QUESTION<span class="npm-hint login-muted"> (Use arrow keys)</span></p>
+  <section id="login-prompt" class="preview-start">
+    <p id="login-question" class="preview-question">LOGIN_QUESTION<span class="npm-hint login-muted"> (Use arrow keys)</span></p>
     LOGIN_CHOICES
-    <button type="button" class="preview-action" id="login-continue">LOGIN_OPEN</button>
+    <button type="button" class="preview-action preview-inline-action" id="login-continue" hidden>LOGIN_OPEN</button>
   </section>
   <section id="login-pending" hidden>
     <p class="npm-link-label">Open this link to sign in:</p>
@@ -31,12 +31,12 @@
     <button class="preview-action" type="button" id="login-restart">Reset Mockup</button>
   </section>
 </div>
-<section id="browser-approval" aria-labelledby="approval-title" hidden>
+<div id="browser-approval" hidden>
   <header>
     <button type="button" class="preview-badge" title="Click to hide">Preview</button>
     SOCKET_LOGO
   </header>
-  <main>
+  <main aria-labelledby="approval-title">
     <div id="approval-form">
       <div class="approval-heading">
         <span class="app-badge" data-read>Third-party application</span>
@@ -107,4 +107,4 @@
   <svg aria-hidden="true" class="tiles" preserveAspectRatio="xMidYMax slice" viewBox="0 0 30 4">
     <path fill="currentColor" d="M0 3h4v1H0zM5 3h6v1H5zM12 3h1v1h-1zM17 3h2v1h-2zM20 3h10v1H20zM0 2h2v1H0zM3 2h2v1H3zM7 2h1v1H7zM9 2h1v1H9zM20 2h2v1h-2zM23 2h1v1h-1zM26 1h1v2h-1zM28 2h1v1h-1zM12 1h2v1h-2zM20 1h1v1h-1zM22 0h1v2h-1z"/>
   </svg>
-</section>
+</div>

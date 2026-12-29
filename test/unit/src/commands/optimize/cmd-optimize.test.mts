@@ -76,6 +76,35 @@ describe('socket optimize', async () => {
     )
   })
 
+  for (const flag of ['--list', '--list-overrides']) {
+    cmdit(
+      [
+        'optimize',
+        flag,
+        '.',
+        FLAG_JSON,
+        FLAG_CONFIG,
+        '{"apiToken":"fake-token"}',
+      ],
+      'lists overrides without writing to the workspace',
+      async cmd => {
+        const cwd = await createTempFixture(pnpmFixtureDir)
+        const file = path.join(cwd, PNPM_WORKSPACE_YAML)
+        const original = 'overrides:\n  gopd: 1.0.0\n'
+        await promises.writeFile(file, original)
+        const { code, stderr, stdout } = await spawnSocketCli(binCliPath, cmd, {
+          cwd,
+        })
+        expect(code, stderr).toBe(0)
+        expect(JSON.parse(stdout).data.overrides).toContainEqual(
+          expect.objectContaining({ selector: 'gopd', owner: 'untracked' }),
+        )
+        expect(await promises.readFile(file, 'utf8')).toBe(original)
+        expect(existsSync(path.join(cwd, '.socket-optimize.json'))).toBe(false)
+      },
+    )
+  }
+
   for (const flag of ['--images', '--image', '--write', '--csv=report.csv']) {
     cmdit(
       ['optimize', flag, FLAG_CONFIG, '{}'],
@@ -109,7 +138,7 @@ describe('socket optimize', async () => {
 
           Options
             --json              Output as JSON
-            --list-overrides    List pnpm override ownership and use
+            --list              Show who added each pnpm override and if it is in use
             --markdown          Output as Markdown
             --pin               Pin overrides to latest version
             --prod              Add overrides for production dependencies only
@@ -488,7 +517,7 @@ describe('socket optimize', async () => {
             [
               'optimize',
               '.',
-              '--list-overrides',
+              '--list',
               FLAG_JSON,
               FLAG_CONFIG,
               '{"apiToken":"fake-token"}',

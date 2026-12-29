@@ -16,6 +16,27 @@ import {
   checkImageFile,
   listImageAssets,
 } from '../../../../scripts/assets/run.mts'
+import { checkHelpRows } from '../../../../scripts/lib/help-rows.mts'
+import {
+  helpCornerKey,
+  helpPalette,
+  helpRowStyles,
+} from '../../../../src/utils/terminal/help/palette.mts'
+import rowCorners from '../../../../src/utils/terminal/help/row-corners.generated.json' with {
+  type: 'json',
+}
+
+it('lists all bad Help tiles and tells the author how to fix them', () => {
+  const tiles: Record<string, unknown> = { ...rowCorners, extra: '' }
+  const styles = helpRowStyles(helpPalette.dark)
+  delete tiles[helpCornerKey(...styles.deprecated)]
+  tiles[helpCornerKey(...styles.open)] = 'AA=='
+  tiles[helpCornerKey(...styles.hover)] =
+    tiles[helpCornerKey(...styles.selected)]
+  expect(() => checkHelpRows(tiles)).toThrow(
+    /Invalid 6×6 RGBA tile for dark open.*Wrong colors for dark hover.*Missing tile for dark deprecated.*Missing tile for light deprecated.*Unused tile extra.*Run node scripts\/refresh\/header\/command-rows\.mts/s,
+  )
+})
 
 it('finds nested and new images and writes only in fix mode', async () => {
   const root = await realpath(

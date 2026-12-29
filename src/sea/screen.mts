@@ -153,7 +153,9 @@ export function watchTheme(
     stopPolling?.()
     stopPolling = undefined
   }
-  renderer.once('destroy', stopFallback)
+  if (stopPolling) {
+    renderer.once('destroy', stopFallback)
+  }
 
   // OpenTUI also emits theme_mode for its initial OSC 11 query. Only a
   // subsequent change or a mode 2031 notification proves live support.

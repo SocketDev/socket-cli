@@ -23,8 +23,6 @@ import {
   unicodeBlockMotion,
 } from './motion-asset.mts'
 import { animationTiming, mapGleamPhase, replayIssue } from './timing.mts'
-import { optimizeLosslessPng } from '../../assets/codecs/oxipng.mts'
-import { writeAssetAtomically } from '../../assets/codecs/write.mts'
 import {
   type GleamColors,
   canCropSheet,
@@ -49,6 +47,8 @@ import {
   highlightsUrl,
   sheetUrl,
 } from '../../../src/utils/terminal/header/sheet.mts'
+import { optimizeLosslessPng } from '../../assets/codecs/oxipng.mts'
+import { writeAssetAtomically } from '../../assets/codecs/write.mts'
 import { isMainModule } from '../../lib/is-main-module.mts'
 
 import type { Design, Field } from './design.mts'
@@ -266,10 +266,9 @@ export function buildHeaderSprites(
   motion?: HeaderMotionSheet,
 ) {
   const dotted = decodePngRgba(dottedPng)
-  return {
-    ...packHeaderSprites(dotted, motion?.frames ?? gleamFrames(dotted), motion),
-    dots: encodePng(dotted),
-  }
+  const frames = motion?.frames ?? gleamFrames(dotted)
+  const layout = packHeaderSprites(dotted, frames, motion)
+  return { ...layout, dots: encodePng(frames[layout.loopFrame] ?? dotted) }
 }
 
 function packHeaderSprites(
@@ -518,7 +517,11 @@ export async function refreshHeaderGleam(check = false, config?: string) {
   )
   const [packed, still, animation, optimized] = await Promise.all([
     Promise.all(images.map(image => optimizeLosslessPng(image))),
-    optimizeLosslessPng(encodePng(dotted), 'zopfli'),
+    // Show the first particle frame while loading or when motion is off.
+    optimizeLosslessPng(
+      encodePng(frames[layout.loopFrame] ?? dotted),
+      'zopfli',
+    ),
     optimizeLosslessPng(sheet, 6),
     Promise.all(
       cropped.map(async ({ png, rates }) => ({

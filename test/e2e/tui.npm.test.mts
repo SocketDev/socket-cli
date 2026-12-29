@@ -9,7 +9,10 @@ import { createXtermBackend } from '@termless/xtermjs'
 import { expect, it, onTestFinished } from 'vitest'
 
 import pkg from '../../package.json' with { type: 'json' }
-import { describeTuiSnapshots } from '../lib/termless/tui-snapshots.mts'
+import {
+  describeTuiSnapshots,
+  openTerminalPage,
+} from '../lib/termless/tui-snapshots.mts'
 
 describeTuiSnapshots(
   'npm',
@@ -33,7 +36,6 @@ describeTuiSnapshots(
 it.skipIf(process.platform !== 'darwin')(
   'matches v1 help to the built npm CLI',
   async () => {
-    const { chromium } = await import('playwright')
     const { buildStandaloneHelp } = await import(
       '../../scripts/refresh/header/help-preview.mts'
     )
@@ -47,9 +49,7 @@ it.skipIf(process.platform !== 'darwin')(
     const origin = await servePreviews(
       new Map([['/help', await buildStandaloneHelp()]]),
     )
-    const browser = await chromium.launch({ channel: 'chrome' })
-    onTestFinished(() => browser.close())
-    const page = await browser.newPage()
+    const page = await openTerminalPage()
     async function compare(route: string, ...args: string[]) {
       const { stderr, stdout } = await promisify(execFile)(
         process.execPath,
