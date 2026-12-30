@@ -22,10 +22,12 @@
  * - Handles hyperlink fallbacks for terminals without link support
  */
 
-import terminalLink from 'terminal-link'
 import colors from 'yoctocolors-cjs'
 
 import indentString from '@socketregistry/indent-string/index.cjs'
+
+import { sanitizeTerminalText } from './strings.mts'
+import { terminalLink } from './terminal-link.mts'
 
 export class ColorOrMarkdown {
   public useMarkdown: boolean
@@ -57,12 +59,12 @@ export class ColorOrMarkdown {
   ) {
     if (url) {
       return this.useMarkdown
-        ? `[${text}](${url})`
+        ? `[${sanitizeTerminalText(text)}](${sanitizeTerminalText(url)})`
         : terminalLink(text, url, {
             fallback: fallbackToUrl ? (_text, url) => url : fallback,
           })
     }
-    return text
+    return sanitizeTerminalText(text)
   }
 
   indent(

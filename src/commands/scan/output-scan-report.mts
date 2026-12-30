@@ -28,6 +28,10 @@ import { logger } from '../../utils/logger.mts'
 import { mapToObject } from '../../utils/map-to-object.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import {
+  sanitizeTerminalCell,
+  sanitizeTerminalText,
+} from '../../utils/strings.mts'
 import { walkNestedMap } from '../../utils/walk-nested-map.mts'
 import { pluralize } from '../../utils/words.mts'
 import {
@@ -95,13 +99,15 @@ export function formatAlertTable(rows: ReportAlertRow[]): string[] {
     'VERSION',
     'MANIFEST FILE',
   ]
-  const cells = rows.map(row => [
-    row.policy,
-    row.alertType,
-    row.packageName,
-    row.packageVersion,
-    row.manifest,
-  ])
+  const cells = rows.map(row =>
+    [
+      row.policy,
+      row.alertType,
+      row.packageName,
+      row.packageVersion,
+      row.manifest,
+    ].map(sanitizeTerminalCell),
+  )
   const widths = headers.map(header => header.length)
   for (const cell of cells) {
     for (let i = 0, { length } = cell; i < length; i += 1) {
@@ -119,7 +125,7 @@ export function formatAlertTable(rows: ReportAlertRow[]): string[] {
     out.push(toRow(cells[i]!))
     const { url } = rows[i]!
     if (url) {
-      out.push(`    ${url}`)
+      out.push(`    ${sanitizeTerminalText(url)}`)
     }
   }
   return out
@@ -128,7 +134,8 @@ export function formatAlertTable(rows: ReportAlertRow[]): string[] {
 export function formatLabelledPairs(pairs: Array<[string, string]>): string[] {
   const width = Math.max(...pairs.map(pair => pair[0].length))
   return pairs.map(
-    ([label, value]) => `  ${`${label}:`.padEnd(width + 1)}  ${value}`,
+    ([label, value]) =>
+      `  ${`${label}:`.padEnd(width + 1)}  ${sanitizeTerminalText(value)}`,
   )
 }
 
@@ -443,8 +450,8 @@ ${
 
 Configuration used to generate this report:
 
-- Organization: ${report.orgSlug}
-- Scan ID: ${report.scanId}
+- Organization: ${sanitizeTerminalCell(report.orgSlug)}
+- Scan ID: ${sanitizeTerminalCell(report.scanId)}
 - Alert folding: ${alertFolding}
 - Minimal policy level for alert to be included in report: ${minPolicyLevel}
 - Include license alerts: ${includeLicensePolicy ? 'yes' : 'no'}

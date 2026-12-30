@@ -188,7 +188,7 @@ overrides:
   '@rollup/plugin-commonjs': 28.0.6
   '@sigstore/core': 3.2.1
   aggregate-error: npm:@socketregistry/aggregate-error@^1.0.15
-  ansi-regex: 6.1.0
+  ansi-regex: 6.6.0
   strip-ansi@5.2.0>ansi-regex: 4.1.1
   ansi-term: 0.0.2
   baseline-browser-mapping: 2.11.38
@@ -3475,8 +3475,8 @@ packages:
     resolution: {integrity: sha512-ILlv4k/3f6vfQ4OoP2AGvirOktlQ98ZEL1k9FaQjxa3L1abBgbuTDAdPOpvbGncC0BTVQrl+OM8xZGK6tWXt7g==}
     engines: {node: '>=6'}
 
-  ansi-regex@6.1.0:
-    resolution: {integrity: sha512-7HSX4QQb4CspciLpVFwyRe79O3xsIZDDLER21kERQ71oaPodF8jL725AgJMFAYbooIqolJoRLuM81SpeUkpkvA==}
+  ansi-regex@6.6.0:
+    resolution: {integrity: sha512-XZ5apbzreCbXSKwPjJstu8R0zOi247w3XYwWxtwBXgpZrCyc1Ka7p9/xY0A9/diMewmHbEKz+FIraWaEWjlN5g==}
     engines: {node: '>=12'}
 
   ansi-styles@2.2.1:
@@ -9191,7 +9191,7 @@ snapshots:
 
   ansi-regex@4.1.1: {}
 
-  ansi-regex@6.1.0: {}
+  ansi-regex@6.6.0: {}
 
   ansi-styles@2.2.1: {}
 
@@ -10180,7 +10180,7 @@ snapshots:
 
   has-ansi@2.0.0:
     dependencies:
-      ansi-regex: 6.1.0
+      ansi-regex: 6.6.0
 
   has-flag@3.0.0: {}
 
@@ -11904,7 +11904,7 @@ snapshots:
 
   strip-ansi@3.0.1:
     dependencies:
-      ansi-regex: 6.1.0
+      ansi-regex: 6.6.0
 
   strip-ansi@5.2.0:
     dependencies:
@@ -11912,11 +11912,11 @@ snapshots:
 
   strip-ansi@6.0.1:
     dependencies:
-      ansi-regex: 6.1.0
+      ansi-regex: 6.6.0
 
   strip-ansi@7.1.2:
     dependencies:
-      ansi-regex: 6.1.0
+      ansi-regex: 6.6.0
 
   strip-bom@4.0.0: {}
 

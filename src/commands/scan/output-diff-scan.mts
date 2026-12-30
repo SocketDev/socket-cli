@@ -21,6 +21,7 @@ import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalText } from '../../utils/strings.mts'
 import { fileLink } from '../../utils/terminal-link.mts'
 
 import type { DiffScanData } from './fetch-diff-scan.mts'
@@ -130,12 +131,16 @@ export async function outputDiffScan(
   }
 
   if (incomplete.length) {
-    logger.fail(`Incomplete scan comparison: ${incomplete.join(', ')}`)
+    logger.fail(
+      sanitizeTerminalText(
+        `Incomplete scan comparison: ${incomplete.join(', ')}`,
+      ),
+    )
   }
 
   const dashboardUrl = diffScan?.html_url
   const dashboardMessage = dashboardUrl
-    ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(dashboardUrl)}`
+    ? `\n View this diff scan in the Socket dashboard: ${colors.cyan(sanitizeTerminalText(dashboardUrl))}`
     : ''
 
   // When forcing json, or dumping to file, serialize to string such that it
@@ -221,16 +226,18 @@ async function handleMarkdown(data: DiffScanData) {
   const diffScan = data.diff_scan
   const beforeScan = diffScan.before_full_scan
   const afterScan = diffScan.after_full_scan
+  const beforeId = sanitizeTerminalText(beforeScan.id)
+  const afterId = sanitizeTerminalText(afterScan.id)
 
   logger.log('# Scan diff result')
   logger.log('')
   logger.log('This Socket.dev report shows the changes between two scans:')
-  logger.log(`- [${beforeScan.id}](${SOCKET_SBOM_URL_PREFIX}${beforeScan.id})`)
-  logger.log(`- [${afterScan.id}](${SOCKET_SBOM_URL_PREFIX}${afterScan.id})`)
+  logger.log(`- [${beforeId}](${SOCKET_SBOM_URL_PREFIX}${beforeId})`)
+  logger.log(`- [${afterId}](${SOCKET_SBOM_URL_PREFIX}${afterId})`)
   logger.log('')
   if (diffScan.html_url) {
     logger.log(
-      `You can [view this report in your dashboard](${diffScan.html_url})`,
+      `You can [view this report in your dashboard](${sanitizeTerminalText(diffScan.html_url)})`,
     )
     logger.log('')
   }
@@ -242,7 +249,9 @@ async function handleMarkdown(data: DiffScanData) {
     diffScan.artifacts.added
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.added)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        logger.log(
+          `  - ${sanitizeTerminalText(`${artifact.type} ${artifact.name}@${artifact.version}`)}`,
+        )
       })
     if (diffScan.artifacts.added.length > 10) {
       logger.log(`  ... and ${diffScan.artifacts.added.length - 10} more`)
@@ -254,7 +263,9 @@ async function handleMarkdown(data: DiffScanData) {
     diffScan.artifacts.removed
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.removed)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        logger.log(
+          `  - ${sanitizeTerminalText(`${artifact.type} ${artifact.name}@${artifact.version}`)}`,
+        )
       })
     if (diffScan.artifacts.removed.length > 10) {
       logger.log(`  ... and ${diffScan.artifacts.removed.length - 10} more`)
@@ -266,7 +277,9 @@ async function handleMarkdown(data: DiffScanData) {
     diffScan.artifacts.replaced
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.replaced)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        logger.log(
+          `  - ${sanitizeTerminalText(`${artifact.type} ${artifact.name}@${artifact.version}`)}`,
+        )
       })
     if (diffScan.artifacts.replaced.length > 10) {
       logger.log(`  ... and ${diffScan.artifacts.replaced.length - 10} more`)
@@ -278,7 +291,9 @@ async function handleMarkdown(data: DiffScanData) {
     diffScan.artifacts.updated
       .slice(0, 10)
       .forEach((artifact: (typeof diffScan.artifacts.updated)[number]) => {
-        logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+        logger.log(
+          `  - ${sanitizeTerminalText(`${artifact.type} ${artifact.name}@${artifact.version}`)}`,
+        )
       })
     if (diffScan.artifacts.updated.length > 10) {
       logger.log(`  ... and ${diffScan.artifacts.updated.length - 10} more`)
@@ -290,7 +305,9 @@ async function handleMarkdown(data: DiffScanData) {
   if (unchanged.length > 0) {
     const firstUpToTen = unchanged.slice(0, 10)
     for (const artifact of firstUpToTen) {
-      logger.log(`  - ${artifact.type} ${artifact.name}@${artifact.version}`)
+      logger.log(
+        `  - ${sanitizeTerminalText(`${artifact.type} ${artifact.name}@${artifact.version}`)}`,
+      )
     }
     if (unchanged.length > 10) {
       logger.log(`  ... and ${unchanged.length - 10} more`)
@@ -298,7 +315,7 @@ async function handleMarkdown(data: DiffScanData) {
   }
 
   logger.log('')
-  logger.log(`## Scan ${beforeScan.id}`)
+  logger.log(`## Scan ${beforeId}`)
   logger.log('')
   logger.log(
     'This Scan was considered to be the "base" / "from" / "before" Scan.',
@@ -310,14 +327,16 @@ async function handleMarkdown(data: DiffScanData) {
     }
     if (!['id', 'organization_id', 'repository_id'].includes(key)) {
       logger.group(
-        `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
+        sanitizeTerminalText(
+          `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
+        ),
       )
       logger.groupEnd()
     }
   }
 
   logger.log('')
-  logger.log(`## Scan ${afterScan.id}`)
+  logger.log(`## Scan ${afterId}`)
   logger.log('')
   logger.log('This Scan was considered to be the "head" / "to" / "after" Scan.')
   logger.log('')
@@ -327,7 +346,9 @@ async function handleMarkdown(data: DiffScanData) {
     }
     if (!['id', 'organization_id', 'repository_id'].includes(key)) {
       logger.group(
-        `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
+        sanitizeTerminalText(
+          `- ${key === 'repository_slug' ? 'repo' : key === 'organization_slug' ? 'org' : key}: ${value}`,
+        ),
       )
       logger.groupEnd()
     }

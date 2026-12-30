@@ -8,6 +8,7 @@ import { logger } from '../../utils/logger.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { getPurlObject } from '../../utils/purl.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalText } from '../../utils/strings.mts'
 import {
   reportCsv,
   reportText,
@@ -209,7 +210,7 @@ export function threatFeedTable(results: ThreatResult[]) {
     const row = rows[index]
     return row ? formatDetailBox(row, results[index]!.description) : ''
   }
-  const dateAt = (index: number) => results[index]?.createdAt ?? ''
+  const dateAt = (index: number) => reportText(results[index]?.createdAt ?? '')
   return [screenTitles.threatFeed, rows, detailsAt, dateAt] as const
 }
 
@@ -224,7 +225,7 @@ function formatDetailBox(selectedRow: string[], description: string): string {
     `Threat type:  ${selectedRow[3]?.trim()}\n` +
     `Detected at:  ${selectedRow[4]?.trim()}\n` +
     `Threat URL:   ${selectedRow[5]?.trim()}\n` +
-    `Description:  ${description?.trim() ?? ''}`
+    `Description:  ${sanitizeTerminalText(description ?? '').trim()}`
   )
 }
 
@@ -239,12 +240,12 @@ function formatResults(data: ThreatResult[]) {
 
     // Note: the spacing works around issues with the table; it refuses to pad!
     return [
-      pkg?.type ?? '',
+      reportText(pkg?.type ?? ''),
       reportText(name),
       ' ' + reportText(pkg?.version ?? ''),
-      ` ${d.threatType}`,
+      ` ${reportText(d.threatType)}`,
       ` ${timeDiff}`,
-      d.locationHtmlUrl,
+      reportText(d.locationHtmlUrl),
     ]
   })
 }

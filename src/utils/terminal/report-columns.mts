@@ -1,3 +1,5 @@
+import { stripAnsi } from '../strings.mts'
+
 export const maxWidth = 120
 
 let previewSegmenter: Intl.Segmenter | undefined
@@ -13,11 +15,15 @@ export function previewCellLength(value: string): number {
   if (asciiCells.test(value)) {
     return value.length
   }
+  const plain = stripAnsi(value)
+  if (plain !== value && asciiCells.test(plain)) {
+    return plain.length
+  }
   previewSegmenter ??= new Intl.Segmenter(undefined, {
     granularity: 'grapheme',
   })
   let width = 0
-  for (const { segment } of previewSegmenter.segment(value)) {
+  for (const { segment } of previewSegmenter.segment(plain)) {
     if (!zeroWidth.test(segment)) {
       width += wideCell.test(segment) || emojiCell.test(segment) ? 2 : 1
     }

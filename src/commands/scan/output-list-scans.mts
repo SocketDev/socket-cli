@@ -5,6 +5,7 @@ import colors from 'yoctocolors-cjs'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalCell } from '../../utils/strings.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
 import type { FullScanListResult } from '@socketsecurity/sdk'
@@ -39,8 +40,10 @@ export async function outputListScans(
   const formattedResults = result.data.results.map(
     (d: FullScanListResult['data']['results'][number]) => {
       return {
-        id: d.id,
-        report_url: colors.underline(`${d.html_report_url}`),
+        id: sanitizeTerminalCell(d.id ?? ''),
+        report_url: colors.underline(
+          sanitizeTerminalCell(d.html_report_url ?? ''),
+        ),
         created_at: d.created_at
           ? new Date(d.created_at).toLocaleDateString('en-us', {
               year: 'numeric',
@@ -48,8 +51,8 @@ export async function outputListScans(
               day: 'numeric',
             })
           : '',
-        repo: d.repo,
-        branch: d.branch,
+        repo: sanitizeTerminalCell(d.repo ?? ''),
+        branch: sanitizeTerminalCell(d.branch ?? ''),
       }
     },
   )

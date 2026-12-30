@@ -2,6 +2,7 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalText } from '../../utils/strings.mts'
 
 import type { PurlDataResponse } from './fetch-purl-deep-score.mts'
 import type { CResult, OutputKind } from '../../types.mts'
@@ -26,13 +27,15 @@ export async function outputPurlsDeepScore(
 
   if (outputKind === 'markdown') {
     const md = createMarkdownReport(result.data)
-    logger.success(`Score report for "${result.data.purl}" ("${purl}"):\n`)
+    logger.success(
+      `Score report for "${sanitizeTerminalText(result.data.purl)}" ("${sanitizeTerminalText(purl)}"):\n`,
+    )
     logger.log(md)
     return
   }
 
   logger.log(
-    `Score report for "${purl}" (use --json for raw and --markdown for formatted reports):`,
+    `Score report for "${sanitizeTerminalText(purl)}" (use --json for raw and --markdown for formatted reports):`,
   )
   logger.log(result.data)
   logger.log('')
@@ -59,11 +62,11 @@ export function createMarkdownReport(data: PurlDataResponse): string {
   const o: string[] = ['# Complete Package Score', '']
   if (dependencyCount) {
     o.push(
-      `This is a Socket report for the package *"${purl}"* and its *${dependencyCount}* direct/transitive dependencies.`,
+      `This is a Socket report for the package *"${sanitizeTerminalText(purl)}"* and its *${dependencyCount}* direct/transitive dependencies.`,
     )
   } else {
     o.push(
-      `This is a Socket report for the package *"${purl}"*. It has *no dependencies*.`,
+      `This is a Socket report for the package *"${sanitizeTerminalText(purl)}"*. It has *no dependencies*.`,
     )
   }
   o.push('')
@@ -209,5 +212,5 @@ export function createMarkdownReport(data: PurlDataResponse): string {
     }
     o.push('')
   }
-  return o.join('\n')
+  return sanitizeTerminalText(o.join('\n'))
 }

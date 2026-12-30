@@ -8,6 +8,7 @@ import {
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalCell } from '../../utils/strings.mts'
 import { pluralize } from '../../utils/words.mts'
 
 import type { ReachabilityAnalysisResult } from './perform-reachability-analysis.mts'
@@ -38,7 +39,9 @@ export async function outputScanReach(
 
   logger.log('')
   logger.success('Reachability analysis completed successfully!')
-  logger.info(`Reachability report has been written to: ${actualOutputPath}`)
+  logger.info(
+    `Reachability report has been written to: ${sanitizeTerminalCell(actualOutputPath)}`,
+  )
 
   // Warn about individual vulnerabilities where reachability analysis errored.
   // Resolve the report path against the scan `cwd` (not `process.cwd()`):
@@ -54,9 +57,12 @@ export async function outputScanReach(
       `Reachability analysis returned ${errors.length} ${pluralize('error', errors.length)} for individual ${pluralize('vulnerability', errors.length)}:`,
     )
     for (const err of errors) {
-      logger.warn(
-        `  - ${err.ghsaId} in ${err.componentName}@${err.componentVersion} (${getFullWorkspacePath(err.subprojectPath, err.workspacePath)})`,
+      const workspace = getFullWorkspacePath(
+        err.subprojectPath,
+        err.workspacePath,
       )
+      const detail = `${err.ghsaId} in ${err.componentName}@${err.componentVersion} (${workspace})`
+      logger.warn(`  - ${sanitizeTerminalCell(detail)}`)
     }
   }
 }

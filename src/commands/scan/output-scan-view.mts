@@ -6,6 +6,7 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalText } from '../../utils/strings.mts'
 import { fileLink } from '../../utils/terminal-link.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
@@ -35,7 +36,7 @@ export async function outputScanView(
     const json = serializeResultJson(result)
 
     if (filePath && filePath !== '-') {
-      logger.info('Writing json results to', filePath)
+      logger.info('Writing json results to', sanitizeTerminalText(filePath))
       try {
         await fs.writeFile(filePath, json, 'utf8')
         logger.info(`Data successfully written to ${fileLink(filePath)}`)
@@ -86,11 +87,11 @@ export async function outputScanView(
 
 These are the artifacts and their scores found.
 
-Scan ID: ${scanId}
+Scan ID: ${sanitizeTerminalText(scanId)}
 
 ${md}
 
-View this report at: ${constants.SOCKET_WEBSITE_URL}/dashboard/org/${orgSlug}/sbom/${scanId}
+View this report at: ${constants.SOCKET_WEBSITE_URL}/dashboard/org/${sanitizeTerminalText(orgSlug)}/sbom/${sanitizeTerminalText(scanId)}
   `.trim() + '\n'
 
   if (filePath && filePath !== '-') {

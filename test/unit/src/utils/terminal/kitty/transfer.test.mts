@@ -31,6 +31,9 @@ const local = { TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.7.10' }
 
 it('keeps file transfers local to supported iTerm sessions', () => {
   expect(supportsLocalImages(local)).toBe(true)
+  expect(
+    supportsLocalImages({ ...local, SOCKET_CLI_KITTY_DIRECT_ONLY: '1' }),
+  ).toBe(false)
   for (const env of [
     { TERM_PROGRAM_VERSION: '3.7.9' },
     { TERM_PROGRAM: 'other' },
@@ -98,13 +101,23 @@ it.each(['OK', 'error', 'timeout', 'exit'])(
       await expect(fs.stat(path.dirname(file))).rejects.toMatchObject({
         code: 'ENOENT',
       })
+      const abandoned = result === 'exit' || result === 'timeout'
+      if (abandoned) {
+        expect(data[1]).toContain('a=d,d=I,i=' + graphics.sheetId)
+      }
       if (result === 'error' || result === 'timeout') {
-        expect(data.length).toBe(2)
-        expect(data[1]!.startsWith('\x1b_Ga=t,f=100,t=d,')).toBe(true)
+        expect(data).toHaveLength(result === 'timeout' ? 3 : 2)
+        expect(data.at(-1)!.startsWith('\x1b_Ga=t,f=100,t=d,')).toBe(true)
       } else if (result === 'OK') {
         expect(data[1]).toContain('a=t,f=32,o=z,t=d,')
       } else {
-        expect(data.length).toBe(1)
+        expect(data).toHaveLength(2)
+      }
+      if (result === 'timeout') {
+        const attempts = renderer.prependInputHandler.mock.calls.length
+        await transferSheet(renderer, graphics, local, output)
+        expect(renderer.prependInputHandler).toHaveBeenCalledTimes(attempts)
+        expect(data[3]).toContain('a=t,f=100,t=d,')
       }
     } finally {
       vi.useRealTimers()
@@ -177,7 +190,10 @@ it.each(['OK', 'error', 'exit'])(
     expect(enable).toHaveBeenCalledTimes(result === 'OK' ? 1 : 0)
     expect(release).toHaveBeenCalledOnce()
     expect(renderer.listenerCount('destroy')).toBe(0)
-    expect(data).toHaveLength(result === 'error' ? 2 : 1)
+    expect(data).toHaveLength(result === 'OK' ? 1 : 2)
+    if (result === 'exit') {
+      expect(data[1]).toContain('a=d,d=I,i=' + graphics.sheetId)
+    }
     if (result === 'error') {
       expect(data[1]!.startsWith('\x1b_Ga=t,f=100,t=d,')).toBe(true)
     }
@@ -256,4 +272,35 @@ it('releases the local image and uses direct chunks when writing the local comma
     write.mockRestore()
     releaseInlineImages()
   }
+})
+
+it('switches to inline images after the terminal rejects a local image', async () => {
+  const release = vi.fn()
+  shareImage.mockClear()
+  shareImage.mockReturnValueOnce({ name: '/socket-test', release })
+  const renderer = Object.assign(new EventEmitter(), {
+    isDestroyed: false,
+    prependInputHandler: vi.fn<(input: (s: string) => boolean) => void>(),
+    removeInputHandler: vi.fn(),
+  })
+  const output = new PassThrough()
+  const graphics = {
+    sheet: Buffer.from('test'),
+    sheetId: 19,
+    uploadLocal: vi.fn(() => 'local'),
+    upload: vi.fn(() => 'inline'),
+    useSharedLights: vi.fn(),
+    markLocalUploaded: vi.fn(),
+  }
+  const done = transferSheet(renderer, graphics, local, output)
+  const reply = renderer.prependInputHandler.mock.calls[0]![0]
+  expect(reply('\x1b_Gi=19;EBADF\x1b\\')).toBe(true)
+  await done
+  await transferSheet(renderer, graphics, local, output)
+  expect(graphics.uploadLocal).toHaveBeenCalledOnce()
+  expect(graphics.upload).toHaveBeenCalledTimes(2)
+  expect(graphics.markLocalUploaded).not.toHaveBeenCalled()
+  expect(graphics.useSharedLights).not.toHaveBeenCalled()
+  expect(shareImage).toHaveBeenCalledOnce()
+  expect(release).toHaveBeenCalledOnce()
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mdTableOfPairs } from '../../../../src/utils/markdown.mts'
+import { mdTable, mdTableOfPairs } from '../../../../src/utils/markdown.mts'
 
 describe('markdown', () => {
   describe('mdTableOfPairs', () => {
@@ -25,4 +25,12 @@ describe('markdown', () => {
       `)
     })
   })
+})
+
+it('measures Markdown cells after removing terminal codes', () => {
+  expect(
+    mdTable([{ a: '\x1b[31mred\x1b[0m', b: 'one\ntwo' }], ['a', 'b']),
+  ).toBe(
+    '| --- | ------- |\n| a   | b       |\n| --- | ------- |\n| red | one two |\n| --- | ------- |',
+  )
 })
