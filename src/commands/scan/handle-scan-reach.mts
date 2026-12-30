@@ -126,14 +126,15 @@ async function runScanReach(
     dynamicResult?.discardedFactsPaths,
   )
 
-  const packagePaths = selectReachabilityInputs(
+  spinner.successAndStop(
+    `Found ${discovered.length} ${pluralize('manifest file', discovered.length)}.`,
+  )
+
+  const { reachPaths: packagePaths } = selectReachabilityInputs(
     discovered,
     supportedFiles,
     reachabilityOptions,
-  )
-
-  spinner.successAndStop(
-    `Found ${packagePaths.length} ${pluralize('manifest file', packagePaths.length)} for reachability analysis.`,
+    { cwd, outputPath },
   )
 
   const wasValidInput = checkCommandInput(outputKind, {

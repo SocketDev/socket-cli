@@ -1,6 +1,5 @@
 import path from 'node:path'
 
-import { assertValidExcludePaths } from './exclude-paths.mts'
 import { handleScanReach } from './handle-scan-reach.mts'
 import { resolveReachAdvisories } from './reach-advisories.mts'
 import {
@@ -8,7 +7,8 @@ import {
   dynamicSbomInferenceFlags,
   excludePathsFlag,
   parseDynamicSbomInferenceFlags,
-  parseReachMinSeverity,
+  parseExcludePaths,
+  parseReachFlags,
   reachabilityFlags,
 } from './reachability-flags.mts'
 import { rejectManifestOnlyFlags } from './reject-manifest-only-flags.mts'
@@ -16,9 +16,7 @@ import { validateReachabilityTarget } from './validate-reachability-target.mts'
 import constants from '../../constants.mts'
 import { commonFlags, outputFlags } from '../../flags.mts'
 import { checkCommandInput } from '../../utils/check-input.mts'
-import { cmdFlagValueToArray } from '../../utils/cmd.mts'
 import { determineOrgSlug } from '../../utils/determine-org-slug.mts'
-import { parseReachEcosystems } from '../../utils/ecosystem.mts'
 import { getOutputKind } from '../../utils/get-output-kind.mts'
 import { logger } from '../../utils/logger.mts'
 import { meowOrExit } from '../../utils/meow-with-subcommands.mts'
@@ -151,23 +149,6 @@ async function run(
     markdown,
     org: orgFlag,
     output: outputPath,
-    reachAnalysisMemoryLimit,
-    reachAnalysisTimeout,
-    reachConcurrency,
-    reachContinueOnAnalysisErrors,
-    reachContinueOnInstallErrors,
-    reachContinueOnMissingLockFiles,
-    reachContinueOnNoSourceFiles,
-    reachDebug,
-    reachDetailedAnalysisLogFile,
-    reachDisableAnalytics,
-    reachDisableDependencyDownloads,
-    reachDisableExternalToolChecks,
-    reachIncompleteAnalysisAsError,
-    reachRetainFactsFile,
-    reachSkipCache,
-    reachUseOnlyPregeneratedSboms,
-    reachVersion,
   } = cli.flags as {
     cwd: string
     interactive: boolean
@@ -175,37 +156,14 @@ async function run(
     markdown: boolean
     org: string
     output: string
-    reachAnalysisMemoryLimit: string
-    reachAnalysisTimeout: string
-    reachConcurrency: number
-    reachContinueOnAnalysisErrors: boolean
-    reachContinueOnInstallErrors: boolean
-    reachContinueOnMissingLockFiles: boolean
-    reachContinueOnNoSourceFiles: boolean
-    reachDebug: boolean
-    reachDetailedAnalysisLogFile: boolean
-    reachDisableAnalytics: boolean
-    reachDisableDependencyDownloads: boolean
-    reachDisableExternalToolChecks: boolean
-    reachIncompleteAnalysisAsError: boolean
-    reachRetainFactsFile: boolean
-    reachSkipCache: boolean
-    reachUseOnlyPregeneratedSboms: boolean
-    reachVersion: string | undefined
   }
 
   const dryRun = !!cli.flags['dryRun']
 
-  // Process comma-separated values for isMultiple flags.
-  const excludePaths = cmdFlagValueToArray(cli.flags['excludePaths'])
-  const reachAdvisoriesRaw = cmdFlagValueToArray(cli.flags['reachAdvisories'])
-  const reachEcosystemsRaw = cmdFlagValueToArray(cli.flags['reachEcosystems'])
-  const reachExcludePaths = cmdFlagValueToArray(cli.flags['reachExcludePaths'])
-  assertValidExcludePaths(excludePaths)
-
-  // Validate ecosystem values against the reachability-supported set.
-  const reachEcosystems = parseReachEcosystems(reachEcosystemsRaw)
-  const reachMinSeverity = parseReachMinSeverity(cli.flags['reachMinSeverity'])
+  const reach = parseReachFlags(
+    { ...cli.flags, reach: true },
+    parseExcludePaths(cli.flags),
+  )
   const dynamicSbomInference = parseDynamicSbomInferenceFlags(cli.flags)
 
   const processCwd = process.cwd()
@@ -286,7 +244,7 @@ async function run(
     return
   }
 
-  const reachAdvisories = await resolveReachAdvisories(reachAdvisoriesRaw)
+  const reachAdvisories = await resolveReachAdvisories(reach.reachAdvisories)
 
   await handleScanReach({
     cwd,
@@ -294,31 +252,7 @@ async function run(
     orgSlug,
     outputKind,
     outputPath: outputPath || '',
-    reachabilityOptions: {
-      dynamicSbomInference,
-      excludePaths,
-      reachAdvisories,
-      reachAnalysisMemoryLimit,
-      reachAnalysisTimeout,
-      reachConcurrency: Number(reachConcurrency),
-      reachContinueOnAnalysisErrors: Boolean(reachContinueOnAnalysisErrors),
-      reachContinueOnInstallErrors: Boolean(reachContinueOnInstallErrors),
-      reachContinueOnMissingLockFiles: Boolean(reachContinueOnMissingLockFiles),
-      reachContinueOnNoSourceFiles: Boolean(reachContinueOnNoSourceFiles),
-      reachDebug: Boolean(reachDebug),
-      reachDetailedAnalysisLogFile: Boolean(reachDetailedAnalysisLogFile),
-      reachDisableAnalytics: Boolean(reachDisableAnalytics),
-      reachDisableDependencyDownloads: Boolean(reachDisableDependencyDownloads),
-      reachDisableExternalToolChecks: Boolean(reachDisableExternalToolChecks),
-      reachEcosystems,
-      reachExcludePaths,
-      reachIncompleteAnalysisAsError: Boolean(reachIncompleteAnalysisAsError),
-      reachMinSeverity,
-      reachRetainFactsFile: Boolean(reachRetainFactsFile),
-      reachSkipCache: Boolean(reachSkipCache),
-      reachUseOnlyPregeneratedSboms: Boolean(reachUseOnlyPregeneratedSboms),
-      reachVersion,
-    },
+    reachabilityOptions: { ...reach, dynamicSbomInference, reachAdvisories },
     targets,
   })
 }

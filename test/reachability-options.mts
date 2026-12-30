@@ -47,6 +47,7 @@ export function makeReachabilityOptions(): ReachabilityOptions {
     reachIncompleteAnalysisAsError: false,
     reachRetainFactsFile: false,
     reachSkipCache: false,
+    reachUseNpmCdxVersions: false,
     reachUseOnlyPregeneratedSboms: false,
     reachVersion: undefined,
   }

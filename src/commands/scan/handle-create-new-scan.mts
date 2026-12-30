@@ -35,7 +35,6 @@ import { checkCommandInput } from '../../utils/check-input.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import {
   compressSocketFactsForUpload,
-  isReachabilityReportPath,
   snapshotSocketFacts,
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
@@ -472,15 +471,16 @@ async function createNewScan(
       debugFn('notice', 'Reachability analysis enabled')
       debugDir('inspect', { reachabilityOptions: mergedReachabilityOptions })
 
-      const reachPaths = selectReachabilityInputs(
-        packagePaths,
-        supportedFiles,
-        reach,
-      )
       const outputPath =
         reportFiles?.reachOutputFile && !reach.reachRetainFactsFile
           ? path.join(manifestTmpDir, constants.DOT_SOCKET_DOT_FACTS_JSON)
           : constants.DOT_SOCKET_DOT_FACTS_JSON
+      const { reachPaths, scanPaths: pathsForScan } = selectReachabilityInputs(
+        packagePaths,
+        supportedFiles,
+        reach,
+        { cwd, outputPath },
+      )
       const factsSnapshot = await snapshotSocketFacts(packagePaths, {
         cwd,
         outputPath,
@@ -520,12 +520,12 @@ async function createNewScan(
 
       if (!reachResult.ok) {
         if (reach.reachFallbackToRegularScan && !usageError) {
+          // Keep the CDX-only upload scoped to the same file on fallback.
+          scanPaths = reachPaths
           reachabilityFallback = {
             cause: reachResult.cause,
             message: reachResult.message,
           }
-          // Restore the pre-analysis facts files: the regular scan must upload
-          // the inputs it would have had without --reach, not partial output.
           await factsSnapshot.restore()
           logger.warn(
             `Reachability analysis failed: ${reachResult.message}${reachResult.cause ? ` — ${reachResult.cause}` : ''}. Falling back to a regular SCA scan without reachability results.`,
@@ -550,12 +550,7 @@ async function createNewScan(
           generatedFiles.add(reachabilityReport)
         }
 
-        // Upload Coana's inputs next to its report: depscan drops the report's
-        // components without public metadata, such as private libraries.
-        const pathsForScan = reachPaths.filter(
-          p => !isReachabilityReportPath(p, { cwd, outputPath }),
-        )
-
+        // The report can omit components without public metadata.
         scanPaths = [
           ...pathsForScan,
           ...(reachabilityReport ? [reachabilityReport] : []),
