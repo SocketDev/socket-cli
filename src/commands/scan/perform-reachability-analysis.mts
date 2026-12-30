@@ -56,7 +56,7 @@ export type ReachabilityOptions = {
   reachMinSeverity?: ReachSeverity | undefined
   reachRetainFactsFile: boolean
   reachSkipCache: boolean
-  reachUseNpmCdxVersions: boolean
+  reachUseCdxVersions: boolean
   reachUseOnlyPregeneratedSboms: boolean
   reachVersion: string | undefined
 }
@@ -307,9 +307,7 @@ export async function performReachabilityAnalysis(
     ...(reachabilityOptions.reachUseOnlyPregeneratedSboms
       ? ['--use-only-pregenerated-sboms']
       : []),
-    ...(reachabilityOptions.reachUseNpmCdxVersions
-      ? ['--use-npm-cdx-versions']
-      : []),
+    ...(reachabilityOptions.reachUseCdxVersions ? ['--use-cdx-versions'] : []),
     ...(sidecarPath ? ['--socket-facts-sidecar', sidecarPath] : []),
   ]
 

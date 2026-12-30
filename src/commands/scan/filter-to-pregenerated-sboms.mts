@@ -13,7 +13,7 @@ export function selectReachabilityInputs(
   supportedFiles: SocketSdkSuccessResult<'getSupportedFiles'>['data'],
   options: Pick<
     ReachabilityOptions,
-    'reachUseOnlyPregeneratedSboms' | 'reachUseNpmCdxVersions'
+    'reachUseOnlyPregeneratedSboms' | 'reachUseCdxVersions'
   >,
   report: { cwd: string; outputPath: string },
 ): { reachPaths: string[]; scanPaths: string[] } {
@@ -28,7 +28,7 @@ export function selectReachabilityInputs(
       : filepaths
   ).filter(p => !isReachabilityReportPath(p, report))
 
-  if (!options.reachUseNpmCdxVersions) {
+  if (!options.reachUseCdxVersions) {
     // Coana uses manifests such as go.mod to locate projects.
     return { reachPaths: filepaths, scanPaths }
   }
@@ -37,7 +37,7 @@ export function selectReachabilityInputs(
     !scanPaths.some(createSupportedFilesFilter({ cdx }))
   ) {
     throw new InputError(
-      '--reach-use-npm-cdx-versions requires exactly one CycloneDX SBOM and no other SBOMs.',
+      '--reach-use-cdx-versions requires exactly one CycloneDX SBOM and no other SBOMs.',
     )
   }
   return { reachPaths: scanPaths, scanPaths }

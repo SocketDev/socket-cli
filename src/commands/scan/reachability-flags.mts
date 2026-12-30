@@ -339,11 +339,11 @@ export const reachabilityFlags: MeowFlags = {
     default: false,
     description: 'Skip cached settings from past runs.',
   },
-  reachUseNpmCdxVersions: {
+  reachUseCdxVersions: {
     type: 'boolean',
     default: false,
     description:
-      'npm only. One CycloneDX file sets versions for one package.json. Add --reach-use-only-pregenerated-sboms.',
+      'Upload only one CycloneDX SBOM and use its versions. Requires --reach-ecosystems npm and one package.json.',
   },
   reachUseOnlyPregeneratedSboms: {
     type: 'boolean',
@@ -420,25 +420,22 @@ export function parseReachFlags(
   const reachEcosystems = parseReachEcosystems(
     cmdFlagValueToArray(flags['reachEcosystems']),
   )
-  const reachUseOnlyPregeneratedSboms = Boolean(
-    flags['reachUseOnlyPregeneratedSboms'],
-  )
-  const reachUseNpmCdxVersions = Boolean(flags['reachUseNpmCdxVersions'])
-  if (reachUseNpmCdxVersions) {
-    if (!reachUseOnlyPregeneratedSboms) {
+  const reachUseCdxVersions = Boolean(flags['reachUseCdxVersions'])
+  if (reachUseCdxVersions) {
+    if (!reachEcosystems.length) {
       throw new InputError(
-        '--reach-use-npm-cdx-versions requires --reach-use-only-pregenerated-sboms',
+        '--reach-use-cdx-versions requires --reach-ecosystems npm.',
       )
     }
     if (reachEcosystems.some(ecosystem => ecosystem !== NPM)) {
       throw new InputError(
-        '--reach-use-npm-cdx-versions only supports npm. Omit --reach-ecosystems or set it to npm.',
+        '--reach-use-cdx-versions currently supports only npm. Set --reach-ecosystems npm.',
       )
     }
     for (const name of ['dynamicSbomInference', 'bazel', 'uvMembers']) {
       if (flags[name]) {
         throw new InputError(
-          `--reach-use-npm-cdx-versions cannot be combined with --${camelToKebab(name)}`,
+          `--reach-use-cdx-versions cannot be combined with --${camelToKebab(name)}`,
         )
       }
     }
@@ -477,7 +474,7 @@ export function parseReachFlags(
     reachDisableExternalToolChecks: Boolean(
       flags['reachDisableExternalToolChecks'],
     ),
-    reachEcosystems: reachUseNpmCdxVersions ? [NPM] : reachEcosystems,
+    reachEcosystems,
     reachExcludePaths: cmdFlagValueToArray(flags['reachExcludePaths']),
     reachFallbackToRegularScan: Boolean(flags['reachFallbackToRegularScan']),
     reachIncompleteAnalysisAsError: Boolean(
@@ -486,8 +483,9 @@ export function parseReachFlags(
     reachMinSeverity,
     reachRetainFactsFile: Boolean(flags['reachRetainFactsFile']),
     reachSkipCache: Boolean(flags['reachSkipCache']),
-    reachUseNpmCdxVersions,
-    reachUseOnlyPregeneratedSboms,
+    reachUseCdxVersions,
+    reachUseOnlyPregeneratedSboms:
+      reachUseCdxVersions || Boolean(flags['reachUseOnlyPregeneratedSboms']),
     reachVersion: flags['reachVersion'] as string | undefined,
     runReachabilityAnalysis,
   }

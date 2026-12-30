@@ -12,7 +12,11 @@ const supportedFiles = {
 }
 const report = { cwd: '/repo', outputPath: 'previous/bom.json' }
 const onlySboms = { reach: true, reachUseOnlyPregeneratedSboms: true }
-const npmCdx = { ...onlySboms, reachUseNpmCdxVersions: true }
+const npmCdx = {
+  reach: true,
+  reachUseCdxVersions: true,
+  reachEcosystems: ['npm'],
+}
 
 describe('selectReachabilityInputs', () => {
   const manifests = ['package.json', 'package-lock.json', 'api/go.mod']

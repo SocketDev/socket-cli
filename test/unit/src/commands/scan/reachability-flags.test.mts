@@ -243,7 +243,7 @@ describe('reachability option intent', () => {
     { reachAnalysisMemoryLimit: '4096' },
     { reachAnalysisTimeout: '120' },
     { reachAdvisories: ['GHSA-0000-0000-0000'] },
-    { reachUseNpmCdxVersions: true },
+    { reachUseCdxVersions: true },
   ])('treats an explicit non-default option as a modifier (%j)', flags => {
     expect(hasReachModifiers(flags)).toBe(true)
   })
@@ -271,28 +271,35 @@ describe('reachability option intent', () => {
   })
 })
 
-describe('npm CycloneDX opt-in', () => {
+describe('--reach-use-cdx-versions', () => {
   const onlySboms = { reach: true, reachUseOnlyPregeneratedSboms: true }
-  const npmCdx = { ...onlySboms, reachUseNpmCdxVersions: true }
+  const npmCdx = {
+    reach: true,
+    reachUseCdxVersions: true,
+    reachEcosystems: ['npm'],
+  }
 
   it('leaves the ecosystem selection alone for existing callers', () => {
     expect(parseReachFlags(onlySboms)).toMatchObject({
-      reachUseNpmCdxVersions: false,
+      reachUseCdxVersions: false,
       reachEcosystems: [],
     })
   })
 
-  it('limits analysis to npm with or without an explicit npm selection', () => {
-    expect(parseReachFlags(npmCdx).reachEcosystems).toEqual(['npm'])
-    expect(
-      parseReachFlags({ ...npmCdx, reachEcosystems: ['npm'] }).reachEcosystems,
-    ).toEqual(['npm'])
+  it('implies SBOM-only mode and accepts the old flag alongside it', () => {
+    const options = parseReachFlags(npmCdx)
+    expect(options).toMatchObject({
+      reachUseCdxVersions: true,
+      reachUseOnlyPregeneratedSboms: true,
+      reachEcosystems: ['npm'],
+    })
+    expect(parseReachFlags({ ...onlySboms, ...npmCdx })).toEqual(options)
   })
 
-  it('requires the existing SBOM flag', () => {
+  it('requires an explicit ecosystem even with the existing SBOM flag', () => {
     expect(() =>
-      parseReachFlags({ reach: true, reachUseNpmCdxVersions: true }),
-    ).toThrow('requires --reach-use-only-pregenerated-sboms')
+      parseReachFlags({ ...onlySboms, reachUseCdxVersions: true }),
+    ).toThrow('requires --reach-ecosystems npm')
   })
 
   it.each(['pypi', 'npm,pypi'])(
@@ -300,7 +307,7 @@ describe('npm CycloneDX opt-in', () => {
     reachEcosystems => {
       expect(() =>
         parseReachFlags({ ...npmCdx, reachEcosystems: [reachEcosystems] }),
-      ).toThrow('only supports npm')
+      ).toThrow('currently supports only npm')
     },
   )
 
