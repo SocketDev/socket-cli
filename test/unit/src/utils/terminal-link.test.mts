@@ -1,4 +1,4 @@
-import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import terminalLink from 'terminal-link'
 import { describe, expect, it, vi } from 'vitest'
@@ -20,10 +20,10 @@ vi.mock('terminal-link', () => ({
 describe('creating terminal links', () => {
   it('links relative and absolute local files with optional display text', () => {
     expect(fileLink('report.json', 'Scan report')).toBe(
-      `Scan report <file://${path.resolve('report.json')}>`,
+      `Scan report <${pathToFileURL('report.json').href}>`,
     )
     expect(fileLink('/tmp/report.json')).toBe(
-      '/tmp/report.json <file:///tmp/report.json>',
+      `/tmp/report.json <${pathToFileURL('/tmp/report.json').href}>`,
     )
   })
 
@@ -61,4 +61,16 @@ describe('creating terminal links', () => {
     )
     expect(terminalLink).toHaveBeenCalled()
   })
+})
+
+it('cleans the link name and target before encoding the link', () => {
+  const control = '\x1b_example\x1b\\'
+  expect(
+    webLink('https://example.test' + control + '\n', 'Example' + control),
+  ).toBe('Example <https://example.test>')
+})
+
+it('preserves special characters in the destination of a file link', () => {
+  const file = 'report #%\n.json'
+  expect(fileLink(file, 'Report')).toBe(`Report <${pathToFileURL(file).href}>`)
 })

@@ -1,8 +1,21 @@
-import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
-import terminalLink from 'terminal-link'
+import encodeLink from 'terminal-link'
 
 import { SOCKET_WEBSITE_URL } from '../constants.mts'
+import { sanitizeTerminalLinkText } from './strings.mts'
+
+export function terminalLink(
+  text: string,
+  url: string,
+  options?: Parameters<typeof encodeLink>[2],
+): string {
+  return encodeLink(
+    sanitizeTerminalLinkText(text),
+    sanitizeTerminalLinkText(url),
+    options,
+  )
+}
 
 /**
  * Creates a terminal link to a local file.
@@ -11,10 +24,7 @@ import { SOCKET_WEBSITE_URL } from '../constants.mts'
  * @returns A terminal link to the file
  */
 export function fileLink(filePath: string, text?: string | undefined): string {
-  const absolutePath = path.isAbsolute(filePath)
-    ? filePath
-    : path.resolve(filePath)
-  return terminalLink(text ?? filePath, `file://${absolutePath}`)
+  return terminalLink(text ?? filePath, pathToFileURL(filePath).href)
 }
 
 /**

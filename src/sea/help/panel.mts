@@ -1,5 +1,3 @@
-import { stripVTControlCharacters } from 'node:util'
-
 import {
   BoxRenderable,
   ScrollBoxRenderable,
@@ -8,6 +6,7 @@ import {
 
 import { commandList, paintHelpRow } from './commands.mts'
 import { writeHelpFrame } from './frame.mts'
+import { stripAnsi } from '../../utils/strings.mts'
 import { deprecatedSection } from '../../utils/terminal/help/commands.mts'
 import {
   deprecatedSelection,
@@ -78,7 +77,7 @@ export function mountHelp(
     const body =
       list?.body ??
       new TextRenderable(renderer.root.ctx, {
-        content: stripVTControlCharacters(lines.join('\n')).trimEnd(),
+        content: stripAnsi(lines.join('\n')).trimEnd(),
         fg: '#f2f7ff',
         selectable: false,
         flexShrink: 0,

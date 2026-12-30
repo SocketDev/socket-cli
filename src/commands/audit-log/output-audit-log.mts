@@ -14,6 +14,7 @@ import { logger } from '../../utils/logger.mts'
 import { mdTable } from '../../utils/markdown.mts'
 import { msAtHome } from '../../utils/ms-at-home.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalText } from '../../utils/strings.mts'
 import { reportCsv, saveCsv } from '../../utils/terminal/report-csv.mts'
 import { screenTitles } from '../../utils/terminal/screen-titles.mts'
 import { canUseNativeUi } from '../../utils/terminal/session.mts'
@@ -150,9 +151,9 @@ export function auditLogTable(
           }
         }
       }
-      return lines.join('\n')
+      return sanitizeTerminalText(lines.join('\n'))
     },
-    (index: number) => results[index]?.created_at ?? '',
+    (index: number) => sanitizeTerminalText(results[index]?.created_at ?? ''),
   ] as const
 }
 
@@ -171,9 +172,9 @@ function formatResult(
     `"payload": ${JSON.stringify(selectedRow.payload ?? {})}`,
   )
   if (keepQuotes) {
-    return json
+    return sanitizeTerminalText(json)
   }
-  return json.replace(/^\s*"([^"]+)?"/gm, '  $1')
+  return sanitizeTerminalText(json).replace(/^\s*"([^"]+)?"/gm, '  $1')
 }
 
 export async function outputAsJson(
@@ -261,8 +262,8 @@ export async function outputAsMarkdown(
 # Socket Audit Logs
 
 These are the Socket.dev audit logs as per requested query.
-- org: ${orgSlug}
-- type filter: ${logType || '(none)'}
+- org: ${sanitizeTerminalText(orgSlug)}
+- type filter: ${sanitizeTerminalText(logType) || '(none)'}
 - page: ${page}
 - next page: ${auditLogs.nextPage}
 - per page: ${perPage}
@@ -286,14 +287,15 @@ function auditRows(
   return logs.map(
     (
       logs: SocketSdkSuccessResult<'getAuditLogEvents'>['data']['results'][number],
-    ) => [
-      logs.event_id ?? '',
-      msAtHome(logs.created_at ?? ''),
-      logs.type ?? '',
-      logs.user_email ?? '',
-      logs.ip_address ?? '',
-      logs.user_agent ?? '',
-    ],
+    ) =>
+      [
+        logs.event_id ?? '',
+        msAtHome(logs.created_at ?? ''),
+        logs.type ?? '',
+        logs.user_email ?? '',
+        logs.ip_address ?? '',
+        logs.user_agent ?? '',
+      ].map(sanitizeTerminalText),
   )
 }
 
@@ -341,7 +343,7 @@ async function outputWithBlessed(
     selectedFg: 'white',
     selectedBg: 'magenta',
     interactive: 'true',
-    label: `Audit Logs for ${orgSlug}`,
+    label: `Audit Logs for ${sanitizeTerminalText(orgSlug)}`,
     width: '100%',
     top: 0,
     bottom: detailsBoxHeight + tipsBoxHeight,

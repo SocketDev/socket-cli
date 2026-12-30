@@ -1,5 +1,4 @@
 import open from 'open'
-import terminalLink from 'terminal-link'
 
 import {
   type PythonDiffJsonContext,
@@ -11,6 +10,8 @@ import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { confirm } from '../../utils/prompts.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalCell } from '../../utils/strings.mts'
+import { terminalLink } from '../../utils/terminal-link.mts'
 import { type CiReportFiles, writeCiScanFailure } from '../ci/report-files.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
@@ -112,13 +113,13 @@ export async function outputCreateNewScan(
     logger.log('')
     if (reachabilityFallback) {
       logger.log(
-        `Reachability analysis failed (${reachabilityFallback.message}); this Scan holds regular SCA results only.`,
+        `Reachability analysis failed (${sanitizeTerminalCell(reachabilityFallback.message)}); this Scan holds regular SCA results only.`,
       )
       logger.log('')
     }
     if (result.data.id) {
       logger.log(
-        `A [new Scan](${result.data.html_report_url}) was created with ID: ${result.data.id}`,
+        `A [new Scan](${sanitizeTerminalCell(result.data.html_report_url ?? '')}) was created with ID: ${sanitizeTerminalCell(result.data.id)}`,
       )
       logger.log('')
     } else {

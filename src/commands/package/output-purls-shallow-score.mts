@@ -5,6 +5,7 @@ import { debugFn } from '../../utils/debug.mts'
 import { failMsgWithBadge } from '../../utils/fail-msg-with-badge.mts'
 import { logger } from '../../utils/logger.mts'
 import { serializeResultJson } from '../../utils/serialize-result-json.mts'
+import { sanitizeTerminalText } from '../../utils/strings.mts'
 
 import type { CResult, OutputKind } from '../../types.mts'
 import type { SocketArtifact } from '../../utils/alert/artifact.mts'
@@ -76,7 +77,9 @@ function formatReportCard(
   if (!artifact.ecosystem) {
     debugFn('notice', 'miss: artifact ecosystem', artifact)
   }
-  const purl = `pkg:${artifact.ecosystem}/${artifact.name}${artifact.version ? '@' + artifact.version : ''}`
+  const purl = sanitizeTerminalText(
+    `pkg:${artifact.ecosystem}/${artifact.name}${artifact.version ? '@' + artifact.version : ''}`,
+  )
 
   // Calculate proper padding based on longest label.
   const maxLabelLength = Math.max(
@@ -159,17 +162,35 @@ function getAlertString(
     return `- Alerts (${colors.red(bad.length as any)}/${colors.yellow(mid.length as any)}/${low.length}):${
       padding
     }${joinAnd([
-      ...bad.map(a => colors.red(`${colors.dim(`[${a.severity}] `)}${a.type}`)),
-      ...mid.map(a =>
-        colors.yellow(`${colors.dim(`[${a.severity}] `)}${a.type}`),
+      ...bad.map(a =>
+        colors.red(
+          `${colors.dim(`[${sanitizeTerminalText(a.severity)}] `)}${sanitizeTerminalText(a.type)}`,
+        ),
       ),
-      ...low.map(a => `${colors.dim(`[${a.severity}] `)}${a.type}`),
+      ...mid.map(a =>
+        colors.yellow(
+          `${colors.dim(`[${sanitizeTerminalText(a.severity)}] `)}${sanitizeTerminalText(a.type)}`,
+        ),
+      ),
+      ...low.map(
+        a =>
+          `${colors.dim(`[${sanitizeTerminalText(a.severity)}] `)}${sanitizeTerminalText(a.type)}`,
+      ),
     ])}`
   }
   return `${colorless}${padding}${joinAnd([
-    ...bad.map(a => `[${a.severity}] ${a.type}`),
-    ...mid.map(a => `[${a.severity}] ${a.type}`),
-    ...low.map(a => `[${a.severity}] ${a.type}`),
+    ...bad.map(
+      a =>
+        `[${sanitizeTerminalText(a.severity)}] ${sanitizeTerminalText(a.type)}`,
+    ),
+    ...mid.map(
+      a =>
+        `[${sanitizeTerminalText(a.severity)}] ${sanitizeTerminalText(a.type)}`,
+    ),
+    ...low.map(
+      a =>
+        `[${sanitizeTerminalText(a.severity)}] ${sanitizeTerminalText(a.type)}`,
+    ),
   ])}`
 }
 
@@ -298,7 +319,7 @@ This report contains the response for requesting data on some package url(s).
 Please note: The listed scores are ONLY for the package itself. It does NOT
              reflect the scores of any dependencies, transitive or otherwise.
 
-${missing.length ? `\n## Missing response\n\nAt least one package had no response or the purl was not canonical:\n\n${missing.map(purl => `- ${purl}\n`).join('')}` : ''}
+${missing.length ? `\n## Missing response\n\nAt least one package had no response or the purl was not canonical:\n\n${missing.map(purl => `- ${sanitizeTerminalText(purl)}\n`).join('')}` : ''}
 
 ${blocks.join('\n\n\n')}
     `.trim()
@@ -316,7 +337,7 @@ export function generateTextReport(
   )
   if (missing.length) {
     o.push(
-      `\nAt least one package had no response or the purl was not canonical:\n${missing.map(purl => `\n- ${colors.bold(purl)}`).join('')}`,
+      `\nAt least one package had no response or the purl was not canonical:\n${missing.map(purl => `\n- ${colors.bold(sanitizeTerminalText(purl))}`).join('')}`,
     )
   }
   const dupes: Set<string> = new Set()

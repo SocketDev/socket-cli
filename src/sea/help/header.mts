@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process'
-import { stripVTControlCharacters } from 'node:util'
 
 import {
   BoxRenderable,
@@ -12,6 +11,7 @@ import {
 } from '@opentui/core'
 
 import { writeHelpFrame, writeLinkFrame } from './frame.mts'
+import { stripAnsi } from '../../utils/strings.mts'
 import {
   copyFeedbackMs,
   createHeaderPlayback,
@@ -48,7 +48,7 @@ export function styledHeader(header: string): StyledText {
   let bg: RGBA | undefined
   let attributes = 0
   for (let i = 0; i < spans.length; i += 2) {
-    const text = stripVTControlCharacters(spans[i]!)
+    const text = stripAnsi(spans[i]!)
     if (text) {
       chunks.push({
         __isChunk: true,
@@ -120,7 +120,7 @@ export function helpDetails(
     selectable: false,
     flexShrink: 0,
   })
-  const lines = stripVTControlCharacters(text).split('\n')
+  const lines = stripAnsi(text).split('\n')
   const row = lines.findIndex(line =>
     line.includes(command + ' ' + headerLabels.dot + ' cwd:'),
   )
@@ -295,7 +295,7 @@ export function addHelpBlockLogo(
 ) {
   const context = renderer.root.ctx
   const detailWidth = Math.max(
-    ...stripVTControlCharacters(details)
+    ...stripAnsi(details)
       .split('\n')
       .map(line => line.length),
   )
@@ -378,7 +378,7 @@ export function addHelpLogo(
   const { columns, rows } = graphics
   const playing = animate && graphics.frameEnds.length > 0
   const context = renderer.root.ctx
-  const lines = stripVTControlCharacters(details).split('\n')
+  const lines = stripAnsi(details).split('\n')
   const detailWidth = Math.max(...lines.map(line => line.length))
   const rightMargin = (width: number) =>
     Math.max(

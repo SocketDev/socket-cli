@@ -33,6 +33,7 @@
     "../src/utils/env.mts",
     "../src/utils/errno.mts",
     "../src/utils/sorts.mts",
+    "../src/utils/strings.mts",
     "../src/utils/terminal/session.mts",
     "../src/utils/terminal/login.mts",
     "../src/utils/terminal/choices.mts",

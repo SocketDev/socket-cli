@@ -1,5 +1,6 @@
 import { queryApiSafeJson } from '../../utils/api.mts'
 import { logger } from '../../utils/logger.mts'
+import { sanitizeTerminalCell } from '../../utils/strings.mts'
 
 import type { CResult } from '../../types.mts'
 
@@ -55,7 +56,9 @@ export interface PurlDataResponse {
 export async function fetchPurlDeepScore(
   purl: string,
 ): Promise<CResult<PurlDataResponse>> {
-  logger.info(`Requesting deep score data for this purl: ${purl}`)
+  logger.info(
+    `Requesting deep score data for this purl: ${sanitizeTerminalCell(purl)}`,
+  )
 
   return await queryApiSafeJson<PurlDataResponse>(
     `purl/score/${encodeURIComponent(purl)}`,

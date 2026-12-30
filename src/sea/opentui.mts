@@ -1,5 +1,3 @@
-import { stripVTControlCharacters } from 'node:util'
-
 import {
   BoxRenderable,
   InputRenderableEvents,
@@ -43,6 +41,7 @@ import {
   watchTheme,
 } from './screen.mts'
 import { mountStartChoices } from './start-choices.mts'
+import { sanitizeTerminalText } from '../utils/strings.mts'
 import { createAlertBars } from '../utils/terminal/analytics-bars.mts'
 import { analyticsPalette } from '../utils/terminal/analytics-palette.mts'
 import { createSystemAppearanceReader } from '../utils/terminal/appearance.mts'
@@ -249,7 +248,7 @@ function addText(
   color = '#f2f7ff',
 ) {
   const label = createElement('text')
-  setProp(label, 'content', stripVTControlCharacters(content))
+  setProp(label, 'content', sanitizeTerminalText(content))
   setProp(label, 'fg', color)
   setProp(label, 'flexShrink', 0)
   insertNode(parent, label)
@@ -291,7 +290,7 @@ function createPanel(title: string) {
   setProp(panel, 'width', '100%')
   setProp(panel, 'border', true)
   setProp(panel, 'borderColor', '#57c5ff')
-  setProp(panel, 'title', stripVTControlCharacters(title))
+  setProp(panel, 'title', sanitizeTerminalText(title))
   return panel
 }
 
@@ -535,7 +534,7 @@ export async function showNativePrompt(
             setProp(
               feedback,
               'content',
-              stripVTControlCharacters(
+              sanitizeTerminalText(
                 typeof valid === 'string' ? valid : 'Invalid value',
               ),
             )
@@ -1184,7 +1183,7 @@ function addReportRows(
   const expansion = createFieldExpansion()
   let detailWidth = 0
   const detailsContent = (index: number, fullView = false) => {
-    let text = stripVTControlCharacters(detailAt(order[index]!))
+    let text = sanitizeTerminalText(detailAt(order[index]!))
     if (threat && !fullView) {
       text = text
         .split('\n')

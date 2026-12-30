@@ -1,13 +1,11 @@
 import { writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
 
 import { isErrnoException } from '../errno.mts'
+import { sanitizeTerminalCell as reportText } from '../strings.mts'
 
-export function reportText(value: string) {
-  return stripVTControlCharacters(value).replace(/\p{Cc}/gu, ' ')
-}
+export { reportText }
 
 export function csvCell(value: string) {
   // Quoting alone does not prevent spreadsheets from evaluating formulas.

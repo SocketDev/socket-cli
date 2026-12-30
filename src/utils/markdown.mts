@@ -16,6 +16,8 @@
  * - Statistical summaries
  */
 
+import { sanitizeTerminalCell } from './strings.mts'
+
 export function mdTableStringNumber(
   title1: string,
   title2: string,
@@ -52,20 +54,17 @@ export function mdTable<T extends Array<Record<string, string>>>(
   cols: Array<string & keyof T[number]>,
   titles: string[] = cols,
 ): string {
-  // Max col width required to fit all data in that column
-  const cws = cols.map(col => col.length)
-
-  for (const log of logs) {
-    for (let i = 0, { length } = cols; i < length; i += 1) {
-      // @ts-ignore
-      const val: unknown = log[cols[i] ?? ''] ?? ''
-      cws[i] = Math.max(
-        cws[i] ?? 0,
-        String(val).length,
-        (titles[i] || '').length,
-      )
-    }
-  }
+  const headers = titles.map(sanitizeTerminalCell)
+  const cws = cols.map((col, i) =>
+    Math.max(col.length, headers[i]?.length ?? 0),
+  )
+  const rows = logs.map(log =>
+    cols.map((col, i) => {
+      const cell = sanitizeTerminalCell(String(log[col] ?? ''))
+      cws[i] = Math.max(cws[i]!, cell.length)
+      return cell
+    }),
+  )
 
   let div = '|'
   for (const cw of cws) {
@@ -73,17 +72,15 @@ export function mdTable<T extends Array<Record<string, string>>>(
   }
 
   let header = '|'
-  for (let i = 0, { length } = titles; i < length; i += 1) {
-    header += ' ' + String(titles[i]).padEnd(cws[i] ?? 0, ' ') + ' |'
+  for (let i = 0; i < headers.length; i += 1) {
+    header += ' ' + headers[i]!.padEnd(cws[i] ?? 0, ' ') + ' |'
   }
 
   let body = ''
-  for (const log of logs) {
+  for (const row of rows) {
     body += '|'
-    for (let i = 0, { length } = cols; i < length; i += 1) {
-      // @ts-ignore
-      const val: unknown = log[cols[i] ?? ''] ?? ''
-      body += ' ' + String(val).padEnd(cws[i] ?? 0, ' ') + ' |'
+    for (let i = 0; i < row.length; i += 1) {
+      body += ' ' + row[i]!.padEnd(cws[i]!, ' ') + ' |'
     }
     body += '\n'
   }

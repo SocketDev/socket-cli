@@ -1,5 +1,4 @@
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
-import { stripVTControlCharacters } from 'node:util'
 import { brotliDecompressSync, constants, deflateSync } from 'node:zlib'
 
 import {
@@ -34,6 +33,7 @@ import {
   sheetUrl,
 } from './sheet.mts'
 import sprites from './sprites.generated.json' with { type: 'json' }
+import { sanitizeTerminalText, stripAnsi } from '../../strings.mts'
 import { helpCornerKey } from '../help/palette.mts'
 import rowCorners from '../help/row-corners.generated.json' with {
   type: 'json',
@@ -81,9 +81,7 @@ function formatTextHeader(details: HeaderDetails, color: boolean): string {
     { length: Math.max(headerHeight, details.length) },
     (_, row) => details[row] ?? '',
   )
-  const width = Math.max(
-    ...lines.map(line => stripVTControlCharacters(line).length),
-  )
+  const width = Math.max(...lines.map(line => stripAnsi(line).length))
   const gap = ' '.repeat(fitBlockGap((process.stderr.columns ?? 0) - 1, width))
   const blank = ' '.repeat(headerTextColumns)
   return lines
@@ -109,9 +107,12 @@ export function headerVersionLines(
   // Wrap at commas, keeping the label together with the first name.
   for (let i = 0; i < names.length; i++) {
     const label = i === 0 ? overrideLabel(names.length) + ' ' : ''
-    const item = label + warning(names[i]!) + (i + 1 < names.length ? ',' : '')
+    const item =
+      label +
+      warning(sanitizeTerminalText(names[i]!)) +
+      (i + 1 < names.length ? ',' : '')
     const next = lines.at(-1)! + (i === 0 ? ` ${divider} ` : ' ') + item
-    if (stripVTControlCharacters(next).length > width) {
+    if (stripAnsi(next).length > width) {
       lines.push(item)
     } else {
       lines[lines.length - 1] = next
@@ -334,8 +335,10 @@ export function getHelpLogo(fps = headerFps) {
       delete transport.share
       return uploadSheet(sheet)
     },
-    uploadLocal(name: string, medium: 's' | 't') {
+    markLocalUploaded() {
       uploadedImageIds.add(sheetId)
+    },
+    uploadLocal(name: string, medium: 's' | 't') {
       return localImage(sheetId, name, medium)
     },
     hide() {
@@ -752,7 +755,7 @@ export function supportsInlineHeader(
     stderr.rows >= imageRows + 2 &&
     details.length <= imageRows &&
     details.every(detail => {
-      const plain = stripVTControlCharacters(detail)
+      const plain = stripAnsi(detail)
       return (
         isHeaderText(plain) &&
         plain.length + inlineDetailColumn < stderr.columns
@@ -893,7 +896,7 @@ export function trackWorkingHeader(
   const graphic = header.includes(graphicsStart)
   const bannerRows = countBannerRows(header)
   const [banner] = header.split('\x1b7', 1)
-  const lines = stripVTControlCharacters(banner!).split('\n')
+  const lines = stripAnsi(banner!).split('\n')
   if (
     !stderr.isTTY ||
     !stdout.isTTY ||
@@ -1110,7 +1113,7 @@ export function getHelpPreview(
   // lines for after the repaint so they can scroll normally.
   let count = 0
   while (count < maxRows) {
-    const line = stripVTControlCharacters(lines[count]!)
+    const line = stripAnsi(lines[count]!)
     if (line.length >= columns || /[^ -~]/u.test(line)) {
       break
     }

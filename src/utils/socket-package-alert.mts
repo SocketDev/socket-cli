@@ -35,6 +35,7 @@ import { createPurlObject, getPurlObject } from './purl.mts'
 import { getMajor } from './semver.mts'
 import { getSocketDevPackageOverviewUrl } from './socket-url.mts'
 import { naturalCompare } from './sorts.mts'
+import { sanitizeTerminalText } from './strings.mts'
 import { getTranslations } from './translations.mts'
 
 import type {
@@ -561,7 +562,7 @@ export function logAlertsMap(
       // Based data from { pageProps: { alertTypes } } of:
       // https://socket.dev/_next/data/9a6db8224b68b6da0eb9f7dbb17aff7e51568ac2/en-US.json
       const info = (translations.alerts as any)[type]
-      const title = info?.title ?? type
+      const title = sanitizeTerminalText(info?.title ?? type)
       const maybeDesc = info?.description ? ` - ${info.description}` : ''
       const content = `${title}${maybeAttributes}${maybeDesc}`
       // TODO: An added emoji seems to mis-align terminals sometimes.

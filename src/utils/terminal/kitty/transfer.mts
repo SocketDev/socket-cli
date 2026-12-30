@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { deleteInlineImage } from './commands.mts'
 import { shareImage } from './memory.mts'
 import { isMac, isSshSession } from '../session.mts'
 
@@ -13,6 +14,7 @@ type Graphics = {
   prepareLights?: () => string
   useSharedLights?: (share: typeof shareImage) => void
   upload(sheet: Buffer): string
+  markLocalUploaded?: () => void
   uploadLocal(name: string, medium: 's' | 't'): string
 }
 type Terminal = Pick<
@@ -20,9 +22,16 @@ type Terminal = Pick<
   'isDestroyed' | 'prependInputHandler' | 'removeInputHandler' | 'once' | 'off'
 >
 
+const unavailableLocalOutputs = new WeakSet<NodeJS.WritableStream>()
+
 // Remote hosts and multiplexers may not share the terminal’s filesystem.
-export function supportsLocalImages(env: NodeJS.ProcessEnv) {
+export function supportsLocalImages(
+  env: NodeJS.ProcessEnv,
+  output: NodeJS.WritableStream = process.stderr,
+) {
   if (
+    unavailableLocalOutputs.has(output) ||
+    env['SOCKET_CLI_KITTY_DIRECT_ONLY'] === '1' ||
     !isMac ||
     env['TERM_PROGRAM'] !== 'iTerm.app' ||
     isSshSession(env) ||
@@ -67,26 +76,43 @@ async function sendLocal(
         renderer.removeInputHandler(reply)
         resolve(ok)
       }
-      const cancel = () => finish(false)
+      function cancel() {
+        finish(false)
+        // The image may be loaded even if the reply never reached us.
+        try {
+          output.write(deleteInlineImage(graphics.sheetId, true))
+        } catch {
+          // The output may already be closed.
+        }
+      }
       function reply(input: string) {
-        if (!input.startsWith(prefix)) {
+        if (!input.startsWith(prefix) || !input.endsWith('\x1b\\')) {
           return false
         }
-        finish(input === prefix + 'OK\x1b\\')
+        const ok = input === prefix + 'OK\x1b\\'
+        if (ok) {
+          graphics.markLocalUploaded?.()
+        } else {
+          unavailableLocalOutputs.add(output)
+        }
+        finish(ok)
         return true
       }
       // A silent terminal must not stall the animation. Fall back to
       // direct chunks if it never acknowledges this image ID.
-      const timer = setTimeout(cancel, 500)
+      const timer = setTimeout(() => {
+        unavailableLocalOutputs.add(output)
+        cancel()
+      }, 500)
       renderer.once('destroy', cancel)
       renderer.prependInputHandler(reply)
       try {
         output.write(graphics.uploadLocal(name, shared ? 's' : 't'))
       } catch {
-        cancel()
+        finish(false)
       }
     })
-    if (accepted && shared) {
+    if (accepted && shared && !renderer.isDestroyed) {
       graphics.useSharedLights?.(shareImage)
     }
     return accepted
@@ -111,7 +137,7 @@ export async function transferSheet(
   // A rejected local transfer can reuse the same bytes for direct chunks.
   const sheet = graphics.sheet
   const local =
-    supportsLocalImages(env) &&
+    supportsLocalImages(env, output) &&
     (await sendLocal(renderer, graphics, output, sheet).catch(() => false))
   if (renderer.isDestroyed) {
     return

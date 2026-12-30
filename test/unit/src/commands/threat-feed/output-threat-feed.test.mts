@@ -211,3 +211,21 @@ it('updates the Blessed details pane and prints the selected threat on Enter', a
     expect.stringMatching(/^Last selection:[\s\S]+Threat in second$/u),
   )
 })
+
+it('removes terminal controls from threat rows and details', () => {
+  const control = '\x1b_example\x1b\\\x9fexample\x9c'
+  const [, rows, detailAt] = threatFeedTable([
+    {
+      ...results[0]!,
+      purl: 'example' + control,
+      description: 'A threat' + control,
+      threatType: 'test' + control,
+      locationHtmlUrl: 'https://example.test' + control,
+    },
+  ])
+  expect(rows[0]!.join(' ')).not.toContain('\x1b')
+  expect(rows[0]!.join(' ')).not.toContain('\x9f')
+  expect(detailAt(0)).not.toContain('\x1b')
+  expect(detailAt(0)).not.toContain('\x9f')
+  expect(detailAt(0)).toContain('A threat')
+})

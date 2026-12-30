@@ -24,23 +24,58 @@ export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
-// Inlined ansi-regex from ansi-regex 6.2.2.
-// https://socket.dev/npm/package/ansi-regexp/overview/6.2.2
-// MIT License
-// Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-function ansiRegex(): RegExp {
-  // Valid string terminator sequences are BEL, ESC\\, and 0x9c.
-  const ST = '(?:\\u0007|\\u001B\\u005C|\\u009C)'
-  // OSC sequences only: ESC ] ... ST (non-greedy until the first ST).
-  const osc = `(?:\\u001B\\][\\s\\S]*?${ST})`
-  // CSI and related: ESC/C1, optional intermediates, optional params (supports ; and :) then final byte.
-  const csi =
-    '[\\u001B\\u009B][[\\]()#;?]*(?:\\d{1,4}(?:[;:]\\d{0,4})*)?[\\dA-PR-TZcf-nq-uy=><~]'
-  return new RegExp(`${osc}|${csi}`, 'g')
+// Stop at a fresh introducer so an incomplete string does not make the
+// regex scan the same payload again. A doubled ESC is used inside tmux DCS.
+const controlString =
+  '(?:(?<!\\u001B)\\u001B[\\]PX^_k]|[\\u0090\\u0098\\u009D-\\u009F])' +
+  '(?:\\u001B\\u001B|[^\\u0007\\u0018\\u001A\\u001B\\u007F-\\u009F])*' +
+  '(?:\\u0007|\\u001B\\u005C|\\u009C)'
+const csi = '(?:\\u001B\\[|\\u009B)[0-?]*[ -/]*[@-~]'
+const escapeSequence = '\\u001B(?:[!-/]+[0-~]|[78=>DEHMNOc])'
+const ansiPattern = `${controlString}|${csi}|${escapeSequence}`
+
+export function ansiRegex(options?: { readonly onlyFirst?: boolean }): RegExp {
+  return new RegExp(ansiPattern, options?.onlyFirst ? 'u' : 'gu')
 }
 
+const ansi = ansiRegex()
+// Keep tabs, LF, and CRLF in plain text. A lone CR moves the cursor.
+const rawTerminalControls =
+  // eslint-disable-next-line no-control-regex -- Match controls outside tabs and line breaks.
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu
+const strayCarriageReturn = /\r(?!\n)/gu
+const terminalControls = new RegExp(
+  `${rawTerminalControls.source}|${strayCarriageReturn.source}`,
+  'u',
+)
+const singleLineControls = /\p{Cc}/u
+const rawSingleLineControls = new RegExp(singleLineControls.source, 'gu')
+const singleLineAnsi = new RegExp(
+  `${ansiPattern}|${singleLineControls.source}`,
+  'gu',
+)
+
 export function stripAnsi(str: string): string {
-  return str.replace(ansiRegex(), '')
+  return str.replace(ansi, '')
+}
+
+export function sanitizeTerminalText(str: string): string {
+  // Skip the extra scan on long reports, where it can cost more than replacing.
+  if (str.length < 256 && !terminalControls.test(str)) {
+    return str
+  }
+  const plain = stripAnsi(str).replace(rawTerminalControls, '')
+  return plain.includes('\r') ? plain.replace(strayCarriageReturn, '') : plain
+}
+
+export function sanitizeTerminalCell(str: string): string {
+  return singleLineControls.test(str)
+    ? stripAnsi(str).replace(rawSingleLineControls, ' ')
+    : str
+}
+
+export function sanitizeTerminalLinkText(str: string): string {
+  return singleLineControls.test(str) ? str.replace(singleLineAnsi, '') : str
 }
 
 export function stripBom(str: string): string {

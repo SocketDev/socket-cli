@@ -141,15 +141,16 @@ export async function createHelpComparison(
   // Keep each interaction isolated without rebuilding the preview or
   // starting Chrome again for every screenshot.
   return async (state: 'category' | 'focus' | 'hover' | 'expanded') => {
-    const page = await newPage()
-    await page.goto(origin + '/help')
+    let designerHeader: ReturnType<typeof headerDetails> | undefined
+    let designerColumn: number | undefined
+    // Close the editor tab before opening the help page we will drive with keys.
     if (state === 'category') {
       const designer = await newPage()
       await designer.goto(origin + '/editor')
-      const header = await page.locator('.meta').evaluate(headerDetails)
-      expect(await designer.locator('.meta').evaluate(headerDetails)).toEqual(
-        header,
-      )
+      designerHeader = await designer.locator('.meta').evaluate(headerDetails)
+      designerColumn = await designer
+        .locator('#view .head')
+        .evaluate(detailColumn)
       const padding = await designer.locator('#view > summary').evaluate(el => {
         const style = getComputedStyle(el)
         return [style.paddingLeft, style.paddingRight].map(value =>
@@ -168,13 +169,6 @@ export async function createHelpComparison(
             mark.getBoundingClientRect().right
           )
         })
-      const columnInHelp = await page
-        .locator('#view .head')
-        .evaluate(detailColumn)
-      expect(await designer.locator('#view .head').evaluate(detailColumn)).toBe(
-        columnInHelp,
-      )
-      expect(terminal.findText('socket --help')!.col).toBe(columnInHelp)
       const fallback = designer.locator('#view').getByRole('button', {
         name: 'Show block fallback',
         exact: true,
@@ -193,6 +187,18 @@ export async function createHelpComparison(
       })
       expect(await logoGap()).toBeCloseTo(blockLogoGap * column, 0)
       await designer.close()
+    }
+    const page = await newPage()
+    await page.goto(origin + '/help')
+    if (state === 'category') {
+      expect(await page.locator('.meta').evaluate(headerDetails)).toEqual(
+        designerHeader,
+      )
+      const columnInHelp = await page
+        .locator('#view .head')
+        .evaluate(detailColumn)
+      expect(columnInHelp).toBe(designerColumn)
+      expect(terminal.findText('socket --help')!.col).toBe(columnInHelp)
       const scrollModes = await page
         .locator('html, body, #console .shell, #console .head, #list')
         .evaluateAll(elements =>
@@ -231,9 +237,12 @@ export async function createHelpComparison(
     // the row that moves under the pointer as the previous group closes.
     await page.bringToFront()
     await page.mouse.move(1799, 949)
-    await list.locator(':scope > details[open] > summary').focus()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('Enter')
+    const category = list.locator(':scope > details[open] > summary')
+    await category.press('ArrowDown')
+    const fixCategory = list
+      .locator(':scope > details > summary')
+      .filter({ hasText: /^Fix vulns$/u })
+    await fixCategory.press('Enter')
     await list
       .locator('[open] > .commands > [data-cmd="fix"] > summary')
       .waitFor()
