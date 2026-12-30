@@ -14,13 +14,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { rollup } from 'rollup'
+import { rolldown } from 'rolldown'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import {
   includedModulesInventoryPlugin,
   writeCopiedPackageInventory,
-} from '../../../../scripts/sea/rollup-provenance.mjs'
+} from '../../../../scripts/sea/rolldown-provenance.mjs'
 
 const patch = 'fixture patch\n'
 const entrySource = "export { value } from './nested/value.mjs'\n"
@@ -44,7 +44,7 @@ async function put(file: string, contents: string) {
 
 beforeEach(async () => {
   root = await realpath(
-    await mkdtemp(path.join(tmpdir(), 'socket-rollup-provenance-')),
+    await mkdtemp(path.join(tmpdir(), 'socket-rolldown-provenance-')),
   )
   packageRoot = path.join(
     root,
@@ -88,8 +88,8 @@ afterEach(async () => {
   await rm(root, { force: true, recursive: true })
 })
 
-it('emits a deterministic inventory for the modules and legal documents in a Rollup bundle', async () => {
-  const build = await rollup({
+it('emits a deterministic inventory for the modules and legal documents in a Rolldown bundle', async () => {
+  const build = await rolldown({
     input: entry,
     plugins: [includedModulesInventoryPlugin({ root })],
   })
@@ -99,7 +99,7 @@ it('emits a deterministic inventory for the modules and legal documents in a Rol
       asset => asset.type === 'asset' && asset.fileName === inventoryFile,
     )
     if (inventory?.type !== 'asset') {
-      throw new Error('Missing Rollup provenance inventory')
+      throw new Error('Missing Rolldown provenance inventory')
     }
     const { packages, ...summary } = JSON.parse(inventory.source.toString())
     expect(summary).toMatchObject({
@@ -180,7 +180,7 @@ it('stages an inventory and reports missing license text and unowned bundled mod
     entry,
     entrySource + "export { data } from '../../../../unowned.mjs'\n",
   )
-  const build = await rollup({
+  const build = await rolldown({
     input: entry,
     plugins: [includedModulesInventoryPlugin({ root, mode: 'stage' })],
   })
@@ -193,7 +193,7 @@ it('stages an inventory and reports missing license text and unowned bundled mod
     expect(inventory).toMatchObject({
       obligations: [
         { code: 'missing-license-text', package: 'fixture@1.0.0' },
-        { code: 'unmapped-rollup-modules', count: 1 },
+        { code: 'unmapped-rolldown-modules', count: 1 },
       ],
       packages: [
         {
@@ -331,14 +331,12 @@ it('reports a patch read failure when the lockfile points to a directory', async
   const patchPath = path.join(root, 'patches/fixture.patch')
   await rm(patchPath)
   await mkdir(patchPath)
-  const build = await rollup({
+  const build = await rolldown({
     input: entry,
     plugins: [includedModulesInventoryPlugin({ root })],
   })
   try {
-    await expect(build.generate({ format: 'es' })).rejects.toMatchObject({
-      pluginCode: 'EISDIR',
-    })
+    await expect(build.generate({ format: 'es' })).rejects.toThrow('EISDIR')
   } finally {
     await build.close()
   }
@@ -424,7 +422,7 @@ it('uses curated license text for bundled packages without a license file', asyn
       ].join('\n'),
     ),
   ])
-  const build = await rollup({
+  const build = await rolldown({
     input: path.join(root, 'app.mjs'),
     plugins: [includedModulesInventoryPlugin({ root })],
   })
@@ -437,7 +435,7 @@ it('uses curated license text for bundled packages without a license file', asyn
       asset => asset.type === 'asset' && asset.fileName === inventoryFile,
     )
     if (inventory?.type !== 'asset') {
-      throw new Error('Missing Rollup provenance inventory')
+      throw new Error('Missing Rolldown provenance inventory')
     }
     const { obligations, packages, unmappedModules } = JSON.parse(
       inventory.source.toString(),
@@ -461,7 +459,7 @@ it('uses curated license text for bundled packages without a license file', asyn
     })
     expect(obligations).toEqual([
       expect.objectContaining({ code: 'inferred-copyright-attribution' }),
-      expect.objectContaining({ code: 'unmapped-rollup-modules', count: 2 }),
+      expect.objectContaining({ code: 'unmapped-rolldown-modules', count: 2 }),
     ])
     expect(
       unmappedModules.map((module: { path: string }) => module.path),
@@ -476,7 +474,7 @@ it('uses curated license text for bundled packages without a license file', asyn
 
 it('rejects a lockfile without a package inventory', async () => {
   await put(path.join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
-  const build = await rollup({
+  const build = await rolldown({
     input: entry,
     plugins: [includedModulesInventoryPlugin({ root })],
   })
@@ -505,7 +503,7 @@ it('deduplicates file URL aliases and skips modules supplied entirely by a loade
       'export { value as virtual } from "fixture-virtual"',
     ].join('\n'),
   )
-  const build = await rollup({
+  const build = await rolldown({
     input: app,
     plugins: [
       {
@@ -553,7 +551,7 @@ it('emits one copy of identical notice files that map to the same output path', 
   await Promise.all(
     names.map(name => put(path.join(packageRoot, name), notice)),
   )
-  const build = await rollup({
+  const build = await rolldown({
     input: entry,
     plugins: [includedModulesInventoryPlugin({ root })],
   })
@@ -568,13 +566,13 @@ it('emits one copy of identical notice files that map to the same output path', 
 })
 
 it.skipIf(process.platform === 'win32')(
-  'records linked notices as obligations in a staged Rollup inventory',
+  'records linked notices as obligations in a staged Rolldown inventory',
   async () => {
     const noticePath = path.join(packageRoot, 'NOTICE.link')
     const outside = path.join(root, 'separate-notice.txt')
     await writeFile(outside, 'Separate attribution')
     await symlink(outside, noticePath)
-    const build = await rollup({
+    const build = await rolldown({
       input: entry,
       plugins: [includedModulesInventoryPlugin({ root, mode: 'stage' })],
     })
@@ -602,15 +600,12 @@ it('reports unreadable package metadata during provenance generation', async () 
   const manifest = path.join(packageRoot, 'package.json')
   await rm(manifest)
   await mkdir(manifest)
-  const build = await rollup({
+  const build = await rolldown({
     input: entry,
     plugins: [includedModulesInventoryPlugin({ root })],
   })
   try {
-    await expect(build.generate({ format: 'es' })).rejects.toMatchObject({
-      code: 'PLUGIN_ERROR',
-      pluginCode: 'EISDIR',
-    })
+    await expect(build.generate({ format: 'es' })).rejects.toThrow('EISDIR')
   } finally {
     await build.close()
   }
@@ -633,7 +628,7 @@ it('rejects a bundled dependency whose on-disk path cannot be traversed', async 
   onTestFinished(() => {
     spy.mockRestore()
   })
-  const build = await rollup({
+  const build = await rolldown({
     input: synthetic,
     plugins: [
       {
@@ -649,10 +644,9 @@ it('rejects a bundled dependency whose on-disk path cannot be traversed', async 
     ],
   })
   try {
-    await expect(build.generate({ format: 'es' })).rejects.toMatchObject({
-      code: 'PLUGIN_ERROR',
-      pluginCode: 'EACCES',
-    })
+    await expect(build.generate({ format: 'es' })).rejects.toThrow(
+      'Access denied',
+    )
   } finally {
     await build.close()
   }

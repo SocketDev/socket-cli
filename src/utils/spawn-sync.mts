@@ -1,48 +1,40 @@
-import childProcess from 'node:child_process'
-import path from 'node:path'
+import { spawnEnv } from './spawn-env.mts'
+import { spawnSync as spawnProcessSync } from './spawn-platform.mts'
+import { stripAnsi } from './strings.mts'
 
 import type { SpawnSyncOptions } from './spawn.mts'
-
-const windowsScriptExtRegExp = /\.(?:cmd|bat|ps1)$/i
-
-const ansiRegExp =
-  // eslint-disable-next-line no-control-regex -- The expression removes ANSI control codes.
-  /(?:\u001B\][\s\S]*?(?:\u0007|\u001B\\|\u009C)|[\u001B\u009B][[\]()#;?]*(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~])/g
+import type { SpawnSyncReturns } from 'node:child_process'
 
 export function spawnSync(
   command: string,
   args?: string[] | readonly string[],
   options?: SpawnSyncOptions,
-): childProcess.SpawnSyncReturns<string | Buffer> {
-  const shell = options?.shell
-  if (
-    process.platform === 'win32' &&
-    shell &&
-    windowsScriptExtRegExp.test(command)
-  ) {
-    command = path.basename(command, path.extname(command))
-  }
-  const { stripAnsi = true, ...rawOptions } = { ...options }
+): SpawnSyncReturns<string | Buffer> {
+  const { stripAnsi: shouldStripAnsi = true, ...rawOptions } = options ?? {}
   const stdioString = rawOptions.stdioString !== false
-  const result = childProcess.spawnSync(command, args, {
+  const result = spawnProcessSync(command, args, {
     encoding: stdioString ? 'utf8' : 'buffer',
     ...rawOptions,
+    shell: false,
+    env: spawnEnv(rawOptions.env),
   })
   if (stdioString) {
     if (result.stdout) {
-      result.stdout = result.stdout.toString().trim()
+      result.stdout = result.stdout.toString()
     }
     if (result.stderr) {
-      result.stderr = result.stderr.toString().trim()
+      result.stderr = result.stderr.toString()
     }
-    if (stripAnsi) {
-      if (typeof result.stdout === 'string') {
-        result.stdout = result.stdout.replace(ansiRegExp, '')
-      }
-      if (typeof result.stderr === 'string') {
-        result.stderr = result.stderr.replace(ansiRegExp, '')
-      }
+    if (typeof result.stdout === 'string') {
+      result.stdout = (
+        shouldStripAnsi ? stripAnsi(result.stdout) : result.stdout
+      ).trim()
+    }
+    if (typeof result.stderr === 'string') {
+      result.stderr = (
+        shouldStripAnsi ? stripAnsi(result.stderr) : result.stderr
+      ).trim()
     }
   }
-  return result as childProcess.SpawnSyncReturns<string | Buffer>
+  return result as SpawnSyncReturns<string | Buffer>
 }

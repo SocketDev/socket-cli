@@ -1,4 +1,3 @@
-import constants from '../../../constants.mts'
 import { spawn } from '../../../utils/spawn.mts'
 
 export function cleanupQueryStdout(stdout: string): string {
@@ -34,15 +33,7 @@ export async function npmQuery(
 ): Promise<string> {
   let stdout = ''
   try {
-    stdout = (
-      await spawn(npmExecPath, ['query', ':not(.dev)'], {
-        cwd,
-        // On Windows, npm is often a .cmd file that requires shell execution.
-        // The local spawn helper handles this properly
-        // when shell is true.
-        shell: constants.WIN32,
-      })
-    ).stdout
+    stdout = (await spawn(npmExecPath, ['query', ':not(.dev)'], { cwd })).stdout
   } catch {}
   return cleanupQueryStdout(stdout)
 }

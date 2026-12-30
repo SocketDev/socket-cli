@@ -5,7 +5,7 @@ It reads npm v3 lockfiles. It uses `synp` for Yarn Classic.
 
 - Check the new version under `devDependencies` in `package.json`.
 - Some packages leave out their license text. Check
-  `.config/rollup.cdxgen-sea.config.mjs` and `scripts/sea/rollup-provenance.mjs`.
+  `.config/rolldown.cdxgen-sea.config.mjs` and `scripts/sea/rolldown-provenance.mjs`.
   Use text from the exact release of each package.
 - Open `build/sea/*.manifest.json` for this build. Check the version,
   `sourceInventory`, and `thirdPartyNotices.flaggedObligationCount`.

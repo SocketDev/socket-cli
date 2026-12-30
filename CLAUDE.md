@@ -94,7 +94,7 @@ Each command follows a consistent pattern:
 - **Configuration**: `socket config` - Manage CLI configuration
 
 ### Build System
-- Uses Rollup for building distribution files
+- Uses Rolldown for building distribution files
 - TypeScript compilation with tsgo
 - Multiple environment configs (.env.local, .env.test, .env.dist)
 - Dual linting with oxlint and eslint

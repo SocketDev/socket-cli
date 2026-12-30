@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 const rootPath = fileURLToPath(new URL('../../../', import.meta.url))
 const externalPath = path.join(rootPath, 'external')
 
-// Mirrors EXTERNAL_PACKAGES in .config/rollup.base.config.mjs. Scoped to what
+// Mirrors EXTERNAL_PACKAGES in .config/rolldown.base.config.mjs. Scoped to what
 // the build vendors into external/, because unbundled optional peers reached by
 // bare name there (blessed's pty.js/term.js terminal widget) is a separate,
 // longstanding question.

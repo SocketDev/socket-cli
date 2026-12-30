@@ -167,10 +167,7 @@ export async function decodeBunLockfile(
     } catch {}
   }
   // Bun can print older binary lockfiles that the JS parser cannot decode.
-  const { stdout } = await spawn(agentExecPath, [lockPath], {
-    cwd,
-    shell: constants.WIN32,
-  })
+  const { stdout } = await spawn(agentExecPath, [lockPath], { cwd })
   return stdout
 }
 

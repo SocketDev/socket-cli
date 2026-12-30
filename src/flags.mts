@@ -81,12 +81,6 @@ export function getMaxOldSpaceSizeFlag(): number {
   }
   return _maxOldSpaceSizeFlag
 }
-// Ensure export because dist/flags.js is required in src/constants.mts.
-// eslint-disable-next-line n/exports-style
-if (typeof exports === 'object' && exports !== null) {
-  // eslint-disable-next-line n/exports-style
-  exports.getMaxOldSpaceSizeFlag = getMaxOldSpaceSizeFlag
-}
 
 let _maxSemiSpaceSizeFlag: number | undefined
 export function getMaxSemiSpaceSizeFlag(): number {
@@ -140,12 +134,6 @@ export function getMaxSemiSpaceSizeFlag(): number {
     }
   }
   return _maxSemiSpaceSizeFlag
-}
-// Ensure export because dist/flags.js is required in src/constants.mts.
-// eslint-disable-next-line n/exports-style
-if (typeof exports === 'object' && exports !== null) {
-  // eslint-disable-next-line n/exports-style
-  exports.getMaxSemiSpaceSizeFlag = getMaxSemiSpaceSizeFlag
 }
 
 export const interactiveDescription =

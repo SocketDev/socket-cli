@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 
 import { bundleCompact } from 'ata-validator/build'
-import { parseAst } from 'rollup/parseAst'
+import { parseAst } from 'rolldown/parseAst'
 
 import schemas from '../../src/validation/schemas.mts'
 

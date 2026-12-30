@@ -12,7 +12,7 @@ const EXPECTED_PACKAGE = 'synp'
 type StageSynpOptions = {
   packageRoot?: string
   repositoryRoot?: string
-  runRollup?: (input: { outputRoot: string }) => void | Promise<void>
+  runRolldown?: (input: { outputRoot: string }) => void | Promise<void>
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -81,15 +81,17 @@ export async function stageSynp(
   const outputRoot = path.join(stageRoot, 'tools/synp')
   await fs.rm(outputRoot, { recursive: true, force: true })
   await fs.mkdir(outputRoot, { recursive: true })
-  if (options.runRollup) {
-    await options.runRollup({ outputRoot })
+  if (options.runRolldown) {
+    await options.runRolldown({ outputRoot })
   } else {
     execFileSync(
       process.execPath,
       [
-        path.join(repositoryRoot, 'node_modules/rollup/dist/bin/rollup'),
+        path.join(repositoryRoot, 'node_modules/rolldown/bin/cli.mjs'),
+        '--configLoader',
+        'native',
         '-c',
-        path.join(repositoryRoot, '.config/rollup.synp-sea.config.mjs'),
+        path.join(repositoryRoot, '.config/rolldown.synp-sea.config.mjs'),
       ],
       {
         cwd: repositoryRoot,
@@ -130,7 +132,7 @@ export async function stageSynp(
   const workerStat = await fs.stat(workerPath).catch(() => undefined)
   if (!workerStat?.isFile() || workerStat.size === 0) {
     throw new Error(
-      'Rollup did not produce the embedded Synp Worker entrypoint',
+      'Rolldown did not produce the embedded Synp Worker entrypoint',
     )
   }
 

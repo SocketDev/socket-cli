@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import constants, {
+import {
   PACKAGE_JSON,
   PNPM_LOCK_YAML,
   PNPM_WORKSPACE_YAML,
@@ -210,7 +210,7 @@ export async function getPnpmResolveProject({
   const { stdout: configOutput } = await spawn(
     realPnpmPath,
     ['config', 'list', '--json', ...layoutArgs],
-    { cwd: projectDir, env, shell: constants.WIN32, stdio: 'pipe' },
+    { cwd: projectDir, env, stdio: 'pipe' },
   )
   const config: unknown = JSON.parse(configOutput)
   if (!isRecord(config)) {
@@ -244,7 +244,7 @@ export async function getPnpmResolveProject({
         // Use one array for project discovery and keep the real lockfile mode below.
         '--config.shared-workspace-lockfile=true',
       ],
-      { cwd: projectDir, env, shell: constants.WIN32, stdio: 'pipe' },
+      { cwd: projectDir, env, stdio: 'pipe' },
     )
     const workspaceProjects: unknown = JSON.parse(projectOutput)
     if (!Array.isArray(workspaceProjects)) {

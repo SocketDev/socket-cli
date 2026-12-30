@@ -81,7 +81,6 @@ export function runAgentInstall(
     : installArgs
   return spawn(command, commandArgs, {
     cwd: pkgPath,
-    shell: constants.WIN32,
     spinner,
     stdio: 'inherit',
     ...spawnOptions,

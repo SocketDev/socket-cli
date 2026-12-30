@@ -1,12 +1,13 @@
-import type { ListOptions, PackageManager } from './types.mts'
-import type { EnvDetails } from '../../../utils/package-environment.mts'
-import constants from '../../../constants.mts'
-import { spawn } from '../../../utils/spawn.mts'
 import {
   matchLsCmdViewHumanStdout,
   npmLockSrcIncludes,
   yarnLockSrcIncludes,
 } from './matches.mts'
+import constants from '../../../constants.mts'
+import { spawn } from '../../../utils/spawn.mts'
+
+import type { ListOptions, PackageManager } from './types.mts'
+import type { EnvDetails } from '../../../utils/package-environment.mts'
 
 async function lsBun(
   pkgEnvDetails: EnvDetails,
@@ -20,13 +21,7 @@ async function lsBun(
     // Bun does not support filtering by production packages yet.
     // https://github.com/oven-sh/bun/issues/8283
     return (
-      await spawn(pkgEnvDetails.agentExecPath, ['pm', 'ls', '--all'], {
-        cwd,
-        // On Windows, bun is often a .cmd file that requires shell execution.
-        // The local spawn helper handles this properly
-        // when shell is true.
-        shell: constants.WIN32,
-      })
+      await spawn(pkgEnvDetails.agentExecPath, ['pm', 'ls', '--all'], { cwd })
     ).stdout
   } catch {}
   return ''

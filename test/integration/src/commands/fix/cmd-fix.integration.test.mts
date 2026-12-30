@@ -19,6 +19,17 @@ const fixtureBaseDir = path.join(testPath, 'fixtures/commands/fix')
 describe('socket fix', () => {
   const { binCliPath } = constants
 
+  it('rejects unknown flags before running a fix', async () => {
+    const { code, stderr } = await spawnSocketCli(binCliPath, [
+      'fix',
+      '--unknown-fix-option',
+      FLAG_CONFIG,
+      '{}',
+    ])
+    expect(code).toBe(2)
+    expect(stderr).toContain('--unknown-fix-option')
+  })
+
   it('exits when the API rejects the organization lookup', async () => {
     const requests: string[] = []
     const api = createServer((req, res) => {

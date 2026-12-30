@@ -1,9 +1,10 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 
 import crossSpawn from 'cross-spawn'
-import { list } from 'tar'
+import { extract } from 'tar'
 import { expect, it, onTestFinished } from 'vitest'
 
 import { packageTarballPath } from '../../../src/paths/package-contents.mts'
@@ -30,9 +31,13 @@ it('packs Blessed and Blessed Contrib in the v1 npm CLI', async () => {
   }
 
   const files: string[] = []
-  await list({
+  await extract({
+    cwd: directory,
     file: packageTarballPath(directory, name, version),
-    onReadEntry: entry => files.push(entry.path),
+    filter: filename => {
+      files.push(filename)
+      return filename.startsWith('package/external/')
+    },
   })
   expect(files).toEqual(
     expect.arrayContaining([
@@ -40,6 +45,18 @@ it('packs Blessed and Blessed Contrib in the v1 npm CLI', async () => {
       'package/external/blessed-contrib/lib/widget/table.js',
     ]),
   )
+  // Loading from the tarball catches missing shared chunks and broken paths.
+  const require = createRequire(path.join(directory, 'package/package.json'))
+  for (const widget of [
+    'layout/grid',
+    'widget/table',
+    'widget/charts/bar',
+    'widget/charts/line',
+  ]) {
+    expect(require(`./external/blessed-contrib/lib/${widget}.js`)).toBeTypeOf(
+      'function',
+    )
+  }
   expect(files.some(file => file.startsWith('package/dist/opentui/'))).toBe(
     false,
   )

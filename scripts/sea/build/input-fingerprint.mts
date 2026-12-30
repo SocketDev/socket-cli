@@ -23,14 +23,13 @@ export const NPM_DIST_ENTRY_POINTS = {
 const OVERRIDES = 'src/commands/optimize/packages/npm'
 const BUILD_FILES = [
   'src/**/*',
-  '.config/rollup*.mjs',
+  '.config/rolldown*.mjs',
   '.config/oxlint-plugin/**/*.mjs',
   '.config/release-tools.json',
-  '.config/babel.config.js',
   'scripts/constants.js',
   'scripts/lib/**/*',
   'scripts/utils/**/*',
-  'scripts/rollup/**/*',
+  'scripts/rolldown/**/*',
   'scripts/sea/**/*',
   'scripts/paths/uv.mts',
   'scripts/refresh/completion.mts',

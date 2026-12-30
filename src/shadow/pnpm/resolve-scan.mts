@@ -239,8 +239,6 @@ export async function scanResolvedPnpmDependencies(
       env,
       spinner,
       stdio: isInteractive ? 'inherit' : 'pipe',
-      // On Windows, pnpm is often a .cmd file that requires shell execution.
-      shell: constants.WIN32,
     })
   } catch (e) {
     spinner?.stop()

@@ -1,4 +1,3 @@
-import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,20 +5,21 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { isMap, parseAllDocuments, parseDocument } from 'yaml'
 
-import { listPnpmLockfileNames } from './package-managers/pnpm/dependency-graph.mts'
 import { applyOptimizationFiles } from './optimization-transaction.mts'
 import {
   overrideInventory,
   planLedgerUpdate,
   readOverrideLedger,
 } from './override-ledger.mts'
-import { assertPnpmOverrideChanges } from './package-managers/pnpm/overrides.mts'
-import constants, {
+import {
   PACKAGE_JSON,
   PNPM,
   PNPM_LOCK_YAML,
   PNPM_WORKSPACE_YAML,
 } from '../../constants.mts'
+import { listPnpmLockfileNames } from './package-managers/pnpm/dependency-graph.mts'
+import { assertPnpmOverrideChanges } from './package-managers/pnpm/overrides.mts'
+import { tracksPnpmOverrides } from './package-managers/pnpm/versions.mts'
 import { getErrorMessageOr } from '../../utils/errors.mts'
 import { globWorkspace } from '../../utils/glob.mts'
 import { isRecord } from '../../utils/objects.mts'
@@ -432,7 +432,7 @@ export async function pruneOverrides(
               '--ignore-pnpmfile',
               '--no-frozen-lockfile',
             ],
-            { cwd: scratch, stdio: 'pipe', shell: constants.WIN32 },
+            { cwd: scratch, stdio: 'pipe' },
           )
         } catch {
           throw new Error('pnpm could not resolve the workspace offline.')

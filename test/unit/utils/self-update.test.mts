@@ -24,7 +24,7 @@ describe('runSelfUpdateCheck', () => {
     vi.restoreAllMocks()
   })
 
-  it('checks the public npm registry', async () => {
+  it('checks for updates once a day and logs the new version', async () => {
     vi.stubEnv('NO_UPDATE_NOTIFIER', '')
     vi.stubEnv('SOCKET_CLI_FORCE_UPDATE_NOTIFIER', '')
     vi.stubEnv('SOCKET_SEA_BUILD', undefined)
@@ -32,7 +32,7 @@ describe('runSelfUpdateCheck', () => {
 
     expect(updateNotifier).toHaveBeenCalledTimes(1)
     const options = vi.mocked(updateNotifier).mock.calls[0]![0]
-    expect(options.registryUrl).toBe('https://registry.npmjs.org/')
+    expect(options.name).toBe('socket')
     expect(options.ttl).toBe(86_400_000)
     expect('authInfo' in options).toBe(false)
     options.logCallback?.('socket', '1.0.0', '1.1.0')

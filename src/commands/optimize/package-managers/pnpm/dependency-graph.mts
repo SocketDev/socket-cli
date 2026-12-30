@@ -1,8 +1,8 @@
+import { usesPnpmWorkspaceOverrides } from './versions.mts'
 import constants, { FLAG_PROD, NPM } from '../../../../constants.mts'
 import { isRecord } from '../../../../utils/objects.mts'
 import { spawn } from '../../../../utils/spawn.mts'
 import { npmQuery } from '../npm-query.mts'
-import { usesPnpmWorkspaceOverrides } from './versions.mts'
 
 import type { EnvDetails } from '../../../../utils/package-environment.mts'
 import type { ListOptions } from '../types.mts'
@@ -58,7 +58,7 @@ export async function listPnpmLockfileNames(
       '--depth',
       'Infinity',
     ],
-    { cwd, shell: constants.WIN32 },
+    { cwd },
   )
   return collectPnpmDependencyNames(JSON.parse(stdout), prod)
 }
@@ -86,7 +86,7 @@ export async function lsPnpm(
     const { stdout } = await spawn(
       pkgEnvDetails.agentExecPath,
       ['list', '--json', FLAG_PROD, '--depth', 'Infinity'],
-      { cwd, shell: constants.WIN32 },
+      { cwd },
     )
     return collectPnpmDependencyNames(JSON.parse(stdout))
   } catch {

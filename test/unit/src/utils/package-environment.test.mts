@@ -288,7 +288,7 @@ describe('package environment detection', () => {
     expect(mockSpawn).toHaveBeenCalledWith(
       '/bin/bun',
       [path.join('/bun-project', 'bun.lockb')],
-      { cwd: '/bun-project', shell: process.platform === 'win32' },
+      { cwd: '/bun-project' },
     )
   })
 
@@ -307,7 +307,7 @@ describe('package environment detection', () => {
     expect(mockSpawn).toHaveBeenCalledWith(
       '/bin/bun',
       [path.join('/bun-project', 'bun.lockb')],
-      { cwd: '/bun-project', shell: process.platform === 'win32' },
+      { cwd: '/bun-project' },
     )
   })
 

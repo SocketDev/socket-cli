@@ -68,7 +68,9 @@ describe('resolveExplicitFiles', () => {
 
 describe('touchesEscalationPath', () => {
   it('escalates on a config, a tsconfig, the lockfile, or a script', () => {
-    expect(touchesEscalationPath(['.config/rollup.base.config.mjs'])).toBe(true)
+    expect(touchesEscalationPath(['.config/rolldown.base.config.mjs'])).toBe(
+      true,
+    )
     expect(touchesEscalationPath(['tsconfig.json'])).toBe(true)
     expect(touchesEscalationPath(['.gitignore'])).toBe(true)
     expect(touchesEscalationPath(['pnpm-lock.yaml'])).toBe(true)

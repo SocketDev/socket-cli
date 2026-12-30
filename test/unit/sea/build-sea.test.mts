@@ -268,7 +268,7 @@ describe('SEA archive paths', () => {
   )
 })
 
-describe('SEA bootstrap Rollup config', () => {
+describe('SEA bootstrap Rolldown config', () => {
   it('smoke tests the packaged bootstrap and detects a changed payload', async () => {
     const directory = await mkdtemp(
       path.join(os.tmpdir(), 'sea-bootstrap-test-'),
@@ -284,9 +284,11 @@ describe('SEA bootstrap Rollup config', () => {
       await execFileAsync(
         process.execPath,
         [
-          path.join(root, 'node_modules/rollup/dist/bin/rollup'),
+          path.join(root, 'node_modules/rolldown/bin/cli.mjs'),
+          '--configLoader',
+          'native',
           '-c',
-          path.join(root, '.config/rollup.sea.config.mjs'),
+          path.join(root, '.config/rolldown.sea.config.mjs'),
           '--file',
           output,
         ],

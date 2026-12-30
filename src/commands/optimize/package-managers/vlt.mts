@@ -1,9 +1,9 @@
-import type { ListOptions, PackageManager } from './types.mts'
-import type { EnvDetails } from '../../../utils/package-environment.mts'
-import constants from '../../../constants.mts'
-import { spawn } from '../../../utils/spawn.mts'
 import { matchQueryCmdStdout } from './matches.mts'
 import { cleanupQueryStdout } from './npm-query.mts'
+import { spawn } from '../../../utils/spawn.mts'
+
+import type { ListOptions, PackageManager } from './types.mts'
+import type { EnvDetails } from '../../../utils/package-environment.mts'
 
 async function lsVlt(
   pkgEnvDetails: EnvDetails,
@@ -20,13 +20,7 @@ async function lsVlt(
       await spawn(
         pkgEnvDetails.agentExecPath,
         ['ls', '--view', 'human', ':not(.dev)'],
-        {
-          cwd,
-          // On Windows, pnpm is often a .cmd file that requires shell execution.
-          // The local spawn helper handles this properly
-          // when shell is true.
-          shell: constants.WIN32,
-        },
+        { cwd },
       )
     ).stdout
   } catch {}

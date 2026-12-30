@@ -149,7 +149,7 @@ async function createCdxgenFixture() {
   return { packageRoot, repositoryRoot, root, stageRoot }
 }
 
-async function writeRollupPayload(
+async function writeRolldownPayload(
   payloadRoot: string,
   inventories: { notices?: string; sources?: string },
 ): Promise<void> {
@@ -164,7 +164,7 @@ async function writeRollupPayload(
   }
   if (inventories.sources !== undefined) {
     await fs.writeFile(
-      path.join(payloadRoot, 'ROLLUP-SOURCE-INVENTORY.json'),
+      path.join(payloadRoot, 'ROLLDOWN-SOURCE-INVENTORY.json'),
       inventories.sources,
     )
   }
@@ -496,7 +496,7 @@ describe('SEA build arguments and pinned artifact metadata', () => {
       command.includes('scripts/sea/build/check/codegen.mjs'),
     )
     const bootstrap = commands.findIndex(command =>
-      command.includes('rollup.sea.config.mjs'),
+      command.includes('rolldown.sea.config.mjs'),
     )
     expect(bootstrap).toBeGreaterThanOrEqual(0)
     expect(check).toBeGreaterThan(bootstrap)
@@ -1959,8 +1959,8 @@ describe('cdxgen API payload staging', () => {
         await expect(
           stageCdxgenApi(fixture.stageRoot, '11.0.0', {
             ...fixture,
-            runRollup: ({ payloadRoot }) =>
-              writeRollupPayload(payloadRoot, {
+            runRolldown: ({ payloadRoot }) =>
+              writeRolldownPayload(payloadRoot, {
                 notices: JSON.stringify({ packages: [], obligations: [] }),
                 sources: JSON.stringify({
                   verification: 'unverified',
@@ -1979,7 +1979,7 @@ describe('cdxgen API payload staging', () => {
     const fixture = await createCdxgenFixture()
     const result = await stageCdxgenApi(fixture.stageRoot, '11.0.0', {
       ...fixture,
-      runRollup: async ({ payloadRoot }) => {
+      runRolldown: async ({ payloadRoot }) => {
         await fs.mkdir(path.join(payloadRoot, 'lib/cli'), { recursive: true })
         await fs.writeFile(path.join(payloadRoot, 'lib/cli/index.js'), 'worker')
         await fs.writeFile(
@@ -1995,7 +1995,7 @@ describe('cdxgen API payload staging', () => {
           }),
         )
         await fs.writeFile(
-          path.join(payloadRoot, 'ROLLUP-SOURCE-INVENTORY.json'),
+          path.join(payloadRoot, 'ROLLDOWN-SOURCE-INVENTORY.json'),
           JSON.stringify({ verification: 'unverified', modules: ['module-a'] }),
         )
       },
@@ -2036,7 +2036,7 @@ describe('cdxgen API payload staging', () => {
     await fs.rm(fixture.root, { recursive: true, force: true })
   })
 
-  it('bundles the cdxgen API and records its source inventory with Rollup', async () => {
+  it('bundles the cdxgen API and records its source inventory with Rolldown', async () => {
     const fixture = await createCdxgenFixture()
     try {
       const entryDir = path.join(fixture.packageRoot, 'lib/cli')
@@ -2048,6 +2048,13 @@ describe('cdxgen API payload staging', () => {
       const result = await stageCdxgenApi(fixture.stageRoot, '11.0.0', fixture)
 
       expect(result.sourceModuleCount).toBeGreaterThan(0)
+      // An absolute build path won't exist inside the mounted SEA archive.
+      await expect(
+        fs.readFile(
+          path.join(fixture.stageRoot, 'tools/cdxgen/sea-worker.js'),
+          'utf8',
+        ),
+      ).resolves.toMatch(/import\(["']\.\/lib\/cli\/index\.js["']\)/u)
       await expect(
         fs.readFile(
           path.join(fixture.stageRoot, 'tools/cdxgen/lib/cli/index.js'),
@@ -2093,7 +2100,7 @@ describe('cdxgen API payload staging', () => {
     await fs.rm(fixture.root, { recursive: true, force: true })
   })
 
-  it('rejects missing lock integrity and empty Rollup entrypoints', async () => {
+  it('rejects missing lock integrity and empty Rolldown entrypoints', async () => {
     const fixture = await createCdxgenFixture()
     await fs.writeFile(
       path.join(fixture.repositoryRoot, 'pnpm-lock.yaml'),
@@ -2109,32 +2116,33 @@ describe('cdxgen API payload staging', () => {
     await expect(
       stageCdxgenApi(fixture.stageRoot, '11.0.0', {
         ...fixture,
-        runRollup: async ({ payloadRoot }) => {
+        runRolldown: async ({ payloadRoot }) => {
           await fs.mkdir(path.join(payloadRoot, 'lib/cli'), { recursive: true })
           await fs.writeFile(path.join(payloadRoot, 'lib/cli/index.js'), '')
         },
       }),
     ).rejects.toThrow(
-      'Rollup did not produce the embedded cdxgen API entrypoint',
+      'Rolldown did not produce the embedded cdxgen API entrypoint',
     )
     await fs.rm(fixture.root, { recursive: true, force: true })
   })
 
-  it('rejects missing and malformed Rollup notice and source inventories', async () => {
+  it('rejects missing and malformed Rolldown notice and source inventories', async () => {
     const fixture = await createCdxgenFixture()
     try {
       await expect(
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
           ...fixture,
-          runRollup: ({ payloadRoot }) => writeRollupPayload(payloadRoot, {}),
+          runRolldown: ({ payloadRoot }) =>
+            writeRolldownPayload(payloadRoot, {}),
         }),
       ).rejects.toThrow('third-party notice inventory')
 
       await expect(
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
           ...fixture,
-          runRollup: ({ payloadRoot }) =>
-            writeRollupPayload(payloadRoot, {
+          runRolldown: ({ payloadRoot }) =>
+            writeRolldownPayload(payloadRoot, {
               notices: JSON.stringify({ packages: [] }),
             }),
         }),
@@ -2143,16 +2151,16 @@ describe('cdxgen API payload staging', () => {
       await expect(
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
           ...fixture,
-          runRollup: ({ payloadRoot }) =>
-            writeRollupPayload(payloadRoot, { notices: '{' }),
+          runRolldown: ({ payloadRoot }) =>
+            writeRolldownPayload(payloadRoot, { notices: '{' }),
         }),
       ).rejects.toThrow(SyntaxError)
 
       await expect(
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
           ...fixture,
-          runRollup: ({ payloadRoot }) =>
-            writeRollupPayload(payloadRoot, {
+          runRolldown: ({ payloadRoot }) =>
+            writeRolldownPayload(payloadRoot, {
               notices: JSON.stringify({ packages: [], obligations: [] }),
             }),
         }),
@@ -2161,8 +2169,8 @@ describe('cdxgen API payload staging', () => {
       await expect(
         stageCdxgenApi(fixture.stageRoot, '11.0.0', {
           ...fixture,
-          runRollup: ({ payloadRoot }) =>
-            writeRollupPayload(payloadRoot, {
+          runRolldown: ({ payloadRoot }) =>
+            writeRolldownPayload(payloadRoot, {
               notices: JSON.stringify({ packages: [], obligations: [] }),
               sources: JSON.stringify({
                 verification: 'verified',
