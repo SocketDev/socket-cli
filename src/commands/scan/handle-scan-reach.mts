@@ -1,5 +1,6 @@
 import { applyFullExcludePaths } from './exclude-paths.mts'
 import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.mts'
+import { selectReachabilityInputs } from './filter-to-pregenerated-sboms.mts'
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import { outputScanReach } from './output-scan-reach.mts'
 import { performReachabilityAnalysis } from './perform-reachability-analysis.mts'
@@ -116,13 +117,19 @@ async function runScanReach(
       target: targets[0]!,
     })
 
-  const packagePaths = await withoutDiscardedFacts(
+  const discovered = await withoutDiscardedFacts(
     await getPackageFilesForScan(scanTargets, supportedFiles, {
       additionalIgnores: additionalScaIgnores,
       config: socketConfig,
       cwd,
     }),
     dynamicResult?.discardedFactsPaths,
+  )
+
+  const packagePaths = selectReachabilityInputs(
+    discovered,
+    supportedFiles,
+    reachabilityOptions,
   )
 
   spinner.successAndStop(
