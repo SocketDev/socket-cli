@@ -56,6 +56,7 @@ export type ReachabilityOptions = {
   reachMinSeverity?: ReachSeverity | undefined
   reachRetainFactsFile: boolean
   reachSkipCache: boolean
+  reachUseCdxVersions: boolean
   reachUseOnlyPregeneratedSboms: boolean
   reachVersion: string | undefined
 }
@@ -102,6 +103,22 @@ export async function performReachabilityAnalysis(
     spinner,
     target,
   } = { __proto__: null, ...options } as ReachabilityAnalysisOptions
+
+  const outputFilePath = outputPath || constants.DOT_SOCKET_DOT_FACTS_JSON
+  const uploadPaths = packagePaths.filter(
+    p => !isReachabilityReportPath(p, { cwd, outputPath: outputFilePath }),
+  )
+  if (
+    reachabilityOptions.reachUseOnlyPregeneratedSboms &&
+    !uploadPaths.length
+  ) {
+    return {
+      ok: false,
+      code: 2,
+      usageError: true,
+      message: 'No pregenerated SBOMs found for reachability analysis.',
+    }
+  }
 
   // Determine the analysis target - make it relative to cwd if absolute.
   let analysisTarget = target
@@ -150,12 +167,6 @@ export async function performReachabilityAnalysis(
 
   const sockSdk = sockSdkCResult.data
 
-  spinner?.start('Uploading manifests for reachability analysis...')
-
-  const outputFilePath = outputPath || constants.DOT_SOCKET_DOT_FACTS_JSON
-  const uploadPaths = packagePaths.filter(
-    p => !isReachabilityReportPath(p, { cwd, outputPath: outputFilePath }),
-  )
   try {
     await assertSubmittedFilesInsideRoot(
       uploadPaths,
@@ -172,6 +183,8 @@ export async function performReachabilityAnalysis(
       usageError: true,
     }
   }
+
+  spinner?.start('Uploading manifests for reachability analysis...')
 
   // Ensure uploaded manifest files are relative to analysis target as coana resolves SBOM manifest files relative to this path
   const uploadCResult = await handleApiCall(
@@ -294,6 +307,7 @@ export async function performReachabilityAnalysis(
     ...(reachabilityOptions.reachUseOnlyPregeneratedSboms
       ? ['--use-only-pregenerated-sboms']
       : []),
+    ...(reachabilityOptions.reachUseCdxVersions ? ['--use-cdx-versions'] : []),
     ...(sidecarPath ? ['--socket-facts-sidecar', sidecarPath] : []),
   ]
 

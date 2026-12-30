@@ -336,6 +336,7 @@ async function scanOneRepo(
       reachIncompleteAnalysisAsError: false,
       reachRetainFactsFile: false,
       reachSkipCache: false,
+      reachUseCdxVersions: false,
       reachUseOnlyPregeneratedSboms: false,
       reachVersion: undefined,
       runReachabilityAnalysis: false,

@@ -128,7 +128,8 @@ describe('socket ci', async () => {
             --reach-output-file  Save reach facts to a new JSON file.
             --reach-retain-facts-file  Keep .socket.facts.json after success. Delete it after review. Scans without --reach can upload stale results.
             --reach-skip-cache  Skip cached settings from past runs.
-            --reach-use-only-pregenerated-sboms  Scan only existing CycloneDX and SPDX files.
+            --reach-use-cdx-versions  Upload only one CycloneDX SBOM and use its versions. Requires --reach-ecosystems npm and one package.json.
+            --reach-use-only-pregenerated-sboms  Use packages from supplied SBOMs. By default, the CLI also uploads manifests to locate projects.
             --reach-version     Use this @coana-tech/cli version (default <coana-version>).
             --repo              Set the Socket repository slug.
             --report-link-file  Save the report URL to this file when available

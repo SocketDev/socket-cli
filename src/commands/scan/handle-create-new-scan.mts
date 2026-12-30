@@ -1,11 +1,10 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import micromatch from 'micromatch'
-
 import { applyFullExcludePaths } from './exclude-paths.mts'
 import { fetchCreateOrgFullScan } from './fetch-create-org-full-scan.mts'
 import { fetchSupportedScanFileNames } from './fetch-supported-scan-file-names.mts'
+import { selectReachabilityInputs } from './filter-to-pregenerated-sboms.mts'
 import { finalizeTier1Scan } from './finalize-tier1-scan.mts'
 import {
   type PrDiffReportCallback,
@@ -36,7 +35,6 @@ import { checkCommandInput } from '../../utils/check-input.mts'
 import { setCiExitCode } from '../../utils/ci-exit-code.mts'
 import {
   compressSocketFactsForUpload,
-  isReachabilityReportPath,
   snapshotSocketFacts,
 } from '../../utils/coana.mts'
 import { findSocketYmlSync } from '../../utils/config.mts'
@@ -84,42 +82,6 @@ import type {
   CommandHints,
   SocketFactsContext,
 } from '../manifest/run-manifest-facts.mts'
-import type { SocketSdkSuccessResult } from '@socketsecurity/sdk'
-
-// Supported-files response keys whose files count as pre-generated SBOMs:
-// CycloneDX, SPDX, and Socket facts (`.socket.facts.json`, under `socket`).
-// Kept in sync with Coana's `--use-only-pregenerated-sboms` selection
-// (extractPregeneratedSbomPatterns), which matches the same three keys.
-const PREGENERATED_SBOM_KEYS = ['cdx', 'socket', 'spdx']
-
-function getPregeneratedSbomPatterns(
-  supportedFiles: SocketSdkSuccessResult<'getSupportedFiles'>['data'],
-): string[] {
-  const patterns: string[] = []
-  for (const key of PREGENERATED_SBOM_KEYS) {
-    const supported = supportedFiles[key]
-    if (supported) {
-      for (const entry of Object.values(
-        supported as Record<string, { pattern: string }>,
-      )) {
-        patterns.push(`**/${entry.pattern}`)
-      }
-    }
-  }
-  return patterns
-}
-
-function filterToPregeneratedSboms(
-  filepaths: string[],
-  supportedFiles: SocketSdkSuccessResult<'getSupportedFiles'>['data'],
-): string[] {
-  const patterns = getPregeneratedSbomPatterns(supportedFiles)
-  // `dot: true` lets `*`-prefixed patterns match leading-dot filenames such as
-  // `.socket.facts.json` (advertised as `*.socket.facts.json`).
-  return filepaths.filter(filepath =>
-    micromatch.some(filepath, patterns, { dot: true, nocase: true }),
-  )
-}
 
 export type GeneratedScanFiles = {
   cleanup: () => Promise<void>
@@ -513,6 +475,12 @@ async function createNewScan(
         reportFiles?.reachOutputFile && !reach.reachRetainFactsFile
           ? path.join(manifestTmpDir, constants.DOT_SOCKET_DOT_FACTS_JSON)
           : constants.DOT_SOCKET_DOT_FACTS_JSON
+      const { reachPaths, scanPaths: pathsForScan } = selectReachabilityInputs(
+        packagePaths,
+        supportedFiles,
+        reach,
+        { cwd, outputPath },
+      )
       const factsSnapshot = await snapshotSocketFacts(packagePaths, {
         cwd,
         outputPath,
@@ -528,7 +496,7 @@ async function createNewScan(
         factsOnlyTypes,
         orgSlug,
         outputKind,
-        packagePaths,
+        packagePaths: reachPaths,
         reachabilityOptions: combined
           ? {
               ...mergedReachabilityOptions,
@@ -552,12 +520,12 @@ async function createNewScan(
 
       if (!reachResult.ok) {
         if (reach.reachFallbackToRegularScan && !usageError) {
+          // Keep the CDX-only upload scoped to the same file on fallback.
+          scanPaths = reachPaths
           reachabilityFallback = {
             cause: reachResult.cause,
             message: reachResult.message,
           }
-          // Restore the pre-analysis facts files: the regular scan must upload
-          // the inputs it would have had without --reach, not partial output.
           await factsSnapshot.restore()
           logger.warn(
             `Reachability analysis failed: ${reachResult.message}${reachResult.cause ? ` — ${reachResult.cause}` : ''}. Falling back to a regular SCA scan without reachability results.`,
@@ -582,20 +550,7 @@ async function createNewScan(
           generatedFiles.add(reachabilityReport)
         }
 
-        // Upload Coana's inputs next to its report: depscan drops the report's
-        // components without public metadata, such as private libraries.
-        const pathsForScan = (
-          reach.reachUseOnlyPregeneratedSboms
-            ? filterToPregeneratedSboms(packagePaths, supportedFiles)
-            : packagePaths
-        ).filter(
-          p =>
-            !isReachabilityReportPath(p, {
-              cwd,
-              outputPath: constants.DOT_SOCKET_DOT_FACTS_JSON,
-            }),
-        )
-
+        // The report can omit components without public metadata.
         scanPaths = [
           ...pathsForScan,
           ...(reachabilityReport ? [reachabilityReport] : []),

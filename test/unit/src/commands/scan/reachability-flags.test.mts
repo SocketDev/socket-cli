@@ -243,6 +243,7 @@ describe('reachability option intent', () => {
     { reachAnalysisMemoryLimit: '4096' },
     { reachAnalysisTimeout: '120' },
     { reachAdvisories: ['GHSA-0000-0000-0000'] },
+    { reachUseCdxVersions: true },
   ])('treats an explicit non-default option as a modifier (%j)', flags => {
     expect(hasReachModifiers(flags)).toBe(true)
   })
@@ -267,5 +268,56 @@ describe('reachability option intent', () => {
       reachMinSeverity: 'high',
       runReachabilityAnalysis: true,
     })
+  })
+})
+
+describe('--reach-use-cdx-versions', () => {
+  const onlySboms = { reach: true, reachUseOnlyPregeneratedSboms: true }
+  const npmCdx = {
+    reach: true,
+    reachUseCdxVersions: true,
+    reachEcosystems: ['npm'],
+  }
+
+  it('leaves the ecosystem selection alone for existing callers', () => {
+    expect(parseReachFlags(onlySboms)).toMatchObject({
+      reachUseCdxVersions: false,
+      reachEcosystems: [],
+    })
+  })
+
+  it('implies SBOM-only mode and accepts the old flag alongside it', () => {
+    const options = parseReachFlags(npmCdx)
+    expect(options).toMatchObject({
+      reachUseCdxVersions: true,
+      reachUseOnlyPregeneratedSboms: true,
+      reachEcosystems: ['npm'],
+    })
+    expect(parseReachFlags({ ...onlySboms, ...npmCdx })).toEqual(options)
+  })
+
+  it('requires an explicit ecosystem even with the existing SBOM flag', () => {
+    expect(() =>
+      parseReachFlags({ ...onlySboms, reachUseCdxVersions: true }),
+    ).toThrow('requires --reach-ecosystems npm')
+  })
+
+  it.each(['pypi', 'npm,pypi'])(
+    'rejects --reach-ecosystems %s',
+    reachEcosystems => {
+      expect(() =>
+        parseReachFlags({ ...npmCdx, reachEcosystems: [reachEcosystems] }),
+      ).toThrow('currently supports only npm')
+    },
+  )
+
+  it.each([
+    ['dynamicSbomInference', '--dynamic-sbom-inference'],
+    ['uvMembers', '--uv-members'],
+    ['bazel', '--bazel'],
+  ])('rejects generated facts from %s', (flag, name) => {
+    expect(() => parseReachFlags({ ...npmCdx, [flag]: true })).toThrow(
+      'cannot be combined with ' + name,
+    )
   })
 })
